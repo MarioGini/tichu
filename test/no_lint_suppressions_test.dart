@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+final _venv = RegExp(r'/\.venv[^/]*/');
+
 /// Lints are never silenced (see CLAUDE.md): fix the code instead. This
 /// fails on suppression comments in the Dart and Python sources and on
 /// rules turned off per diagnostic in the analyzer config.
@@ -15,7 +17,8 @@ void main() {
     final hits = <String>[];
     for (final dir in ['lib', 'test', 'tool', 'rl']) {
       for (final entity in Directory(dir).listSync(recursive: true)) {
-        if (entity is! File || entity.path.contains('/.venv/')) continue;
+        // Virtual environments (.venv, .venv-rocm, ...) hold third-party code.
+        if (entity is! File || entity.path.contains(_venv)) continue;
         final dot = entity.path.lastIndexOf('.');
         final pattern = dot < 0
             ? null

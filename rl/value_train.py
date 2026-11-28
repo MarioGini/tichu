@@ -61,7 +61,7 @@ def permute_suits(s: torch.Tensor, h: torch.Tensor) -> tuple[torch.Tensor, torch
     ``rollout_train.permute_suits``) and of the holders (slots 0..51 are
     suit x rank)."""
     k = s.shape[0]
-    perms = torch.argsort(torch.rand(k, 4), dim=1)
+    perms = torch.argsort(torch.rand(k, 4, device=s.device), dim=1)
     s = permute_state_suits(s.float(), perms)
     h = h.clone()
     h[:, :52] = h[:, :52].reshape(-1, 4, 13).gather(1, perms[:, :, None].expand(-1, 4, 13)).reshape(-1, 52)
@@ -97,7 +97,7 @@ def main() -> None:
     p.add_argument("--no-augment", action="store_true", help="no suit-permutation augmentation")
     p.add_argument("--val-files", type=int, default=1, help="files held out (whole files: whole matches)")
     args = p.parse_args()
-    select_device()
+    device = select_device()
     files = sorted(glob.glob(args.data))
     if len(files) < 2:
         raise SystemExit("need at least two files (one is held out)")
@@ -109,15 +109,16 @@ def main() -> None:
 
     # Features are built per batch: s stays float16 and h int8 (a few
     # hundred bytes per row instead of 2 KB).
-    tr = {k: cat(parts[nval:], k) for k in "shyfd"}
-    va = {k: cat(parts[:nval], k) for k in "shyfd"}
+    # On a GPU the whole set moves there once (2 M rows are under 1 GB).
+    tr = {k: cat(parts[nval:], k).to(device) for k in "shyfd"}
+    va = {k: cat(parts[:nval], k).to(device) for k in "shyfd"}
     del parts
     n_tr, n_va = len(tr["y"]), len(va["y"])
     print(f"{len(files)} files: {n_tr} train / {n_va} held-out positions", flush=True)
     diff_va = va["y"][:, 0] - va["y"][:, 1]
     print(f"held-out round difference: mean {float(diff_va.mean()):.1f}, sd {float(diff_va.std()):.1f} points", flush=True)
 
-    model = ValueNet([int(x) for x in args.hidden.split(",")])
+    model = ValueNet([int(x) for x in args.hidden.split(",")]).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-5)
     steps = (n_tr + args.batch - 1) // args.batch
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=args.epochs * steps)
@@ -125,7 +126,7 @@ def main() -> None:
     t0 = time.time()
     for epoch in range(args.epochs):
         model.train()
-        order = torch.randperm(n_tr)
+        order = torch.randperm(n_tr, device=device)
         for i in range(steps):
             idx = order[i * args.batch : (i + 1) * args.batch]
             x = features(tr["s"][idx], tr["h"][idx], augment=not args.no_augment)

@@ -22,6 +22,19 @@ The Python scripts use `build/bin/headless`; set `TICHU_HEADLESS=path` to
 use another binary. `TICHU_TORCH_THREADS` limits the trainer's threads, for
 example when it shares the 4 cores with game generation.
 
+Training on an AMD GPU (ROCm; measured on a Radeon 780M iGPU, about 8×
+faster than the CPU for `value_train.py`): a second venv with the ROCm
+build of torch, and the user in the `render` group (`/dev/kfd`).
+
+```bash
+uv venv rl/.venv-rocm
+VIRTUAL_ENV=rl/.venv-rocm uv pip install --index-url https://download.pytorch.org/whl/rocm7.2 torch
+VIRTUAL_ENV=rl/.venv-rocm uv pip install numpy safetensors
+sudo usermod -aG render,video $USER   # then log in again (or run under `sg render -c ...`)
+# rocBLAS has no gfx1103 (780M) kernels: run as gfx1100
+HSA_OVERRIDE_GFX_VERSION=11.0.0 rl/.venv-rocm/bin/python rl/value_train.py ...
+```
+
 ## The bots
 
 | | Play net | Schupf | Search |

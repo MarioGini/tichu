@@ -1,23 +1,11 @@
 #!/usr/bin/env python3
 """Rollout policy iteration: fit the play Q-net on exact all-action values.
 
-Data comes from ``headless --rollout-rate=p``: for a sampled play decision
-the round is forked once per legal action and played out by the current
-bots, so every legal action has the exact round result that follows it
-(``q_rollout``, same deal, same policies — no card luck in the differences).
-
-The net is trained on *advantages*: per decision both the targets and the
-net outputs are centred over the labelled actions,
-
-    loss = Huber( Q(s,a) - mean_b Q(s,b) ,  (R(a) - mean_b R(b)) / 100 )
-
-so the state value (card luck) never enters the loss. argmax_a Q is the
-greedy policy w.r.t. the rollout values = one policy-improvement step; the
-exported net plugs straight into ``NnPlaySelectionStrategy``.
+Data: ``headless --rollout-rate=p`` (every legal action played out on the same deal). The net learns
+per-decision advantages, so card luck never enters the loss.
 
   rl/.venv/bin/python rl/rollout_train.py --jsonl=a.jsonl,b.jsonl \
-      --init-from=assets/bots/tichu_q_v10.safetensors \
-      --output=rl/outputs/rollout_policy.safetensors
+      --init-from=assets/bots/tichu_q_v10.safetensors --output=rl/outputs/rollout_policy.safetensors
 """
 
 from __future__ import annotations
@@ -26,12 +14,15 @@ import argparse
 import json
 import re
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, cast, override
 
 import numpy as np
 import torch
-import torch.nn as nn
+from torch import nn
 
+from data_upgrade import upgrade
 from qnet import (
     QNetwork,
     export_safetensors,
@@ -41,116 +32,109 @@ from qnet import (
     load_qnetwork_from_safetensors,
     select_device,
 )
-from training import centred, fit, permute_suit_blocks, random_suit_perms
-from data_upgrade import upgrade
-from schema import SPEC, ACTION_FEATURE_COUNT, ACTION_OFFSET, LEGACY_ACTION_FEATURE_COUNT, TOTAL_FEATURE_COUNT, pad_action, pad_state
+from schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, LEGACY_ACTION_FEATURE_COUNT, SPEC, TOTAL_FEATURE_COUNT
+from training import Objective, Schedule, centred, fit, permute_suit_blocks, random_suit_perms
 
 SCALE = 100.0
-# --belief-net: the belief net's holder probabilities (56 card slots x left
-# opponent / partner / right opponent) follow the state features.
+# --belief-net: holder probabilities (56 cards x left / partner / right) after the state.
 BELIEF_COUNT = 56 * 3
 HAND_OFFSET = 0
 PLAYED_OFFSET = 56
-# Old caches carry no match ids: their decisions are split into contiguous
-# blocks of this many decisions instead (about one match of labelled data), so
-# held-out decisions still come from other deals than the training ones.
+# Old caches have no match ids: blocks of this many decisions stand in for matches.
 OLD_CACHE_GAME_BLOCK = 256
+# A decision needs two labelled actions to have an advantage.
+MIN_LABELLED = 2
+EVAL_CHUNK = 65536
 
 
+@dataclass
 class RolloutData:
-    """Decisions with their labelled legal actions.
+    """Decisions (state once, float16) with their labelled actions (one row each)."""
 
-    The state features are stored once per decision (float16) and the action
-    features once per labelled action: a row of the net's input is
-    ``concat(s[decision], a[row])``. That is ~7x smaller than one full input
-    row per action, so millions of decisions fit in memory.
-    """
-
-    def __init__(self, s, a, q, starts, chosen, explore, game, weight, pos=None):
-        self.s = s  # (D, ACTION_OFFSET) float16
-        self.a = a  # (rows, ACTION_FEATURE_COUNT) float16
-        self.q = q  # (rows,) round point difference / SCALE
-        self.starts = starts  # (D + 1,) long
-        self.chosen = chosen  # (D,) row index of the behaviour action, -1 = unlabelled
-        self.explore = explore  # (D,) bool
-        self.game = game  # (D,) long, match id (unique across files)
-        self.weight = weight  # (D,) float32 loss weight (recency of the data)
-        # (D, 2) int32 (round, step) of each decision in its match's game
-        # record (--record-games), -1 when the data has none: the position
-        # can be rebuilt by replay (lib/headless/replay_game_records.dart).
-        self.pos = pos
+    s: torch.Tensor  # (D, ACTION_OFFSET) float16
+    a: torch.Tensor  # (rows, ACTION_FEATURE_COUNT) float16
+    q: torch.Tensor  # (rows,) round point difference / SCALE
+    starts: torch.Tensor  # (D + 1,) long
+    chosen: torch.Tensor  # (D,) row of the behaviour action, -1 = unlabelled
+    explore: torch.Tensor  # (D,) bool
+    game: torch.Tensor  # (D,) long match id
+    weight: torch.Tensor  # (D,) float32 loss weight (recency)
+    pos: torch.Tensor | None = None  # (D, 2) int32 (round, step) in the game record, -1 = none
 
     @property
     def num_decisions(self) -> int:
+        """Number of decisions."""
         return int(self.starts.numel() - 1)
-
-    def inputs(self, rows: torch.Tensor, group_decisions: torch.Tensor) -> torch.Tensor:
-        return torch.cat([self.s[group_decisions].float(), self.a[rows].float()], dim=1)
-
-
-def _parse_jsonl(path: Path, max_decisions: int):
-    ss, aa, qs, lens, chosen, explore, games, pos = [], [], [], [], [], [], [], []
-    with path.open("r", encoding="utf-8") as fh:
-        for line in fh:
-            if '"q_rollout"' not in line:
-                continue
-            row = json.loads(line)
-            q = row["q_rollout"]
-            worlds = row.get("q_rollout_worlds")
-            if worlds:
-                # --rollout-worlds: the label is the mean over the real deal
-                # and the re-dealt worlds (what the endgame search computes).
-                q = [
-                    None if v is None else (v + sum(w[i] for w in worlds if w[i] is not None))
-                    / (1 + sum(1 for w in worlds if w[i] is not None))
-                    for i, v in enumerate(q)
-                ]
-            keep = [i for i, v in enumerate(q) if v is not None]
-            if len(keep) < 2:
-                continue
-            ss.append(np.asarray(row["state_features"], dtype=np.float16))
-            # Rows of an older layout (51 action features): padded below.
-            aa.append(np.asarray(row["legal_play_action_features"], dtype=np.float16)[keep])
-            qs.append(np.asarray([q[i] for i in keep], dtype=np.float32) / SCALE)
-            c = int(row["legal_play_chosen_index"])
-            chosen.append(keep.index(c) if c in keep else -1)
-            explore.append(bool(row.get("explore")))
-            games.append(int(row.get("episode", 0)))
-            pos.append((int(row.get("round", -1)), int(row.get("step", -1))))
-            lens.append(len(keep))
-            if max_decisions and len(lens) >= max_decisions:
-                break
-    starts = np.zeros(len(lens) + 1, dtype=np.int64)
-    np.cumsum(lens, out=starts[1:])
-    ch = np.asarray(chosen, dtype=np.int64)
-    ch = np.where(ch >= 0, starts[:-1] + ch, -1)
-    d = {
-        "s": np.stack(ss),
-        "a": np.concatenate(aa),
-        "q": np.concatenate(qs),
-        "starts": starts,
-        "chosen": ch,
-        "explore": np.asarray(explore, dtype=bool),
-        "game": np.asarray(games, dtype=np.int64),
-        "pos": np.asarray(pos, dtype=np.int32).reshape(-1, 2),
-    }
-    d, notes = upgrade(d)
-    for n in notes:
-        _MISSING.setdefault(n, []).append(path.name)
-    return d
 
 
 # Unrecoverable feature groups seen while loading -> file names (reported once).
 _MISSING: dict[str, list[str]] = {}
 
 
-def _read_npz(path: Path) -> dict:
-    """An npz cache; columns of removed experiments (``own``, ``label_p``,
-    ``stakes``) are ignored."""
+def _labels(row: dict[str, Any]) -> list[float | None]:
+    """Return the action labels (with --rollout-worlds: the mean over the real and re-dealt worlds)."""
+    q = row["q_rollout"]
+    worlds = row.get("q_rollout_worlds")
+    if not worlds:
+        return [None if v is None else float(v) for v in q]
+    return [
+        None
+        if v is None
+        else (v + sum(w[i] for w in worlds if w[i] is not None)) / (1 + sum(1 for w in worlds if w[i] is not None))
+        for i, v in enumerate(q)
+    ]
+
+
+def _upgraded(d: dict[str, Any], path: Path) -> dict[str, Any]:
+    d, notes = upgrade(d)
+    for n in notes:
+        _MISSING.setdefault(n, []).append(path.name)
+    return d
+
+
+def _parse_jsonl(path: Path, max_decisions: int) -> dict[str, Any]:
+    cols: dict[str, list[Any]] = {k: [] for k in ("s", "a", "q", "len", "chosen", "explore", "game", "pos")}
+    with path.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            if '"q_rollout"' not in line:
+                continue
+            row = json.loads(line)
+            q = _labels(row)
+            keep = [i for i, v in enumerate(q) if v is not None]
+            if len(keep) < MIN_LABELLED:
+                continue
+            c = int(row["legal_play_chosen_index"])
+            cols["s"].append(np.asarray(row["state_features"], dtype=np.float16))
+            cols["a"].append(np.asarray(row["legal_play_action_features"], dtype=np.float16)[keep])
+            cols["q"].append(np.asarray([q[i] for i in keep], dtype=np.float32) / SCALE)
+            cols["chosen"].append(keep.index(c) if c in keep else -1)
+            cols["explore"].append(bool(row.get("explore")))
+            cols["game"].append(int(row.get("episode", 0)))
+            cols["pos"].append((int(row.get("round", -1)), int(row.get("step", -1))))
+            cols["len"].append(len(keep))
+            if max_decisions and len(cols["len"]) >= max_decisions:
+                break
+    starts = np.zeros(len(cols["len"]) + 1, dtype=np.int64)
+    np.cumsum(cols["len"], out=starts[1:])
+    ch = np.asarray(cols["chosen"], dtype=np.int64)
+    d = {
+        "s": np.stack(cols["s"]),
+        "a": np.concatenate(cols["a"]),
+        "q": np.concatenate(cols["q"]),
+        "starts": starts,
+        "chosen": np.where(ch >= 0, starts[:-1] + ch, -1),
+        "explore": np.asarray(cols["explore"], dtype=bool),
+        "game": np.asarray(cols["game"], dtype=np.int64),
+        "pos": np.asarray(cols["pos"], dtype=np.int32).reshape(-1, 2),
+    }
+    return _upgraded(d, path)
+
+
+def _read_npz(path: Path) -> dict[str, Any]:
+    """Read an npz cache (old full-row caches are split into state and action)."""
     d = dict(np.load(path))
-    if "x" in d:  # old cache: one full input row per action (layout <= v6)
-        starts = d["starts"]
-        x = d["x"]
+    if "x" in d:  # layout <= v6: one full input row per action
+        starts, x = d["starts"], d["x"]
         cut = x.shape[1] - LEGACY_ACTION_FEATURE_COUNT
         d = {
             "s": x[starts[:-1], :cut].astype(np.float16),
@@ -160,99 +144,105 @@ def _read_npz(path: Path) -> dict:
             "chosen": d["chosen"],
             "explore": d["explore"],
         }
-    d, notes = upgrade(d)
-    for n in notes:
-        _MISSING.setdefault(n, []).append(path.name)
+    d = _upgraded(d, path)
     if "game" not in d:
         d["game"] = np.arange(len(d["chosen"]), dtype=np.int64) // OLD_CACHE_GAME_BLOCK
     return d
 
 
 def file_iteration(path: Path) -> int | None:
-    """rollout_loop data files are named itNN_<kind>.npz."""
+    """Return the rollout_loop iteration of an ``itNN_<kind>.npz`` file."""
     m = re.match(r"it(\d+)_", path.name)
     return int(m.group(1)) if m else None
 
 
+def _sizes(path: Path, max_decisions: int) -> tuple[int, int, dict[str, Any] | None]:
+    """Return (decisions, rows, the parsed data unless it is a new-style npz read later)."""
+    if path.suffix == ".npz":
+        with np.load(path) as z:
+            if "x" not in z.files:
+                return len(z["chosen"]), int(z["starts"][-1]), None
+    d = _read_npz(path) if path.suffix == ".npz" else _parse_jsonl(path, max_decisions)
+    return len(d["chosen"]), int(d["starts"][-1]), d
+
+
+@dataclass
+class _Builder:
+    """Copies files one by one into arrays allocated once (peak memory: data + one file)."""
+
+    s: np.ndarray
+    a: np.ndarray
+    q: np.ndarray
+    cols: dict[str, list[np.ndarray]] = field(
+        default_factory=lambda: {
+            "starts": [np.zeros(1, dtype=np.int64)],
+            "chosen": [],
+            "explore": [],
+            "game": [],
+            "weight": [],
+            "pos": [],
+        }
+    )
+    rows: int = 0
+    decisions: int = 0
+    games: int = 0
+
+    def add(self, d: dict[str, Any], weight: float) -> None:
+        """Append one file's data with loss weight ``weight``."""
+        k, r = len(d["chosen"]), int(d["starts"][-1])
+        self.s[self.decisions : self.decisions + k] = d["s"]
+        self.a[self.rows : self.rows + r] = d["a"]
+        self.q[self.rows : self.rows + r] = d["q"]
+        self.cols["starts"].append(d["starts"][1:] + self.rows)
+        self.cols["chosen"].append(np.where(d["chosen"] >= 0, d["chosen"] + self.rows, -1))
+        self.cols["explore"].append(d["explore"])
+        self.cols["pos"].append(d["pos"] if "pos" in d else np.full((k, 2), -1, np.int32))
+        g = np.unique(d["game"], return_inverse=True)[1].astype(np.int64)
+        self.cols["game"].append(g + self.games)
+        self.games += int(g.max()) + 1 if g.size else 0
+        self.cols["weight"].append(np.full(k, weight, dtype=np.float32))
+        self.rows += r
+        self.decisions += k
+
+    def finish(self) -> RolloutData:
+        """Return the loaded data."""
+        c = {k: torch.from_numpy(np.concatenate(v)) for k, v in self.cols.items()}
+        return RolloutData(
+            torch.from_numpy(self.s),
+            torch.from_numpy(self.a),
+            torch.from_numpy(self.q),
+            c["starts"],
+            c["chosen"],
+            c["explore"],
+            c["game"],
+            c["weight"],
+            c["pos"],
+        )
+
+
 def load(paths: list[Path], *, max_decisions: int = 0, recency: float = 1.0) -> RolloutData:
-    """Load rollout rows from bc-jsonl files (or ``.npz`` caches of them).
+    """Load rollout rows from bc-jsonl files or ``.npz`` caches.
 
-    ``recency`` < 1 down-weights older rollout_loop iterations: a file of
-    iteration k gets loss weight ``recency ** (newest - k)``. Their labels
-    are values under the policy of their own iteration, not the current one.
-
-    Memory: the big arrays are allocated once at their final size and each
-    file is copied in and released, so the peak is the data plus one file
-    (concatenating all parts at the end needed twice the data: 5M decisions
-    were ~14 GB).
+    A file of rollout_loop iteration k gets loss weight ``recency ** (newest - k)``.
     """
     its = [file_iteration(p) for p in paths]
     newest = max((i for i in its if i is not None), default=0)
-    # Pass 1: sizes (and the small per-decision columns).
-    meta = []
-    for p in paths:
-        if p.suffix == ".npz":
-            with np.load(p) as z:
-                if "x" in z.files:  # old full-row cache: convert in memory
-                    d = _read_npz(p)
-                    meta.append(("mem", d))
-                    continue
-                starts = z["starts"]
-                meta.append(("npz", {"starts": starts, "chosen": z["chosen"], "explore": z["explore"],
-                                      "game": z["game"] if "game" in z.files else None,
-                                      "rows": int(starts[-1])}))
-        else:
-            meta.append(("mem", _parse_jsonl(p, max_decisions)))
-    n_dec = sum(len(m[1]["chosen"]) for m in meta)
-    n_rows = sum(int(m[1]["starts"][-1]) for m in meta)
-    s_all = np.empty((n_dec, ACTION_OFFSET), np.float16)
-    a_all = np.empty((n_rows, ACTION_FEATURE_COUNT), np.float16)
-    q_all = np.empty(n_rows, np.float32)
-    starts, chosen, games, weights, explore, pos = [np.zeros(1, dtype=np.int64)], [], [], [], [], []
-    cursor = game_cursor = dec = 0
-    for (kind, m), p, it in zip(meta, paths, its):
-        if kind == "npz":
-            d = _read_npz(p)
-        else:
-            d = m
-        k, r = len(d["chosen"]), int(d["starts"][-1])
-        s_all[dec : dec + k] = d["s"]
-        a_all[cursor : cursor + r] = d["a"]
-        q_all[cursor : cursor + r] = d["q"]
-        starts.append(d["starts"][1:] + cursor)
-        chosen.append(np.where(d["chosen"] >= 0, d["chosen"] + cursor, -1))
-        explore.append(d["explore"])
-        pos.append(d["pos"] if "pos" in d else np.full((k, 2), -1, np.int32))
-        g = np.unique(d["game"], return_inverse=True)[1].astype(np.int64)
-        games.append(g + game_cursor)
-        game_cursor += int(g.max()) + 1 if g.size else 0
-        w = 1.0 if it is None else recency ** (newest - it)
-        weights.append(np.full(k, w, dtype=np.float32))
-        cursor += r
-        dec += k
-        del d
+    sizes = [_sizes(p, max_decisions) for p in paths]
+    builder = _Builder(
+        np.empty((sum(n for n, _, _ in sizes), ACTION_OFFSET), np.float16),
+        np.empty((sum(r for _, r, _ in sizes), ACTION_FEATURE_COUNT), np.float16),
+        np.empty(sum(r for _, r, _ in sizes), np.float32),
+    )
+    for (_, _, parsed), p, it in zip(sizes, paths, its, strict=True):
+        builder.add(parsed if parsed is not None else _read_npz(p), 1.0 if it is None else recency ** (newest - it))
     for what, names in _MISSING.items():
         print(f"  note: {len(names)} file(s) predate the features '{what}' (zeros)", flush=True)
     _MISSING.clear()
-    return RolloutData(
-        torch.from_numpy(s_all),
-        torch.from_numpy(a_all),
-        torch.from_numpy(q_all),
-        torch.from_numpy(np.concatenate(starts)),
-        torch.from_numpy(np.concatenate(chosen)),
-        torch.from_numpy(np.concatenate(explore)),
-        torch.from_numpy(np.concatenate(games)),
-        torch.from_numpy(np.concatenate(weights)),
-        torch.from_numpy(np.concatenate(pos)) if pos else None,
-    )
+    return builder.finish()
 
 
 def save_npz(data: RolloutData, path: Path) -> None:
-    """Compact cache of parsed rollout rows (JSON parsing dominates load time).
-
-    Compressed (the bitmaps are sparse): about 4x smaller, small enough to
-    keep every iteration in Supabase Storage (rl/training_data_store.py).
-    """
+    """Write a compressed cache of parsed rows (JSON parsing dominates load time)."""
     np.savez_compressed(
         path,
         s=data.s.numpy(),
@@ -268,53 +258,54 @@ def save_npz(data: RolloutData, path: Path) -> None:
 
 
 def permute_suits(s: torch.Tensor) -> torch.Tensor:
-    """Random suit relabelling per decision (the game is suit-symmetric).
-
-    The hand and played bitmaps are 4 x 13 (suit x rank) blocks; all other
-    features (including the action features) do not depend on suit identity.
-    """
+    """Relabel the suits of each decision's hand and played bitmaps at random."""
     return permute_suit_blocks(s, random_suit_perms(s.shape[0], s.device), (HAND_OFFSET, PLAYED_OFFSET))
 
 
 class BeliefQNetwork(nn.Module):
-    """The play net with the card-location probabilities of a frozen belief
-    net as extra inputs: ``[state, belief(state), action]`` (Dart
-    ``NnPlaySelectionStrategy`` with a ``BeliefModel``). As in DouZero+ and
-    tichuengine.com, the policy sees the belief."""
+    """The play net fed ``[state, belief(state), action]`` by a frozen belief net (Dart ``BeliefModel``)."""
 
     def __init__(self, q: QNetwork, belief: nn.Module) -> None:
+        """Wrap play net ``q`` (exported) and belief net ``belief`` (frozen)."""
         super().__init__()
-        self.net = q.net  # exported as the play net
+        self.net = q.net
         self.belief = belief
         for p in self.belief.parameters():
-            p.requires_grad_(False)
+            p.requires_grad = False
 
     @torch.no_grad()
     def with_belief(self, s: torch.Tensor) -> torch.Tensor:
-        p = torch.softmax(self.belief(s).view(len(s), 56, 3), -1).reshape(len(s), BELIEF_COUNT)
+        """Append the belief's holder probabilities to the states."""
+        logits = cast("torch.Tensor", self.belief(s))
+        p = torch.softmax(logits.view(len(s), 56, 3), -1).reshape(len(s), BELIEF_COUNT)
         return torch.cat([s, p], 1)
 
+    @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.net(x)
+        """Apply the play net."""
+        return cast("torch.Tensor", self.net(x))
 
 
-def load_belief_net(path: Path) -> nn.Module:
-    """The belief net (``belief_train.py``) of a safetensors file."""
+def load_belief_net(path: Path) -> QNetwork:
+    """Load a belief net (``belief_train.py``)."""
     net = load_mlp(path)
     sizes = layer_sizes(net)
     if sizes[0] != ACTION_OFFSET or sizes[-1] != BELIEF_COUNT:
-        raise ValueError(f"{path}: belief net layer sizes {sizes}")
+        msg = f"{path}: belief net layer sizes {sizes}"
+        raise ValueError(msg)
     return net.eval()
 
 
+def _linear(model: QNetwork) -> list[nn.Linear]:
+    return [m for m in model.net if isinstance(m, nn.Linear)]
+
+
 def add_belief_inputs(q: QNetwork) -> QNetwork:
-    """``q`` with BELIEF_COUNT zero-weight inputs after the state: plays
-    exactly like ``q`` until training gives the belief weight."""
-    old = [m for m in q.net if isinstance(m, nn.Linear)]
+    """Return ``q`` with zero-weight belief inputs after the state (plays like ``q``)."""
+    old = _linear(q)
     wide = QNetwork(old[0].in_features + BELIEF_COUNT, [m.out_features for m in old[:-1]])
-    new = [m for m in wide.net if isinstance(m, nn.Linear)]
     with torch.no_grad():
-        for i, (o, n) in enumerate(zip(old, new)):
+        for i, (o, n) in enumerate(zip(old, _linear(wide), strict=True)):
             n.bias.copy_(o.bias)
             if i == 0:
                 n.weight.zero_()
@@ -329,109 +320,106 @@ def _state_inputs(model: nn.Module, s: torch.Tensor) -> torch.Tensor:
     return model.with_belief(s) if isinstance(model, BeliefQNetwork) else s
 
 
-def batch_loss(
-    model: nn.Module,
-    data: RolloutData,
-    idx: torch.Tensor,
-    huber: float,
-):
+def batch_loss(model: nn.Module, data: RolloutData, idx: torch.Tensor, huber: float) -> torch.Tensor:
+    """Return the recency-weighted Huber loss of the centred outputs vs. the centred labels."""
     rows, group, _ = gather_batch_indices(idx, data.starts)
     k = int(idx.numel())
     st = _state_inputs(model, permute_suits(data.s[idx].float()))
-    x = torch.cat([st[group], data.a[rows].float()], dim=1)
-    out = model(x).squeeze(-1)
+    out = cast("torch.Tensor", model(torch.cat([st[group], data.a[rows].float()], dim=1))).squeeze(-1)
     per_row = nn.functional.huber_loss(
-        centred(out, group, k), centred(data.q[rows], group, k), delta=huber, reduction="none"
+        centred(out, group, k),
+        centred(data.q[rows], group, k),
+        delta=huber,
+        reduction="none",
     )
     w = data.weight[idx][group]
     return (per_row * w).sum() / w.sum()
 
 
-@torch.no_grad()
-def evaluate(model: nn.Module, data: RolloutData, idx: torch.Tensor) -> dict[str, float]:
-    """Value of the greedy policy on held-out decisions, in round points."""
-    rows, group, offset = gather_batch_indices(idx, data.starts)
-    out = torch.cat(
+def _predict(model: nn.Module, data: RolloutData, idx: torch.Tensor, rows: torch.Tensor) -> torch.Tensor:
+    _, group, _ = gather_batch_indices(idx, data.starts)
+    return torch.cat(
         [
-            model(
-                torch.cat(
-                    [
-                        _state_inputs(model, data.s[idx[group[i : i + 65536]]].float()),
-                        data.a[rows[i : i + 65536]].float(),
-                    ],
-                    dim=1,
-                )
+            cast(
+                "torch.Tensor",
+                model(
+                    torch.cat(
+                        [
+                            _state_inputs(model, data.s[idx[group[i : i + EVAL_CHUNK]]].float()),
+                            data.a[rows[i : i + EVAL_CHUNK]].float(),
+                        ],
+                        dim=1,
+                    )
+                ),
             ).squeeze(-1)
-            for i in range(0, rows.numel(), 65536)
+            for i in range(0, rows.numel(), EVAL_CHUNK)
         ]
     )
+
+
+@torch.no_grad()
+def evaluate(model: nn.Module, data: RolloutData, idx: torch.Tensor) -> dict[str, float]:
+    """Return the greedy policy's value on held-out decisions, in round points."""
+    rows, group, offset = gather_batch_indices(idx, data.starts)
+    out = _predict(model, data, idx, rows)
     k = int(idx.numel())
-    best = torch.full((k,), float("-inf")).scatter_reduce(0, group, out, reduce="amax")
-    is_best = out >= best[group] - 1e-9
-    den = torch.zeros(k).scatter_add_(0, group, is_best.float())
-    n = (data.starts[idx + 1] - data.starts[idx]).float()
+    is_best = out >= torch.full((k,), float("-inf")).scatter_reduce(0, group, out, reduce="amax")[group] - 1e-9
     chosen = data.chosen[idx]
     has = (chosen >= 0) & ~data.explore[idx]
     agree = is_best[(offset + chosen - data.starts[idx]).clamp(0, rows.numel() - 1)]
-    m = {"agree": float(agree[has].float().mean())}
     q = data.q[rows]
-    greedy = torch.zeros(k).scatter_add_(0, group, q * is_best) / den
-    mean_q = torch.zeros(k).scatter_add_(0, group, q) / n
+    greedy = torch.zeros(k).scatter_add_(0, group, q * is_best) / torch.zeros(k).scatter_add_(0, group, is_best.float())
+    mean_q = torch.zeros(k).scatter_add_(0, group, q) / (data.starts[idx + 1] - data.starts[idx]).float()
     oracle = torch.full((k,), float("-inf")).scatter_reduce(0, group, q, reduce="amax")
     beh = data.q[chosen.clamp_min(0)]
-    m["gain_pts"] = float(((greedy - beh)[has]).mean() * SCALE)
-    m["vs_uniform_pts"] = float((greedy - mean_q).mean() * SCALE)
-    m["clairvoyant_pts"] = float(((oracle - beh)[has]).mean() * SCALE)
-    m["mse"] = float(nn.functional.mse_loss(centred(out, group, k), centred(q, group, k)))
-    m["var"] = float(centred(q, group, k).var())
-    return m
+    return {
+        "agree": float(agree[has].float().mean()),
+        "gain_pts": float(((greedy - beh)[has]).mean() * SCALE),
+        "vs_uniform_pts": float((greedy - mean_q).mean() * SCALE),
+        "clairvoyant_pts": float(((oracle - beh)[has]).mean() * SCALE),
+        "mse": float(nn.functional.mse_loss(centred(out, group, k), centred(q, group, k))),
+        "var": float(centred(q, group, k).var()),
+    }
 
 
 def widen_hidden(model: QNetwork, sizes: list[int], seed: int = 0) -> QNetwork:
-    """Function-preserving widening (Net2Net-style) of every hidden layer.
-
-    Old units keep their weights; new units get small random incoming weights
-    and zero outgoing weights, so the wider net plays exactly like the old one
-    and training can start from it instead of from scratch.
-    """
-    old = [m for m in model.net if isinstance(m, nn.Linear)]
+    """Widen every hidden layer, keeping the function (new units: small in, zero out)."""
+    old = _linear(model)
     if len(sizes) != len(old) - 1:
-        raise ValueError(f"--widen-hidden needs {len(old) - 1} sizes, got {sizes}")
+        msg = f"--widen-hidden needs {len(old) - 1} sizes, got {sizes}"
+        raise ValueError(msg)
     gen = torch.Generator().manual_seed(seed)
     wide = QNetwork(old[0].in_features, sizes)
-    new = [m for m in wide.net if isinstance(m, nn.Linear)]
+    new = _linear(wide)
     with torch.no_grad():
-        for o, n in zip(old, new):
+        for o, n in zip(old, new, strict=True):
             if n.out_features < o.out_features:
-                raise ValueError("--widen-hidden can only grow layers")
+                msg = "--widen-hidden can only grow layers"
+                raise ValueError(msg)
             n.weight.zero_()
             n.bias.zero_()
             if n is not new[-1]:
                 extra = n.out_features - o.out_features
                 fan_in = n.in_features
-                n.weight[o.out_features :, :] = (
-                    torch.randn(extra, fan_in, generator=gen) * (0.5 / fan_in**0.5)
-                )
+                n.weight[o.out_features :, :] = torch.randn(extra, fan_in, generator=gen) * (0.5 / fan_in**0.5)
             n.weight[: o.out_features, : o.in_features] = o.weight
             n.bias[: o.out_features] = o.bias
     return wide
 
 
-def split_by_match(data: RolloutData, val_fraction: float, seed: int):
-    """(held-out, train) decision indices, whole matches on either side."""
+def split_by_match(data: RolloutData, val_fraction: float, seed: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return (held-out, shuffled train) decisions, whole matches on either side."""
     rng = np.random.default_rng(seed)
-    n_games = int(data.game.max()) + 1
-    val_games = torch.from_numpy(rng.random(n_games) < val_fraction)
+    val_games = torch.from_numpy(rng.random(int(data.game.max()) + 1) < val_fraction)
     is_val = val_games[data.game]
     if not bool(is_val.any()):
         is_val[0] = True
     val = torch.nonzero(is_val).squeeze(1)
     tr = torch.nonzero(~is_val).squeeze(1)
-    tr = tr[torch.from_numpy(rng.permutation(tr.numel()))]
-    return val, tr
+    return val, tr[torch.from_numpy(rng.permutation(tr.numel()))]
 
 
-def _export(model: nn.Module, path: Path, decisions: int) -> None:
+def _export(model: QNetwork | BeliefQNetwork, path: Path, decisions: int) -> None:
     export_safetensors(
         model,
         path,
@@ -445,90 +433,93 @@ def _export(model: nn.Module, path: Path, decisions: int) -> None:
     )
 
 
+def _model(args: argparse.Namespace, device: torch.device) -> QNetwork | BeliefQNetwork:
+    if args.hidden:
+        model = QNetwork(TOTAL_FEATURE_COUNT, [int(h) for h in args.hidden.split(",")])
+    else:
+        model = load_qnetwork_from_safetensors(
+            Path(args.init_from),
+            device,
+            belief_inputs=BELIEF_COUNT if args.belief_net else 0,
+        )
+        if args.widen_hidden:
+            model = widen_hidden(model, [int(h) for h in args.widen_hidden.split(",")], args.seed)
+    if not args.belief_net:
+        return model
+    if layer_sizes(model)[0] == TOTAL_FEATURE_COUNT:
+        model = add_belief_inputs(model)
+    return BeliefQNetwork(model, load_belief_net(Path(args.belief_net)))
+
+
+def _fmt(m: dict[str, float]) -> str:
+    return "  ".join(f"{k}={v:.3f}" for k, v in m.items())
+
+
 def train(args: argparse.Namespace) -> dict[str, float]:
+    """Run one policy-iteration step; return the exported net's held-out metrics."""
     device = select_device()
     torch.manual_seed(args.seed)
     t0 = time.time()
     data = load([Path(p) for p in args.jsonl.split(",") if p], recency=args.recency)
     if args.save_cache:
         save_npz(data, Path(args.save_cache))
-    if args.zero_action_features:
-        # Control runs: these action inputs are always 0, so (starting from a
-        # net whose weights for them are zero) the net never uses them.
+    if args.zero_action_features:  # ablation: these inputs stay 0
         lo, hi = (int(x) for x in args.zero_action_features.split(":"))
         data.a[:, lo:hi] = 0
     d = data.num_decisions
-    print(f"rollout data: decisions={d} rows={data.a.shape[0]} ({time.time()-t0:.0f}s)", flush=True)
-    if args.hidden:
-        model = QNetwork(TOTAL_FEATURE_COUNT, [int(h) for h in args.hidden.split(",")])
-    else:
-        model = load_qnetwork_from_safetensors(
-            Path(args.init_from), device, belief_inputs=BELIEF_COUNT if args.belief_net else 0
-        )
-        if args.widen_hidden:
-            model = widen_hidden(model, [int(h) for h in args.widen_hidden.split(",")], args.seed)
-    if args.belief_net:
-        q = model
-        if q.net[0].in_features == TOTAL_FEATURE_COUNT:
-            q = add_belief_inputs(q)
-        model = BeliefQNetwork(q, load_belief_net(Path(args.belief_net)))
-
-    # Held-out decisions come from held-out *matches*: decisions of one
-    # round share the deal, i.e. most of the label noise, so a per-decision
-    # split leaks it and early stopping would keep overfitted epochs.
+    print(f"rollout data: decisions={d} rows={data.a.shape[0]} ({time.time() - t0:.0f}s)", flush=True)
+    model = _model(args, device)
+    # Held out by match: one round's decisions share the deal (most of the label noise).
     val, tr = split_by_match(data, args.val_fraction, args.seed)
-    print(f"  split: {tr.numel()} train / {val.numel()} held-out decisions "
-          f"({int(data.game.max()) + 1} matches)", flush=True)
+    print(f"  split: {tr.numel()} train / {val.numel()} held-out decisions ({int(data.game.max()) + 1} matches)")
     m0 = evaluate(model, data, val)
-    print("  start: " + "  ".join(f"{k}={v:.3f}" for k, v in m0.items()), flush=True)
-
-    # The starting net counts as epoch 0: training never exports a net that
-    # is worse on the held-out decisions than the one it started from
-    # (--allow-worse: when the starting net was trained on these same
-    # decisions its held-out score is in-sample, and a duel gate judges).
+    print("  start: " + _fmt(m0), flush=True)
+    # The starting net is epoch 0, unless --allow-worse (its held-out score is in-sample).
     best = float("inf") if args.allow_worse else -m0["vs_uniform_pts"]
     metrics = m0
 
-    def evaluate_epoch(net: nn.Module, epoch: int) -> float:
+    def evaluate_epoch(net: QNetwork | BeliefQNetwork, epoch: int) -> float:
         nonlocal best, metrics
         m = evaluate(net, data, val)
-        print(f"  epoch {epoch+1}/{args.epochs} " + "  ".join(f"{k}={v:.3f}" for k, v in m.items())
-              + f"  [{time.time()-t0:.0f}s]", flush=True)
+        print(f"  epoch {epoch + 1}/{args.epochs} {_fmt(m)}  [{time.time() - t0:.0f}s]", flush=True)
         if -m["vs_uniform_pts"] < best:
             best, metrics = -m["vs_uniform_pts"], m
         return -m["vs_uniform_pts"]
 
-    fit(model, tr, epochs=args.epochs, batch=args.batch_decisions, lr=args.lr,
-        loss=lambda idx: batch_loss(model, data, idx, args.huber), evaluate=evaluate_epoch,
-        weight_decay=args.weight_decay, pct_start=0.1, clip=5.0, ema=args.ema, best=best,
-        # Keep the best epoch on disk, so a job stopped mid-run keeps it.
-        on_best=lambda net: _export(net, Path(args.output), d))
+    fit(
+        model,
+        tr,
+        Schedule(
+            epochs=args.epochs,
+            batch=args.batch_decisions,
+            lr=args.lr,
+            weight_decay=args.weight_decay,
+            pct_start=0.1,
+            clip=5.0,
+            ema=args.ema,
+        ),
+        Objective(
+            loss=lambda idx: batch_loss(model, data, idx, args.huber),
+            evaluate=evaluate_epoch,
+            best=best,
+            on_best=lambda net: _export(net, Path(args.output), d),  # a stopped run keeps it
+        ),
+    )
     _export(model, Path(args.output), d)
-    print(f"Saved {args.output}  " + "  ".join(f"{k}={v:.3f}" for k, v in metrics.items()))
+    print(f"Saved {args.output}  {_fmt(metrics)}")
     return metrics
 
 
 def main() -> None:
+    """Parse the arguments and train."""
     p = argparse.ArgumentParser(description="Rollout policy-iteration step for the play net")
     p.add_argument("--jsonl", required=True, help="comma-separated rollout jsonl files")
     p.add_argument("--init-from", default="")
     p.add_argument("--hidden", default="", help="train a fresh net of this size instead of --init-from")
-    p.add_argument(
-        "--widen-hidden",
-        default="",
-        help="grow --init-from's hidden layers to these sizes (same play at the start)",
-    )
+    p.add_argument("--widen-hidden", default="", help="grow --init-from's hidden layers to these sizes")
     p.add_argument("--output", required=True)
-    p.add_argument(
-        "--allow-worse",
-        action="store_true",
-        help="export the best epoch even if the starting net scores higher (rollout_loop: its duels gate)",
-    )
-    p.add_argument(
-        "--zero-action-features",
-        default="",
-        help="lo:hi action-feature columns set to 0 (ablation control, e.g. 54:58)",
-    )
+    p.add_argument("--allow-worse", action="store_true", help="export the best epoch even if the start scores higher")
+    p.add_argument("--zero-action-features", default="", help="lo:hi action-feature columns set to 0 (ablation)")
     p.add_argument("--epochs", type=int, default=4, help="held-out gain peaks after 3-4 epochs")
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--weight-decay", type=float, default=1e-4)
@@ -537,21 +528,9 @@ def main() -> None:
     p.add_argument("--val-fraction", type=float, default=0.1)
     p.add_argument("--save-cache", default="", help="write the parsed rows to this .npz")
     p.add_argument("--ema", type=float, default=0.999, help="EMA decay of the exported weights (0 = off)")
-    p.add_argument(
-        "--recency",
-        type=float,
-        default=0.8,
-        help="loss weight factor per rollout_loop iteration of age (1 = all data equal)",
-    )
-    p.add_argument(
-        "--belief-net",
-        default="",
-        help="feed this belief net's 56x3 holder probabilities to the play net (after the state); "
-        "a 431-input --init-from gets zero-weight belief inputs",
-    )
+    p.add_argument("--recency", type=float, default=0.8, help="loss weight factor per iteration of age (1 = equal)")
+    p.add_argument("--belief-net", default="", help="feed this belief net's holder probabilities to the play net")
     p.add_argument("--seed", type=int, default=0)
-    # No-op, accepted only so that rollout_loop.py processes started before
-    # the 2026-11-23 cleanup (which passed it) can finish; remove later.
     train(p.parse_args())
 
 

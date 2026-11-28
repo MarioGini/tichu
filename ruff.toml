@@ -1,0 +1,35 @@
+# Lint and format for all Python in the repo (rl/, tool/). Every rule,
+# preview rules included (the version is pinned in rl/uv.lock). CI job
+# "Python lint"; locally: uv sync --project rl --group lint, then
+#   rl/.venv/bin/ruff check . && rl/.venv/bin/ruff format --check .
+# A rule is turned off here only when it conflicts with another rule or
+# the formatter, or is wrong for the whole repo (with the reason). No
+# `# noqa`: test/no_lint_suppressions_test.dart enforces it.
+target-version = "py314"
+line-length = 120
+extend-exclude = ["rl/.venv*", "build", ".dart_tool"]
+# The scripts import each other by module name (run from rl/ by path).
+src = ["rl"]
+
+[lint]
+preview = true
+select = ["ALL"]
+ignore = [
+    # Conflicts with another rule or with the formatter:
+    "missing-trailing-comma",             # the formatter (ruff's own advice)
+    "incorrect-blank-line-before-class",  # no-blank-line-before-class
+    "multi-line-summary-second-line",     # multi-line-summary-first-line
+    # Wrong for the whole repo:
+    "missing-copyright-notice",           # no file of the repo has a copyright header
+    "implicit-namespace-package",         # rl/ and tool/ hold scripts run by path, not packages
+    "print",                              # the scripts are command-line tools: print is their output
+    "DOC",                                # comments stay short: no Args/Returns/Raises sections
+    "suspicious-subprocess-import",       # launching the headless runner is what the scripts do:
+    "subprocess-without-shell-equals-true",  # argument lists built in code, never a shell
+    "suspicious-url-open-usage",          # training_data_store._request lets only http(s) URLs through
+    "suspicious-non-cryptographic-random-usage",  # sampling training rows, not cryptography
+]
+
+[lint.per-file-ignores]
+# Tests check with assert against literal expected values.
+"rl/test_*.py" = ["assert", "magic-value-comparison"]

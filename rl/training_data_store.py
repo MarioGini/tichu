@@ -1,35 +1,18 @@
 #!/usr/bin/env python3
-"""Keep rollout training data in Supabase Storage (free tier, 1 GB).
+"""Keep rollout training data in Supabase Storage (bucket ``rl-training-data``, table ``rl_training_files``).
 
-Files go to the private bucket ``rl-training-data`` under ``<run>/<name>``;
-stored LZMA-compressed (``meta.codec = "xz"``: the npz caches are only
-zlib-compressed; xz makes them ~2.3x smaller, ~50 bytes per labelled
-decision) and decompressed on download; one row per file in
-``public.rl_training_files`` (migration
-``supabase/migrations/20261119000000_rl_training_data.sql``) records run,
-iteration, size, decision count and checksums. Files above the free plan's
-50 MB upload limit are stored as ``<name>.partNN`` chunks and joined again on
-download.
-
-Needs the project's **secret** key (``sb_secret_...`` or the legacy
-service_role JWT; the public app key cannot read the bucket):
-
-  export SUPABASE_SECRET_KEY=sb_secret_...
-  # SUPABASE_URL defaults to the tichu project
+Files are stored xz-compressed, split above 50 MB. Needs the secret key (SUPABASE_SECRET_KEY):
 
   rl/.venv/bin/python rl/training_data_store.py upload --run=v7 rl/outputs/v7/data/*.npz
   rl/.venv/bin/python rl/training_data_store.py list [--run=v7]
   rl/.venv/bin/python rl/training_data_store.py download --run=v7 --dest=rl/outputs/v7/data
-
-``rollout_loop.py --upload-run=v7`` uploads every new data file itself. In a
-cloud session whose network secrets inject the key for the Supabase host,
-leave SUPABASE_SECRET_KEY unset.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import lzma
 import os
@@ -40,6 +23,9 @@ import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
+from typing import Any
+
+import numpy as np
 
 DEFAULT_URL = "https://fujbfizzxdxufetszvbe.supabase.co"
 BUCKET = "rl-training-data"
@@ -52,8 +38,9 @@ def _base() -> str:
 
 
 def _headers(extra: dict[str, str] | None = None) -> dict[str, str]:
-    h = dict(extra or {})
-    key = os.environ.get("SUPABASE_SECRET_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+    h: dict[str, str] = {}
+    h.update(extra or {})
+    key = os.environ.get("SUPABASE_SECRET_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
     if key:
         h["apikey"] = key
         if key.startswith("eyJ"):  # legacy JWT keys also go in Authorization
@@ -62,13 +49,17 @@ def _headers(extra: dict[str, str] | None = None) -> dict[str, str]:
 
 
 def _request(method: str, url: str, body: bytes | None = None, headers: dict[str, str] | None = None) -> bytes:
+    if urllib.parse.urlsplit(url).scheme not in {"https", "http"}:
+        msg = f"not an http(s) URL: {url}"
+        raise ValueError(msg)
     req = urllib.request.Request(url, data=body, method=method, headers=_headers(headers))
     try:
         with urllib.request.urlopen(req, timeout=600) as r:
-            return r.read()
+            return bytes(r.read())
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "replace")[:500]
-        raise RuntimeError(f"{method} {url}: HTTP {e.code} {detail}") from None
+        msg = f"{method} {url}: HTTP {e.code} {detail}"
+        raise RuntimeError(msg) from None
 
 
 def _sha256(data: bytes) -> str:
@@ -79,7 +70,8 @@ def _object_url(path: str) -> str:
     return f"{_base()}/storage/v1/object/{BUCKET}/{urllib.parse.quote(path)}"
 
 
-def manifest(run: str = "") -> list[dict]:
+def manifest(run: str = "") -> list[dict[str, Any]]:
+    """Return the manifest rows (of ``run``, or all)."""
     q = "select=*&order=run.asc,iteration.asc,path.asc"
     if run:
         q += f"&run=eq.{urllib.parse.quote(run)}"
@@ -88,12 +80,10 @@ def manifest(run: str = "") -> list[dict]:
 
 def _npz_counts(path: Path) -> tuple[int, int]:
     try:
-        import numpy as np
-
         with np.load(path) as d:
             starts = d["starts"]
             return int(starts.size - 1), int(starts[-1])
-    except (OSError, ValueError, EOFError, KeyError, IndexError, zipfile.BadZipFile):
+    except OSError, ValueError, EOFError, KeyError, IndexError, zipfile.BadZipFile:
         # not a readable npz cache: counts unknown
         return 0, 0
 
@@ -106,22 +96,22 @@ def upload_file(
     skip_existing: bool = True,
     xz: bool = True,
 ) -> bool:
-    """Upload one file (xz-compressed, chunked if needed) and upsert its
-    manifest row. ``sha256`` is the checksum of the original file.
-
-    Returns False when an identical file is already stored.
-    """
+    """Upload one file (xz, chunked if needed) and upsert its manifest row; False if already stored."""
     original = path.read_bytes()
     xz = xz and not path.name.endswith((".gz", ".xz"))  # already compressed
     digest = _sha256(original)
     obj = f"{run}/{path.name}"
-    old = json.loads(
-        _request("GET", f"{_base()}/rest/v1/{TABLE}?select=sha256,meta&path=eq.{urllib.parse.quote(obj)}")
-    )
-    if skip_existing and old and digest in (
-        old[0]["sha256"],
-        (old[0].get("meta") or {}).get("file_sha256"),
-    ) and ((old[0].get("meta") or {}).get("codec") == ("xz" if xz else None)):
+    old = json.loads(_request("GET", f"{_base()}/rest/v1/{TABLE}?select=sha256,meta&path=eq.{urllib.parse.quote(obj)}"))
+    if (
+        skip_existing
+        and old
+        and digest
+        in {
+            old[0]["sha256"],
+            (old[0].get("meta") or {}).get("file_sha256"),
+        }
+        and ((old[0].get("meta") or {}).get("codec") == ("xz" if xz else None))
+    ):
         return False
     if old:  # replacing: remove the old pieces first (their count may differ)
         n_old = int((old[0].get("meta") or {}).get("parts", 1))
@@ -133,13 +123,7 @@ def upload_file(
         )
     file_digest = digest
     if xz and path.suffix == ".npz":
-        # The npz cache is zlib-compressed inside, which xz cannot shrink:
-        # store the arrays uncompressed under xz (~2.3x smaller than the
-        # cache) and rebuild the compressed cache on download.
-        import io
-
-        import numpy as np
-
+        # xz cannot shrink zlib: store the arrays uncompressed under xz (~2.3x smaller).
         buf = io.BytesIO()
         with np.load(path) as d:
             np.savez(buf, **{k: d[k] for k in d.files})
@@ -148,7 +132,7 @@ def upload_file(
     data = lzma.compress(original, preset=6) if xz else original
     parts = [data[i : i + PART_BYTES] for i in range(0, len(data), PART_BYTES)] or [b""]
     names = [obj] if len(parts) == 1 else [f"{obj}.part{i:02d}" for i in range(len(parts))]
-    for name, chunk in zip(names, parts):
+    for name, chunk in zip(names, parts, strict=True):
         _request(
             "POST",
             _object_url(name),
@@ -186,10 +170,8 @@ def upload_file(
     return True
 
 
-def delete_run(run: str) -> int:
-    """Delete every stored object of ``run`` (incl. multi-part pieces) and
-    its manifest rows. Returns the number of manifest rows removed."""
-    rows = manifest(run)
+def _delete_objects(rows: list[dict[str, Any]]) -> int:
+    """Delete the stored objects (all parts) of manifest rows; return how many."""
     names = []
     for r in rows:
         parts = int((r.get("meta") or {}).get("parts", 1))
@@ -201,44 +183,39 @@ def delete_run(run: str) -> int:
             json.dumps({"prefixes": names[i : i + 100]}).encode(),
             {"Content-Type": "application/json"},
         )
+    return len(names)
+
+
+def delete_run(run: str) -> int:
+    """Delete every object and manifest row of ``run``; return the number of files."""
+    rows = manifest(run)
+    objects = _delete_objects(rows)
     _request("DELETE", f"{_base()}/rest/v1/{TABLE}?run=eq.{urllib.parse.quote(run)}")
-    print(f"deleted run {run}: {len(rows)} files ({len(names)} objects)")
+    print(f"deleted run {run}: {len(rows)} files ({objects} objects)")
     return len(rows)
 
 
-def delete_files(rows: list[dict]) -> None:
-    """Delete the stored objects and manifest rows of ``rows`` (from
-    :func:`manifest`)."""
-    names = []
-    for r in rows:
-        parts = int((r.get("meta") or {}).get("parts", 1))
-        names += [r["path"]] if parts == 1 else [f"{r['path']}.part{i:02d}" for i in range(parts)]
-    for i in range(0, len(names), 100):
-        _request(
-            "DELETE",
-            f"{_base()}/storage/v1/object/{BUCKET}",
-            json.dumps({"prefixes": names[i : i + 100]}).encode(),
-            {"Content-Type": "application/json"},
-        )
+def delete_files(rows: list[dict[str, Any]]) -> None:
+    """Delete the objects and manifest rows of ``rows`` (from :func:`manifest`)."""
+    _delete_objects(rows)
     for r in rows:
         _request("DELETE", f"{_base()}/rest/v1/{TABLE}?path=eq.{urllib.parse.quote(r['path'])}")
 
 
 def download(run: str, dest: Path, *, overwrite: bool = False, refresh: bool = False) -> list[Path]:
-    """Download every file of ``run`` into ``dest``; existing files are kept.
-
-    ``refresh``: re-download a non-npz file whose checksum differs from the
-    stored one (files that are replaced in place, e.g. the published nets
-    of ``rollout_loop.py --publish-run``).
-    """
+    """Download ``run``'s files into ``dest``, keeping existing ones (``refresh``: re-fetch changed non-npz files)."""
     dest.mkdir(parents=True, exist_ok=True)
     out = []
     for row in manifest(run):
         target = dest / Path(row["path"]).name
         out.append(target)
-        if target.exists() and not overwrite and (
-            ((row.get("meta") or {}).get("codec") == "xz" and not (refresh and target.suffix != ".npz"))
-            or _sha256(target.read_bytes()) == row["sha256"]
+        if (
+            target.exists()
+            and not overwrite
+            and (
+                ((row.get("meta") or {}).get("codec") == "xz" and not (refresh and target.suffix != ".npz"))
+                or _sha256(target.read_bytes()) == row["sha256"]
+            )
         ):
             continue
         n = int((row.get("meta") or {}).get("parts", 1))
@@ -248,16 +225,12 @@ def download(run: str, dest: Path, *, overwrite: bool = False, refresh: bool = F
         if meta.get("codec") == "xz":
             data = lzma.decompress(data)
         if _sha256(data) != row["sha256"]:
-            raise RuntimeError(f"checksum mismatch for {row['path']}")
+            msg = f"checksum mismatch for {row['path']}"
+            raise RuntimeError(msg)
         tmp = target.with_suffix(target.suffix + ".tmp")
         if meta.get("codec") == "xz" and target.suffix == ".npz":
-            import io
-
-            import numpy as np
-
-            with np.load(io.BytesIO(data)) as d:
-                with tmp.open("wb") as fh:
-                    np.savez_compressed(fh, **{k: d[k] for k in d.files})
+            with np.load(io.BytesIO(data)) as d, tmp.open("wb") as fh:
+                np.savez_compressed(fh, **{k: d[k] for k in d.files})
         else:
             tmp.write_bytes(data)
         tmp.rename(target)
@@ -266,6 +239,7 @@ def download(run: str, dest: Path, *, overwrite: bool = False, refresh: bool = F
 
 
 def main() -> None:
+    """Run the upload / list / delete / download command."""
     p = argparse.ArgumentParser(description="RL training data in Supabase Storage")
     sub = p.add_subparsers(dest="cmd", required=True)
     up = sub.add_parser("upload")

@@ -13,6 +13,7 @@ Needs google-chrome (headless, rasterises the SVG) and Pillow (downscales).
 """
 
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,32 +40,43 @@ LAYOUTS = {
 
 
 def svg_with(scene: str) -> str:
+    """Return icon.svg's defs with ``scene`` as the picture."""
     source = (HERE / "icon.svg").read_text()
     defs_end = source.index("</defs>") + len("</defs>")
     return f"{source[:defs_end]}\n{scene}\n</svg>\n"
 
 
 def rasterise(svg: str, out: pathlib.Path) -> Image.Image:
+    """Render ``svg`` to ``out`` with headless Chrome and load it."""
+    chrome = shutil.which("google-chrome")
+    if chrome is None:
+        msg = "google-chrome not found on PATH"
+        raise RuntimeError(msg)
     with tempfile.TemporaryDirectory() as tmp:
         svg_path = pathlib.Path(tmp) / "icon.svg"
         svg_path.write_text(svg)
         subprocess.run(
             [
-                "google-chrome", "--headless=new", "--disable-gpu",
-                "--hide-scrollbars", "--default-background-color=00000000",
-                f"--window-size={SIZE},{SIZE}", f"--screenshot={out}",
+                chrome,
+                "--headless=new",
+                "--disable-gpu",
+                "--hide-scrollbars",
+                "--default-background-color=00000000",
+                f"--window-size={SIZE},{SIZE}",
+                f"--screenshot={out}",
                 svg_path.as_uri(),
             ],
-            check=True, capture_output=True,
+            check=True,
+            capture_output=True,
         )
     return Image.open(out).convert("RGBA")
 
 
 def main() -> None:
+    """Write the web icons."""
     with tempfile.TemporaryDirectory() as tmp:
         images = {
-            name: rasterise(svg_with(scene), pathlib.Path(tmp) / f"{name}.png")
-            for name, scene in LAYOUTS.items()
+            name: rasterise(svg_with(scene), pathlib.Path(tmp) / f"{name}.png") for name, scene in LAYOUTS.items()
         }
     targets = [
         ("icon", WEB / "icons" / "Icon-512.png", 512),
@@ -77,7 +89,7 @@ def main() -> None:
         image = images[name]
         if name != "favicon":
             image = image.convert("RGB")
-        image.resize((size, size), Image.LANCZOS).save(path, optimize=True)
+        image.resize((size, size), Image.Resampling.LANCZOS).save(path, optimize=True)
         print(f"wrote {path.relative_to(WEB.parent)} ({size}px)", file=sys.stderr)
 
 

@@ -1,21 +1,17 @@
 """Bring rollout data of any older feature layout to the current one.
 
-Every cache written by ``rollout_train.save_npz`` records ``schema_version``;
-older untagged caches are recognised by their widths. ``upgrade`` pads the
-groups a cache lacks and then fills those that are a function of features it
-has (registered in ``UPGRADES``); groups that cannot be recovered stay 0 and
-are reported, never silently.
-
-When a new schema version adds features:
-  * derivable from existing features -> add a function to ``UPGRADES``
-    (old data then teaches the new inputs too: what made v10 work);
-  * not derivable -> add the group to ``UNRECOVERABLE`` (needs the game
-    records, ``--record-games``, to be rebuilt by replay).
+New features derivable from old ones go in ``UPGRADES``; the rest in ``UNRECOVERABLE`` (stay 0, reported).
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 from schema import ACTION_FEATURE_COUNT, SPEC, STATE_FEATURE_COUNT, pad_action, pad_state
 
@@ -26,79 +22,95 @@ SEATS = SPEC.group("seats").offset
 BEAT = 54  # offset of the beatability features in the action group
 
 
+# Action type one-hots (columns 0..8): pass single pair triplet fh straight pairstr bomb dog.
+SINGLE, PAIR, TRIPLE, FULL_HOUSE, STRAIGHT, PAIR_STRAIGHT = 1, 2, 3, 4, 5, 6
+ACE = 14
+ON = 0.5  # 0/1 features are on above this
+
+
+@dataclass(frozen=True)
+class _Unseen:
+    """Unseen cards: count per rank (index 1 = Mah Jong, 2..14), and the specials."""
+
+    u: np.ndarray
+    dog: np.ndarray
+    phx: np.ndarray
+    dragon: np.ndarray
+
+
+def _unseen(st: np.ndarray) -> _Unseen:
+    u = np.zeros((st.shape[0], ACE + 1), np.int32)
+    u[:, 2 : ACE + 1] = np.rint(st[:, UNSEEN : UNSEEN + 13] * 4).astype(np.int32)
+    u[:, 1] = np.rint(st[:, UNSEEN + 13]).astype(np.int32)
+    return _Unseen(u, st[:, UNSEEN + 14] > ON, st[:, UNSEEN + 15] > ON, st[:, UNSEEN + 16] > ON)
+
+
+def _set_beaters(un: _Unseen, kind: np.ndarray, higher: np.ndarray, uses_dragon: np.ndarray) -> np.ndarray:
+    """Count the higher singles, pairs, triples and full houses the unseen cards make."""
+    u, phx = un.u, un.phx
+    count = np.zeros(u.shape[0], np.int32)
+    count = np.where((kind == SINGLE) & ~uses_dragon, (u * higher).sum(1) + phx + un.dragon, count)
+    for k, t in ((2, PAIR), (3, TRIPLE)):
+        ok = (u >= k) | (phx[:, None] & (u == k - 1))
+        count = np.where(kind == t, (ok & higher).sum(1), count)
+    ok = (u >= TRIPLE) | (phx[:, None] & (u == PAIR))
+    return np.where(kind == FULL_HOUSE, (ok & higher).sum(1), count)
+
+
+def _run_beaters(
+    need: np.ndarray,
+    phx_fills: Callable[[np.ndarray], np.ndarray],
+    v: np.ndarray,
+    length: np.ndarray,
+    lowest: int,
+) -> np.ndarray:
+    """Count the runs of ``length`` ranks (from ``lowest`` up) above ``v`` that ``need`` per rank allows."""
+    rows = need.shape[0]
+    pre = np.concatenate([np.zeros((rows, 1), np.int32), np.cumsum(need, 1)], 1)  # pre[:, r+1] = sum need[0..r]
+    vfloor = np.floor(v + 0.25).astype(np.int32)
+    cnt = np.zeros(rows, np.int32)
+    for top in range(2, ACE + 1):
+        low = top - length + 1
+        valid = (top >= vfloor + 1) & (low >= lowest)
+        lowc = np.clip(low, lowest, ACE)
+        missing = pre[:, top + 1] - pre[np.arange(rows), lowc]
+        good = (missing == 0) | ((missing == 1) & phx_fills(lowc))
+        cnt += (valid & good).astype(np.int32)
+    return cnt
+
+
 def beat_features(s: np.ndarray, a: np.ndarray, group: np.ndarray) -> np.ndarray:
-    """(rows, 4) beatability features for action rows ``a`` whose decision
-    state is ``s[group]``."""
+    """Return the (rows, 4) v9 beatability features of action rows ``a`` in states ``s[group]``."""
     st = s[group].astype(np.float32)
     act = a.astype(np.float32)
-    rows = act.shape[0]
-    # u[:, r] for r = 0..14 (index = rank; 1 = Mah Jong, 2..14 = 2..Ace).
-    u = np.zeros((rows, 15), np.int32)
-    u[:, 2:15] = np.rint(st[:, UNSEEN : UNSEEN + 13] * 4).astype(np.int32)
-    u[:, 1] = np.rint(st[:, UNSEEN + 13]).astype(np.int32)
-    dog = st[:, UNSEEN + 14] > 0.5
-    phx = st[:, UNSEEN + 15] > 0.5
-    dragon = st[:, UNSEEN + 16] > 0.5
+    un = _unseen(st)
     v = act[:, 9] * 25.0
     n = np.rint(act[:, 10] * 14).astype(np.int32)
-    kind = np.argmax(act[:, 0:9], axis=1)  # pass single pair triplet fh straight pairstr bomb dog
-    has_type = act[:, 0:9].max(axis=1) > 0.5
-    uses_dragon = act[:, 13] > 0.5
-    ranks = np.arange(15)[None, :]
-    # Values are whole or .5 (Phoenix): a quarter-point margin absorbs the
-    # float16 rounding of value / 25.
-    higher = ranks > v[:, None] + 0.25
+    kind = np.where(act[:, 0:9].max(axis=1) > ON, np.argmax(act[:, 0:9], axis=1), -1)
+    # Values are whole or .5 (Phoenix): a quarter-point margin absorbs the float16 rounding of value / 25.
+    higher = np.arange(ACE + 1)[None, :] > v[:, None] + 0.25
     higher[:, :2] = False  # beaters of pairs etc. are ranks 2..14
-    count = np.zeros(rows, np.int32)
+    count = _set_beaters(un, kind, higher, act[:, 13] > ON)
+    straight = kind == STRAIGHT
+    if straight.any():
+        # A Phoenix fills one gap, but not a missing Mah Jong.
+        def phx_fills(lowc: np.ndarray) -> np.ndarray:
+            return un.phx & ~((lowc == 1) & (un.u[:, 1] < 1))
 
-    single = has_type & (kind == 1) & ~uses_dragon
-    c1 = (u * higher).sum(1) + phx + dragon
-    count = np.where(single, c1, count)
-    for k, t in ((2, 2), (3, 3)):
-        m = has_type & (kind == t)
-        ok = (u >= k) | (phx[:, None] & (u == k - 1))
-        count = np.where(m, (ok & higher).sum(1), count)
-    fh = has_type & (kind == 4)
-    ok = (u >= 3) | (phx[:, None] & (u == 2))
-    count = np.where(fh, (ok & higher).sum(1), count)
+        count = np.where(straight, _run_beaters((un.u < 1).astype(np.int32), phx_fills, v, n, 1), count)
+    pair_straight = kind == PAIR_STRAIGHT
+    if pair_straight.any():
+        need = np.clip(2 - un.u, 0, None)
+        count = np.where(pair_straight, _run_beaters(need, lambda _: un.phx, v, n // 2, 2), count)
+    return _normalise(count, kind, un, st, n)
 
-    # Straights: windows [low, top] of length n above the value.
-    miss = (u < 1).astype(np.int32)  # rank 1 = Mah Jong
-    pre = np.concatenate([np.zeros((rows, 1), np.int32), np.cumsum(miss, 1)], 1)  # pre[:, r+1] = sum miss[0..r]
-    st_m = has_type & (kind == 5)
-    if st_m.any():
-        cnt = np.zeros(rows, np.int32)
-        vfloor = np.floor(v + 0.25).astype(np.int32)
-        for top in range(2, 15):
-            low = top - n + 1
-            valid = st_m & (top >= vfloor + 1) & (low >= 1)
-            lowc = np.clip(low, 1, 14)
-            missing = pre[:, top + 1] - pre[np.arange(rows), lowc]
-            mj_missing = (lowc == 1) & (u[:, 1] < 1)
-            good = (missing == 0) | ((missing == 1) & phx & ~mj_missing)
-            cnt += (valid & good).astype(np.int32)
-        count = np.where(st_m, cnt, count)
-    ps_m = has_type & (kind == 6)
-    if ps_m.any():
-        need = np.clip(2 - u, 0, None)
-        pre2 = np.concatenate([np.zeros((rows, 1), np.int32), np.cumsum(need, 1)], 1)
-        cnt = np.zeros(rows, np.int32)
-        vfloor = np.floor(v + 0.25).astype(np.int32)
-        pairs = n // 2
-        for top in range(2, 15):
-            low = top - pairs + 1
-            valid = ps_m & (top >= vfloor + 1) & (low >= 2)
-            lowc = np.clip(low, 2, 14)
-            missing = pre2[:, top + 1] - pre2[np.arange(rows), lowc]
-            good = (missing == 0) | ((missing == 1) & phx)
-            cnt += (valid & good).astype(np.int32)
-        count = np.where(ps_m, cnt, count)
 
-    out = np.zeros((rows, 4), np.float32)
+def _normalise(count: np.ndarray, kind: np.ndarray, un: _Unseen, st: np.ndarray, n: np.ndarray) -> np.ndarray:
+    out = np.zeros((count.shape[0], 4), np.float32)
     pos = count > 0
-    out[:, 0] = np.where(pos, np.clip(count / np.where(kind == 1, 16.0, 13.0), 0, 1), 0)
-    total = u[:, 1:15].sum(1) + phx + dragon + dog
-    out[:, 1] = np.where(pos & (kind == 1) & (total > 0), np.clip(count / np.maximum(total, 1), 0, 1), 0)
+    out[:, 0] = np.where(pos, np.clip(count / np.where(kind == SINGLE, 16.0, 13.0), 0, 1), 0)
+    total = un.u[:, 1 : ACE + 1].sum(1) + un.phx + un.dragon + un.dog
+    out[:, 1] = np.where(pos & (kind == SINGLE) & (total > 0), np.clip(count / np.maximum(total, 1), 0, 1), 0)
     left = np.rint(st[:, SEATS] * 14).astype(np.int32)
     right = np.rint(st[:, SEATS + 18] * 14).astype(np.int32)
     out[:, 2] = (pos & (left >= n)).astype(np.float32)
@@ -107,13 +119,13 @@ def beat_features(s: np.ndarray, a: np.ndarray, group: np.ndarray) -> np.ndarray
 
 
 def groups(starts: np.ndarray) -> np.ndarray:
+    """Return each row's decision index."""
     lens = np.diff(starts)
     return np.repeat(np.arange(lens.size), lens)
 
 
-
 def infer_version(s_width: int, a_width: int) -> int:
-    """Schema version of an untagged cache from its widths."""
+    """Guess the schema version of an untagged cache from its widths."""
     if a_width >= ACTION_FEATURE_COUNT and s_width >= STATE_FEATURE_COUNT:
         return 9
     if s_width >= SPEC.group("passed").offset + 51:
@@ -123,7 +135,7 @@ def infer_version(s_width: int, a_width: int) -> int:
     return 6
 
 
-def _beat(d: dict) -> None:
+def _beat(d: dict[str, Any]) -> None:
     g = groups(d["starts"])
     for i in range(0, d["a"].shape[0], 2_000_000):
         sl = slice(i, i + 2_000_000)
@@ -137,9 +149,8 @@ UPGRADES = [(9, _beat)]
 UNRECOVERABLE = [(8, "passed: which card I passed to whom (not in the old features)")]
 
 
-def upgrade(d: dict) -> tuple[dict, list[str]]:
-    """Pad ``d`` (keys s, a, starts, ...) to the current layout and fill the
-    derivable new features. Returns (d, notes on unrecoverable groups)."""
+def upgrade(d: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Pad ``d`` to the current layout and fill derivable features; return (d, unrecoverable groups)."""
     version = int(d["schema_version"]) if "schema_version" in d else infer_version(d["s"].shape[1], d["a"].shape[1])
     d["s"] = pad_state(d["s"])
     d["a"] = pad_action(d["a"])

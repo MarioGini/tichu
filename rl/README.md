@@ -18,6 +18,14 @@ VIRTUAL_ENV=rl/.venv uv pip install "torch>=2.15.0" "numpy>=2.5.4" "safetensors>
 dart compile exe lib/headless/headless.dart -o build/bin/headless   # before any RL command
 ```
 
+Lint (CI job "Python lint"; every ruff rule and every ty rule, config in
+`ruff.toml` / `ty.toml` at the root, no suppression comments):
+
+```bash
+uv sync --project rl --group lint
+rl/.venv/bin/ruff check . && rl/.venv/bin/ruff format --check . && rl/.venv/bin/ty check
+```
+
 The Python scripts use `build/bin/headless`; set `TICHU_HEADLESS=path` to
 use another binary. `TICHU_TORCH_THREADS` limits the trainer's threads, for
 example when it shares the 4 cores with game generation.
@@ -142,11 +150,11 @@ Other trainers:
 - `schupf_cf_train.py`: exact counterfactual schupf labels.
 - `schupf_train.py`: the base trainer.
 - `call_train.py`: call-value nets; `call_labels.sh` generates their labels.
-- `belief_data.py` / `belief_train.py`: the belief net, which maps the state
-  to a holder probability for each card.
 - `value_data.py` / `value_train.py`: the perfect-information value net
   (state + true holders → round points of both teams, first out, double
   victory), the leaf of truncated search rollouts.
+- `belief_train.py`: the belief net (state → holder probability of each
+  card), trained on the same `value_data.py` rows (their `s` and `h`).
 
 ## Data: always the latest layout
 

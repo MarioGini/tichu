@@ -1,21 +1,10 @@
 #!/usr/bin/env python3
-"""Duplicate match between two bot configurations (heuristics and/or nets).
+"""Duplicate duel between two bots: every deal sequence twice with the seats swapped (same ``--deal-seed``).
 
-Side A is the headless "policy" team, side B the "opponent" team; by default
-side B is the shipped bot (``BASELINE``: play net v6 + learned schupf). Every deal
-sequence is played twice with the seats swapped (same ``--deal-seed``), and
-the result is the per-deal average, so card luck largely cancels out.
+Side B defaults to the shipped bot (``BASELINE``).
 
-  # heuristic variant vs the current heuristic, 5000 deals (10000 matches)
-  rl/.venv/bin/python rl/duel.py --a="--heuristic=latest,lowLeadPreference:4" \
-      --b="--opponent-heuristic=latest" --deals=5000
-
-  # a policy vs the heuristic / vs another policy
   rl/.venv/bin/python rl/duel.py --a="--nn-policy=new.safetensors" --deals=1000
-  rl/.venv/bin/python rl/duel.py --a="--nn-policy=new.safetensors" \
-      --b="--opponent-policy=old_policy.safetensors" --deals=1000
-
-With a heuristic-only matchup this plays ~100 matches per second and core.
+  rl/.venv/bin/python rl/duel.py --a="--heuristic=latest,lowLeadPreference:4" --b="--opponent-heuristic=latest"
 """
 
 from __future__ import annotations
@@ -29,8 +18,8 @@ from pathlib import Path
 
 from headless_runner import run_headless_sharded
 
-# The reference opponent for comparisons: the shipped bot (play net + learned
-# schupf; calls heuristic). The heuristic is too weak to tell strong bots apart.
+SIDES = 2  # every deal is played from both seatings
+# The shipped bot: the heuristic is too weak to tell strong bots apart.
 BASELINE = (
     "--opponent-policy=assets/bots/tichu_q_v10.safetensors "
     "--opponent-schupf-net=assets/bots/tichu_schupf_v5.safetensors --opponent-schupf-extended"
@@ -43,17 +32,16 @@ def duel(
     *,
     deals: int,
     seed: int = 4242,
-    target_score: int = 1000,
     shards: int = 0,
 ) -> dict[str, float]:
-    """Play ``deals`` deal sequences twice; return A's paired results."""
+    """Play ``deals`` deal sequences twice (headless default target score); return A's paired results."""
     per_deal: dict[int, list[tuple[float, float]]] = {}
     with tempfile.TemporaryDirectory(prefix="tichu_duel_") as td:
         for swap in (False, True):
             out = Path(td) / f"side_{int(swap)}.jsonl"
             run_headless_sharded(
                 base_args=[
-                    f"--target-score={target_score}",
+                    f"--deal-seed={seed}",
                     "--mixed",
                     "--format=summary",
                     *a,
@@ -64,7 +52,6 @@ def duel(
                 episodes=deals,
                 output_path=out,
                 shards=shards or None,
-                deal_seed=seed,
             )
             a_team = 1 if swap else 0
             with out.open("r", encoding="utf-8") as fh:
@@ -75,10 +62,10 @@ def duel(
                     t1 = int(row.get("team_one_total", 0))
                     t2 = int(row.get("team_two_total", 0))
                     w = row.get("winner")
-                    score = 0.5 if w is None else float(int(w) == a_team)
+                    score = 0.5 if w is None else float(int(w) == a_team)  # a draw is half a win
                     margin = float(t1 - t2 if a_team == 0 else t2 - t1)
                     per_deal.setdefault(int(row["episode"]), []).append((score, margin))
-    pairs = [v for v in per_deal.values() if len(v) == 2]
+    pairs = [v for v in per_deal.values() if len(v) == SIDES]
     wins = [(x[0] + y[0]) / 2 for x, y in pairs]
     margins = [(x[1] + y[1]) / 2 for x, y in pairs]
 
@@ -99,11 +86,14 @@ def duel(
 
 
 def main() -> None:
+    """Run a duel from the command line."""
     p = argparse.ArgumentParser(description="Duplicate duel between two bots")
     p.add_argument("--a", default="", help="headless args of side A (e.g. --nn-policy=.. --heuristic=..)")
-    p.add_argument("--b", default=BASELINE,
-                   help="headless args of side B (default: the shipped bot, v6 + learned schupf; "
-                        "'' for the heuristic)")
+    p.add_argument(
+        "--b",
+        default=BASELINE,
+        help="headless args of side B (default: the shipped bot, v6 + learned schupf; '' for the heuristic)",
+    )
     p.add_argument("--deals", type=int, default=1000)
     p.add_argument("--seed", type=int, default=4242)
     p.add_argument("--target-score", type=int, default=1000)
@@ -111,11 +101,10 @@ def main() -> None:
     p.add_argument("--label", default="")
     args = p.parse_args()
     r = duel(
-        shlex.split(args.a),
+        [*shlex.split(args.a), f"--target-score={args.target_score}"],
         shlex.split(args.b),
         deals=args.deals,
         seed=args.seed,
-        target_score=args.target_score,
         shards=args.shards,
     )
     label = args.label or f"A[{args.a}] vs B[{args.b}]"

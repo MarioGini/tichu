@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
-"""Checks for rollout_train.py's data loading (no pytest needed).
+"""Check rollout_train.py's data loading: jsonl, npz caches, old layouts (no pytest needed).
 
-  rl/.venv/bin/python rl/test_rollout_train.py
-
-Synthetic rows load from jsonl and through the npz cache, caches with the
-columns of removed experiments (``own``, ``label_p``, ``stakes``) still
-load, ``evaluate`` reports the held-out gains, and data and nets of the
-layouts before v7 pad / widen with zeros and keep their outputs.
+rl/.venv/bin/python rl/test_rollout_train.py
 """
 
 from __future__ import annotations
@@ -14,9 +9,11 @@ from __future__ import annotations
 import json
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
+
 from data_upgrade import BEAT
 from qnet import QNetwork, export_safetensors, load_qnetwork_from_safetensors
 from rollout_train import evaluate, load, save_npz
@@ -29,11 +26,11 @@ from schema import (
 )
 
 
-def _state(seed: int):
-    return np.random.default_rng(seed).random(STATE_FEATURE_COUNT).round(3).tolist()
+def _state(seed: int) -> list[float]:
+    return [float(v) for v in np.random.default_rng(seed).random(STATE_FEATURE_COUNT).round(3)]
 
 
-def _row(episode: int, state, q, **extra):
+def _row(episode: int, state: list[float], q: list[float | None], **extra: object) -> dict[str, Any]:
     rng = np.random.default_rng(episode * 31 + len(q))
     return {
         "episode": episode,
@@ -46,22 +43,26 @@ def _row(episode: int, state, q, **extra):
     }
 
 
-def _write(path: Path, rows) -> None:
-    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+def _write(path: Path, rows: list[dict[str, Any]]) -> None:
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
 def check_synthetic() -> None:
-    with tempfile.TemporaryDirectory() as td:
-        td = Path(td)
+    """Check synthetic rows through jsonl, the npz cache, recency weights and evaluate."""
+    with tempfile.TemporaryDirectory() as tmp:
+        td = Path(tmp)
         rows = td / "rows.jsonl"
-        _write(rows, [
-            _row(1, _state(1), [10.0, -10.0]),
-            _row(1, _state(2), [0.0, 20.0, None]),  # unlabelled action dropped
-            _row(2, _state(3), [5.0, None]),  # one labelled action: skipped
-            _row(2, _state(4), [5.0, 0.0]),
-            # Columns of removed experiments are ignored.
-            _row(3, _state(5), [30.0, -30.0], label_p=0.7, stakes="high"),
-        ])
+        _write(
+            rows,
+            [
+                _row(1, _state(1), [10.0, -10.0]),
+                _row(1, _state(2), [0.0, 20.0, None]),  # unlabelled action dropped
+                _row(2, _state(3), [5.0, None]),  # one labelled action: skipped
+                _row(2, _state(4), [5.0, 0.0]),
+                # Columns of removed experiments are ignored.
+                _row(3, _state(5), [30.0, -30.0], label_p=0.7, stakes="high"),
+            ],
+        )
         data = load([rows])
         assert data.num_decisions == 4, data.num_decisions
         assert data.a.shape[0] == 8
@@ -86,7 +87,8 @@ def check_synthetic() -> None:
         legacy = td / "legacy.npz"
         np.savez_compressed(legacy, **d)
         old_back = load([legacy])
-        assert torch.equal(old_back.q, data.q) and torch.equal(old_back.s, data.s)
+        assert torch.equal(old_back.q, data.q)
+        assert torch.equal(old_back.s, data.s)
 
         # Recency weights by rollout_loop iteration (file name itNN_*).
         first, third = td / "it01_self.npz", td / "it03_self.npz"
@@ -104,47 +106,54 @@ def check_synthetic() -> None:
 
 
 def check_legacy_layouts() -> None:
-    """Data of older layouts (state 201 / 267 / 268 / 322 / 373 wide, 51 or
-    54 action features) pads with zeros; nets of the current layout only."""
-    with tempfile.TemporaryDirectory() as td:
-        td = Path(td)
+    """Check that old-layout data pads with zeros and old-layout nets are refused."""
+    with tempfile.TemporaryDirectory() as tmp:
+        td = Path(tmp)
         for size, prefix in sorted(LEGACY_STATE_PREFIX.items()):
             na = size - prefix  # action features of this layout (51, or 54 for v7)
             rng = np.random.default_rng(size)
-            rows = []
-            for ep in range(3):
-                rows.append({
+            rows: list[dict[str, Any]] = [
+                {
                     "episode": ep,
                     "state_features": rng.random(prefix).round(3).tolist(),
                     "legal_play_action_features": rng.random((2, na)).round(3).tolist(),
                     "legal_play_chosen_index": 0,
                     "q_rollout": [10.0, -10.0],
-                })
+                }
+                for ep in range(3)
+            ]
             path = td / f"v{size}.jsonl"
             _write(path, rows)
             data = load([path])
             assert data.s.shape == (3, STATE_FEATURE_COUNT), data.s.shape
             assert data.a.shape == (6, ACTION_FEATURE_COUNT), data.a.shape
-            assert float(data.s[:, prefix:].abs().sum()) == 0.0
-            # Groups the layout lacks are 0, except those data_upgrade can
-            # compute from the old features (v9 beatability, columns 54..57).
-            assert float(data.a[:, na:BEAT].abs().sum()) == 0.0 if na < BEAT else True
+            assert not data.s[:, prefix:].any()
+            # Missing groups are 0, except what data_upgrade computes (v9 beatability).
+            assert na >= BEAT or not data.a[:, na:BEAT].any()
             s0 = torch.tensor(rows[0]["state_features"], dtype=torch.float16)
             assert torch.equal(data.s[0, :prefix], s0)
 
-            # Old "x" cache (layouts up to v6 only) (one full input row per action) of this layout.
-            x = np.concatenate([
-                np.repeat(np.asarray([r["state_features"] for r in rows], dtype=np.float16), 2, 0),
-                np.asarray([a for r in rows for a in r["legal_play_action_features"]], dtype=np.float16),
-            ], 1)
+            # Old "x" cache (up to v6: one full input row per action).
+            x = np.concatenate(
+                [
+                    np.repeat(np.asarray([r["state_features"] for r in rows], dtype=np.float16), 2, 0),
+                    np.asarray([a for r in rows for a in r["legal_play_action_features"]], dtype=np.float16),
+                ],
+                1,
+            )
             if na == LEGACY_ACTION_FEATURE_COUNT:
                 cache = td / f"x{size}.npz"
                 np.savez_compressed(
-                    cache, x=x, q=np.zeros(6, np.float32), starts=np.arange(0, 7, 2),
-                    chosen=np.zeros(3, np.int64), explore=np.zeros(3, bool),
+                    cache,
+                    x=x,
+                    q=np.zeros(6, np.float32),
+                    starts=np.arange(0, 7, 2),
+                    chosen=np.zeros(3, np.int64),
+                    explore=np.zeros(3, bool),
                 )
                 back = load([cache])
-                assert torch.equal(back.s, data.s) and torch.equal(back.a, data.a)
+                assert torch.equal(back.s, data.s)
+                assert torch.equal(back.a, data.a)
 
             # A net of an older layout no longer loads.
             net_path = td / f"net{size}.safetensors"
@@ -154,7 +163,8 @@ def check_legacy_layouts() -> None:
             except ValueError:
                 pass
             else:
-                raise AssertionError(f"a {size}-input net loaded")
+                msg = f"a {size}-input net loaded"
+                raise AssertionError(msg)
     print("legacy layout checks: ok")
 
 

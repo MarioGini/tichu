@@ -31,6 +31,10 @@ rocm = [
     "amd-torch-device-gfx1103",
     "amd-torch-device-gfx110x",
 ]
+# Linters for all Python in the repo (config: ruff.toml and ty.toml at the
+# root; CI job "Python lint"):  uv sync --project rl --group lint
+# Pillow is tool/web_icons/render.py's only dependency (for ty).
+lint = ["ruff", "ty", "pillow"]
 
 [tool.uv]
 # Scripts are run in place (`uv run --project rl python rl/<script>.py`);

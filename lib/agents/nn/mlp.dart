@@ -164,31 +164,55 @@ class Mlp {
   }
 
   /// Output (first unit) given the first layer's pre-activation [pre].
+  ///
+  /// Every output is `bias + sum_i w_i * relu(x_i)` added in increasing
+  /// input order in float64, as a dense pass would, but inactive inputs
+  /// (ReLU zero) are skipped and the weights are read column by column
+  /// ([_transposed]), two outputs at a time where the layer is even. Adding
+  /// `w * 0` changes no sum (beyond the sign of an exact zero), so the
+  /// result is that of the dense pass. This is the hot loop of the schupf
+  /// net (every candidate pass of every hand).
+  @pragma('vm:unsafe:no-bounds-checks')
   double predictFromFirstLayer(Float64List pre) {
     if (numLayers == 1) return pre[0];
-    var inBuf = _buffers[0];
-    for (var j = 0; j < pre.length; j++) {
-      inBuf[j] = pre[j] < 0 ? 0.0 : pre[j];
-    }
-    var inLen = pre.length;
+    var cur = pre; // pre-activations: inputs <= 0 are inactive
     for (var l = 1; l < numLayers; l++) {
-      final w = _weights[l];
       final b = _biases[l];
+      final wt = _transposed[l];
       final outLen = b.length;
       final out = _buffers[l];
-      final isHidden = l < numLayers - 1;
-      for (var j = 0; j < outLen; j++) {
-        var sum = b[j];
-        final base = j * inLen;
-        for (var i = 0; i < inLen; i++) {
-          sum += w[base + i] * inBuf[i];
-        }
-        out[j] = isHidden && sum < 0 ? 0.0 : sum;
+      final inLen = cur.length;
+      // The loops below skip bounds checks.
+      if (out.length != outLen || wt.length != inLen * outLen) {
+        throw StateError('Mlp: layer $l buffers do not match');
       }
-      inBuf = out;
-      inLen = outLen;
+      out.setAll(0, b);
+      if (outLen.isEven) {
+        final out2 = Float64x2List.view(out.buffer, out.offsetInBytes);
+        final wt2 = Float64x2List.view(wt.buffer, wt.offsetInBytes);
+        final half = outLen ~/ 2;
+        for (var i = 0; i < inLen; i++) {
+          final x = cur[i];
+          if (x <= 0) continue; // ReLU
+          final xs = Float64x2.splat(x);
+          final off = i * half;
+          for (var j = 0; j < half; j++) {
+            out2[j] += wt2[off + j] * xs;
+          }
+        }
+      } else {
+        for (var i = 0; i < inLen; i++) {
+          final x = cur[i];
+          if (x <= 0) continue; // ReLU
+          final off = i * outLen;
+          for (var j = 0; j < outLen; j++) {
+            out[j] += wt[off + j] * x;
+          }
+        }
+      }
+      cur = out;
     }
-    return _buffers.last[0];
+    return cur[0];
   }
 
   // ── Shared-prefix scoring ───────────────────────────────────────────────
@@ -250,6 +274,11 @@ class Mlp {
   Float32List simdWeightLayout(int l) =>
       Float32List.view(_simdWeights[l].buffer);
   Float32List simdBiasLayout(int l) => Float32List.view(_simdBiases[l].buffer);
+
+  /// Layer [l]'s float64 weights, column-major (`[i * out + j]`), and its
+  /// bias: the layout of [predictFromFirstLayer] (and the native kernel).
+  Float64List columnMajorWeights(int l) => _transposed[l];
+  Float64List bias(int l) => _biases[l];
 
   Float32x4List _simdTranspose(int l) {
     final inLen = layerSizes[l];
@@ -362,11 +391,61 @@ class Mlp {
   }
 }
 
+/// Scores candidates that share a first-layer pre-activation and each add
+/// a few first-layer weight columns (one-hot inputs): the schupf net's
+/// candidate passes ([Mlp.firstLayerPreActivation], then
+/// [Mlp.addFirstLayerColumn] per column, then [Mlp.predictFromFirstLayer]).
+abstract interface class ColumnScorer {
+  /// `out[c]` = the net's output for [pre] plus the weight columns
+  /// `columns[c * perCandidate + t]`, added in order t = 0, 1, ...
+  void scoreColumns(
+    Float64List pre,
+    Int32List columns,
+    int perCandidate,
+    int count,
+    Float64List out,
+  );
+}
+
+/// Builds a [ColumnScorer] for [net].
+typedef ColumnScorerFactory = ColumnScorer Function(Mlp net);
+
+/// [ColumnScorer] in Dart, on the net's own float64 helpers.
+class MlpColumnScorer implements ColumnScorer {
+  MlpColumnScorer(this._net) : _work = Float64List(_net.layerSizes[1]);
+
+  final Mlp _net;
+  final Float64List _work;
+
+  @override
+  void scoreColumns(
+    Float64List pre,
+    Int32List columns,
+    int perCandidate,
+    int count,
+    Float64List out,
+  ) {
+    final work = _work;
+    for (var c = 0; c < count; c++) {
+      work.setAll(0, pre);
+      for (var t = 0; t < perCandidate; t++) {
+        _net.addFirstLayerColumn(work, columns[c * perCandidate + t]);
+      }
+      out[c] = _net.predictFromFirstLayer(work);
+    }
+  }
+}
+
 /// Scores the legal actions of one decision: [setPrefix] once with the
-/// state features, then [score] per action.
+/// state features, then [score] per action or [scoreAll] for all of them.
 abstract interface class PrefixScorer {
   void setPrefix(List<double> prefix);
   double score(List<double> suffix, [int offset]);
+
+  /// `out[a] = score(suffixes, a * suffixLength)` for a < [count]: the
+  /// suffixes back to back. Equal to [score] per action, but a scorer may
+  /// share work between the actions.
+  void scoreAll(Float64List suffixes, int count, Float64List out);
 }
 
 /// Builds a [PrefixScorer] for [net] with [prefixLength] shared inputs.
@@ -456,6 +535,14 @@ class MlpPrefixScorer implements PrefixScorer {
       curLen = outLen;
     }
     return cur[0];
+  }
+
+  @override
+  void scoreAll(Float64List suffixes, int count, Float64List out) {
+    final n = suffixLength;
+    for (var a = 0; a < count; a++) {
+      out[a] = score(suffixes, a * n);
+    }
   }
 }
 
@@ -565,6 +652,17 @@ class MlpSimdPrefixScorer implements PrefixScorer {
       _accumulate(_acts[l], net._simdBiases[l], net._simdWeights[l], k);
     }
     return _scalar[net.numLayers - 1][0];
+  }
+
+  /// [score] per action: batching actions in Dart was measured slower (its
+  /// accumulators spill); the native kernel batches
+  /// (`lib/headless/native_mlp_kernel.dart`).
+  @override
+  void scoreAll(Float64List suffixes, int count, Float64List out) {
+    final n = suffixLength;
+    for (var a = 0; a < count; a++) {
+      out[a] = score(suffixes, a * n);
+    }
   }
 
   /// `out[v] = init[v] + sum_k w[rows[k] + v] * xs[k]` for every output

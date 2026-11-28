@@ -401,7 +401,7 @@ def _parse_args() -> argparse.Namespace:
     a("--publish-run", default="", help="publish the nets + job.json for rl/data_worker.py under this run")
     a("--sync-run", default="", help="before training, download this store run's data files")
     a("--max-decisions", type=int, default=0, help="train on the newest files up to this many decisions (0 = all)")
-    a("--shards", type=int, default=4)
+    a("--shards", type=int, default=8, help="headless processes (8 suit an 8-core machine)")
     a("--seed", type=int, default=100_000)
     return p.parse_args()
 

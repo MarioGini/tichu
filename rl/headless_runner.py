@@ -12,6 +12,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 COMPILED_EXE = REPO_ROOT / "build" / "bin" / "headless"
 SEED_STRIDE = 1_000_000
+# The native play-net kernel (native_kernel/build.sh): ~1.4x faster rollouts, the same games. Used when built.
+NATIVE_KERNEL = REPO_ROOT / "build" / "bin" / "libmlp_kernel.so"
 
 
 def _ensure_dart_on_path() -> None:
@@ -26,14 +28,15 @@ def _ensure_dart_on_path() -> None:
 
 
 def headless_command_prefix() -> list[str]:
-    """Return the headless argv prefix: ``$TICHU_HEADLESS``, else the compiled exe, else ``dart run``."""
+    """Return the headless argv prefix (``$TICHU_HEADLESS``, the exe or ``dart run``; the native kernel if built)."""
+    kernel = [f"--native-kernel={NATIVE_KERNEL}"] if NATIVE_KERNEL.exists() else []
     override = os.environ.get("TICHU_HEADLESS", "")
     if override:
-        return [override]
+        return [override, *kernel]
     if COMPILED_EXE.exists():
-        return [str(COMPILED_EXE)]
+        return [str(COMPILED_EXE), *kernel]
     _ensure_dart_on_path()
-    return ["dart", "run", "lib/headless/headless.dart"]
+    return ["dart", "run", "lib/headless/headless.dart", *kernel]
 
 
 def run_headless(args: list[str]) -> subprocess.CompletedProcess[str]:

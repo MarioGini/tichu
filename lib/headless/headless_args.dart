@@ -60,6 +60,10 @@ class _HeadlessConfig {
   final bool describe;
   final List<HeuristicOptions> shadowVariants;
   final bool simd;
+
+  /// The native play-net kernel (`native_kernel/build.sh`) to score with
+  /// instead of the Dart scorers; null = Dart.
+  final String? nativeKernelPath;
   final double schupfRolloutRate;
   final int schupfCandidates;
   final int pimcWorlds;
@@ -120,6 +124,7 @@ class _HeadlessConfig {
     required this.describe,
     required this.shadowVariants,
     required this.simd,
+    required this.nativeKernelPath,
     required this.schupfRolloutRate,
     required this.schupfCandidates,
     required this.pimcWorlds,
@@ -182,6 +187,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var describe = false;
   var shadowVariants = const <HeuristicOptions>[];
   var simd = true;
+  String? nativeKernelPath;
   var schupfRolloutRate = 0.0;
   var schupfCandidates = 16;
   var pimcWorlds = 0;
@@ -533,6 +539,10 @@ _HeadlessConfig _parseArgs(List<String> args) {
       if (k != null && k >= 2) endgameMaxActions = k;
       continue;
     }
+    if (arg.startsWith('--native-kernel=')) {
+      nativeKernelPath = arg.substring('--native-kernel='.length);
+      continue;
+    }
     if (arg == '--no-simd') {
       simd = false;
       continue;
@@ -778,6 +788,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
     describe: describe,
     shadowVariants: shadowVariants,
     simd: simd,
+    nativeKernelPath: nativeKernelPath,
     schupfRolloutRate: schupfRolloutRate,
     schupfCandidates: schupfCandidates,
     pimcWorlds: pimcWorlds,
@@ -829,6 +840,7 @@ void _printUsage() {
   stdout.writeln('       [--side-rollout-rate=p]  (Dragon gift / wish labels)');
   stdout.writeln('       [--label-seats=policy|opponent|all] [--describe]');
   stdout.writeln('       [--shadow-heuristics=spec|spec|...] [--no-simd]');
+  stdout.writeln('       [--native-kernel=build/bin/libmlp_kernel.so]');
   stdout.writeln('       [--schupf-rollout-rate=p] [--schupf-candidates=N]');
   stdout.writeln('       [--endgame-search] [--opponent-endgame-search]');
   stdout.writeln('       [--endgame-worlds=8] [--endgame-max-cards=5]');

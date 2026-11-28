@@ -27,6 +27,7 @@ from typing import Any
 
 import numpy as np
 
+from headless_runner import headless_command_prefix
 from schema import pad_state
 from training import expand
 
@@ -121,11 +122,11 @@ def main() -> None:
             n = pool.starmap(from_records, jobs)
         print(f"{sum(n)} positions from {len(files)} records files written to {out}")
         return
-    binary = os.environ.get("TICHU_HEADLESS", "build/bin/headless")
+    binary = headless_command_prefix()
     jobs = []
     for k in range(args.shards):
         seed = args.seed * 1000 + k
-        cmd = [binary, f"--seed={seed}", f"--episodes={args.episodes}", "--format=bc-jsonl", "--output=/dev/stdout"]
+        cmd = [*binary, f"--seed={seed}", f"--episodes={args.episodes}", "--format=bc-jsonl", "--output=/dev/stdout"]
         jobs.append(([*cmd, *shlex.split(args.args)], out / f"v{args.seed:04d}_{k}.npz", args.rate, seed))
     with mp.Pool(args.shards) as pool:
         n = pool.starmap(stream, jobs)

@@ -69,9 +69,11 @@ Future<void> main(List<String> args) async {
   // the opponent team uses --opponent-policy for play (or the heuristic) and
   // heuristic calls / schupf.
   final nativeKernelPath = config.nativeKernelPath;
-  final playScorer = nativeKernelPath == null
+  final kernel = nativeKernelPath == null
       ? null
-      : NativeMlpKernel.open(nativeKernelPath).scorer;
+      : NativeMlpKernel.open(nativeKernelPath);
+  final playScorer = kernel?.scorer;
+  final schupfScorer = kernel?.columnScorer;
   final policyConfig = BotConfig(
     play: await _loadNet(config.nnPolicyPath),
     tichu: await _loadNet(config.tichuNetPath),
@@ -81,6 +83,7 @@ Future<void> main(List<String> args) async {
     heuristicOptions: config.heuristic,
     simdInference: config.simd,
     playScorer: playScorer,
+    schupfScorer: schupfScorer,
     style: config.style,
     schupfExtended: config.schupfExtended,
     partnerConvention: config.partnerConvention,
@@ -100,6 +103,7 @@ Future<void> main(List<String> args) async {
     heuristicOptions: config.opponentHeuristic,
     simdInference: config.simd,
     playScorer: playScorer,
+    schupfScorer: schupfScorer,
     style: config.opponentStyle,
     schupfExtended: config.opponentSchupfExtended,
     partnerConvention: config.opponentPartnerConvention,

@@ -92,6 +92,10 @@ class BotConfig {
   /// SIMD kernel, `WasmMlpKernel`); null = [simdInference] decides.
   final PrefixScorerFactory? playScorer;
 
+  /// Scorer for the schupf net's candidate passes instead of the Dart one
+  /// (the headless runner: the native kernel); null = Dart.
+  final ColumnScorerFactory? schupfScorer;
+
   const BotConfig({
     this.play,
     this.tichu,
@@ -108,6 +112,7 @@ class BotConfig {
     this.heuristicOptions = HeuristicOptions.latest,
     this.endgameSearch,
     this.playScorer,
+    this.schupfScorer,
   });
 
   /// This config with [search] as its endgame search (null = off).
@@ -127,6 +132,7 @@ class BotConfig {
     heuristicOptions: heuristicOptions,
     endgameSearch: search,
     playScorer: playScorer,
+    schupfScorer: schupfScorer,
   );
 
   /// The belief model the play net reads, if it was trained with one.
@@ -184,6 +190,7 @@ class BotConfig {
               network: schupf.network,
               extended: schupfExtended,
               convention: partnerConvention,
+              scorer: schupfScorer?.call(schupf.network),
             ),
     );
   }

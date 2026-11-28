@@ -257,3 +257,129 @@ void tk_score_all(Net *n, const float *base, int prefix_len,
     out[a] = n->act[n->layers - 1][0];
   }
 }
+
+// ── Float64 column scorer (the schupf net's candidate passes) ──────────
+//
+// The same sums as Mlp.addFirstLayerColumn + Mlp.predictFromFirstLayer
+// (lib/agents/nn/mlp.dart) in float64: every candidate starts from the
+// shared first-layer pre-activation, adds its weight columns in order, and
+// every later output is bias + w_i * relu(x_i) over the active inputs in
+// increasing order. Layout as Mlp.columnMajorWeights: [i * out + j].
+
+#define VD (VW / 2)  // doubles per vector
+typedef double vd __attribute__((vector_size(VD * 8), aligned(8)));
+
+typedef struct {
+  int layers;
+  int sizes[MAX_LAYERS + 1];
+  double *w[MAX_LAYERS];
+  double *b[MAX_LAYERS];
+  double *act[BATCH][MAX_LAYERS];
+  int *rows;
+  double *bxs;
+} Net64;
+
+Net64 *tk_net64_new(int layers, const int *sizes) {
+  if (layers < 1 || layers > MAX_LAYERS) return 0;
+  Net64 *n = zalloc(sizeof(Net64));
+  if (!n) return 0;
+  n->layers = layers;
+  int widest = 0;
+  for (int l = 0; l <= layers; l++) {
+    n->sizes[l] = sizes[l];
+    if (sizes[l] > widest) widest = sizes[l];
+  }
+  for (int l = 0; l < layers; l++) {
+    n->w[l] = zalloc((size_t)sizes[l] * sizes[l + 1] * sizeof(double));
+    n->b[l] = zalloc((size_t)sizes[l + 1] * sizeof(double));
+    for (int c = 0; c < BATCH; c++)
+      n->act[c][l] = zalloc((size_t)sizes[l + 1] * sizeof(double));
+  }
+  n->rows = zalloc((size_t)widest * sizeof(int));
+  n->bxs = zalloc((size_t)widest * BATCH * sizeof(double));
+  return n;
+}
+
+double *tk_net64_weights(Net64 *n, int l) { return n->w[l]; }
+
+double *tk_net64_bias(Net64 *n, int l) { return n->b[l]; }
+
+// out[c][j] = init[j] + sum_k w[rows[k] + j] * xs[k * BATCH + c] for the
+// BATCH candidates, k in increasing order.
+static void accumulate64(double *restrict *out, const double *restrict init,
+                         const double *restrict w, const int *restrict rows,
+                         const double *restrict xs, int n, int len) {
+  int j = 0;
+  for (; j + 2 * VD <= len; j += 2 * VD) {
+    vd a[BATCH][2];
+    for (int c = 0; c < BATCH; c++) {
+      a[c][0] = *(const vd *)(init + j);
+      a[c][1] = *(const vd *)(init + j + VD);
+    }
+    for (int k = 0; k < n; k++) {
+      const double *r = w + rows[k] + j;
+      const vd w0 = *(const vd *)r, w1 = *(const vd *)(r + VD);
+      for (int c = 0; c < BATCH; c++) {
+        const vd x = (vd){0} + xs[k * BATCH + c];
+        a[c][0] = a[c][0] + w0 * x;
+        a[c][1] = a[c][1] + w1 * x;
+      }
+    }
+    for (int c = 0; c < BATCH; c++) {
+      *(vd *)(out[c] + j) = a[c][0];
+      *(vd *)(out[c] + j + VD) = a[c][1];
+    }
+  }
+  for (; j < len; j++) {
+    double a[BATCH];
+    for (int c = 0; c < BATCH; c++) a[c] = init[j];
+    for (int k = 0; k < n; k++) {
+      const double wv = w[rows[k] + j];
+      for (int c = 0; c < BATCH; c++) a[c] = a[c] + wv * xs[k * BATCH + c];
+    }
+    for (int c = 0; c < BATCH; c++) out[c][j] = a[c];
+  }
+}
+
+// out[c] = the net's output for pre (the first layer's pre-activation,
+// sizes[1] values) plus the first-layer weight columns
+// columns[c * per + t], t = 0 .. per - 1 in order, for c < count.
+// Candidates go BATCH at a time over the union of their active inputs (an
+// inactive input adds w * 0: no change, as in tk_score_all); a short last
+// batch repeats its last candidate.
+void tk_columns_score(Net64 *n, const double *pre, const int *columns,
+                      int per, int count, double *out) {
+  int h = n->sizes[1];
+  for (int a = 0; a < count; a += BATCH) {
+    for (int c = 0; c < BATCH; c++) {
+      int cand = a + c < count ? a + c : count - 1;
+      double *act = n->act[c][0];
+      for (int j = 0; j < h; j++) act[j] = pre[j];
+      for (int t = 0; t < per; t++) {
+        const double *col = n->w[0] + (size_t)columns[cand * per + t] * h;
+        for (int j = 0; j < h; j++) act[j] = act[j] + col[j];
+      }
+    }
+    for (int l = 1; l < n->layers; l++) {
+      int next = n->sizes[l + 1];
+      int in_len = n->sizes[l];
+      int k = 0;
+      for (int i = 0; i < in_len; i++) {
+        int any = 0;
+        for (int c = 0; c < BATCH; c++) {
+          double x = n->act[c][l - 1][i];
+          int on = !(x <= 0);  // ReLU, as Mlp.predictFromFirstLayer
+          n->bxs[k * BATCH + c] = on ? x : 0.0;
+          any |= on;
+        }
+        n->rows[k] = i * next;
+        k += any;
+      }
+      double *outs[BATCH];
+      for (int c = 0; c < BATCH; c++) outs[c] = n->act[c][l];
+      accumulate64(outs, n->b[l], n->w[l], n->rows, n->bxs, k, next);
+    }
+    for (int c = 0; c < BATCH && a + c < count; c++)
+      out[a + c] = n->act[c][n->layers - 1][0];
+  }
+}

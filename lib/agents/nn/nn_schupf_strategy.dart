@@ -142,10 +142,16 @@ class NnSchupfStrategy implements SchupfStrategy {
   /// passed (any candidate when none does or it is off).
   final PartnerConvention convention;
 
+  /// Scores the candidate passes; null = in Dart ([MlpColumnScorer]).
+  /// The headless runner passes the native kernel's.
+  late final ColumnScorer _scorer = scorer ?? MlpColumnScorer(network);
+  final ColumnScorer? scorer;
+
   NnSchupfStrategy({
     required this.network,
     this.extended = false,
     this.convention = PartnerConvention.none,
+    this.scorer,
   }) {
     if (network.inputSize != SchupfFeatures.size) {
       throw ArgumentError.value(
@@ -177,7 +183,16 @@ class NnSchupfStrategy implements SchupfStrategy {
     }
     final pre = network.firstLayerPreActivation(base);
     final slots = [for (final c in hand) cardSlot(c)];
-    final work = Float64List(pre.length);
+    final candidates = SchupfFeatures.candidates(hand, extended: extended);
+    final columns = Int32List(candidates.length * 3);
+    for (var i = 0; i < candidates.length; i++) {
+      final (l, p, r) = candidates[i];
+      columns[i * 3] = SchupfFeatures.leftOffset + slots[l];
+      columns[i * 3 + 1] = SchupfFeatures.partnerOffset + slots[p];
+      columns[i * 3 + 2] = SchupfFeatures.rightOffset + slots[r];
+    }
+    final values = Float64List(candidates.length);
+    _scorer.scoreColumns(pre, columns, 3, candidates.length, values);
 
     final table = TableRelationships(snapshot, playerId);
     final calls = snapshot.scoreState.tichuCalls;
@@ -190,16 +205,9 @@ class NnSchupfStrategy implements SchupfStrategy {
     var bestP = 1;
     var bestR = 2;
     var bestConforming = false;
-    for (final (l, p, r) in SchupfFeatures.candidates(
-      hand,
-      extended: extended,
-    )) {
-      work.setAll(0, pre);
-      network
-        ..addFirstLayerColumn(work, SchupfFeatures.leftOffset + slots[l])
-        ..addFirstLayerColumn(work, SchupfFeatures.partnerOffset + slots[p])
-        ..addFirstLayerColumn(work, SchupfFeatures.rightOffset + slots[r]);
-      final q = network.predictFromFirstLayer(work);
+    for (var i = 0; i < candidates.length; i++) {
+      final (l, p, r) = candidates[i];
+      final q = values[i];
       final conforming =
           useConvention &&
           convention.conforms(hand, hand[p], toOpponents: [hand[l], hand[r]]);

@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/nn/mlp.dart';
@@ -62,7 +63,41 @@ class NativeMlpKernel {
               int,
               Pointer<Double>,
             )
-          >('tk_score_all', isLeaf: true);
+          >('tk_score_all', isLeaf: true),
+      _net64New = lib
+          .lookupFunction<
+            Pointer<Void> Function(Int32, Pointer<Int32>),
+            Pointer<Void> Function(int, Pointer<Int32>)
+          >('tk_net64_new', isLeaf: true),
+      _net64Weights = lib
+          .lookupFunction<
+            Pointer<Double> Function(Pointer<Void>, Int32),
+            Pointer<Double> Function(Pointer<Void>, int)
+          >('tk_net64_weights', isLeaf: true),
+      _net64Bias = lib
+          .lookupFunction<
+            Pointer<Double> Function(Pointer<Void>, Int32),
+            Pointer<Double> Function(Pointer<Void>, int)
+          >('tk_net64_bias', isLeaf: true),
+      _columnsScore = lib
+          .lookupFunction<
+            Void Function(
+              Pointer<Void>,
+              Pointer<Double>,
+              Pointer<Int32>,
+              Int32,
+              Int32,
+              Pointer<Double>,
+            ),
+            void Function(
+              Pointer<Void>,
+              Pointer<Double>,
+              Pointer<Int32>,
+              int,
+              int,
+              Pointer<Double>,
+            )
+          >('tk_columns_score', isLeaf: true);
 
   /// Loads the kernel library at [path].
   factory NativeMlpKernel.open(String path) =>
@@ -85,7 +120,26 @@ class NativeMlpKernel {
   )
   _scoreAll;
 
+  final Pointer<Void> Function(int, Pointer<Int32>) _net64New;
+  final Pointer<Double> Function(Pointer<Void>, int) _net64Weights;
+  final Pointer<Double> Function(Pointer<Void>, int) _net64Bias;
+  final void Function(
+    Pointer<Void>,
+    Pointer<Double>,
+    Pointer<Int32>,
+    int,
+    int,
+    Pointer<Double>,
+  )
+  _columnsScore;
+
   final Map<Mlp, Pointer<Void>> _nets = Map.identity();
+  final Map<Mlp, _NativeColumnScorer> _columnScorers = Map.identity();
+
+  /// A [ColumnScorerFactory] on this kernel (float64, the same sums as
+  /// [MlpColumnScorer]). One scorer per net: its buffers are reused.
+  ColumnScorer columnScorer(Mlp net) =>
+      _columnScorers[net] ??= _NativeColumnScorer(this, net);
 
   /// A [PrefixScorerFactory] on this kernel.
   PrefixScorer scorer(Mlp net, int prefixLength) {
@@ -190,6 +244,68 @@ class _NativePrefixScorer implements PrefixScorer {
       prefixLength,
       _suffixPtr,
       suffixLength,
+      count,
+      _outPtr,
+    );
+    out.setRange(0, count, _out);
+  }
+}
+
+class _NativeColumnScorer implements ColumnScorer {
+  _NativeColumnScorer(this._kernel, Mlp net) : _hidden = net.layerSizes[1] {
+    final sizes = _kernel._allocate(net.layerSizes.length * 4).cast<Int32>();
+    sizes.asTypedList(net.layerSizes.length).setAll(0, net.layerSizes);
+    _handle = _kernel._net64New(net.numLayers, sizes);
+    if (_handle == nullptr) {
+      throw StateError('tk_net64_new failed for layers ${net.layerSizes}');
+    }
+    for (var l = 0; l < net.numLayers; l++) {
+      final w = net.columnMajorWeights(l);
+      _kernel._net64Weights(_handle, l).asTypedList(w.length).setAll(0, w);
+      final b = net.bias(l);
+      _kernel._net64Bias(_handle, l).asTypedList(b.length).setAll(0, b);
+    }
+    _prePtr = _kernel._allocate(_hidden * 8).cast();
+    _pre = _prePtr.asTypedList(_hidden);
+    _grow(256);
+  }
+
+  final NativeMlpKernel _kernel;
+  final int _hidden;
+  late final Pointer<Void> _handle;
+  late final Pointer<Double> _prePtr;
+  late final Float64List _pre;
+  late Pointer<Int32> _columnsPtr;
+  late Int32List _columns;
+  late Pointer<Double> _outPtr;
+  late Float64List _out;
+  var _capacity = 0;
+
+  void _grow(int values) {
+    _capacity = values;
+    _columnsPtr = _kernel._allocate(values * 4).cast();
+    _columns = _columnsPtr.asTypedList(values);
+    _outPtr = _kernel._allocate(values * 8).cast();
+    _out = _outPtr.asTypedList(values);
+  }
+
+  @override
+  void scoreColumns(
+    Float64List pre,
+    Int32List columns,
+    int perCandidate,
+    int count,
+    Float64List out,
+  ) {
+    final n = count * perCandidate;
+    if (n > _capacity || count > _capacity) _grow(max(n, count) * 2);
+    _pre.setRange(0, _hidden, pre);
+    _columns.setRange(0, n, columns);
+    _kernel._columnsScore(
+      _handle,
+      _prePtr,
+      _columnsPtr,
+      perCandidate,
       count,
       _outPtr,
     );

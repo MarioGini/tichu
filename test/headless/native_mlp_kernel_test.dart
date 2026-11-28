@@ -61,6 +61,37 @@ void main() {
     });
   }
 
+  for (final sizes in [
+    [232, 256, 128, 1],
+    [30, 10, 7, 1],
+    [12, 1],
+  ]) {
+    test('column scorer matches the Dart one bit for bit for $sizes', () {
+      final net = Mlp(layerSizes: sizes, seed: 4);
+      final rng = Random(2);
+      final dart = MlpColumnScorer(net);
+      final native = kernel.columnScorer(net);
+      // Sparse one-hot inputs, like a hand.
+      double bit() => rng.nextDouble() < 0.1 ? 1.0 : 0.0;
+      for (var decision = 0; decision < 10; decision++) {
+        final base = Float64List.fromList([
+          for (var i = 0; i < sizes.first; i++) bit(),
+        ]);
+        final pre = net.firstLayerPreActivation(base);
+        // Every count from one candidate to several batches plus a rest.
+        final count = 1 + decision * 7;
+        final columns = Int32List.fromList([
+          for (var i = 0; i < count * 3; i++) rng.nextInt(sizes.first),
+        ]);
+        final want = Float64List(count);
+        final got = Float64List(count);
+        dart.scoreColumns(pre, columns, 3, count, want);
+        native.scoreColumns(pre, columns, 3, count, got);
+        expect(got, want);
+      }
+    });
+  }
+
   test('scorers of one net keep their own prefixes', () {
     final net = Mlp(layerSizes: const [20, 12, 1], seed: 5);
     final simd = net.simdPrefixScorer(10);

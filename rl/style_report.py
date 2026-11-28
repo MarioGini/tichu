@@ -13,12 +13,13 @@ import argparse
 import collections
 import json
 import math
-import os
 import shlex
 import subprocess
 import threading
 from dataclasses import dataclass, field
 from typing import Any
+
+from headless_runner import headless_command_prefix
 
 RANKS = {"Dog": 0, "1": 1, "T": 10, "J": 11, "Q": 12, "K": 13, "A": 14, "Ph": 15, "Dr": 16}
 CONTROL = {"A", "Dr", "Ph"}
@@ -257,7 +258,7 @@ class Stats:
 class Shard:
     """One headless process: its arguments and the side it profiles."""
 
-    binary: str
+    binary: list[str]  # headless argv prefix
     args: list[str]
     seed: int
     episodes: int
@@ -268,7 +269,7 @@ class Shard:
 def run_shard(shard: Shard, stats: Stats) -> None:
     """Run one shard and add its counts to ``stats``."""
     cmd = [
-        shard.binary,
+        *shard.binary,
         f"--seed={shard.seed}",
         f"--episodes={shard.episodes}",
         "--format=bc-jsonl",
@@ -302,7 +303,7 @@ def run_shard(shard: Shard, stats: Stats) -> None:
 
 def profile(a: str, b: str | None, matches: int, seed: int, shards: int) -> dict[str, float]:
     """Profile side ``a`` against ``b`` (None: self-play)."""
-    binary = os.environ.get("TICHU_HEADLESS", "build/bin/headless")
+    binary = headless_command_prefix()
     self_play = b is None
     args = shlex.split(a) + ([] if b is None else ["--mixed", *shlex.split(b)])
     stats = Stats()

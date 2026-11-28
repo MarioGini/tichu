@@ -31,6 +31,7 @@ import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/turn_handler.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
+import 'package:tichu/headless/native_mlp_kernel.dart';
 
 part 'bc_action_encoding.dart';
 part 'bc_transition_writer.dart';
@@ -67,6 +68,10 @@ Future<void> main(List<String> args) async {
   // The policy team uses every learned component given on the command line;
   // the opponent team uses --opponent-policy for play (or the heuristic) and
   // heuristic calls / schupf.
+  final nativeKernelPath = config.nativeKernelPath;
+  final playScorer = nativeKernelPath == null
+      ? null
+      : NativeMlpKernel.open(nativeKernelPath).scorer;
   final policyConfig = BotConfig(
     play: await _loadNet(config.nnPolicyPath),
     tichu: await _loadNet(config.tichuNetPath),
@@ -75,6 +80,7 @@ Future<void> main(List<String> args) async {
     schupf: await _loadNet(config.schupfNetPath),
     heuristicOptions: config.heuristic,
     simdInference: config.simd,
+    playScorer: playScorer,
     style: config.style,
     schupfExtended: config.schupfExtended,
     partnerConvention: config.partnerConvention,
@@ -93,6 +99,7 @@ Future<void> main(List<String> args) async {
     tichu: opponentTichu,
     heuristicOptions: config.opponentHeuristic,
     simdInference: config.simd,
+    playScorer: playScorer,
     style: config.opponentStyle,
     schupfExtended: config.opponentSchupfExtended,
     partnerConvention: config.opponentPartnerConvention,

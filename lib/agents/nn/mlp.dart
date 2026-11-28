@@ -363,10 +363,15 @@ class Mlp {
 }
 
 /// Scores the legal actions of one decision: [setPrefix] once with the
-/// state features, then [score] per action.
+/// state features, then [score] per action or [scoreAll] for all of them.
 abstract interface class PrefixScorer {
   void setPrefix(List<double> prefix);
   double score(List<double> suffix, [int offset]);
+
+  /// `out[a] = score(suffixes, a * suffixLength)` for a < [count]: the
+  /// suffixes back to back. Equal to [score] per action, but a scorer may
+  /// share work between the actions.
+  void scoreAll(Float64List suffixes, int count, Float64List out);
 }
 
 /// Builds a [PrefixScorer] for [net] with [prefixLength] shared inputs.
@@ -456,6 +461,14 @@ class MlpPrefixScorer implements PrefixScorer {
       curLen = outLen;
     }
     return cur[0];
+  }
+
+  @override
+  void scoreAll(Float64List suffixes, int count, Float64List out) {
+    final n = suffixLength;
+    for (var a = 0; a < count; a++) {
+      out[a] = score(suffixes, a * n);
+    }
   }
 }
 
@@ -565,6 +578,17 @@ class MlpSimdPrefixScorer implements PrefixScorer {
       _accumulate(_acts[l], net._simdBiases[l], net._simdWeights[l], k);
     }
     return _scalar[net.numLayers - 1][0];
+  }
+
+  /// [score] per action: batching actions in Dart was measured slower (its
+  /// accumulators spill); the native kernel batches
+  /// (`lib/headless/native_mlp_kernel.dart`).
+  @override
+  void scoreAll(Float64List suffixes, int count, Float64List out) {
+    final n = suffixLength;
+    for (var a = 0; a < count; a++) {
+      out[a] = score(suffixes, a * n);
+    }
   }
 
   /// `out[v] = init[v] + sum_k w[rows[k] + v] * xs[k]` for every output

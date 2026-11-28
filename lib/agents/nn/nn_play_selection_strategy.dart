@@ -69,7 +69,10 @@ class NnPlaySelectionStrategy implements PlaySelectionStrategy, FullTurnPolicy {
 
   /// Points per unit of the net's output (its `target_std`).
   final double outputScale;
-  final Float64List _actionBuffer = Float64List(actionFeatureCount);
+
+  /// The action features of a decision, back to back, and their scores.
+  Float64List _actionBuffer = Float64List(32 * actionFeatureCount);
+  Float64List _values = Float64List(32);
 
   NnPlaySelectionStrategy({
     required this.playerId,
@@ -150,16 +153,8 @@ class NnPlaySelectionStrategy implements PlaySelectionStrategy, FullTurnPolicy {
   }
 
   /// Q(s, a) of each of [plays] (same order), for ranking candidates.
-  List<double> qValues(GameSnapshot snapshot, List<TichuTurn> plays) {
-    final encoder = FeatureEncoder(snapshot: snapshot, playerId: playerId);
-    final scorer = _scorer..setPrefix(_prefix(encoder, snapshot));
-    final values = <double>[];
-    for (final play in plays) {
-      encoder.writeActionFeatures(play, _actionBuffer, 0);
-      values.add(scorer.score(_actionBuffer));
-    }
-    return values;
-  }
+  List<double> qValues(GameSnapshot snapshot, List<TichuTurn> plays) =>
+      _scores(snapshot, plays, canPass: false).toList();
 
   /// Q of each of [plays] in round points and, with [canPass], of the
   /// pass (last): the prior of a search (`sequentialHalving`).
@@ -167,20 +162,39 @@ class NnPlaySelectionStrategy implements PlaySelectionStrategy, FullTurnPolicy {
     GameSnapshot snapshot,
     List<TichuTurn> plays, {
     required bool canPass,
+  }) => [
+    for (final q in _scores(snapshot, plays, canPass: canPass)) q * outputScale,
+  ];
+
+  /// Net output of each of [plays] and, with [canPass], of the pass
+  /// (last), scored in one [PrefixScorer.scoreAll]. The view is valid
+  /// until the next call.
+  Float64List _scores(
+    GameSnapshot snapshot,
+    List<TichuTurn> plays, {
+    required bool canPass,
   }) {
-    final values = [for (final q in qValues(snapshot, plays)) q * outputScale];
+    final encoder = FeatureEncoder(snapshot: snapshot, playerId: playerId);
+    final scorer = _scorer..setPrefix(_prefix(encoder, snapshot));
+    final count = plays.length + (canPass ? 1 : 0);
+    if (_values.length < count) {
+      _values = Float64List(count * 2);
+      _actionBuffer = Float64List(count * 2 * actionFeatureCount);
+    }
+    final buffer = _actionBuffer;
+    for (var i = 0; i < plays.length; i++) {
+      encoder.writeActionFeatures(plays[i], buffer, i * actionFeatureCount);
+    }
     if (canPass) {
-      final encoder = FeatureEncoder(snapshot: snapshot, playerId: playerId);
-      final scorer = _scorer..setPrefix(_prefix(encoder, snapshot));
       encoder.writeActionFeatures(
         TichuTurn(TurnType.none, const <Card>[]),
-        _actionBuffer,
-        0,
+        buffer,
+        plays.length * actionFeatureCount,
         isPass: true,
       );
-      values.add(scorer.score(_actionBuffer) * outputScale);
     }
-    return values;
+    scorer.scoreAll(buffer, count, _values);
+    return Float64List.sublistView(_values, 0, count);
   }
 
   /// Highest-Q play among [plays], or `null` when [canPass] and the pass
@@ -190,9 +204,7 @@ class NnPlaySelectionStrategy implements PlaySelectionStrategy, FullTurnPolicy {
     List<TichuTurn> plays, {
     required bool canPass,
   }) {
-    final encoder = FeatureEncoder(snapshot: snapshot, playerId: playerId);
-    final scorer = _scorer..setPrefix(_prefix(encoder, snapshot));
-    final buffer = _actionBuffer;
+    final values = _scores(snapshot, plays, canPass: canPass);
 
     TichuTurn? bestPlay;
     var bestValue = double.negativeInfinity;
@@ -202,9 +214,9 @@ class NnPlaySelectionStrategy implements PlaySelectionStrategy, FullTurnPolicy {
         ? style.spendPenalty / outputScale
         : 0.0;
 
-    for (final play in plays) {
-      encoder.writeActionFeatures(play, buffer, 0);
-      var qValue = scorer.score(buffer);
+    for (var i = 0; i < plays.length; i++) {
+      final play = plays[i];
+      var qValue = values[i];
       if (spendPenalty != 0) {
         qValue -= spendPenalty * StyleBias.controls(play);
       }
@@ -220,16 +232,9 @@ class NnPlaySelectionStrategy implements PlaySelectionStrategy, FullTurnPolicy {
       }
     }
 
-    if (canPass) {
-      encoder.writeActionFeatures(
-        TichuTurn(TurnType.none, const <Card>[]),
-        buffer,
-        0,
-        isPass: true,
-      );
-      if (scorer.score(buffer) + style.passBonus / outputScale > bestValue) {
-        return null;
-      }
+    if (canPass &&
+        values[plays.length] + style.passBonus / outputScale > bestValue) {
+      return null;
     }
 
     return bestPlay ?? plays.first;

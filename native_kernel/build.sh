@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Builds the headless runner's native play-net kernel (mlp_kernel.c) for
+# this machine's CPU into build/bin/libmlp_kernel.so ($OUT instead).
+# The headless runner loads it with --native-kernel=<path>
+# (rl/headless_runner.py passes it when the file exists).
+#
+# -ffp-contract=off keeps one multiply and one add per term (no FMA), so
+# the scores are bit for bit those of the Dart SIMD scorer.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${OUT:-build/bin/libmlp_kernel.so}
+mkdir -p "$(dirname "$out")"
+"${CC:-cc}" -O3 -march=native -ffp-contract=off -fno-fast-math -std=c11 \
+  -shared -fPIC -Wall -Wextra -o "$out" native_kernel/mlp_kernel.c
+ls -l "$out"

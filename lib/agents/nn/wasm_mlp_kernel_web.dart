@@ -174,4 +174,12 @@ class _WasmPrefixScorer implements PrefixScorer {
     }
     return net.kernel._exports.netScore(net.id, prefixLength, n);
   }
+
+  @override
+  void scoreAll(Float64List suffixes, int count, Float64List out) {
+    final n = _net.inputSize - prefixLength;
+    for (var a = 0; a < count; a++) {
+      out[a] = score(suffixes, a * n);
+    }
+  }
 }

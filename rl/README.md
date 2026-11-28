@@ -16,6 +16,7 @@ uv venv rl/.venv
 VIRTUAL_ENV=rl/.venv uv pip install "torch>=2.15.0" "numpy>=2.5.4" "safetensors>=0.8.0"
 
 dart compile exe lib/headless/headless.dart -o build/bin/headless   # before any RL command
+native_kernel/build.sh   # optional: the native play-net kernel, ~1.4x faster rollouts
 ```
 
 Lint (CI job "Python lint"; every ruff rule and every ty rule, config in
@@ -27,8 +28,13 @@ rl/.venv/bin/ruff check . && rl/.venv/bin/ruff format --check . && rl/.venv/bin/
 ```
 
 The Python scripts use `build/bin/headless`; set `TICHU_HEADLESS=path` to
-use another binary. `TICHU_TORCH_THREADS` limits the trainer's threads, for
-example when it shares the 4 cores with game generation.
+use another binary. When `build/bin/libmlp_kernel.so` exists they pass
+`--native-kernel=` to it: the play net is then scored by
+`native_kernel/mlp_kernel.c` (built for the machine's CPU with
+`-march=native`, so build it on each machine). It scores four moves at a
+time on the widest vectors and gives bit for bit the same scores, so the
+games are identical. `TICHU_TORCH_THREADS` limits the trainer's threads, for
+example when it shares the cores with game generation.
 
 Training on an AMD GPU (ROCm). On a Radeon 780M iGPU (`gfx1103`),
 `value_train.py` takes about 33 s for 1 M positions × 8 epochs. Use a
@@ -265,5 +271,10 @@ Other headless flags:
 
 The runner rejects unknown arguments.
 
-Speed: about 10 net matches per second per core without search. Searching
-makes a match 4–10× slower, so training data is generated without search.
+Speed (Ryzen 7 7840U, 8 cores, v10 + schupf v5, 2026-11-28): one process
+plays about 4 matches per second without labels and about 0.5 with
+rollout labels (`--rollout-rate=0.5`, ~211 labelled decisions per match).
+The native kernel makes the labelled run about 1.4× faster. The loop runs
+8 processes (`--shards`); more than the physical cores adds little.
+Searching makes a match 4–10× slower, so training data is generated
+without search.

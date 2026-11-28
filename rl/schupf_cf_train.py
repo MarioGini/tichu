@@ -25,7 +25,9 @@ import torch
 import torch.nn as nn
 
 from qnet import QNetwork, gather_batch_indices
-from schupf_train import SIZE, _export, encode
+from call_train import export
+from schupf_train import SIZE, encode
+from training import centred, fit, permute_suit_blocks, random_suit_perms
 
 SCALE = 100.0
 
@@ -55,20 +57,9 @@ def load(pattern: str):
 
 
 def permute_suits(x: torch.Tensor, group: torch.Tensor, k: int) -> torch.Tensor:
-    """Same random suit relabelling for the hand and the three passed cards."""
-    perms = torch.argsort(torch.rand(k, 4), dim=1)[group]
-    idx = perms[:, :, None].expand(-1, 4, 13)
-    x = x.clone()
-    for start in (0, 56, 112, 168):
-        block = x[:, start : start + 52].reshape(-1, 4, 13)
-        x[:, start : start + 52] = block.gather(1, idx).reshape(-1, 52)
-    return x
-
-
-def centred(v: torch.Tensor, group: torch.Tensor, k: int) -> torch.Tensor:
-    s = torch.zeros(k).scatter_add_(0, group, v)
-    c = torch.zeros(k).scatter_add_(0, group, torch.ones_like(v))
-    return v - (s / c)[group]
+    """Same random suit relabelling for the hand and the three passed cards
+    of a decision's candidates."""
+    return permute_suit_blocks(x, random_suit_perms(k)[group], (0, 56, 112, 168))
 
 
 @torch.no_grad()
@@ -121,33 +112,26 @@ def main() -> None:
     nv = int(d * args.val_fraction)
     val, tr = perm[:nv], perm[nv:]
     model = QNetwork(SIZE, [int(h) for h in args.hidden.split(",")])
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    steps = (tr.numel() + args.batch_decisions - 1) // args.batch_decisions
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=args.epochs * steps)
-    best, best_state = -1e9, None
-    for epoch in range(args.epochs):
-        model.train()
-        order = tr[torch.randperm(tr.numel())]
-        for i in range(steps):
-            idx = order[i * args.batch_decisions : (i + 1) * args.batch_decisions]
-            rows, group, _ = gather_batch_indices(idx, starts)
-            k = int(idx.numel())
-            out = model(permute_suits(x[rows], group, k)).squeeze(-1)
-            loss = nn.functional.huber_loss(centred(out, group, k), centred(q[rows], group, k), delta=2.0)
-            opt.zero_grad(set_to_none=True)
-            loss.backward()
-            opt.step()
-            sched.step()
-        model.eval()
-        m = evaluate(model, x, q, starts, val)
+
+    def loss(idx: torch.Tensor) -> torch.Tensor:
+        rows, group, _ = gather_batch_indices(idx, starts)
+        k = int(idx.numel())
+        out = model(permute_suits(x[rows], group, k)).squeeze(-1)
+        return nn.functional.huber_loss(centred(out, group, k), centred(q[rows], group, k), delta=2.0)
+
+    m = {}
+
+    def evaluate_epoch(net: nn.Module, epoch: int) -> float:
+        m.update(evaluate(net, x, q, starts, val))
         if epoch % 5 == 4 or epoch == args.epochs - 1:
             print(f"  epoch {epoch + 1}: held-out gain over the bot's own pass {m['gain_vs_own_pass']:+.1f} ± {m['se']:.1f} "
                   f"pts/round, agrees {100 * m['agree']:.0f}%, with margin 5/10/20: "
                   + "/".join(f"{v:+.1f}" for v in m["margins"].values()), flush=True)
-        if m["gain_vs_own_pass"] > best:
-            best, best_state = m["gain_vs_own_pass"], {k: v.clone() for k, v in model.state_dict().items()}
-    model.load_state_dict(best_state)
-    _export(model, Path(args.output), 0.0, x.shape[0])
+        return -m["gain_vs_own_pass"]
+
+    best = -fit(model, tr, epochs=args.epochs, batch=args.batch_decisions, lr=args.lr, loss=loss,
+                evaluate=evaluate_epoch, weight_decay=args.weight_decay)
+    export(model, Path(args.output), kind="schupf_value", val_mse=0.0, n=x.shape[0])
     print(f"saved {args.output} (best held-out gain {best:+.1f} pts/round; own pass vs average candidate "
           f"{m['own_vs_mean']:+.1f})")
 

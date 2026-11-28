@@ -25,12 +25,10 @@ from pathlib import Path
 
 import numpy as np
 import torch
-import torch.nn as nn
 
-from qnet import QNetwork, select_device
-from call_train import train
+from qnet import select_device
+from call_train import export, train
 from oracle import fit_baseline, oracle_onehot
-from schema import SPEC
 
 SCALE = 100.0
 HAND, LEFT, PARTNER, RIGHT, CONTEXT, SIZE = 0, 56, 112, 168, 224, 232
@@ -122,35 +120,8 @@ def main() -> None:
         f"[schupf] val_mse={mse:.4f} (var={float(y.var()):.4f})  "
         f"model rates heuristic passes {gap:+.1f} pts above perturbed ones"
     )
-    _export(model, Path(args.output), mse, x.shape[0])
+    export(model, Path(args.output), kind="schupf_value", val_mse=mse, n=x.shape[0])
     print(f"[schupf] saved {args.output}")
-
-
-def _export(model: QNetwork, path: Path, val_mse: float, n: int) -> None:
-    from safetensors.torch import save_file
-
-    linear = [m for m in model.net if isinstance(m, nn.Linear)]
-    tensors: dict[str, torch.Tensor] = {}
-    sizes = [linear[0].in_features]
-    for i, layer in enumerate(linear):
-        tensors[f"layer.{i}.weight"] = layer.weight.detach().cpu().contiguous()
-        tensors[f"layer.{i}.bias"] = layer.bias.detach().cpu().contiguous()
-        sizes.append(layer.out_features)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    save_file(
-        tensors,
-        str(path),
-        metadata={
-            "layer_sizes": json.dumps(sizes),
-            "kind": "schupf_value",
-            "target": "round_points_diff",
-            "target_mean": "0.0",
-            "target_std": str(SCALE),
-            "val_mse": f"{val_mse:.6f}",
-            "training_rows": str(n),
-            "schema_version": str(SPEC.version),
-        },
-    )
 
 
 if __name__ == "__main__":

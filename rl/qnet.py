@@ -1,5 +1,6 @@
-"""The Q(s, a) MLP shared by all trainers: model, loading, batched BC loss
-and safetensors export (read by Dart ``Mlp.fromSafetensorsBytes``)."""
+"""The MLP shared by all trainers (Q(s, a), value, belief, schupf and
+call nets): model, loading, batched BC loss and safetensors export (read by
+Dart ``Mlp.fromSafetensorsBytes``)."""
 
 from __future__ import annotations
 
@@ -15,15 +16,16 @@ from schema import TOTAL_FEATURE_COUNT
 
 
 class QNetwork(nn.Module):
-    def __init__(self, input_dim: int, hidden_sizes: list[int]) -> None:
+    """ReLU MLP (Dart ``Mlp``); one output for a Q or value net."""
+
+    def __init__(self, input_dim: int, hidden_sizes: list[int], outputs: int = 1) -> None:
         super().__init__()
         layers: list[nn.Module] = []
         prev = input_dim
         for h in hidden_sizes:
-            layers.append(nn.Linear(prev, h))
-            layers.append(nn.ReLU())
+            layers += [nn.Linear(prev, h), nn.ReLU()]
             prev = h
-        layers.append(nn.Linear(prev, 1))
+        layers.append(nn.Linear(prev, outputs))
         self.net = nn.Sequential(*layers)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -45,50 +47,47 @@ def select_device() -> torch.device:
     return torch.device("cpu")
 
 
-def load_qnetwork_from_safetensors(path: Path, device: torch.device, *, belief_inputs: int = 0) -> QNetwork:
-    """Reconstruct a QNetwork and load weights from a previous policy file.
+def layer_sizes(model: nn.Module) -> list[int]:
+    """Input size, then the output size of every linear layer of ``model.net``."""
+    linear = [m for m in model.net if isinstance(m, nn.Linear)]
+    return [linear[0].in_features] + [m.out_features for m in linear]
 
-    ``belief_inputs``: also accept a net with that many belief inputs after
-    the state (``rollout_train.py --belief-net``)."""
+
+def load_mlp(path: Path) -> QNetwork:
+    """The MLP of a safetensors file written by :func:`export_safetensors`
+    (any layer sizes), on the CPU."""
     from safetensors import safe_open
     from safetensors.torch import load_file as st_load
 
     with safe_open(str(path), framework="pt", device="cpu") as reader:
-        meta = dict(reader.metadata() or {})
-    layer_sizes = json.loads(meta.get("layer_sizes", "[]"))
-    if len(layer_sizes) < 2:
-        raise ValueError(f"{path}: invalid layer_sizes={layer_sizes}")
-    if layer_sizes[0] not in (TOTAL_FEATURE_COUNT, TOTAL_FEATURE_COUNT + belief_inputs):
-        raise ValueError(
-            f"{path}: input_dim={layer_sizes[0]} != current TOTAL_FEATURE_COUNT={TOTAL_FEATURE_COUNT}"
-        )
-    if layer_sizes[-1] != 1:
-        raise ValueError(f"{path}: output_dim={layer_sizes[-1]} != 1")
-
-    hidden = list(layer_sizes[1:-1])
-    model = QNetwork(layer_sizes[0], hidden)
-
-    incoming = st_load(str(path))
-    # Map model.net's Linear modules in order to safetensors layer.{i}.* keys.
-    linear_layers = [m for m in model.net if isinstance(m, nn.Linear)]
-    for i, linear in enumerate(linear_layers):
-        w_src = incoming.get(f"layer.{i}.weight")
-        b_src = incoming.get(f"layer.{i}.bias")
-        if w_src is None or b_src is None:
+        sizes = json.loads(dict(reader.metadata() or {}).get("layer_sizes", "[]"))
+    if len(sizes) < 2:
+        raise ValueError(f"{path}: invalid layer_sizes={sizes}")
+    model = QNetwork(sizes[0], sizes[1:-1], sizes[-1])
+    tensors = st_load(str(path))
+    for i, linear in enumerate(m for m in model.net if isinstance(m, nn.Linear)):
+        w, b = tensors.get(f"layer.{i}.weight"), tensors.get(f"layer.{i}.bias")
+        if w is None or b is None:
             raise ValueError(f"missing layer.{i}.* tensors in {path}")
-        if w_src.shape != linear.weight.shape:
-            raise ValueError(
-                f"shape mismatch layer.{i}.weight: "
-                f"{tuple(w_src.shape)} vs {tuple(linear.weight.shape)}"
-            )
-        if b_src.shape != linear.bias.shape:
-            raise ValueError(
-                f"shape mismatch layer.{i}.bias: "
-                f"{tuple(b_src.shape)} vs {tuple(linear.bias.shape)}"
-            )
+        if w.shape != linear.weight.shape or b.shape != linear.bias.shape:
+            raise ValueError(f"{path}: layer.{i} shape {tuple(w.shape)} != {tuple(linear.weight.shape)}")
         with torch.no_grad():
-            linear.weight.copy_(w_src.to(linear.weight.dtype))
-            linear.bias.copy_(b_src.to(linear.bias.dtype))
+            linear.weight.copy_(w.to(linear.weight.dtype))
+            linear.bias.copy_(b.to(linear.bias.dtype))
+    return model
+
+
+def load_qnetwork_from_safetensors(path: Path, device: torch.device, *, belief_inputs: int = 0) -> QNetwork:
+    """The play net of a previous policy file.
+
+    ``belief_inputs``: also accept a net with that many belief inputs after
+    the state (``rollout_train.py --belief-net``)."""
+    model = load_mlp(path)
+    sizes = layer_sizes(model)
+    if sizes[0] not in (TOTAL_FEATURE_COUNT, TOTAL_FEATURE_COUNT + belief_inputs):
+        raise ValueError(f"{path}: input_dim={sizes[0]} != current TOTAL_FEATURE_COUNT={TOTAL_FEATURE_COUNT}")
+    if sizes[-1] != 1:
+        raise ValueError(f"{path}: output_dim={sizes[-1]} != 1")
     return model.to(device)
 
 
@@ -228,30 +227,26 @@ def export_safetensors(
     model: QNetwork,
     path: Path,
     *,
-    target_mean: float,
-    target_std: float,
-    metadata: dict[str, str],
+    target_mean: float = 0.0,
+    target_std: float = 1.0,
+    metadata: dict[str, object] | None = None,
 ) -> None:
+    """Write ``model`` (any :class:`QNetwork`) for Dart ``Mlp``: the
+    ``layer.{i}`` tensors, ``layer_sizes``, ``target_mean`` / ``target_std``
+    (Dart multiplies the outputs by the std) and ``metadata`` as
+    ``builder.*`` (informational, read by nothing)."""
     from safetensors.torch import save_file as st_save
 
-    linear_layers = [m for m in model.net if isinstance(m, nn.Linear)]
-    layer_sizes: list[int] = []
     tensors: dict[str, torch.Tensor] = {}
-    for i, layer in enumerate(linear_layers):
-        w = layer.weight.detach().cpu().contiguous()
-        b = layer.bias.detach().cpu().contiguous()
-        if i == 0:
-            layer_sizes.append(w.shape[1])
-        layer_sizes.append(w.shape[0])
-        tensors[f"layer.{i}.weight"] = w
-        tensors[f"layer.{i}.bias"] = b
-
+    for i, layer in enumerate(m for m in model.net if isinstance(m, nn.Linear)):
+        tensors[f"layer.{i}.weight"] = layer.weight.detach().cpu().contiguous()
+        tensors[f"layer.{i}.bias"] = layer.bias.detach().cpu().contiguous()
     meta: dict[str, str] = {
-        "layer_sizes": json.dumps(layer_sizes),
+        "layer_sizes": json.dumps(layer_sizes(model)),
         "target_mean": str(target_mean),
         "target_std": str(target_std),
     }
-    for k, v in metadata.items():
+    for k, v in (metadata or {}).items():
         meta[f"builder.{k}"] = v if isinstance(v, str) else json.dumps(v)
 
     path.parent.mkdir(parents=True, exist_ok=True)

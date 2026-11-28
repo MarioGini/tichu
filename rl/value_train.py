@@ -23,58 +23,34 @@ spread of the labels.
 from __future__ import annotations
 
 import argparse
-import glob
 import time
 from pathlib import Path
 
-import numpy as np
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 
-from qnet import export_safetensors, select_device
-from rollout_train import permute_suits_with as permute_state_suits
+from qnet import QNetwork, export_safetensors, select_device
+from rollout_train import HAND_OFFSET, PLAYED_OFFSET
 from schema import STATE_FEATURE_COUNT
+from training import fit, load_rows, permute_suit_blocks, random_suit_perms
 
 HOLDERS = 56 * 3
 INPUTS = STATE_FEATURE_COUNT + HOLDERS
 OUTPUTS = 2 + 4 + 3
 
 
-class ValueNet(nn.Module):
-    def __init__(self, hidden: list[int]) -> None:
-        super().__init__()
-        layers: list[nn.Module] = []
-        prev = INPUTS
-        for h in hidden:
-            layers += [nn.Linear(prev, h), nn.ReLU()]
-            prev = h
-        layers.append(nn.Linear(prev, OUTPUTS))
-        self.net = nn.Sequential(*layers)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.net(x)
-
-
-def permute_suits(s: torch.Tensor, h: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """The same random suit relabelling of the state's card bitmaps (as
-    ``rollout_train.permute_suits``) and of the holders (slots 0..51 are
-    suit x rank)."""
-    k = s.shape[0]
-    perms = torch.argsort(torch.rand(k, 4, device=s.device), dim=1)
-    s = permute_state_suits(s.float(), perms)
-    h = h.clone()
-    h[:, :52] = h[:, :52].reshape(-1, 4, 13).gather(1, perms[:, :, None].expand(-1, 4, 13)).reshape(-1, 52)
-    return s, h
-
-
 def features(s: torch.Tensor, h: torch.Tensor, augment: bool = False) -> torch.Tensor:
     """State features followed by the one-hot holders (as Dart
-    ``encodeValueFeatures``: index state + slot * 3 + holder)."""
+    ``encodeValueFeatures``: index state + slot * 3 + holder). ``augment``:
+    the same random suit relabelling of the state's card bitmaps and of the
+    holders (slots 0..51 are suit x rank)."""
+    s = s.float()
     if augment:
-        s, h = permute_suits(s, h)
+        perms = random_suit_perms(len(s), s.device)
+        s = permute_suit_blocks(s, perms, (HAND_OFFSET, PLAYED_OFFSET))
+        h = permute_suit_blocks(h, perms, (0,))
     onehot = F.one_hot(h.long().clamp_min(0), 3).float() * (h >= 0).unsqueeze(-1).float()
-    return torch.cat([s.float(), onehot.reshape(len(h), HOLDERS)], 1)
+    return torch.cat([s, onehot.reshape(len(h), HOLDERS)], 1)
 
 
 def losses(out: torch.Tensor, y: torch.Tensor, f: torch.Tensor, d: torch.Tensor, scale: float, aux: float):
@@ -98,67 +74,47 @@ def main() -> None:
     p.add_argument("--val-files", type=int, default=1, help="files held out (whole files: whole matches)")
     args = p.parse_args()
     device = select_device()
-    files = sorted(glob.glob(args.data))
-    if len(files) < 2:
-        raise SystemExit("need at least two files (one is held out)")
-    parts = [np.load(f) for f in files]
-    nval = max(1, min(args.val_files, len(files) - 1))
-
-    def cat(ps, k):
-        return torch.from_numpy(np.concatenate([d[k] for d in ps]))
-
     # Features are built per batch: s stays float16 and h int8 (a few
     # hundred bytes per row instead of 2 KB).
-    # On a GPU the whole set moves there once (2 M rows are under 1 GB).
-    tr = {k: cat(parts[nval:], k).to(device) for k in "shyfd"}
-    va = {k: cat(parts[:nval], k).to(device) for k in "shyfd"}
-    del parts
+    nfiles, tr, va = load_rows(args.data, "shyfd", args.val_files, device)
     n_tr, n_va = len(tr["y"]), len(va["y"])
-    print(f"{len(files)} files: {n_tr} train / {n_va} held-out positions", flush=True)
+    print(f"{nfiles} files: {n_tr} train / {n_va} held-out positions", flush=True)
     diff_va = va["y"][:, 0] - va["y"][:, 1]
     print(f"held-out round difference: mean {float(diff_va.mean()):.1f}, sd {float(diff_va.std()):.1f} points", flush=True)
 
-    model = ValueNet([int(x) for x in args.hidden.split(",")]).to(device)
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-5)
-    steps = (n_tr + args.batch - 1) // args.batch
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=args.epochs * steps)
-    best = float("inf")
+    model = QNetwork(INPUTS, [int(x) for x in args.hidden.split(",")], OUTPUTS).to(device)
+
+    def loss(idx: torch.Tensor) -> torch.Tensor:
+        x = features(tr["s"][idx], tr["h"][idx], augment=not args.no_augment)
+        return losses(model(x), tr["y"][idx], tr["f"][idx], tr["d"][idx], args.scale, args.aux)[0]
+
     t0 = time.time()
-    for epoch in range(args.epochs):
-        model.train()
-        order = torch.randperm(n_tr, device=device)
-        for i in range(steps):
-            idx = order[i * args.batch : (i + 1) * args.batch]
-            x = features(tr["s"][idx], tr["h"][idx], augment=not args.no_augment)
-            loss, *_ = losses(model(x), tr["y"][idx], tr["f"][idx], tr["d"][idx], args.scale, args.aux)
-            opt.zero_grad(set_to_none=True)
-            loss.backward()
-            opt.step()
-            sched.step()
-        model.eval()
-        with torch.no_grad():
-            out = torch.cat([model(features(va["s"][i : i + 8192], va["h"][i : i + 8192]))
-                             for i in range(0, n_va, 8192)])
-            loss, _, first, double = losses(out, va["y"], va["f"], va["d"], args.scale, args.aux)
-            pred = (out[:, 0] - out[:, 1]) * args.scale
-            rmse = float(((pred - diff_va) ** 2).mean().sqrt())
-            acc = float((out[:, 2:6].argmax(1) == va["f"].long()).float().mean())
+
+    def evaluate(net: torch.nn.Module, epoch: int) -> float:
+        out = torch.cat([net(features(va["s"][i : i + 8192], va["h"][i : i + 8192])) for i in range(0, n_va, 8192)])
+        total, _, first, double = losses(out, va["y"], va["f"], va["d"], args.scale, args.aux)
+        rmse = float((((out[:, 0] - out[:, 1]) * args.scale - diff_va) ** 2).mean().sqrt())
+        acc = float((out[:, 2:6].argmax(1) == va["f"].long()).float().mean())
         print(
-            f"  epoch {epoch + 1}: held-out loss {float(loss):.4f}, difference RMSE {rmse:.1f} points, "
+            f"  epoch {epoch + 1}: held-out loss {float(total):.4f}, difference RMSE {rmse:.1f} points, "
             f"first-out CE {float(first):.3f} (acc {100 * acc:.1f} %), double CE {float(double):.3f} "
             f"[{time.time() - t0:.0f}s]",
             flush=True,
         )
-        if float(loss) < best:
-            best = float(loss)
-            export_safetensors(
-                model, Path(args.output), target_mean=0.0, target_std=args.scale,
-                metadata={
-                    "algorithm": "value",
-                    "outputs": "us, them (x target_std points); first out logits (self, left, partner, right); "
-                    "double victory logits (us, them, neither)",
-                },
-            )
+        return float(total)
+
+    def save(net: torch.nn.Module) -> None:
+        export_safetensors(
+            net, Path(args.output), target_std=args.scale,
+            metadata={
+                "algorithm": "value",
+                "outputs": "us, them (x target_std points); first out logits (self, left, partner, right); "
+                "double victory logits (us, them, neither)",
+            },
+        )
+
+    best = fit(model, torch.arange(n_tr, device=device), epochs=args.epochs, batch=args.batch, lr=args.lr,
+               loss=loss, evaluate=evaluate, on_best=save)
     print(f"saved {args.output} (held-out loss {best:.4f})")
 
 

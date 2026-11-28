@@ -14,34 +14,18 @@ each other player in proportion to the cards that player still holds).
 from __future__ import annotations
 
 import argparse
-import glob
 import math
 import time
 from pathlib import Path
 
-import numpy as np
 import torch
-import torch.nn as nn
 
-from qnet import export_safetensors, select_device
+from qnet import QNetwork, export_safetensors, select_device
 from schema import SPEC, STATE_FEATURE_COUNT
+from training import fit, load_rows
 
 SEATS = SPEC.group("seats").offset
-
-
-class BeliefNet(nn.Module):
-    def __init__(self, hidden: list[int]) -> None:
-        super().__init__()
-        layers: list[nn.Module] = []
-        prev = STATE_FEATURE_COUNT
-        for h in hidden:
-            layers += [nn.Linear(prev, h), nn.ReLU()]
-            prev = h
-        layers.append(nn.Linear(prev, 56 * 3))
-        self.net = nn.Sequential(*layers)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.net(x).view(-1, 56, 3)
+OUTPUTS = 56 * 3
 
 
 def baseline_logp(s: torch.Tensor) -> torch.Tensor:
@@ -52,10 +36,22 @@ def baseline_logp(s: torch.Tensor) -> torch.Tensor:
 
 
 def nll(logits: torch.Tensor, h: torch.Tensor) -> tuple[torch.Tensor, int]:
+    """Summed negative log-likelihood of the true holders of the unseen
+    cards, and their count. ``logits`` (N, 56 * 3) or (N, 56, 3)."""
     mask = h >= 0
-    lp = torch.log_softmax(logits, -1)
+    lp = torch.log_softmax(logits.view(-1, 56, 3), -1)
     picked = lp.gather(-1, h.clamp_min(0).long().unsqueeze(-1)).squeeze(-1)
     return -(picked * mask).sum(), int(mask.sum())
+
+
+def held_out_nll(predict, s: torch.Tensor, h: torch.Tensor) -> float:
+    """Nats per unseen card of ``predict`` (float states -> logits), in chunks."""
+    total, n = 0.0, 0
+    for i in range(0, len(h), 8192):
+        loss, k = nll(predict(s[i : i + 8192].float()), h[i : i + 8192])
+        total += float(loss)
+        n += k
+    return total / n
 
 
 def main() -> None:
@@ -68,47 +64,34 @@ def main() -> None:
     p.add_argument("--batch", type=int, default=1024)
     p.add_argument("--val-files", type=int, default=2)
     args = p.parse_args()
-    select_device()
-    files = sorted(glob.glob(args.data))
-    parts = [np.load(f) for f in files]
-    nval = max(1, min(args.val_files, len(files) - 1))
-    def cat(ps, k):
-        return torch.from_numpy(np.concatenate([d[k] for d in ps]))
-    s_tr, h_tr = cat(parts[nval:], "s").float(), cat(parts[nval:], "h")
-    s_va, h_va = cat(parts[:nval], "s").float(), cat(parts[:nval], "h")
-    print(f"{len(files)} files: {len(h_tr)} train / {len(h_va)} held-out positions", flush=True)
-    base, nb = nll(baseline_logp(s_va), h_va)
-    print(f"uniform re-deal: {base / nb:.4f} nats per unseen card (3-way uniform {math.log(3):.4f})", flush=True)
-    model = BeliefNet([int(x) for x in args.hidden.split(",")])
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-5)
-    steps = (len(h_tr) + args.batch - 1) // args.batch
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=args.epochs * steps)
-    best = float("inf")
+    device = select_device()
+    # s stays float16 (as stored) and is cast per batch: 10 M rows are
+    # 7.5 GB in float16, twice that in float32.
+    nfiles, tr, va = load_rows(args.data, "sh", args.val_files, device)
+    print(f"{nfiles} files: {len(tr['h'])} train / {len(va['h'])} held-out positions", flush=True)
+    base = held_out_nll(baseline_logp, va["s"], va["h"])
+    print(f"uniform re-deal: {base:.4f} nats per unseen card (3-way uniform {math.log(3):.4f})", flush=True)
+    model = QNetwork(STATE_FEATURE_COUNT, [int(x) for x in args.hidden.split(",")], OUTPUTS).to(device)
+
+    def loss(idx: torch.Tensor) -> torch.Tensor:
+        total, n = nll(model(tr["s"][idx].float()), tr["h"][idx])
+        return total / max(1, n)
+
     t0 = time.time()
-    for epoch in range(args.epochs):
-        model.train()
-        order = torch.randperm(len(h_tr))
-        for i in range(steps):
-            idx = order[i * args.batch : (i + 1) * args.batch]
-            loss, n = nll(model(s_tr[idx]), h_tr[idx])
-            opt.zero_grad(set_to_none=True)
-            (loss / max(1, n)).backward()
-            opt.step()
-            sched.step()
-        model.eval()
-        with torch.no_grad():
-            tot, n = 0.0, 0
-            for i in range(0, len(h_va), 8192):
-                l, k = nll(model(s_va[i : i + 8192]), h_va[i : i + 8192])
-                tot += float(l)
-                n += k
-        v = tot / n
-        print(f"  epoch {epoch + 1}: held-out {v:.4f} nats per unseen card ({100 * (1 - v / (float(base) / nb)):.1f} % below the uniform re-deal) [{time.time() - t0:.0f}s]", flush=True)
-        if v < best:
-            best = v
-            export_safetensors(model, Path(args.output), target_mean=0.0, target_std=1.0,
-                               metadata={"algorithm": "belief", "outputs": "56x3 logits: card slot x (left, partner, right)"})
-    print(f"saved {args.output} (held-out {best:.4f} nats, uniform re-deal {float(base) / nb:.4f})")
+
+    def evaluate(net: torch.nn.Module, epoch: int) -> float:
+        v = held_out_nll(net, va["s"], va["h"])
+        print(f"  epoch {epoch + 1}: held-out {v:.4f} nats per unseen card ({100 * (1 - v / base):.1f} % below "
+              f"the uniform re-deal) [{time.time() - t0:.0f}s]", flush=True)
+        return v
+
+    def save(net: torch.nn.Module) -> None:
+        export_safetensors(net, Path(args.output),
+                           metadata={"algorithm": "belief", "outputs": "56x3 logits: card slot x (left, partner, right)"})
+
+    best = fit(model, torch.arange(len(tr["h"]), device=device), epochs=args.epochs, batch=args.batch, lr=args.lr,
+               loss=loss, evaluate=evaluate, on_best=save)
+    print(f"saved {args.output} (held-out {best:.4f} nats, uniform re-deal {base:.4f})")
 
 
 if __name__ == "__main__":

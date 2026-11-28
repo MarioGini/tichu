@@ -36,9 +36,12 @@ from qnet import (
     QNetwork,
     export_safetensors,
     gather_batch_indices,
+    layer_sizes,
+    load_mlp,
     load_qnetwork_from_safetensors,
     select_device,
 )
+from training import centred, fit, permute_suit_blocks, random_suit_perms
 from data_upgrade import upgrade
 from schema import SPEC, ACTION_FEATURE_COUNT, ACTION_OFFSET, LEGACY_ACTION_FEATURE_COUNT, TOTAL_FEATURE_COUNT, pad_action, pad_state
 
@@ -270,17 +273,7 @@ def permute_suits(s: torch.Tensor) -> torch.Tensor:
     The hand and played bitmaps are 4 x 13 (suit x rank) blocks; all other
     features (including the action features) do not depend on suit identity.
     """
-    return permute_suits_with(s, torch.argsort(torch.rand(s.shape[0], 4), dim=1))
-
-
-def permute_suits_with(s: torch.Tensor, perms: torch.Tensor) -> torch.Tensor:
-    """:func:`permute_suits` with given permutations ``perms`` (k, 4)."""
-    idx = perms[:, :, None].expand(-1, 4, 13)
-    s = s.clone()
-    for start in (HAND_OFFSET, PLAYED_OFFSET):
-        block = s[:, start : start + 52].reshape(-1, 4, 13)
-        s[:, start : start + 52] = block.gather(1, idx).reshape(-1, 52)
-    return s
+    return permute_suit_blocks(s, random_suit_perms(s.shape[0], s.device), (HAND_OFFSET, PLAYED_OFFSET))
 
 
 class BeliefQNetwork(nn.Module):
@@ -298,7 +291,7 @@ class BeliefQNetwork(nn.Module):
 
     @torch.no_grad()
     def with_belief(self, s: torch.Tensor) -> torch.Tensor:
-        p = torch.softmax(self.belief(s), -1).reshape(len(s), BELIEF_COUNT)
+        p = torch.softmax(self.belief(s).view(len(s), 56, 3), -1).reshape(len(s), BELIEF_COUNT)
         return torch.cat([s, p], 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -306,22 +299,11 @@ class BeliefQNetwork(nn.Module):
 
 
 def load_belief_net(path: Path) -> nn.Module:
-    """``belief_train.BeliefNet`` from its safetensors file."""
-    from safetensors import safe_open
-    from safetensors.torch import load_file as st_load
-
-    from belief_train import BeliefNet
-
-    with safe_open(str(path), framework="pt", device="cpu") as reader:
-        sizes = json.loads(dict(reader.metadata() or {})["layer_sizes"])
+    """The belief net (``belief_train.py``) of a safetensors file."""
+    net = load_mlp(path)
+    sizes = layer_sizes(net)
     if sizes[0] != ACTION_OFFSET or sizes[-1] != BELIEF_COUNT:
         raise ValueError(f"{path}: belief net layer sizes {sizes}")
-    net = BeliefNet(sizes[1:-1])
-    tensors = st_load(str(path))
-    for i, lin in enumerate(m for m in net.net if isinstance(m, nn.Linear)):
-        with torch.no_grad():
-            lin.weight.copy_(tensors[f"layer.{i}.weight"])
-            lin.bias.copy_(tensors[f"layer.{i}.bias"])
     return net.eval()
 
 
@@ -347,12 +329,6 @@ def _state_inputs(model: nn.Module, s: torch.Tensor) -> torch.Tensor:
     return model.with_belief(s) if isinstance(model, BeliefQNetwork) else s
 
 
-def _centred(values: torch.Tensor, group: torch.Tensor, k: int) -> torch.Tensor:
-    sums = torch.zeros(k, dtype=values.dtype).scatter_add_(0, group, values)
-    counts = torch.zeros(k, dtype=values.dtype).scatter_add_(0, group, torch.ones_like(values))
-    return values - (sums / counts)[group]
-
-
 def batch_loss(
     model: nn.Module,
     data: RolloutData,
@@ -365,7 +341,7 @@ def batch_loss(
     x = torch.cat([st[group], data.a[rows].float()], dim=1)
     out = model(x).squeeze(-1)
     per_row = nn.functional.huber_loss(
-        _centred(out, group, k), _centred(data.q[rows], group, k), delta=huber, reduction="none"
+        centred(out, group, k), centred(data.q[rows], group, k), delta=huber, reduction="none"
     )
     w = data.weight[idx][group]
     return (per_row * w).sum() / w.sum()
@@ -406,8 +382,8 @@ def evaluate(model: nn.Module, data: RolloutData, idx: torch.Tensor) -> dict[str
     m["gain_pts"] = float(((greedy - beh)[has]).mean() * SCALE)
     m["vs_uniform_pts"] = float((greedy - mean_q).mean() * SCALE)
     m["clairvoyant_pts"] = float(((oracle - beh)[has]).mean() * SCALE)
-    m["mse"] = float(nn.functional.mse_loss(_centred(out, group, k), _centred(q, group, k)))
-    m["var"] = float(_centred(q, group, k).var())
+    m["mse"] = float(nn.functional.mse_loss(centred(out, group, k), centred(q, group, k)))
+    m["var"] = float(centred(q, group, k).var())
     return m
 
 
@@ -456,15 +432,13 @@ def split_by_match(data: RolloutData, val_fraction: float, seed: int):
 
 
 def _export(model: nn.Module, path: Path, decisions: int) -> None:
-    lin = [mod for mod in model.net if isinstance(mod, nn.Linear)]
     export_safetensors(
         model,
         path,
-        target_mean=0.0,
         target_std=SCALE,
         metadata={
             "algorithm": "rollout_pi",
-            "architecture": [lin[0].in_features] + [m_.out_features for m_ in lin],
+            "architecture": layer_sizes(model),
             "belief_inputs": str(BELIEF_COUNT if isinstance(model, BeliefQNetwork) else 0),
             "decisions": str(decisions),
         },
@@ -508,53 +482,27 @@ def train(args: argparse.Namespace) -> dict[str, float]:
     m0 = evaluate(model, data, val)
     print("  start: " + "  ".join(f"{k}={v:.3f}" for k, v in m0.items()), flush=True)
 
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    steps_per_epoch = (tr.numel() + args.batch_decisions - 1) // args.batch_decisions
-    sched = torch.optim.lr_scheduler.OneCycleLR(
-        opt, max_lr=args.lr, total_steps=args.epochs * steps_per_epoch, pct_start=0.1
-    )
-    ema = torch.optim.swa_utils.AveragedModel(
-        model, multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(args.ema)
-    ) if args.ema > 0 else None
-    # The starting net counts as epoch 0: training never exports a net
-    # that is worse on the held-out decisions than the one it started from.
-    init_state = {k: v.clone() for k, v in model.state_dict().items()}
+    # The starting net counts as epoch 0: training never exports a net that
+    # is worse on the held-out decisions than the one it started from
     # (--allow-worse: when the starting net was trained on these same
-    # decisions its held-out score is in-sample, and a duel gate judges.)
-    best_state = None
-    best_gain = float("-inf") if args.allow_worse else m0["vs_uniform_pts"]
+    # decisions its held-out score is in-sample, and a duel gate judges).
+    best = float("inf") if args.allow_worse else -m0["vs_uniform_pts"]
     metrics = m0
-    for epoch in range(args.epochs):
-        model.train()
-        order = tr[torch.randperm(tr.numel())]
-        for i in range(steps_per_epoch):
-            idx = order[i * args.batch_decisions : (i + 1) * args.batch_decisions]
-            loss = batch_loss(model, data, idx, args.huber)
-            opt.zero_grad(set_to_none=True)
-            loss.backward()
-            nn.utils.clip_grad_norm_(model.parameters(), 5.0)
-            opt.step()
-            sched.step()
-            if ema is not None:
-                ema.update_parameters(model)
-        model.eval()
-        final = ema.module if ema is not None else model
-        m = evaluate(final, data, val)
-        print(
-            f"  epoch {epoch+1}/{args.epochs} "
-            + "  ".join(f"{k}={v:.3f}" for k, v in m.items())
-            + f"  [{time.time()-t0:.0f}s]",
-            flush=True,
-        )
-        if m["vs_uniform_pts"] > best_gain:
-            best_gain, metrics = m["vs_uniform_pts"], m
-            best_state = {k: v.clone() for k, v in final.state_dict().items()}
-            # Keep the best epoch on disk, so a job stopped mid-run keeps it.
-            _export(final, Path(args.output), d)
-    model = final
-    # No epoch beat the starting net: export the starting net.
-    model.load_state_dict(best_state if best_state is not None else init_state)
 
+    def evaluate_epoch(net: nn.Module, epoch: int) -> float:
+        nonlocal best, metrics
+        m = evaluate(net, data, val)
+        print(f"  epoch {epoch+1}/{args.epochs} " + "  ".join(f"{k}={v:.3f}" for k, v in m.items())
+              + f"  [{time.time()-t0:.0f}s]", flush=True)
+        if -m["vs_uniform_pts"] < best:
+            best, metrics = -m["vs_uniform_pts"], m
+        return -m["vs_uniform_pts"]
+
+    fit(model, tr, epochs=args.epochs, batch=args.batch_decisions, lr=args.lr,
+        loss=lambda idx: batch_loss(model, data, idx, args.huber), evaluate=evaluate_epoch,
+        weight_decay=args.weight_decay, pct_start=0.1, clip=5.0, ema=args.ema, best=best,
+        # Keep the best epoch on disk, so a job stopped mid-run keeps it.
+        on_best=lambda net: _export(net, Path(args.output), d))
     _export(model, Path(args.output), d)
     print(f"Saved {args.output}  " + "  ".join(f"{k}={v:.3f}" for k, v in metrics.items()))
     return metrics

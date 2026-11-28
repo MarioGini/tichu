@@ -23,7 +23,6 @@ The exported nets use target_std=100 so Dart reads round points directly.
 from __future__ import annotations
 
 import argparse
-import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -34,7 +33,7 @@ import torch.nn as nn
 
 from call_data import FEATURES, SCALE, load_calls, load_counterfactual, with_flag
 from oracle import fit_baseline
-from qnet import QNetwork, select_device
+from qnet import QNetwork, export_safetensors, select_device
 from schema import SPEC
 
 
@@ -74,30 +73,12 @@ def train(
 
 
 def export(model: QNetwork, path: Path, *, kind: str, val_mse: float, n: int) -> None:
-    from safetensors.torch import save_file
-
-    linear = [m for m in model.net if isinstance(m, nn.Linear)]
-    tensors: dict[str, torch.Tensor] = {}
-    sizes = [linear[0].in_features]
-    for i, layer in enumerate(linear):
-        tensors[f"layer.{i}.weight"] = layer.weight.detach().cpu().contiguous()
-        tensors[f"layer.{i}.bias"] = layer.bias.detach().cpu().contiguous()
-        sizes.append(layer.out_features)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    save_file(
-        tensors,
-        str(path),
-        metadata={
-            "layer_sizes": json.dumps(sizes),
-            "kind": f"call_value_{kind}",
-            "target": "round_points_diff",
-            "target_mean": "0.0",
-            "target_std": str(SCALE),
-            "val_mse": f"{val_mse:.6f}",
-            "training_rows": str(n),
-            "schema_version": str(SPEC.version),
-        },
-    )
+    """A round-point-difference net (call or schupf value, ``kind``) for
+    Dart: outputs x 100 = points."""
+    export_safetensors(model, path, target_std=SCALE, metadata={
+        "kind": kind, "target": "round_points_diff", "val_mse": f"{val_mse:.6f}",
+        "training_rows": str(n), "schema_version": str(SPEC.version),
+    })
 
 
 def train_decision(
@@ -174,7 +155,7 @@ def fit_counterfactual(
         f"[{kind}] held-out: NN calls gain {gain / n:+.1f} pts/decision "
         f"(heuristic {heur_val:+.1f}, perfect {best:+.1f})"
     )
-    export(model, output, kind=kind, val_mse=mse, n=n)
+    export(model, output, kind=f"call_value_{kind}", val_mse=mse, n=n)
     print(f"[{kind}] saved {output}")
 
 
@@ -221,7 +202,7 @@ def fit_kind(jsonl: Path, kind: str, output: Path, args: argparse.Namespace) -> 
         f"(heuristic {100*float(heur.float().mean()):.1f}%), agreement {100*agree:.1f}%  "
         f"adv median={float(adv.median()):+.1f} pts"
     )
-    export(model, output, kind=kind, val_mse=mse, n=x.shape[0])
+    export(model, output, kind=f"call_value_{kind}", val_mse=mse, n=x.shape[0])
     print(f"[{kind}] saved {output}")
 
 

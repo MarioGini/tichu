@@ -7,7 +7,29 @@ requires-python = ">=3.14"
 dependencies = [
     "numpy>=2.5.4",
     "safetensors>=0.8.0",
-    "torch>=2.15.0",
+]
+
+# torch comes in one of two builds, one per venv (see rl/README.md):
+#   cpu  (default, rl/.venv):       uv sync --project rl
+#   rocm (AMD GPU, rl/.venv-rocm):  UV_PROJECT_ENVIRONMENT=.venv-rocm \
+#                                   uv sync --project rl --no-default-groups --group rocm
+# (UV_PROJECT_ENVIRONMENT is relative to rl/.)
+[dependency-groups]
+cpu = ["torch>=2.15.0"]
+# AMD's build for the Radeon 780M's own architecture (gfx1103): no
+# HSA_OVERRIDE_GFX_VERSION needed.
+# The ROCm runtime packages are listed too, so they also come from AMD's
+# index (uv applies a group's index only to the group's own packages).
+rocm = [
+    "torch[device-gfx1103]>=2.15.0",
+    "triton",
+    "rocm",
+    "rocm-bootstrap",
+    "rocm-sdk-core",
+    "rocm-sdk-libraries",
+    "rocm-sdk-device-gfx1103",
+    "amd-torch-device-gfx1103",
+    "amd-torch-device-gfx110x",
 ]
 
 [tool.uv]
@@ -17,13 +39,31 @@ package = false
 # Linux is the only supported dev environment for RL: lock and resolve for
 # Linux only, so uv refuses to sync on other platforms.
 environments = ["sys_platform == 'linux'"]
+default-groups = ["cpu"]
+conflicts = [[{ group = "cpu" }, { group = "rocm" }]]
 
-# Training runs on CPU; PyPI's Linux torch wheels pull in ~4 GB of CUDA
-# libraries, so torch comes from PyTorch's CPU-only index instead.
+# PyPI's Linux torch wheels pull in ~4 GB of CUDA libraries, so the CPU
+# torch comes from PyTorch's CPU-only index instead.
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
+[[tool.uv.index]]
+name = "amd-rocm"
+url = "https://stable.repo.amd.com/rocm/whl-next/"
+explicit = true
+
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
+torch = [
+    { index = "pytorch-cpu", group = "cpu" },
+    { index = "amd-rocm", group = "rocm" },
+]
+triton = { index = "amd-rocm", group = "rocm" }
+rocm = { index = "amd-rocm", group = "rocm" }
+rocm-bootstrap = { index = "amd-rocm", group = "rocm" }
+rocm-sdk-core = { index = "amd-rocm", group = "rocm" }
+rocm-sdk-libraries = { index = "amd-rocm", group = "rocm" }
+rocm-sdk-device-gfx1103 = { index = "amd-rocm", group = "rocm" }
+amd-torch-device-gfx1103 = { index = "amd-rocm", group = "rocm" }
+amd-torch-device-gfx110x = { index = "amd-rocm", group = "rocm" }

@@ -22,6 +22,33 @@ The Python scripts use `build/bin/headless`; set `TICHU_HEADLESS=path` to
 use another binary. `TICHU_TORCH_THREADS` limits the trainer's threads, for
 example when it shares the 4 cores with game generation.
 
+Training on an AMD GPU (ROCm). On a Radeon 780M iGPU (`gfx1103`),
+`value_train.py` takes about 33 s for 1 M positions × 8 epochs. Use a
+second venv with AMD's torch build for the GPU's own architecture, and put
+the user in the `render` group (`/dev/kfd`):
+
+```bash
+# the `rocm` group of rl/pyproject.toml, locked in rl/uv.lock
+# (UV_PROJECT_ENVIRONMENT is relative to rl/)
+UV_PROJECT_ENVIRONMENT=.venv-rocm uv sync --project rl --no-default-groups --group rocm
+sudo usermod -aG render,video $USER   # then log in again (or run under `sg render -c ...`)
+rl/.venv-rocm/bin/python rl/value_train.py ...
+```
+
+For another AMD GPU, change `gfx1103` in the `rocm` group to its target
+(`rocminfo | grep gfx`) and run `uv lock --project rl`.
+
+The `download.pytorch.org` ROCm wheels have no `gfx1103` kernels and need
+`HSA_OVERRIDE_GFX_VERSION=11.0.0`, which runs the RX 7900's (`gfx1100`)
+kernels on the 780M. That is about 1.5× faster, but it is unsupported, and
+one of two runs hung the GPU.
+
+If the kernel log (`journalctl -k`) shows `MES failed to respond to
+msg=REMOVE_QUEUE` followed by a GPU reset, boot with
+`amdgpu.cwsr_enable=0` or update `linux-firmware`. This is a firmware fault
+on `gfx1103` and occurs with native builds too (ROCm/TheRock issues 9253
+and 9285).
+
 ## The bots
 
 | | Play net | Schupf | Search |

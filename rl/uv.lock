@@ -1,11 +1,38 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "sys_platform == 'linux'",
 ]
 supported-markers = [
     "sys_platform == 'linux'",
+]
+conflicts = [[
+    { package = "tichu-rl", group = "cpu" },
+    { package = "tichu-rl", group = "rocm" },
+]]
+
+[[package]]
+name = "amd-torch-device-gfx1103"
+version = "2.15.0+rocm10.2.0"
+source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" }
+dependencies = [
+    { name = "rocm-sdk-device-gfx1103" },
+    { name = "torch", version = "2.15.0+rocm10.2.0", source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" } },
+]
+wheels = [
+    { url = "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1103/amd_torch_device_gfx1103-2.15.0%2Brocm10.2.0-cp314-cp314-linux_x86_64.whl" },
+]
+
+[[package]]
+name = "amd-torch-device-gfx110x"
+version = "2.15.0+rocm10.2.0"
+source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" }
+dependencies = [
+    { name = "torch", version = "2.15.0+rocm10.2.0", source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" } },
+]
+wheels = [
+    { url = "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx110x/amd_torch_device_gfx110x-2.15.0%2Brocm10.2.0-cp314-cp314-linux_x86_64.whl" },
 ]
 
 [[package]]
@@ -135,6 +162,55 @@ wheels = [
 ]
 
 [[package]]
+name = "rocm"
+version = "10.2.0"
+source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" }
+dependencies = [
+    { name = "rocm-sdk-core" },
+]
+sdist = { url = "https://stable.repo.amd.com/rocm/core/whl-next/rocm/rocm-10.2.0.tar.gz" }
+
+[package.optional-dependencies]
+libraries = [
+    { name = "rocm-sdk-libraries" },
+]
+
+[[package]]
+name = "rocm-bootstrap"
+version = "0.3.0"
+source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" }
+wheels = [
+    { url = "https://stable.repo.amd.com/rocm/core/whl-next/rocm-bootstrap/rocm_bootstrap-0.3.0-py3-none-any.whl" },
+]
+
+[[package]]
+name = "rocm-sdk-core"
+version = "10.2.0"
+source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" }
+wheels = [
+    { url = "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-core/rocm_sdk_core-10.2.0-py3-none-linux_x86_64.whl" },
+]
+
+[[package]]
+name = "rocm-sdk-device-gfx1103"
+version = "10.2.0"
+source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" }
+dependencies = [
+    { name = "rocm-sdk-libraries" },
+]
+wheels = [
+    { url = "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1103/rocm_sdk_device_gfx1103-10.2.0-py3-none-linux_x86_64.whl" },
+]
+
+[[package]]
+name = "rocm-sdk-libraries"
+version = "10.2.0"
+source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" }
+wheels = [
+    { url = "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-libraries/rocm_sdk_libraries-10.2.0-py3-none-linux_x86_64.whl" },
+]
+
+[[package]]
 name = "safetensors"
 version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -178,23 +254,55 @@ wheels = [
 name = "tichu-rl"
 version = "0.1.0"
 source = { virtual = "." }
+default-groups = ["cpu"]
 dependencies = [
     { name = "numpy" },
     { name = "safetensors" },
-    { name = "torch" },
+]
+
+[package.dev-dependencies]
+cpu = [
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" } },
+]
+rocm = [
+    { name = "amd-torch-device-gfx1103" },
+    { name = "amd-torch-device-gfx110x" },
+    { name = "rocm" },
+    { name = "rocm-bootstrap" },
+    { name = "rocm-sdk-core" },
+    { name = "rocm-sdk-device-gfx1103" },
+    { name = "rocm-sdk-libraries" },
+    { name = "torch", version = "2.15.0+rocm10.2.0", source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" }, extra = ["device-gfx1103"], marker = "extra == 'group-8-tichu-rl-rocm'" },
+    { name = "triton" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "safetensors", specifier = ">=0.8.0" },
-    { name = "torch", specifier = ">=2.15.0", index = "https://download.pytorch.org/whl/cpu" },
+]
+
+[package.metadata.requires-dev]
+cpu = [{ name = "torch", specifier = ">=2.15.0", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "tichu-rl", group = "cpu" } }]
+rocm = [
+    { name = "amd-torch-device-gfx1103", index = "https://stable.repo.amd.com/rocm/whl-next/", conflict = { package = "tichu-rl", group = "rocm" } },
+    { name = "amd-torch-device-gfx110x", index = "https://stable.repo.amd.com/rocm/whl-next/", conflict = { package = "tichu-rl", group = "rocm" } },
+    { name = "rocm", index = "https://stable.repo.amd.com/rocm/whl-next/", conflict = { package = "tichu-rl", group = "rocm" } },
+    { name = "rocm-bootstrap", index = "https://stable.repo.amd.com/rocm/whl-next/", conflict = { package = "tichu-rl", group = "rocm" } },
+    { name = "rocm-sdk-core", index = "https://stable.repo.amd.com/rocm/whl-next/", conflict = { package = "tichu-rl", group = "rocm" } },
+    { name = "rocm-sdk-device-gfx1103", index = "https://stable.repo.amd.com/rocm/whl-next/", conflict = { package = "tichu-rl", group = "rocm" } },
+    { name = "rocm-sdk-libraries", index = "https://stable.repo.amd.com/rocm/whl-next/", conflict = { package = "tichu-rl", group = "rocm" } },
+    { name = "torch", extras = ["device-gfx1103"], specifier = ">=2.15.0", index = "https://stable.repo.amd.com/rocm/whl-next/", conflict = { package = "tichu-rl", group = "rocm" } },
+    { name = "triton", index = "https://stable.repo.amd.com/rocm/whl-next/", conflict = { package = "tichu-rl", group = "rocm" } },
 ]
 
 [[package]]
 name = "torch"
 version = "2.15.0+cpu"
 source = { registry = "https://download.pytorch.org/whl/cpu" }
+resolution-markers = [
+    "sys_platform == 'linux'",
+]
 dependencies = [
     { name = "filelock" },
     { name = "fsspec" },
@@ -215,6 +323,43 @@ wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:3552930ba3d358d3ff0b6fee19cb296e199767443c0c86be2a715471036d9233", upload-time = "2026-10-28T13:20:15Z" },
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp315-cp315t-manylinux_2_28_aarch64.whl", hash = "sha256:3fb23f534fdffdd3a178f8ef3327ab5fff833f291e5955be7edcaa7547a3f1fa", upload-time = "2026-10-28T13:20:26Z" },
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp315-cp315t-manylinux_2_28_x86_64.whl", hash = "sha256:92551daf5873fc6db15be48fe9644398f13143291c151ab6769f19e7c5ebd10c", upload-time = "2026-10-28T13:20:33Z" },
+]
+
+[[package]]
+name = "torch"
+version = "2.15.0+rocm10.2.0"
+source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" }
+resolution-markers = [
+    "sys_platform == 'linux'",
+]
+dependencies = [
+    { name = "filelock" },
+    { name = "fsspec" },
+    { name = "jinja2" },
+    { name = "networkx" },
+    { name = "rocm", extra = ["libraries"], marker = "extra == 'group-8-tichu-rl-rocm'" },
+    { name = "rocm-bootstrap" },
+    { name = "setuptools" },
+    { name = "sympy" },
+    { name = "triton" },
+    { name = "typing-extensions" },
+]
+wheels = [
+    { url = "https://stable.repo.amd.com/rocm/pytorch/whl-next/torch/torch-2.15.0%2Brocm10.2.0-cp314-cp314-linux_x86_64.whl" },
+]
+
+[package.optional-dependencies]
+device-gfx1103 = [
+    { name = "amd-torch-device-gfx1103" },
+    { name = "amd-torch-device-gfx110x" },
+]
+
+[[package]]
+name = "triton"
+version = "3.9.0+git0a6e13e6.rocm10.2.0"
+source = { registry = "https://stable.repo.amd.com/rocm/whl-next/" }
+wheels = [
+    { url = "https://stable.repo.amd.com/rocm/pytorch/whl-next/triton/triton-3.9.0%2Bgit0a6e13e6.rocm10.2.0-cp314-cp314-linux_x86_64.whl" },
 ]
 
 [[package]]

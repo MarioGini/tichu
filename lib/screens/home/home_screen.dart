@@ -58,10 +58,10 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     unawaited(_loadAccount());
     unawaited(_refreshGames());
-    _refreshTimer = Timer.periodic(
-      const Duration(seconds: 3),
-      (_) => _refreshGames(),
-    );
+    // Only while home is on top, not under a running lobby or game.
+    _refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (ModalRoute.of(context)?.isCurrent ?? true) unawaited(_refreshGames());
+    });
   }
 
   @override

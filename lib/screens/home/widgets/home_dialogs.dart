@@ -126,7 +126,7 @@ class _CreateGameDialogState extends State<CreateGameDialog> {
                 label: '$_targetScore',
                 onChanged: (value) {
                   setState(() {
-                    _targetScore = _scoreOptions[value.round().clamp(0, 3)];
+                    _targetScore = _scoreOptions[value.round()];
                   });
                 },
               ),
@@ -178,7 +178,7 @@ class _JoinPrivateDialogState extends State<JoinPrivateDialog> {
     title: const Text('Join Private Game'),
     content: TextField(
       controller: _codeController,
-      textCapitalization: TextCapitalization.characters,
+      keyboardType: TextInputType.number,
       decoration: const InputDecoration(
         labelText: 'Join code',
         hintText: 'Enter the 5-digit game code',
@@ -191,7 +191,7 @@ class _JoinPrivateDialogState extends State<JoinPrivateDialog> {
       ),
       FilledButton(
         onPressed: () {
-          final code = _codeController.text.trim().toUpperCase();
+          final code = _codeController.text.trim();
           Navigator.of(context).pop(code);
         },
         child: const Text('Join'),

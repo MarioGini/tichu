@@ -80,17 +80,11 @@ class LocalGameTableService extends _LocalTableBase
     _lobbies[lobbyId] = lobby;
     _lobbyIdByJoinCode[joinCode] = lobbyId;
 
-    if (decodedRequest.preferredTeam != null) {
-      final seat = _firstOpenSeatForTeam(lobby, decodedRequest.preferredTeam!);
-      if (seat != null) {
-        _claimParticipantSeat(
-          lobby,
-          participant,
-          seat: seat,
-          type: PlayerType.human,
-        );
-      }
-    }
+    _claimParticipantSeat(
+      lobby,
+      participant,
+      seat: _firstOpenSeat(lobby, decodedRequest.preferredTeam)!,
+    );
 
     _emitLobby(lobby);
     return _roundTripSessionHandle(
@@ -112,9 +106,11 @@ class LocalGameTableService extends _LocalTableBase
     String? authUserId,
   }) async {
     final decodedRequest = _roundTripJoinLobbyRequest(request);
+    // Public lobbies are also joinable by id, from the open games list.
     final lobbyId =
         _lobbyIdByJoinCode[decodedRequest.joinCode] ??
-        (_lobbies.containsKey(decodedRequest.joinCode)
+        (_lobbies[decodedRequest.joinCode]?.visibility ==
+                GameLobbyVisibility.public
             ? decodedRequest.joinCode
             : null);
     if (lobbyId == null) {
@@ -130,20 +126,6 @@ class LocalGameTableService extends _LocalTableBase
     final participant = _findParticipantByAuthUserId(lobby, authUserId);
     if (participant != null) {
       _markParticipantConnected(lobby, participant);
-      if (decodedRequest.preferredTeam != null) {
-        final seat = _firstOpenSeatForTeam(
-          lobby,
-          decodedRequest.preferredTeam!,
-        );
-        if (seat != null) {
-          _claimParticipantSeat(
-            lobby,
-            participant,
-            seat: seat,
-            type: PlayerType.human,
-          );
-        }
-      }
       _emitLobby(lobby);
       return _roundTripSessionHandle(
         GameSessionHandle(
@@ -156,6 +138,13 @@ class LocalGameTableService extends _LocalTableBase
       );
     }
 
+    if (lobby.state == GameLobbyState.active) {
+      throw const RequestRejectedException('The match has already started.');
+    }
+    final seat = _firstOpenSeat(lobby, decodedRequest.preferredTeam);
+    if (seat == null) {
+      throw const RequestRejectedException('The lobby is full.');
+    }
     final newParticipant = _createParticipant(
       displayName: decodedRequest.displayName,
       authUserId: authUserId,
@@ -163,17 +152,7 @@ class LocalGameTableService extends _LocalTableBase
     lobby.participantsByAccessToken[newParticipant.accessToken] =
         newParticipant;
     lobby.participantsByPlayerId[newParticipant.playerId] = newParticipant;
-    if (decodedRequest.preferredTeam != null) {
-      final seat = _firstOpenSeatForTeam(lobby, decodedRequest.preferredTeam!);
-      if (seat != null) {
-        _claimParticipantSeat(
-          lobby,
-          newParticipant,
-          seat: seat,
-          type: PlayerType.human,
-        );
-      }
-    }
+    _claimParticipantSeat(lobby, newParticipant, seat: seat);
 
     _emitLobby(lobby);
     return _roundTripSessionHandle(

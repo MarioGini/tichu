@@ -181,6 +181,32 @@ void main() {
       expect(result['ok'], isTrue);
     });
 
+    test('a bad seat claim is a 400, not a 500', () async {
+      const user = '00000000-0000-0000-0000-000000000001';
+      final handle = await _postJson(baseUri, 'create-lobby', <String, dynamic>{
+        'request': <String, dynamic>{
+          'displayName': 'Host',
+          'targetScore': 1000,
+        },
+      }, authUserId: user);
+      for (final claim in <Map<String, dynamic>>[
+        {'seat': 1, 'type': 'robot'},
+        {'seat': 9},
+      ]) {
+        await _postJson(
+          baseUri,
+          'claim-seat',
+          <String, dynamic>{
+            'lobbyId': handle['lobbyId'],
+            'accessToken': handle['accessToken'],
+            ...claim,
+          },
+          authUserId: user,
+          expectedStatus: HttpStatus.badRequest,
+        );
+      }
+    });
+
     test('list-games returns open lobbies', () async {
       await _postJson(baseUri, 'create-lobby', <String, dynamic>{
         'request': <String, dynamic>{
@@ -210,6 +236,7 @@ Future<Map<String, dynamic>> _postJson(
   String action,
   Map<String, dynamic> body, {
   String? authUserId,
+  int expectedStatus = HttpStatus.ok,
 }) async {
   final client = HttpClient();
   try {
@@ -223,7 +250,7 @@ Future<Map<String, dynamic>> _postJson(
 
     final response = await request.close();
     final responseBody = await utf8.decoder.bind(response).join();
-    expect(response.statusCode, HttpStatus.ok, reason: responseBody);
+    expect(response.statusCode, expectedStatus, reason: responseBody);
     return Map<String, dynamic>.from(jsonDecode(responseBody) as Map);
   } finally {
     client.close();

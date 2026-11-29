@@ -124,7 +124,9 @@ mixin _LocalMatchApi on _LocalTableBase
     final resolved = _requireActiveMatch(matchId, accessToken);
     final lobby = resolved.lobby;
     final participant = resolved.participant;
-    participant.isConnected = false;
+    participant
+      ..isConnected = false
+      ..hasLeft = true;
     final seat = participant.seat;
     if (seat != null) {
       final seatState = lobby.seats[seat];
@@ -133,9 +135,7 @@ mixin _LocalMatchApi on _LocalTableBase
       }
     }
 
-    if (lobby.participantsByPlayerId.values.every(
-      (entry) => !entry.isConnected,
-    )) {
+    if (lobby.participantsByPlayerId.values.every((entry) => entry.hasLeft)) {
       await _closeLobby(lobby);
       return;
     }

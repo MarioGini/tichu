@@ -5,8 +5,9 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
   @override
   Future<List<GameLobbyListEntry>> listGames() async => <GameLobbyListEntry>[
     for (final lobby in _lobbies.values)
-      if (lobby.state == GameLobbyState.assembling ||
-          lobby.state == GameLobbyState.readyCheck)
+      if (lobby.visibility == GameLobbyVisibility.public &&
+          (lobby.state == GameLobbyState.assembling ||
+              lobby.state == GameLobbyState.readyCheck))
         GameLobbyListEntry(
           lobbyId: lobby.lobbyId,
           gameName: lobby.gameName,
@@ -54,13 +55,20 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
     _ensureSeatIndex(lobby, seat);
     _ensureLobbyNotActive(lobby);
 
-    if (type == PlayerType.automated && automatedDisplayName != null) {
-      _claimAutomatedSeat(lobby, seat, automatedDisplayName);
+    if (type == PlayerType.automated) {
+      if (participant.playerId != lobby.hostPlayerId) {
+        throw const RequestRejectedException('Only the host can add bots.');
+      }
+      _claimAutomatedSeat(
+        lobby,
+        seat,
+        automatedDisplayName ?? 'Bot ${seat + 1}',
+      );
       _emitLobby(lobby);
       return;
     }
 
-    _claimParticipantSeat(lobby, participant, seat: seat, type: type);
+    _claimParticipantSeat(lobby, participant, seat: seat);
     _emitLobby(lobby);
   }
 
@@ -97,11 +105,13 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
         'All seats must be occupied and ready before starting.',
       );
     }
-    if (lobby.runtime != null || lobby.matchId != null) {
+    if (lobby.state == GameLobbyState.active) {
       throw const RequestRejectedException(
         'Match already started for this lobby.',
       );
     }
+    // Set before the first await so a concurrent start is rejected.
+    lobby.state = GameLobbyState.active;
 
     final runtime = _runtimeFactory();
     final players = [
@@ -120,7 +130,6 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
 
     lobby.runtime = runtime;
     lobby.matchId = matchId;
-    lobby.state = GameLobbyState.active;
     lobby.runtimeSubscription = runtime
         .watchGameState(matchId)
         .listen((snapshot) => _handleBackendSnapshot(lobby, snapshot));

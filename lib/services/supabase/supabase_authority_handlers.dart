@@ -54,11 +54,18 @@ extension _AuthorityHandlers on SupabaseAuthorityServer {
 
   Future<void> _claimSeat(Map<String, dynamic> body) {
     final typeName = (body['type'] as String?) ?? PlayerType.human.name;
+    final type = PlayerType.values.asNameMap()[typeName];
+    if (type == null) {
+      throw _ClientRequestError(
+        HttpStatus.badRequest,
+        'Unknown seat type "$typeName".',
+      );
+    }
     return _tableService.claimSeat(
       _requireString(body, 'lobbyId'),
       accessToken: _requireString(body, 'accessToken'),
       seat: _requireInt(body, 'seat'),
-      type: PlayerType.values.byName(typeName),
+      type: type,
       automatedDisplayName: body['automatedDisplayName'] as String?,
     );
   }

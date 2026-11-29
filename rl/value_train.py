@@ -39,7 +39,7 @@ from pathlib import Path
 import torch
 from torch.nn import functional
 
-from qnet import QNetwork, export_safetensors, select_device
+from qnet import QNetwork, export_safetensors, load_mlp, select_device
 from rollout_train import HAND_OFFSET, PLAYED_OFFSET
 from schema import STATE_FEATURE_COUNT
 from training import Objective, Schedule, fit, load_rows, permute_suit_blocks, random_suit_perms
@@ -112,6 +112,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--scale", type=float, default=100.0, help="points per output unit")
     p.add_argument("--td-lambda", type=float, default=1.0, help="1 = the actual result only")
     p.add_argument("--relabels", type=int, default=0, help="TD-lambda stages after the first (lambda = 1) one")
+    p.add_argument("--init", default="", help="start from this value net and skip the lambda = 1 stage")
     p.add_argument("--no-augment", action="store_true", help="no suit-permutation augmentation")
     p.add_argument("--val-files", type=int, default=1, help="files held out (whole files: whole matches)")
     args = p.parse_args()
@@ -146,7 +147,9 @@ def main() -> None:
     z_va = va["v"].float()
     print(f"held-out difference without calls: mean {float(z_va.mean()):.1f}, sd {float(z_va.std()):.1f} points")
 
-    model = QNetwork(INPUTS, [int(x) for x in args.hidden.split(",")], 1).to(device)
+    model = (
+        load_mlp(Path(args.init)) if args.init else QNetwork(INPUTS, [int(x) for x in args.hidden.split(",")], 1)
+    ).to(device)
     target = z_tr
 
     def loss(idx: torch.Tensor) -> torch.Tensor:
@@ -161,7 +164,10 @@ def main() -> None:
         return rmse
 
     best = float("inf")
-    for stage in range(args.relabels + 1):
+    if args.init:
+        model.eval()
+        best = evaluate(model, -1)
+    for stage in range(1 if args.init else 0, args.relabels + 1):
         if stage > 0:
             model.eval()
             target = td_lambda_targets(z_tr, predict(model, tr), tr["k"], tr["e"], args.td_lambda)

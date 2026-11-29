@@ -46,6 +46,11 @@ mixin _LocalMatchApi on _LocalTableBase
     final decodedSubmission = _roundTripSubmission(submission);
     final resolved = _requireActiveMatch(matchId, accessToken);
     final lobby = resolved.lobby;
+    if (decodedSubmission.action.playerId != resolved.participant.playerId) {
+      throw const RequestRejectedException('You can only act for your seat.');
+    }
+    // Acting is a sign of life: a returning player takes back the seat.
+    _updateHeartbeat(lobby, resolved.participant);
     if (lobby.processedClientActionIds.contains(
       decodedSubmission.clientActionId,
     )) {
@@ -119,6 +124,7 @@ mixin _LocalMatchApi on _LocalTableBase
     participant
       ..isConnected = false
       ..hasLeft = true;
+    _setMatchPlayerType(lobby, participant, PlayerType.automated);
     final seat = participant.seat;
     if (seat != null) {
       final seatState = lobby.seats[seat];

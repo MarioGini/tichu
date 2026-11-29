@@ -17,8 +17,7 @@ extension _PhaseResolvers on AiTurnRunner {
       );
       if (request is! GrandTichuRequest) return;
 
-      final agent = _automatedAgents[request.playerId];
-      if (agent == null) return;
+      final agent = _automatedAgents[request.playerId]!;
 
       final action = await AgentDecisions.resolve(
         request,
@@ -59,8 +58,7 @@ extension _PhaseResolvers on AiTurnRunner {
       _preSchupfDecided.add(
         '${state.engineState.gameId}:$round:${request.playerId}',
       );
-      final agent = _automatedAgents[request.playerId];
-      if (agent == null) continue;
+      final agent = _automatedAgents[request.playerId]!;
       final call = await AgentDecisions.resolve(
         request,
         agent,
@@ -76,8 +74,7 @@ extension _PhaseResolvers on AiTurnRunner {
       if (player.type != PlayerType.automated) continue;
       if (state.engineState.schupfSelections.containsKey(player.id)) continue;
 
-      final agent = _automatedAgents[player.id];
-      if (agent == null) continue;
+      final agent = _automatedAgents[player.id]!;
 
       final selection =
           (await AgentDecisions.resolve(
@@ -140,8 +137,7 @@ extension _PhaseResolvers on AiTurnRunner {
   ) async {
     final opponentIds = _engine.opponentIds(state.engineState, winnerId);
     if (opponentIds.isEmpty) return;
-    final agent = _automatedAgents[winnerId];
-    if (agent == null) return;
+    final agent = _automatedAgents[winnerId]!;
 
     var action = await AgentDecisions.resolve(
       DragonGiveRequest(winnerId, opponentIds),

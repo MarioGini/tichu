@@ -25,7 +25,6 @@ class LobbyScreen extends StatefulWidget {
 
 class _LobbyScreenState extends State<LobbyScreen> {
   StreamSubscription<GameLobbySnapshot>? _lobbySubscription;
-  Timer? _heartbeatTimer;
   GameLobbySnapshot? _lobby;
   bool _isBusy = false;
   bool _isOpeningMatch = false;
@@ -42,22 +41,11 @@ class _LobbyScreenState extends State<LobbyScreen> {
           accessToken: widget.sessionHandle.accessToken,
         )
         .listen(_handleLobbySnapshot, onError: _handleLobbyError);
-    // Keeps this seat shown as connected (the server times out at 30 s).
-    _heartbeatTimer = Timer.periodic(
-      const Duration(seconds: 10),
-      (_) => unawaited(
-        _sessionService.sendHeartbeat(
-          widget.sessionHandle.lobbyId,
-          accessToken: widget.sessionHandle.accessToken,
-        ),
-      ),
-    );
   }
 
   @override
   void dispose() {
     unawaited(_lobbySubscription?.cancel());
-    _heartbeatTimer?.cancel();
     super.dispose();
   }
 

@@ -215,6 +215,7 @@ class TableAuthority extends _LocalTableBase
               seatState.isConnected = false;
             }
           }
+          _setMatchPlayerType(lobby, participant, PlayerType.automated);
           changed = true;
         }
       }

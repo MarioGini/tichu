@@ -23,7 +23,7 @@ All game logic runs in the authority server. Clients never write game state dire
 
 - **Lobby lifecycle**: create, join (random 5-digit codes), team-based seat preference, manual seat claim, readiness, bot fill, match start.
 - **Live match**: player-specific snapshots, idempotent action submission, stale-revision rejection, round acknowledgement gating.
-- **Heartbeat presence**: the lobby screen sends a heartbeat every 10 seconds. The authority sweeps every 10 seconds with a 30-second timeout. Disconnected players are marked offline; heartbeat reconnects them.
+- **Heartbeat presence**: clients send heartbeats every 15 seconds while they watch a lobby or match. The authority sweeps every 10 seconds with a 30-second timeout. Disconnected players are marked offline; heartbeat reconnects them.
 - **Authority state lives in memory**: a restart loses open lobbies and running matches. Finished and running games are still recorded (game records).
 - **Realtime fan-out**: per-player projected views in Postgres (`tichu_lobby_views`, `tichu_match_player_views`, `tichu_match_connection_views`) with RLS. Flutter subscribes via Supabase Realtime.
 - **Backend selection**: compile-time `TICHU_BACKEND` flag switches between `local` (in-process, default) and `supabase`.

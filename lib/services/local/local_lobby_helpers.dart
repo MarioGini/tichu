@@ -74,6 +74,19 @@ extension _LobbyHelpers on _LocalTableBase {
         seatState.isConnected = true;
       }
     }
+    _setMatchPlayerType(lobby, participant, PlayerType.human);
+  }
+
+  /// In a running match, a bot plays the seat of a human who is away.
+  void _setMatchPlayerType(
+    _LocalLobbyState lobby,
+    _LocalParticipant participant,
+    PlayerType type,
+  ) {
+    final runtime = lobby.runtime;
+    final matchId = lobby.matchId;
+    if (runtime == null || matchId == null) return;
+    unawaited(runtime.setPlayerType(matchId, participant.playerId, type));
   }
 
   _LocalLobbyState _requireLobby(String lobbyId) {

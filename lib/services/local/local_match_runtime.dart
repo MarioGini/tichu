@@ -135,6 +135,28 @@ class LocalMatchRuntime {
     await _runAi(state);
   }
 
+  /// Hands [playerId]'s seat to a bot ([PlayerType.automated]) or back.
+  Future<void> setPlayerType(
+    String gameId,
+    String playerId,
+    PlayerType type,
+  ) async {
+    final state = _requireGame(gameId);
+    final players = state.engineState.players;
+    final index = players.indexWhere((p) => p.id == playerId);
+    final player = players[index];
+    if (player.type == type) return;
+    players[index] = GamePlayer(
+      id: player.id,
+      name: player.name,
+      seat: player.seat,
+      type: type,
+    );
+    _aiRunner.ensureAgents(players);
+    _emitSnapshot(state);
+    await _runAi(state);
+  }
+
   Future<void> disposeGame(String gameId) async {
     final state = _games.remove(gameId);
     await state?.controller.close();
@@ -162,11 +184,32 @@ class LocalMatchRuntime {
     opponentAwaitingConfirmation: state.opponentAwaitingConfirmation,
   );
 
-  Future<void> _runAi(LocalGameState state) => _aiRunner.runAutomatedPlayers(
-    state,
-    buildSnapshot: () => _buildSnapshot(state),
-    emitSnapshot: () => _emitSnapshot(state),
-  );
+  /// One bot run per game at a time: a request during a run makes it loop
+  /// once more (two parallel runs would both answer the same decision).
+  Future<void> _runAi(LocalGameState state) {
+    final active = state.aiRun;
+    if (active != null) {
+      state.aiRerun = true;
+      return active;
+    }
+    return state.aiRun = _runAiLoop(state);
+  }
+
+  Future<void> _runAiLoop(LocalGameState state) async {
+    try {
+      do {
+        state.aiRerun = false;
+        await _aiRunner.runAutomatedPlayers(
+          state,
+          buildSnapshot: () => _buildSnapshot(state),
+          emitSnapshot: () => _emitSnapshot(state),
+        );
+      } while (state.aiRerun);
+    } finally {
+      // Same synchronous step as the last rerun check: no request is lost.
+      state.aiRun = null;
+    }
+  }
 
   void _clearPendingOpponentTurn(LocalGameState state) {
     state.pendingOpponentAction = null;

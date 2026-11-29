@@ -55,7 +55,7 @@ class GameEngineState {
     final c =
         GameEngineState(
             gameId: gameId,
-            players: players,
+            players: List.of(players),
             hands: {
               for (final e in hands.entries) e.key: List<Card>.from(e.value),
             },

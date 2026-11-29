@@ -17,6 +17,10 @@ class LocalGameState {
   bool pendingOpponentPass = false;
   bool opponentAwaitingConfirmation = false;
 
+  /// The bot run in progress; later requests join it ([aiRerun]).
+  Future<void>? aiRun;
+  bool aiRerun = false;
+
   LocalGameState({required this.engineState})
     : controller = StreamController<GameSnapshot>.broadcast();
 

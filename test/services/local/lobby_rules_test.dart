@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/services/local/table_authority.dart';
@@ -187,6 +189,53 @@ void main() {
           .watchMatch(matchId, accessToken: b.accessToken)
           .first;
       expect(view.matchId, matchId);
+    });
+
+    Future<PlayerType> typeOf(GameSessionHandle player) async {
+      final matchId = (await lobbyOf(b)).matchId!;
+      final view = await service
+          .watchMatch(matchId, accessToken: b.accessToken)
+          .first;
+      return view.snapshot.players
+          .firstWhere((p) => p.id == player.playerId)
+          .type;
+    }
+
+    test(
+      'a bot plays for a player who went offline until they return',
+      () async {
+        final matchId = (await lobbyOf(a)).matchId!;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        await service.sendMatchHeartbeat(matchId, accessToken: b.accessToken);
+        service.sweepHeartbeats();
+        await pumpEventQueue();
+        expect(await typeOf(a), PlayerType.automated);
+
+        await service.sendMatchHeartbeat(matchId, accessToken: a.accessToken);
+        await pumpEventQueue();
+        expect(await typeOf(a), PlayerType.human);
+      },
+    );
+
+    test('a bot takes the seat of a player who left', () async {
+      final matchId = (await lobbyOf(a)).matchId!;
+      await service.leaveMatch(matchId, accessToken: a.accessToken);
+      expect(await typeOf(a), PlayerType.automated);
+    });
+
+    test('a player cannot act for another seat', () async {
+      final matchId = (await lobbyOf(a)).matchId!;
+      await expectLater(
+        service.submitAction(
+          matchId,
+          GameActionSubmission(
+            clientActionId: 'x',
+            action: GrandTichuDecisionAction(playerId: b.playerId, call: true),
+          ),
+          accessToken: a.accessToken,
+        ),
+        throwsA(isA<RequestRejectedException>()),
+      );
     });
 
     test('rejoining keeps the seat of the running match', () async {

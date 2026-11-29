@@ -25,11 +25,6 @@ enum TichuCallKind {
 
   /// Points won when the call succeeds, lost when it fails.
   final int value;
-
-  String get label => switch (this) {
-    TichuCallKind.tichu => 'Tichu',
-    TichuCallKind.grandTichu => 'Grand Tichu',
-  };
 }
 
 /// One player's Tichu or Grand Tichu call in a round.

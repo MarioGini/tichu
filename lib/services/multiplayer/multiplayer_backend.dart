@@ -5,7 +5,7 @@ import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
-import 'package:tichu/services/local/local_table_service.dart';
+import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/records/default_game_record_store.dart';
 
 /// App-facing bundle for lobby and live-match services.
@@ -26,11 +26,11 @@ abstract interface class MultiplayerBackend {
 
 class LocalMultiplayerBackend implements MultiplayerBackend {
   LocalMultiplayerBackend({
-    LocalGameTableService? tableService,
+    TableAuthority? tableService,
     GameRecordStore? recordStore,
   }) : _tableService =
            tableService ??
-           LocalGameTableService(
+           TableAuthority(
              runtimeFactory: () => LocalMatchRuntime(
                engine: RecordingGameEngine(
                  GameEngineImpl(),
@@ -40,7 +40,7 @@ class LocalMultiplayerBackend implements MultiplayerBackend {
              ),
            );
 
-  final LocalGameTableService _tableService;
+  final TableAuthority _tableService;
 
   @override
   String get id => 'local';

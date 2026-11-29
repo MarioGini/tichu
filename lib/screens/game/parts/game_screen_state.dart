@@ -5,12 +5,8 @@ part of '../game_screen.dart';
 abstract class _GameScreenStateBase extends State<GameScreen>
     with TickerProviderStateMixin {
   late final String _humanId;
-  PlayerControlMode _selfControlMode = PlayerControlMode.manual;
-
-  bool get _isSelfManual => _selfControlMode == PlayerControlMode.manual;
   late final GameMatchService _matchService;
   late final GameSessionHandle _sessionHandle;
-  final DriverUiProjector _uiProjector = const DriverUiProjector();
   late final GamePlayController _playController = GamePlayController();
   StreamSubscription<GameMatchView>? _matchSubscription;
   PlayerSnapshot? _snapshot;
@@ -21,9 +17,6 @@ abstract class _GameScreenStateBase extends State<GameScreen>
   List<Card> _hand = [];
   final Set<int> _selectedIndexes = <int>{};
   List<Card> _trickCards = <Card>[];
-  List<Card> _pendingOpponentCards = <Card>[];
-  bool _pendingOpponentPass = false;
-  String? _pendingOpponentPlayerId;
   String? _dragonGiveKey;
   TichuTurn? _dragonGiveTurn;
   String? _gameId;
@@ -40,7 +33,7 @@ abstract class _GameScreenStateBase extends State<GameScreen>
   int _defaultWishRoundNumber = 0;
   String? _lastAutoConfirmKey;
   String? _lastAutoPassKey;
-  double _opponentDelaySeconds = 2;
+  late double _opponentDelaySeconds;
   bool _autoPassEnabled = true;
   bool _soundEnabled = SoundEffects.enabled;
   bool _aiSuggestionEnabled = true;

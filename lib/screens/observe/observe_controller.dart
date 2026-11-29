@@ -35,7 +35,6 @@ class ObserveController extends ChangeNotifier {
     this._agentFactory,
     this.targetScore = 1000,
     this.phaseDelay = const Duration(milliseconds: 250),
-    this.botNames = const ['Bot 1', 'Bot 2', 'Bot 3', 'Bot 4'],
   });
 
   final GameRecordStore? store;
@@ -44,7 +43,6 @@ class ObserveController extends ChangeNotifier {
 
   /// Pause between bots during the schupf (they are not stepped).
   final Duration phaseDelay;
-  final List<String> botNames;
 
   late final RecordingGameEngine _engine = RecordingGameEngine(
     GameEngineImpl(),
@@ -100,7 +98,7 @@ class ObserveController extends ChangeNotifier {
       for (var seat = 0; seat < 4; seat++)
         GamePlayer(
           id: 'bot_${seat + 1}',
-          name: botNames[seat],
+          name: 'Bot ${seat + 1}',
           seat: seat,
           type: PlayerType.automated,
         ),

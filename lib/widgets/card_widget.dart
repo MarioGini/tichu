@@ -40,7 +40,6 @@ class CardWidget extends StatelessWidget {
     this.onTap,
     this.compact = false,
     this.scale = 1.0,
-    this.overlayChipText,
   });
 
   static const double normalWidth = 112;
@@ -80,11 +79,7 @@ class CardWidget extends StatelessWidget {
     ];
 
     for (final path in assetPaths) {
-      try {
-        await precacheImage(AssetImage(path), context);
-      } on Object {
-        // Ignore missing/failed assets to keep startup resilient.
-      }
+      await precacheImage(AssetImage(path), context);
     }
   }
 
@@ -93,7 +88,6 @@ class CardWidget extends StatelessWidget {
   final VoidCallback? onTap;
   final bool compact;
   final double scale;
-  final String? overlayChipText;
 
   @override
   Widget build(BuildContext context) {
@@ -191,7 +185,7 @@ class CardWidget extends StatelessWidget {
                     right: 0,
                     child: Center(
                       child: CardValueChip(
-                        text: _overlayChipLabel,
+                        text: _phoenixValueLabel,
                         scale: sizeScale * 0.85,
                       ),
                     ),
@@ -204,14 +198,7 @@ class CardWidget extends StatelessWidget {
     );
   }
 
-  bool get _isPhoenixWithValue =>
-      card.face == CardFace.phoenix && card.value > 0;
-
-  bool get _showOverlayChip =>
-      (overlayChipText != null && overlayChipText!.isNotEmpty) ||
-      _isPhoenixWithValue;
-
-  String get _overlayChipLabel => overlayChipText ?? _phoenixValueLabel;
+  bool get _showOverlayChip => card.face == CardFace.phoenix && card.value > 0;
 
   String get _phoenixValueLabel {
     final v = card.value;

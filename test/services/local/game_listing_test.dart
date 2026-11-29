@@ -1,46 +1,30 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/services/local/local_table_service.dart';
+import 'package:tichu/services/local/table_authority.dart';
 
 void main() {
   group('Game listing', () {
-    late LocalGameTableService service;
+    late TableAuthority service;
 
     setUp(() {
-      service = LocalGameTableService();
+      service = TableAuthority();
     });
 
-    test('returns assembling lobbies of all visibility types', () async {
+    test('returns assembling public lobbies', () async {
       await service.createLobby(
         const CreateGameLobbyRequest(
           displayName: 'Host A',
           gameName: 'Fun Game',
         ),
       );
-      await service.createLobby(
-        const CreateGameLobbyRequest(
-          displayName: 'Host B',
-          gameName: 'Secret Game',
-          visibility: GameLobbyVisibility.private,
-        ),
-      );
 
       final games = await service.listGames();
-      expect(games, hasLength(2));
-
-      final publicGame = games.firstWhere(
-        (g) => g.visibility == GameLobbyVisibility.public,
-      );
-      expect(publicGame.gameName, 'Fun Game');
-      expect(publicGame.hostDisplayName, 'Host A');
-      expect(publicGame.occupiedSeats, 0);
-      expect(publicGame.totalSeats, 4);
-
-      final privateGame = games.firstWhere(
-        (g) => g.visibility == GameLobbyVisibility.private,
-      );
-      expect(privateGame.gameName, 'Secret Game');
+      expect(games, hasLength(1));
+      expect(games.single.gameName, 'Fun Game');
+      expect(games.single.hostDisplayName, 'Host A');
+      expect(games.single.occupiedSeats, 1);
+      expect(games.single.totalSeats, 4);
     });
 
     test('excludes active and finished lobbies', () async {

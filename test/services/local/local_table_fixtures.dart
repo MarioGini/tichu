@@ -5,7 +5,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/services/local/local_table_service.dart';
+import 'package:tichu/services/local/table_authority.dart';
 
 Card card(CardFace face, CardColor color) => Card(face, color);
 
@@ -181,9 +181,7 @@ class StaticMultiplayerEngine implements GameEngine {
   ];
 }
 
-Future<List<GameSessionHandle>> createHumanTable(
-  LocalGameTableService service,
-) async {
+Future<List<GameSessionHandle>> createHumanTable(TableAuthority service) async {
   final host = await service.createLobby(
     CreateGameLobbyRequest(displayName: playerSeeds.first.displayName),
   );

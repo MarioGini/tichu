@@ -23,7 +23,6 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       humanScore: flags.roundPointsFor(_humanId),
       humanTichu: flags.humanTichu,
       humanGrandTichu: flags.humanGrandTichu,
-      isSelfManual: _isSelfManual,
       isSchupfActive: flags.isSchupfActive,
       hasSchupfReceipts: flags.hasSchupfReceipts,
       schupfToLeft: _schupfToLeft,
@@ -74,13 +73,16 @@ mixin _GameScreenSeats on _GameScreenStateBase {
   Widget _buildPendingSlot({
     required String? playerId,
     required bool showPending,
-    required Alignment alignment,
     String? label,
   }) {
-    final isActive = showPending && _pendingOpponentPlayerId == playerId;
+    final snapshot = _snapshot;
+    final isActive =
+        showPending &&
+        snapshot != null &&
+        snapshot.pendingOpponentPlayerId == playerId;
     return PendingPlaySlot(
-      cards: isActive ? _pendingOpponentCards : const [],
-      isPassed: isActive && _pendingOpponentPass,
+      cards: isActive ? snapshot.pendingOpponentCards : const [],
+      isPassed: isActive && snapshot.pendingOpponentPass,
       label: label,
     );
   }

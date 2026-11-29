@@ -298,7 +298,7 @@ class _CardPointsSection extends StatelessWidget {
                 ),
               ),
             )
-          else ...[
+          else
             Slider(
               value: a.toDouble(),
               min: ScoreboardRound.minCardPoints.toDouble(),
@@ -311,7 +311,6 @@ class _CardPointsSection extends StatelessWidget {
               inactiveColor: scoreboardTeamColors[1].withValues(alpha: 0.6),
               onChanged: (v) => onChanged(v.round()),
             ),
-          ],
         ],
       ),
     );

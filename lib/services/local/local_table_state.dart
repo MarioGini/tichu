@@ -1,19 +1,17 @@
-part of 'local_table_service.dart';
+part of 'table_authority.dart';
 
-/// Shared state of [LocalGameTableService]; the part files add the match API
+/// Shared state of [TableAuthority]; the part files add the match API
 /// (mixin) and private helpers (extensions) on top of it.
 abstract class _LocalTableBase {
   _LocalTableBase({
     LocalMatchRuntime Function()? runtimeFactory,
     GameEngine? projectionEngine,
     GameTableProjectionStore? projectionStore,
-    AuthorityStateStore? stateStore,
     this._heartbeatConfig = HeartbeatConfig.disabled,
   }) : _runtimeFactory = runtimeFactory ?? LocalMatchRuntime.new,
        _projectionEngine = projectionEngine ?? GameEngineImpl(),
        _projectionStore =
-           projectionStore ?? const NoopGameTableProjectionStore(),
-       _stateStore = stateStore ?? const NoopAuthorityStateStore() {
+           projectionStore ?? const NoopGameTableProjectionStore() {
     if (_heartbeatConfig.enabled) {
       _heartbeatSweepTimer = Timer.periodic(
         _heartbeatConfig.sweepInterval,
@@ -25,7 +23,6 @@ abstract class _LocalTableBase {
   final LocalMatchRuntime Function() _runtimeFactory;
   final GameEngine _projectionEngine;
   final GameTableProjectionStore _projectionStore;
-  final AuthorityStateStore _stateStore;
   final HeartbeatConfig _heartbeatConfig;
   Timer? _heartbeatSweepTimer;
   final Random _random = Random();

@@ -149,16 +149,18 @@ class _LobbyScreenState extends State<LobbyScreen> {
     });
   }
 
+  /// Leaves the screen even when the server refuses (e.g. the lobby is
+  /// gone after a restart) or another lobby action is still running.
   Future<void> _leaveLobby() async {
-    await _runLobbyAction(() async {
+    try {
       await _sessionService.leaveLobby(
         widget.sessionHandle.lobbyId,
         accessToken: widget.sessionHandle.accessToken,
       );
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-    });
+    } on Exception catch (_) {
+      // Nothing left to leave.
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _runLobbyAction(Future<void> Function() action) async {
@@ -200,83 +202,92 @@ class _LobbyScreenState extends State<LobbyScreen> {
     final size = MediaQuery.sizeOf(context);
     final shortScreen = size.height < 500;
 
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: shortScreen ? 44 : null,
-        backgroundColor: const Color(0xFF0B4A30),
-        title: Text(
-          lobby?.gameName.isNotEmpty == true ? lobby!.gameName : 'Game Lobby',
-        ),
-      ),
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0, -0.4),
-            radius: 1.3,
-            colors: [Color(0xFF1C7A50), Color(0xFF0F5D3D), Color(0xFF07301F)],
-            stops: [0, 0.55, 1],
+    // Back leaves the lobby, so the seat does not stay taken.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_leaveLobby());
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          toolbarHeight: shortScreen ? 44 : null,
+          backgroundColor: const Color(0xFF0B4A30),
+          title: Text(
+            lobby?.gameName.isNotEmpty == true ? lobby!.gameName : 'Game Lobby',
           ),
         ),
-        child: SafeArea(
-          top: false,
-          child: lobby == null
-              ? const Center(child: CircularProgressIndicator())
-              : Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 960),
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                LobbyHeader(
-                                  lobby: lobby,
-                                  localSeat: localSeat,
-                                  onCopyJoinCode: _copyJoinCode,
-                                ),
-                                const SizedBox(height: 10),
-                                LobbySeatGrid(
-                                  seats: lobby.seats,
-                                  localPlayerId: widget.sessionHandle.playerId,
-                                  onClaim: _isBusy
-                                      ? null
-                                      : (seat) => unawaited(_claimSeat(seat)),
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  widget
-                                          .multiplayerBackend
-                                          .supportsAutomatedSeats
-                                      ? 'Invite people with the code or fill the empty seats with bots.'
-                                      : 'Open another client on the same backend and join with this code.',
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(color: Colors.white60),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ],
+        body: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0, -0.4),
+              radius: 1.3,
+              colors: [Color(0xFF1C7A50), Color(0xFF0F5D3D), Color(0xFF07301F)],
+              stops: [0, 0.55, 1],
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            child: lobby == null
+                ? const Center(child: CircularProgressIndicator())
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 960),
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  LobbyHeader(
+                                    lobby: lobby,
+                                    localSeat: localSeat,
+                                    onCopyJoinCode: _copyJoinCode,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  LobbySeatGrid(
+                                    seats: lobby.seats,
+                                    localPlayerId:
+                                        widget.sessionHandle.playerId,
+                                    onClaim: _isBusy
+                                        ? null
+                                        : (seat) => unawaited(_claimSeat(seat)),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    widget
+                                            .multiplayerBackend
+                                            .supportsAutomatedSeats
+                                        ? 'Invite people with the code or fill the empty seats with bots.'
+                                        : 'Open another client on the same backend and join with this code.',
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(color: Colors.white60),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                        LobbyActionBar(
-                          lobby: lobby,
-                          localSeat: localSeat,
-                          hasOpenSeats: hasOpenSeats,
-                          supportsBots:
-                              widget.multiplayerBackend.supportsAutomatedSeats,
-                          isBusy: _isBusy,
-                          onLeave: () => unawaited(_leaveLobby()),
-                          onFillWithBots: () =>
-                              unawaited(_fillOpenSeatsWithBots()),
-                          onToggleReady: () => unawaited(_toggleReady()),
-                          onStart: () => unawaited(_startMatch()),
-                        ),
-                      ],
+                          LobbyActionBar(
+                            lobby: lobby,
+                            localSeat: localSeat,
+                            hasOpenSeats: hasOpenSeats,
+                            supportsBots: widget
+                                .multiplayerBackend
+                                .supportsAutomatedSeats,
+                            isBusy: _isBusy,
+                            onLeave: () => unawaited(_leaveLobby()),
+                            onFillWithBots: () =>
+                                unawaited(_fillOpenSeatsWithBots()),
+                            onToggleReady: () => unawaited(_toggleReady()),
+                            onStart: () => unawaited(_startMatch()),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
+          ),
         ),
       ),
     );

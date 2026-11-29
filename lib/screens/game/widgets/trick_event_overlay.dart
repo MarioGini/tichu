@@ -36,8 +36,6 @@ class EventSlamOverlay extends StatelessWidget {
     required this.icon,
     required this.label,
     this.gradientColors,
-    this.iconColor,
-    this.labelColor,
   });
 
   final Animation<Offset> slide;
@@ -45,8 +43,6 @@ class EventSlamOverlay extends StatelessWidget {
   final IconData icon;
   final String label;
   final List<Color>? gradientColors;
-  final Color? iconColor;
-  final Color? labelColor;
 
   @override
   Widget build(BuildContext context) => SlideTransition(
@@ -80,11 +76,11 @@ class EventSlamOverlay extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: iconColor ?? Colors.white, size: 42),
+              Icon(icon, color: Colors.white, size: 42),
               Text(
                 label,
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: labelColor ?? Colors.white,
+                  color: Colors.white,
                   fontWeight: FontWeight.w900,
                   letterSpacing: 2,
                 ),

@@ -56,10 +56,7 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
       isSchupfActive:
           snapshot != null &&
           snapshot.phase == GamePhase.schupf &&
-          (!snapshot.schupfCompletedPlayers.contains(_humanId) ||
-              (!_isSelfManual &&
-                  snapshot.pendingOpponentPlayerId == _humanId &&
-                  snapshot.pendingOpponentCards.length == 3)),
+          !snapshot.schupfCompletedPlayers.contains(_humanId),
       hasSchupfReceipts: !_schupfAckPending && receipts.isNotEmpty,
       pendingReceipts: _schupfAckPending || receipts.isNotEmpty,
       isPlayPhase:
@@ -122,9 +119,6 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
             topPendingSlot: _buildPendingSlot(
               playerId: partnerPlayer?.id,
               showPending: showPending,
-              alignment: landscape
-                  ? Alignment.topCenter
-                  : Alignment.bottomCenter,
               label: landscape ? partnerPlayer?.name : null,
             ),
             leftOpponent: _buildOpponent(
@@ -137,12 +131,10 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
             leftPendingSlot: _buildPendingSlot(
               playerId: leftPlayer?.id,
               showPending: showPending,
-              alignment: Alignment.bottomRight,
             ),
             rightPendingSlot: _buildPendingSlot(
               playerId: rightPlayer?.id,
               showPending: showPending,
-              alignment: Alignment.bottomLeft,
             ),
             rightOpponent: _buildOpponent(
               flags,
@@ -198,7 +190,6 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
 
   Widget _buildActionBar(_TableFlags flags) {
     final snapshot = flags.snapshot;
-    final manual = _isSelfManual;
     final showTurnActions = flags.showPlayInfo;
     final canPlayAny = snapshot != null && _canPlayAny(snapshot);
     final canPass = snapshot != null && _canPass(snapshot);
@@ -222,34 +213,21 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
           ),
         ActionBar(
           showTurnActions: showTurnActions,
-          showBomb:
-              manual && showTurnActions && (snapshot?.hasBombInHand ?? false),
+          showBomb: showTurnActions && (snapshot?.hasBombInHand ?? false),
           isPlayEnabled:
-              manual &&
               snapshot != null &&
               _canPlaySelected(snapshot) &&
               !flags.pendingReceipts,
           isBombEnabled:
-              manual &&
-              snapshot != null &&
-              snapshot.canBomb &&
-              !flags.pendingReceipts,
-          isPassEnabled: manual && showTurnActions && canPass,
+              snapshot != null && snapshot.canBomb && !flags.pendingReceipts,
+          isPassEnabled: showTurnActions && canPass,
           isPassPreferred:
-              manual &&
               showTurnActions &&
               snapshot?.currentPlayerId == _humanId &&
               !(snapshot?.opponentAwaitingConfirmation ?? false) &&
               canPass &&
               !canPlayAny,
-          isSchupfEnabled:
-              flags.isSchupfActive &&
-              _schupfToLeft != null &&
-              _schupfToPartner != null &&
-              _schupfToRight != null,
-          showSchupf: false,
           showDeclareTichu:
-              manual &&
               !roundComplete &&
               !showGrandTichuDecision &&
               ((snapshot != null && snapshot.phase != GamePhase.play) ||
@@ -258,7 +236,6 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
           onPlay: _playSelected,
           onBomb: _playBomb,
           onPass: _pass,
-          onSchupf: _submitSchupf,
           onDeclareTichu: _declareTichu,
         ),
       ],

@@ -1,4 +1,4 @@
-part of 'local_table_service.dart';
+part of 'table_authority.dart';
 
 class _LocalLobbyState {
   _LocalLobbyState({
@@ -73,6 +73,9 @@ class _LocalParticipant {
   int? seat;
   bool isReady = false;
   bool isConnected = true;
+
+  /// Left the running match (missed heartbeats do not count).
+  bool hasLeft = false;
   DateTime lastHeartbeatAt = DateTime.now();
 }
 
@@ -96,14 +99,13 @@ class _LocalSeatState {
   void assignParticipant({
     required String playerId,
     required String displayName,
-    required PlayerType type,
     required bool isReady,
     required bool isConnected,
   }) {
     state = GameLobbySeatState.occupied;
     this.playerId = playerId;
     this.displayName = displayName;
-    this.type = type;
+    type = PlayerType.human;
     this.isReady = isReady;
     this.isConnected = isConnected;
     isBot = false;

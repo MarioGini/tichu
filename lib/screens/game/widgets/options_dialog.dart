@@ -68,15 +68,12 @@ class _OptionsDialogState extends State<OptionsDialog> {
           contentPadding: EdgeInsets.zero,
           title: const Text('AI move suggestion'),
         ),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Opponent delay ${_opponentDelay.toStringAsFixed(0)}s',
-                style: Theme.of(context).textTheme.labelMedium,
-              ),
-            ),
-          ],
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Opponent delay ${_opponentDelay.toStringAsFixed(0)}s',
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
         ),
         Slider(
           value: _opponentDelay,

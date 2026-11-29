@@ -1,4 +1,4 @@
-part of 'local_table_service.dart';
+part of 'table_authority.dart';
 
 /// Lobby, seat and participant bookkeeping.
 extension _LobbyHelpers on _LocalTableBase {
@@ -31,9 +31,13 @@ extension _LobbyHelpers on _LocalTableBase {
     return code;
   }
 
-  /// Returns the first open seat on the given team (0 = even seats, 1 = odd).
-  int? _firstOpenSeatForTeam(_LocalLobbyState lobby, int team) {
-    final teamSeats = team == 0 ? <int>[0, 2] : <int>[1, 3];
+  /// First open seat, on [team] (0 = even seats, 1 = odd) when it has one.
+  int? _firstOpenSeat(_LocalLobbyState lobby, int? team) {
+    final teamSeats = switch (team) {
+      0 => const [0, 2, 1, 3],
+      1 => const [1, 3, 0, 2],
+      _ => const [0, 1, 2, 3],
+    };
     for (final seatIndex in teamSeats) {
       if (lobby.seats[seatIndex].state == GameLobbySeatState.open) {
         return seatIndex;
@@ -62,6 +66,7 @@ extension _LobbyHelpers on _LocalTableBase {
     _LocalParticipant participant,
   ) {
     participant.isConnected = true;
+    participant.hasLeft = false;
     final seat = participant.seat;
     if (seat != null) {
       final seatState = lobby.seats[seat];
@@ -69,6 +74,29 @@ extension _LobbyHelpers on _LocalTableBase {
         seatState.isConnected = true;
       }
     }
+    _setMatchPlayerType(lobby, participant, PlayerType.human);
+  }
+
+  /// Every human left the match or has been silent past `abandonAfter`.
+  bool _everyoneGone(_LocalLobbyState lobby, DateTime now) =>
+      lobby.participantsByPlayerId.values.every(
+        (p) =>
+            p.hasLeft ||
+            (!p.isConnected &&
+                now.difference(p.lastHeartbeatAt) >
+                    _heartbeatConfig.abandonAfter),
+      );
+
+  /// In a running match, a bot plays the seat of a human who is away.
+  void _setMatchPlayerType(
+    _LocalLobbyState lobby,
+    _LocalParticipant participant,
+    PlayerType type,
+  ) {
+    final runtime = lobby.runtime;
+    final matchId = lobby.matchId;
+    if (runtime == null || matchId == null) return;
+    unawaited(runtime.setPlayerType(matchId, participant.playerId, type));
   }
 
   _LocalLobbyState _requireLobby(String lobbyId) {
@@ -109,12 +137,12 @@ extension _LobbyHelpers on _LocalTableBase {
 
   void _ensureSeatIndex(_LocalLobbyState lobby, int seat) {
     if (seat < 0 || seat >= lobby.seats.length) {
-      throw RangeError.range(seat, 0, lobby.seats.length - 1, 'seat');
+      throw RequestRejectedException('Seat $seat does not exist.');
     }
   }
 
   void _ensureLobbyNotActive(_LocalLobbyState lobby) {
-    if (lobby.matchId != null || lobby.runtime != null) {
+    if (lobby.state == GameLobbyState.active) {
       throw const RequestRejectedException(
         'Cannot change seats after the match has started.',
       );
@@ -125,7 +153,6 @@ extension _LobbyHelpers on _LocalTableBase {
     _LocalLobbyState lobby,
     _LocalParticipant participant, {
     required int seat,
-    required PlayerType type,
   }) {
     final targetSeat = lobby.seats[seat];
     if (targetSeat.isOccupiedByDifferentParticipant(participant.playerId)) {
@@ -141,7 +168,6 @@ extension _LobbyHelpers on _LocalTableBase {
     targetSeat.assignParticipant(
       playerId: participant.playerId,
       displayName: participant.displayName,
-      type: type,
       isReady: participant.isReady,
       isConnected: participant.isConnected,
     );
@@ -201,7 +227,6 @@ extension _LobbyHelpers on _LocalTableBase {
       lobby.lobbyId,
       matchId: lobby.matchId,
     );
-    await _stateStore.deleteLobbyState(lobby.lobbyId);
     await lobby.dispose();
   }
 }

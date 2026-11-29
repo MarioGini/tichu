@@ -48,7 +48,6 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
 
   @override
   void _maybeShowDragonGiveDialog(PlayerSnapshot snapshot) {
-    if (!_isSelfManual) return;
     if (_dragonGiveDialogOpen) return;
     if (snapshot.pendingDragonGiveBy != _humanId) return;
     if (snapshot.pendingDragonGiveTargets.isEmpty) return;
@@ -131,7 +130,6 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
 
   @override
   bool _shouldShowGrandTichuDecision(PlayerSnapshot snapshot) {
-    if (!_isSelfManual) return false;
     if (snapshot.phase != GamePhase.grandTichu) return false;
     if (snapshot.currentPlayerId != _humanId) return false;
     if (snapshot.grandTichuDecisions.containsKey(_humanId)) return false;
@@ -174,7 +172,6 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
 
   @override
   Future<void> _submitSchupf() async {
-    if (!_isSelfManual) return;
     final snapshot = _snapshot;
     if (snapshot == null) return;
     if (snapshot.phase != GamePhase.schupf) return;

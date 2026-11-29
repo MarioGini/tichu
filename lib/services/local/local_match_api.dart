@@ -1,6 +1,6 @@
-part of 'local_table_service.dart';
+part of 'table_authority.dart';
 
-/// [GameMatchService] side of [LocalGameTableService].
+/// [GameMatchService] side of [TableAuthority].
 mixin _LocalMatchApi on _LocalTableBase
     implements GameMatchService, AdjustableAutomatedActionDelay {
   @override
@@ -46,6 +46,11 @@ mixin _LocalMatchApi on _LocalTableBase
     final decodedSubmission = _roundTripSubmission(submission);
     final resolved = _requireActiveMatch(matchId, accessToken);
     final lobby = resolved.lobby;
+    if (decodedSubmission.action.playerId != resolved.participant.playerId) {
+      throw const RequestRejectedException('You can only act for your seat.');
+    }
+    // Acting is a sign of life: a returning player takes back the seat.
+    _updateHeartbeat(lobby, resolved.participant);
     if (lobby.processedClientActionIds.contains(
       decodedSubmission.clientActionId,
     )) {
@@ -63,14 +68,6 @@ mixin _LocalMatchApi on _LocalTableBase
 
     await lobby.runtime!.submitAction(matchId, decodedSubmission.action);
     lobby.processedClientActionIds.add(decodedSubmission.clientActionId);
-    unawaited(
-      _stateStore.appendAction(
-        matchId,
-        lobby.lobbyId,
-        match_dto.GameActionSubmissionDto.fromDomain(decodedSubmission)
-            .toJson(),
-      ),
-    );
   }
 
   @override
@@ -124,7 +121,10 @@ mixin _LocalMatchApi on _LocalTableBase
     final resolved = _requireActiveMatch(matchId, accessToken);
     final lobby = resolved.lobby;
     final participant = resolved.participant;
-    participant.isConnected = false;
+    participant
+      ..isConnected = false
+      ..hasLeft = true;
+    _setMatchPlayerType(lobby, participant, PlayerType.automated);
     final seat = participant.seat;
     if (seat != null) {
       final seatState = lobby.seats[seat];
@@ -133,9 +133,7 @@ mixin _LocalMatchApi on _LocalTableBase
       }
     }
 
-    if (lobby.participantsByPlayerId.values.every(
-      (entry) => !entry.isConnected,
-    )) {
+    if (_everyoneGone(lobby, DateTime.now())) {
       await _closeLobby(lobby);
       return;
     }

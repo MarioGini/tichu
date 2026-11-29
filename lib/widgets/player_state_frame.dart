@@ -4,7 +4,6 @@ BoxDecoration buildPlayerStateFrameDecoration({
   required bool isActive,
   required bool isFinished,
   required double borderRadius,
-  double idleAlpha = 0.2,
 }) {
   final Color borderColor;
   final double borderWidth;
@@ -20,7 +19,7 @@ BoxDecoration buildPlayerStateFrameDecoration({
   }
 
   return BoxDecoration(
-    color: Colors.black.withValues(alpha: isActive ? 0.35 : idleAlpha),
+    color: Colors.black.withValues(alpha: isActive ? 0.35 : 0.2),
     borderRadius: BorderRadius.circular(borderRadius),
     border: Border.all(color: borderColor, width: borderWidth),
   );

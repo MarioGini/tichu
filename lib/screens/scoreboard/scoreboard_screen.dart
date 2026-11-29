@@ -54,10 +54,7 @@ class _ScoreboardScreenState extends State<ScoreboardScreen> {
   }
 
   Future<void> _load() async {
-    ScoreboardGame? game;
-    try {
-      game = await _store.loadCurrent();
-    } on Object catch (_) {}
+    final game = await _store.loadCurrent();
     if (!mounted) return;
     setState(() {
       _game = game;
@@ -553,7 +550,7 @@ class _TotalsHeader extends StatelessWidget {
           game.rounds.isEmpty
               ? 'Playing to ${game.targetScore}'
               : 'Playing to ${game.targetScore} · '
-                    '${(a - b).abs() == 0 ? 'level' : '${(a - b).abs()} apart'}',
+                    '${a == b ? 'level' : '${(a - b).abs()} apart'}',
           textAlign: TextAlign.center,
           style: theme.textTheme.labelMedium?.copyWith(color: Colors.white54),
         ),

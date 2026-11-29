@@ -3,6 +3,12 @@ part of 'ai_turn_runner.dart';
 /// Bot decisions outside the play phase: Grand Tichu, schupf, receipts and
 /// the Dragon gift.
 extension _PhaseResolvers on AiTurnRunner {
+  /// A bot decides only while its seat is still a bot's: a returning human
+  /// may take it back (and decide) while the bot thinks or waits.
+  bool _isBotSeat(LocalGameState state, String playerId) => _isAutomated(
+    state.engineState.players.firstWhere((p) => p.id == playerId),
+  );
+
   // ── Grand Tichu ─────────────────────────────────────────────────────
 
   Future<void> _resolveGrandTichu(
@@ -17,8 +23,7 @@ extension _PhaseResolvers on AiTurnRunner {
       );
       if (request is! GrandTichuRequest) return;
 
-      final agent = _automatedAgents[request.playerId];
-      if (agent == null) return;
+      final agent = _automatedAgents[request.playerId]!;
 
       final action = await AgentDecisions.resolve(
         request,
@@ -27,6 +32,10 @@ extension _PhaseResolvers on AiTurnRunner {
         state.engineState,
       );
       if (state.engineState.phase != GamePhase.grandTichu) return;
+      if (!_isBotSeat(state, request.playerId) ||
+          state.engineState.grandTichuDecisions.containsKey(request.playerId)) {
+        continue;
+      }
 
       _engine.applyAction(state.engineState, action!);
     }
@@ -59,15 +68,19 @@ extension _PhaseResolvers on AiTurnRunner {
       _preSchupfDecided.add(
         '${state.engineState.gameId}:$round:${request.playerId}',
       );
-      final agent = _automatedAgents[request.playerId];
-      if (agent == null) continue;
+      final agent = _automatedAgents[request.playerId]!;
       final call = await AgentDecisions.resolve(
         request,
         agent,
         buildSnapshot(),
         state.engineState,
       );
-      if (call != null) _engine.applyAction(state.engineState, call);
+      final open =
+          _isBotSeat(state, request.playerId) &&
+          (state.engineState.scoreTracker.state.tichuCalls[request.playerId] ??
+                  TichuCall.none) ==
+              TichuCall.none;
+      if (call != null && open) _engine.applyAction(state.engineState, call);
     }
 
     final snapshot = buildSnapshot();
@@ -76,8 +89,7 @@ extension _PhaseResolvers on AiTurnRunner {
       if (player.type != PlayerType.automated) continue;
       if (state.engineState.schupfSelections.containsKey(player.id)) continue;
 
-      final agent = _automatedAgents[player.id];
-      if (agent == null) continue;
+      final agent = _automatedAgents[player.id]!;
 
       final selection =
           (await AgentDecisions.resolve(
@@ -104,6 +116,10 @@ extension _PhaseResolvers on AiTurnRunner {
         state.pendingOpponentCards.clear();
         state.pendingOpponentPass = false;
       }
+      if (!_isBotSeat(state, player.id) ||
+          state.engineState.schupfSelections.containsKey(player.id)) {
+        continue;
+      }
       _engine.applyAction(state.engineState, selection);
     }
   }
@@ -122,6 +138,7 @@ extension _PhaseResolvers on AiTurnRunner {
       await _waitForDelay();
       final currentReceipts = state.engineState.schupfReceipts[player.id];
       if (currentReceipts == null || currentReceipts.isEmpty) continue;
+      if (!_isBotSeat(state, player.id)) continue;
       _engine.applyAction(
         state.engineState,
         AcknowledgeSchupfAction(playerId: player.id),
@@ -140,8 +157,7 @@ extension _PhaseResolvers on AiTurnRunner {
   ) async {
     final opponentIds = _engine.opponentIds(state.engineState, winnerId);
     if (opponentIds.isEmpty) return;
-    final agent = _automatedAgents[winnerId];
-    if (agent == null) return;
+    final agent = _automatedAgents[winnerId]!;
 
     var action = await AgentDecisions.resolve(
       DragonGiveRequest(winnerId, opponentIds),
@@ -155,6 +171,10 @@ extension _PhaseResolvers on AiTurnRunner {
         agent: agent,
         chosen: action,
       );
+    }
+    if (state.engineState.pendingDragonGiveBy != winnerId ||
+        !_isBotSeat(state, winnerId)) {
+      return;
     }
     _engine.applyAction(state.engineState, action!);
   }

@@ -8,6 +8,7 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'package:tichu/services/local/local_game_state.dart';
@@ -140,8 +141,9 @@ class AiTurnRunner {
 
     final currentPlayer =
         state.engineState.players[state.engineState.currentPlayerIndex];
-    final agent = _automatedAgents[currentPlayer.id];
-    if (agent == null) return;
+    // A seat handed back to its human keeps its agent; the type decides.
+    if (!_isAutomated(currentPlayer)) return;
+    final agent = _automatedAgents[currentPlayer.id]!;
 
     final inFlightKey = '${state.engineState.gameId}:${currentPlayer.id}';
     if (_automatedTurnsInFlight.contains(inFlightKey)) return;
@@ -166,12 +168,11 @@ class AiTurnRunner {
         // moved on meanwhile (e.g. a human bomb). The run that action
         // started may have skipped this bot (its turn was in flight), so
         // run the bots again once the in-flight mark is gone.
+        final nowCurrent =
+            state.engineState.players[state.engineState.currentPlayerIndex];
         if (state.engineState.roundLog.length != logLength ||
-            state
-                    .engineState
-                    .players[state.engineState.currentPlayerIndex]
-                    .id !=
-                currentPlayer.id ||
+            nowCurrent.id != currentPlayer.id ||
+            !_isAutomated(nowCurrent) ||
             state.opponentAwaitingConfirmation ||
             state.pendingOpponentAction != null) {
           _automatedTurnsInFlight.remove(inFlightKey);

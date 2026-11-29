@@ -23,31 +23,13 @@ Future<GameSessionHandle> startSoloMatch(
     ),
   );
 
-  var lobby = await service
-      .watchLobby(handle.lobbyId, accessToken: handle.accessToken)
-      .first;
-
-  // The local player must own a seat before the bots take the rest;
-  // otherwise every seat ends up a bot and the start check fails.
-  var localSeat = _localSeat(lobby, handle.playerId);
-  if (localSeat == null) {
-    final open = lobby.seats.firstWhere(
-      (s) => s.state == GameLobbySeatState.open,
-    );
-    await service.claimSeat(
-      handle.lobbyId,
-      accessToken: handle.accessToken,
-      seat: open.seat,
-    );
-  }
-
   await service.setReadyState(
     handle.lobbyId,
     accessToken: handle.accessToken,
     isReady: true,
   );
 
-  lobby = await service
+  final lobby = await service
       .watchLobby(handle.lobbyId, accessToken: handle.accessToken)
       .first;
   for (final seat in lobby.seats) {
@@ -66,8 +48,10 @@ Future<GameSessionHandle> startSoloMatch(
   final active = await service
       .watchLobby(handle.lobbyId, accessToken: handle.accessToken)
       .firstWhere((s) => s.matchId != null);
-  localSeat = _localSeat(active, handle.playerId);
-  return handle.copyWith(seat: localSeat?.seat, matchId: active.matchId);
+  return handle.copyWith(
+    seat: _localSeat(active, handle.playerId)?.seat,
+    matchId: active.matchId,
+  );
 }
 
 GameLobbySeatSnapshot? _localSeat(GameLobbySnapshot lobby, String playerId) {

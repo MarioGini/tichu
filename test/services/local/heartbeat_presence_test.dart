@@ -1,14 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/services/local/local_table_service.dart';
+import 'package:tichu/services/local/table_authority.dart';
 
 void main() {
   group('Heartbeat presence', () {
-    late LocalGameTableService service;
+    late TableAuthority service;
 
     setUp(() {
-      service = LocalGameTableService(
+      service = TableAuthority(
         heartbeatConfig: const HeartbeatConfig(timeout: Duration.zero),
       );
     });

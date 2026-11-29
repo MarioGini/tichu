@@ -9,7 +9,7 @@ Flutter Client (anonymous auth)
   │                 │
   │                 └─ proxy.ts → Dart Authority Server
   │                                  │
-  │                                  ├─ LocalGameTableService (game engine)
+  │                                  ├─ TableAuthority (game engine)
   │                                  ├─ Heartbeat sweep (30s timeout)
   │                                  └─ SupabaseTableProjectionStore → Postgres
   │
@@ -23,8 +23,8 @@ All game logic runs in the authority server. Clients never write game state dire
 
 - **Lobby lifecycle**: create, join (random 5-digit codes), team-based seat preference, manual seat claim, readiness, bot fill, match start.
 - **Live match**: player-specific snapshots, idempotent action submission, stale-revision rejection, round acknowledgement gating.
-- **Heartbeat presence**: clients send heartbeats every 15 seconds. The authority sweeps every 10 seconds with a 30-second timeout. Disconnected players are marked offline; heartbeat reconnects them.
-- **Authority durability**: lobby metadata and action logs are persisted to Postgres (`tichu_authority_lobbies`, `tichu_authority_actions`) so pre-match lobbies survive restarts.
+- **Heartbeat presence**: clients send heartbeats every 15 seconds while they watch a lobby or match. The authority sweeps every 10 seconds with a 30-second timeout. Disconnected players are marked offline; heartbeat reconnects them.
+- **Authority state lives in memory**: a restart loses open lobbies and running matches. Finished and running games are still recorded (game records).
 - **Realtime fan-out**: per-player projected views in Postgres (`tichu_lobby_views`, `tichu_match_player_views`, `tichu_match_connection_views`) with RLS. Flutter subscribes via Supabase Realtime.
 - **Backend selection**: compile-time `TICHU_BACKEND` flag switches between `local` (in-process, default) and `supabase`.
 - **Solo play**: "Play Solo" button on the home screen creates a lobby, fills bots, starts the match, and navigates directly to the game — no lobby screen.
@@ -168,7 +168,7 @@ Host the `build/web/` output on any static host (Supabase Storage, Vercel, Netli
 flutter test test/services/
 ```
 
-All contract tests run against `LocalGameTableService` with a static engine. This validates lobby lifecycle, seat assignment, heartbeat presence, stale revision rejection, action idempotency, round acknowledgement gating, and Postgres projection fan-out.
+All contract tests run against `TableAuthority` with a static engine. This validates lobby lifecycle, seat assignment, heartbeat presence, stale revision rejection, action idempotency, round acknowledgement gating, and Postgres projection fan-out.
 
 ### Authority server over HTTP
 
@@ -188,7 +188,7 @@ Open two browser windows against the same Supabase stack (see steps 6–7 above)
 
 ## Known limitations
 
-- **No crash recovery for active matches.** Lobby metadata and match action logs are persisted, but the authority does not restore matches from them. If it restarts mid-match, that match is lost. Recovery could replay the action log from `tichu_authority_actions`, or store the engine state with `encodeEngineState` / `decodeEngineState` (`lib/game/engine_state_codec.dart`, used today by the search workers).
+- **No crash recovery.** Lobbies and matches live only in the authority's memory; a restart loses them. Recovery could store the engine state with `encodeEngineState` / `decodeEngineState` (`lib/game/engine_state_codec.dart`, used today by the search workers).
 - **No lobby expiry.** Abandoned lobbies stay in memory and Postgres until the authority restarts. A TTL sweep would fix this.
 - **Anonymous auth only.** There are no real user accounts. Each browser session is a separate anonymous identity. The projection RLS is sound but tied to ephemeral UUIDs.
 - **Single-process authority.** No horizontal scaling or failover. Fine for small-scale play.

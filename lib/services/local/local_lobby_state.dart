@@ -1,4 +1,4 @@
-part of 'local_table_service.dart';
+part of 'table_authority.dart';
 
 class _LocalLobbyState {
   _LocalLobbyState({

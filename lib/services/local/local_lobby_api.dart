@@ -1,4 +1,4 @@
-part of 'local_table_service.dart';
+part of 'table_authority.dart';
 
 /// Lobby listing, seats, ready state and match start.
 mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {

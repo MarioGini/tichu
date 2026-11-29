@@ -9,7 +9,7 @@ Flutter Client (anonymous auth)
   │                 │
   │                 └─ proxy.ts → Dart Authority Server
   │                                  │
-  │                                  ├─ LocalGameTableService (game engine)
+  │                                  ├─ TableAuthority (game engine)
   │                                  ├─ Heartbeat sweep (30s timeout)
   │                                  └─ SupabaseTableProjectionStore → Postgres
   │
@@ -23,7 +23,7 @@ All game logic runs in the authority server. Clients never write game state dire
 
 - **Lobby lifecycle**: create, join (random 5-digit codes), team-based seat preference, manual seat claim, readiness, bot fill, match start.
 - **Live match**: player-specific snapshots, idempotent action submission, stale-revision rejection, round acknowledgement gating.
-- **Heartbeat presence**: clients send heartbeats every 15 seconds. The authority sweeps every 10 seconds with a 30-second timeout. Disconnected players are marked offline; heartbeat reconnects them.
+- **Heartbeat presence**: the lobby screen sends a heartbeat every 10 seconds. The authority sweeps every 10 seconds with a 30-second timeout. Disconnected players are marked offline; heartbeat reconnects them.
 - **Authority durability**: lobby metadata and action logs are persisted to Postgres (`tichu_authority_lobbies`, `tichu_authority_actions`) so pre-match lobbies survive restarts.
 - **Realtime fan-out**: per-player projected views in Postgres (`tichu_lobby_views`, `tichu_match_player_views`, `tichu_match_connection_views`) with RLS. Flutter subscribes via Supabase Realtime.
 - **Backend selection**: compile-time `TICHU_BACKEND` flag switches between `local` (in-process, default) and `supabase`.
@@ -168,7 +168,7 @@ Host the `build/web/` output on any static host (Supabase Storage, Vercel, Netli
 flutter test test/services/
 ```
 
-All contract tests run against `LocalGameTableService` with a static engine. This validates lobby lifecycle, seat assignment, heartbeat presence, stale revision rejection, action idempotency, round acknowledgement gating, and Postgres projection fan-out.
+All contract tests run against `TableAuthority` with a static engine. This validates lobby lifecycle, seat assignment, heartbeat presence, stale revision rejection, action idempotency, round acknowledgement gating, and Postgres projection fan-out.
 
 ### Authority server over HTTP
 

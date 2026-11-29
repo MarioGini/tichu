@@ -36,10 +36,12 @@ class HeartbeatConfig {
   static const disabled = HeartbeatConfig();
 }
 
-class LocalGameTableService extends _LocalTableBase
+/// Owns lobbies and matches, in the app (offline) and on the authority
+/// server alike; every call may come from an untrusted client.
+class TableAuthority extends _LocalTableBase
     with _LocalLobbyApi, _LocalMatchApi
     implements GameSessionService {
-  LocalGameTableService({
+  TableAuthority({
     super.runtimeFactory,
     super.projectionEngine,
     super.projectionStore,

@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/services/local/local_table_service.dart';
+import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 import 'package:tichu/services/transport/dto/match_dto.dart' as match_dto;
 import 'package:tichu/services/transport/dto/session_dto.dart' as session_dto;
@@ -12,12 +12,10 @@ import 'package:tichu/services/transport/dto/session_dto.dart' as session_dto;
 part 'supabase_authority_handlers.dart';
 
 class SupabaseAuthorityServer {
-  SupabaseAuthorityServer({
-    LocalGameTableService? tableService,
-    this._proxySecret,
-  }) : _tableService = tableService ?? LocalGameTableService();
+  SupabaseAuthorityServer({TableAuthority? tableService, this._proxySecret})
+    : _tableService = tableService ?? TableAuthority();
 
-  final LocalGameTableService _tableService;
+  final TableAuthority _tableService;
   final String? _proxySecret;
 
   HttpServer? _server;

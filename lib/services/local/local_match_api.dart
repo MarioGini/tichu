@@ -1,6 +1,6 @@
-part of 'local_table_service.dart';
+part of 'table_authority.dart';
 
-/// [GameMatchService] side of [LocalGameTableService].
+/// [GameMatchService] side of [TableAuthority].
 mixin _LocalMatchApi on _LocalTableBase
     implements GameMatchService, AdjustableAutomatedActionDelay {
   @override

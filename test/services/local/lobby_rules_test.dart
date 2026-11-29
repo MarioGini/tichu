@@ -1,14 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/services/local/local_table_service.dart';
+import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 
 void main() {
-  late LocalGameTableService service;
+  late TableAuthority service;
 
   setUp(() {
-    service = LocalGameTableService();
+    service = TableAuthority();
   });
 
   tearDown(() => service.dispose());
@@ -160,7 +160,7 @@ void main() {
 
     setUp(() async {
       service.dispose();
-      service = LocalGameTableService(
+      service = TableAuthority(
         heartbeatConfig: const HeartbeatConfig(timeout: Duration.zero),
       );
       a = await service.createLobbyForAuthUser(

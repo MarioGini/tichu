@@ -1,4 +1,4 @@
-part of 'local_table_service.dart';
+part of 'table_authority.dart';
 
 /// Lobby, seat and participant bookkeeping.
 extension _LobbyHelpers on _LocalTableBase {

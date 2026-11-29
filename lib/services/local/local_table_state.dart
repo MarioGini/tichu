@@ -1,6 +1,6 @@
-part of 'local_table_service.dart';
+part of 'table_authority.dart';
 
-/// Shared state of [LocalGameTableService]; the part files add the match API
+/// Shared state of [TableAuthority]; the part files add the match API
 /// (mixin) and private helpers (extensions) on top of it.
 abstract class _LocalTableBase {
   _LocalTableBase({

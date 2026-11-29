@@ -1,4 +1,4 @@
-part of 'local_table_service.dart';
+part of 'table_authority.dart';
 
 /// Publishing state to watchers, projection and state stores, plus the JSON
 /// round trips that keep the local service honest about the wire format.

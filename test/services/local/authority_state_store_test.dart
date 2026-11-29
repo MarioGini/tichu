@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_session.dart';
-import 'package:tichu/services/local/local_table_service.dart';
+import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/authority_state_store.dart';
 
 void main() {
@@ -22,7 +22,7 @@ void main() {
   group('Lobby state persistence', () {
     test('saveLobbyState is called with expected shape on create', () async {
       final store = _RecordingStateStore();
-      final service = LocalGameTableService(stateStore: store);
+      final service = TableAuthority(stateStore: store);
 
       final handle = await service.createLobby(
         const CreateGameLobbyRequest(
@@ -52,7 +52,7 @@ void main() {
 
     test('deleteLobbyState is called when lobby closes', () async {
       final store = _RecordingStateStore();
-      final service = LocalGameTableService(stateStore: store);
+      final service = TableAuthority(stateStore: store);
 
       final handle = await service.createLobby(
         const CreateGameLobbyRequest(displayName: 'Host', preferredTeam: 0),

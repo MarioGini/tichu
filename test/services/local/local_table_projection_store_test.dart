@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_session.dart';
-import 'package:tichu/services/local/local_table_service.dart';
+import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/table_projection_store.dart';
 
 void main() {
   test('publishes per-player lobby and match projections', () async {
     final projectionStore = _RecordingProjectionStore();
-    final service = LocalGameTableService(projectionStore: projectionStore);
+    final service = TableAuthority(projectionStore: projectionStore);
 
     final host = await service.createLobby(
       const CreateGameLobbyRequest(displayName: 'Host', preferredTeam: 0),

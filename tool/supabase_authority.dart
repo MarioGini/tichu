@@ -6,7 +6,7 @@ import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
-import 'package:tichu/services/local/local_table_service.dart';
+import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/authority_state_store.dart';
 import 'package:tichu/services/records/file_game_record_store.dart';
 import 'package:tichu/services/supabase/postgres_authority_state_store.dart';
@@ -55,7 +55,7 @@ Future<void> main(List<String> args) async {
   // Every match is recorded (see GameRecord) under its match id.
   final recordStore = _createRecordStore(supabaseDbUrl: supabaseDbUrl);
 
-  final tableService = LocalGameTableService(
+  final tableService = TableAuthority(
     runtimeFactory: () => LocalMatchRuntime(
       engine: RecordingGameEngine(GameEngineImpl(), store: recordStore),
     ),

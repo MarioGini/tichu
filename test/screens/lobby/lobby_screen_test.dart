@@ -2,12 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/screens/lobby/lobby_screen.dart';
-import 'package:tichu/services/local/local_table_service.dart';
+import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 
 void main() {
   testWidgets('back leaves the lobby and frees the seat', (tester) async {
-    final tableService = LocalGameTableService();
+    final tableService = TableAuthority();
     final backend = LocalMultiplayerBackend(tableService: tableService);
     final host = await tableService.createLobby(
       const CreateGameLobbyRequest(displayName: 'Host', gameName: 'Table'),

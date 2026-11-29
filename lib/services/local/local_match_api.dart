@@ -63,14 +63,6 @@ mixin _LocalMatchApi on _LocalTableBase
 
     await lobby.runtime!.submitAction(matchId, decodedSubmission.action);
     lobby.processedClientActionIds.add(decodedSubmission.clientActionId);
-    unawaited(
-      _stateStore.appendAction(
-        matchId,
-        lobby.lobbyId,
-        match_dto.GameActionSubmissionDto.fromDomain(decodedSubmission)
-            .toJson(),
-      ),
-    );
   }
 
   @override

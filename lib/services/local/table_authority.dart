@@ -9,7 +9,6 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
-import 'package:tichu/services/multiplayer/authority_state_store.dart';
 import 'package:tichu/services/multiplayer/table_projection_store.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 import 'package:tichu/services/transport/dto/match_dto.dart' as match_dto;
@@ -45,7 +44,6 @@ class TableAuthority extends _LocalTableBase
     super.runtimeFactory,
     super.projectionEngine,
     super.projectionStore,
-    super.stateStore,
     super.heartbeatConfig,
   });
 

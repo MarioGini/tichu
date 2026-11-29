@@ -204,7 +204,6 @@ extension _LobbyHelpers on _LocalTableBase {
       lobby.lobbyId,
       matchId: lobby.matchId,
     );
-    await _stateStore.deleteLobbyState(lobby.lobbyId);
     await lobby.dispose();
   }
 }

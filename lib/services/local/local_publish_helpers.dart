@@ -167,9 +167,6 @@ extension _PublishHelpers on _LocalTableBase {
           _buildProjectedLobbyView(lobby, participant),
       ]),
     );
-    unawaited(
-      _stateStore.saveLobbyState(lobby.lobbyId, _serializeLobby(lobby)),
-    );
   }
 
   void _emitConnection(
@@ -235,45 +232,4 @@ extension _PublishHelpers on _LocalTableBase {
     payload: match_dto.GameMatchConnectionSnapshotDto.fromDomain(snapshot)
         .toJson(),
   );
-
-  Map<String, dynamic> _serializeLobby(_LocalLobbyState lobby) =>
-      <String, dynamic>{
-        'lobbyId': lobby.lobbyId,
-        'joinCode': lobby.joinCode,
-        'hostPlayerId': lobby.hostPlayerId,
-        'gameName': lobby.gameName,
-        'targetScore': lobby.targetScore,
-        'visibility': lobby.visibility.name,
-        'state': lobby.state.name,
-        'matchId': lobby.matchId,
-        'revision': lobby.revision,
-        'pendingRoundNumber': lobby.pendingRoundNumber,
-        'pendingAcknowledgementPlayerIds': lobby.pendingAcknowledgementPlayerIds
-            .toList(),
-        'participants': <Map<String, dynamic>>[
-          for (final p in lobby.participantsByPlayerId.values)
-            <String, dynamic>{
-              'playerId': p.playerId,
-              'authUserId': p.authUserId,
-              'accessToken': p.accessToken,
-              'displayName': p.displayName,
-              'seat': p.seat,
-              'isReady': p.isReady,
-              'isConnected': p.isConnected,
-            },
-        ],
-        'seats': <Map<String, dynamic>>[
-          for (final s in lobby.seats)
-            <String, dynamic>{
-              'seat': s.seat,
-              'state': s.state.name,
-              'type': s.type.name,
-              'playerId': s.playerId,
-              'displayName': s.displayName,
-              'isReady': s.isReady,
-              'isConnected': s.isConnected,
-              'isBot': s.isBot,
-            },
-        ],
-      };
 }

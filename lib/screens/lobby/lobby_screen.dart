@@ -149,16 +149,18 @@ class _LobbyScreenState extends State<LobbyScreen> {
     });
   }
 
+  /// Leaves the screen even when the server refuses (e.g. the lobby is
+  /// gone after a restart) or another lobby action is still running.
   Future<void> _leaveLobby() async {
-    await _runLobbyAction(() async {
+    try {
       await _sessionService.leaveLobby(
         widget.sessionHandle.lobbyId,
         accessToken: widget.sessionHandle.accessToken,
       );
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-    });
+    } on Exception catch (_) {
+      // Nothing left to leave.
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _runLobbyAction(Future<void> Function() action) async {

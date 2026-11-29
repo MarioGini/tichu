@@ -111,6 +111,7 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
       );
     }
     // Set before the first await so a concurrent start is rejected.
+    final stateBefore = lobby.state;
     lobby.state = GameLobbyState.active;
 
     final runtime = _runtimeFactory();
@@ -120,13 +121,21 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
           id: seatState.playerId!,
           name: seatState.displayName!,
           seat: seatState.seat,
-          type: seatState.type,
+          // A bot plays for whoever is already away.
+          type: seatState.isConnected ? seatState.type : PlayerType.automated,
         ),
     ];
-    final matchId = await runtime.createGame(
-      players,
-      targetScore: lobby.targetScore,
-    );
+    late final String matchId;
+    var created = false;
+    try {
+      matchId = await runtime.createGame(
+        players,
+        targetScore: lobby.targetScore,
+      );
+      created = true;
+    } finally {
+      if (!created) lobby.state = stateBefore;
+    }
 
     lobby.runtime = runtime;
     lobby.matchId = matchId;
@@ -140,5 +149,9 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
       const GameMatchConnectionSnapshot(state: GameMatchConnectionState.live),
     );
     await runtime.startGame(matchId);
+    // Anyone who dropped while the match was being created.
+    for (final p in lobby.participantsByPlayerId.values) {
+      if (!p.isConnected) _setMatchPlayerType(lobby, p, PlayerType.automated);
+    }
   }
 }

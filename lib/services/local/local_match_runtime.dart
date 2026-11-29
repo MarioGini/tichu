@@ -152,6 +152,10 @@ class LocalMatchRuntime {
       seat: player.seat,
       type: type,
     );
+    // The returning human plays the move the bot had staged for them.
+    if (type == PlayerType.human && state.pendingOpponentPlayerId == playerId) {
+      _clearPendingOpponentTurn(state);
+    }
     _aiRunner.ensureAgents(players);
     _emitSnapshot(state);
     await _runAi(state);
@@ -171,6 +175,8 @@ class LocalMatchRuntime {
   }
 
   void _emitSnapshot(LocalGameState state) {
+    // A bot still thinking when its game is disposed publishes nothing.
+    if (state.controller.isClosed) return;
     final snapshot = _buildSnapshot(state);
     state.latestSnapshot = snapshot;
     state.controller.add(snapshot);

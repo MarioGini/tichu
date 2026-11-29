@@ -77,6 +77,16 @@ extension _LobbyHelpers on _LocalTableBase {
     _setMatchPlayerType(lobby, participant, PlayerType.human);
   }
 
+  /// Every human left the match or has been silent past `abandonAfter`.
+  bool _everyoneGone(_LocalLobbyState lobby, DateTime now) =>
+      lobby.participantsByPlayerId.values.every(
+        (p) =>
+            p.hasLeft ||
+            (!p.isConnected &&
+                now.difference(p.lastHeartbeatAt) >
+                    _heartbeatConfig.abandonAfter),
+      );
+
   /// In a running match, a bot plays the seat of a human who is away.
   void _setMatchPlayerType(
     _LocalLobbyState lobby,

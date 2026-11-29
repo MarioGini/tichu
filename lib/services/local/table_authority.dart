@@ -25,11 +25,15 @@ class HeartbeatConfig {
   const HeartbeatConfig({
     this.sweepInterval = const Duration(seconds: 10),
     this.timeout = const Duration(seconds: 30),
+    this.abandonAfter = const Duration(minutes: 10),
     this.enabled = false,
   });
 
   final Duration sweepInterval;
   final Duration timeout;
+
+  /// A running match closes once every human left or is silent this long.
+  final Duration abandonAfter;
   final bool enabled;
 
   static const disabled = HeartbeatConfig();
@@ -218,6 +222,10 @@ class TableAuthority extends _LocalTableBase
           _setMatchPlayerType(lobby, participant, PlayerType.automated);
           changed = true;
         }
+      }
+      if (lobby.matchId != null && _everyoneGone(lobby, now)) {
+        unawaited(_closeLobby(lobby));
+        continue;
       }
       if (changed) {
         _emitLobby(lobby);

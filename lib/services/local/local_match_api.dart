@@ -133,7 +133,7 @@ mixin _LocalMatchApi on _LocalTableBase
       }
     }
 
-    if (lobby.participantsByPlayerId.values.every((entry) => entry.hasLeft)) {
+    if (_everyoneGone(lobby, DateTime.now())) {
       await _closeLobby(lobby);
       return;
     }

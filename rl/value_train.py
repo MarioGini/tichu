@@ -46,27 +46,49 @@ from training import Objective, Schedule, fit, load_rows, permute_suit_blocks, r
 
 HOLDERS = 56 * 3
 INPUTS = STATE_FEATURE_COUNT + HOLDERS
+# --hand-features: per hand (mine, left, partner, right) the count of each
+# rank / 4 (13), the four specials and the card count / 14.
+HAND_FEATURES = 4 * 18
 EVAL_CHUNK = 8192
 
 
-def features(s: torch.Tensor, h: torch.Tensor, *, augment: bool = False) -> torch.Tensor:
-    """Build state + one-hot holders (Dart ``encodeValueFeatures``), optionally suit-relabelled."""
+def hand_features(hands: torch.Tensor) -> torch.Tensor:
+    """Return rank counts / 4, specials and card count / 14 of ``hands`` (N, 56) card bitmaps: (N, 18)."""
+    ranks = hands[:, :52].reshape(-1, 4, 13).sum(1) / 4
+    return torch.cat([ranks, hands[:, 52:], hands.sum(1, keepdim=True) / 14], 1)
+
+
+def features(
+    s: torch.Tensor,
+    h: torch.Tensor,
+    *,
+    augment: bool = False,
+    hands: bool = False,
+) -> torch.Tensor:
+    """Build state + one-hot holders (Dart ``encodeValueFeatures``), optionally suit-relabelled.
+
+    ``hands`` appends :func:`hand_features` of all four hands.
+    """
     s = s.float()
     if augment:
         perms = random_suit_perms(len(s), s.device)
         s = permute_suit_blocks(s, perms, (HAND_OFFSET, PLAYED_OFFSET))
         h = permute_suit_blocks(h, perms, (0,))
     onehot = functional.one_hot(h.long().clamp_min(0), 3).float() * (h >= 0).unsqueeze(-1).float()
-    return torch.cat([s, onehot.reshape(len(h), HOLDERS)], 1)
+    parts = [s, onehot.reshape(len(h), HOLDERS)]
+    if hands:
+        mine = s[:, HAND_OFFSET : HAND_OFFSET + 56]
+        parts += [hand_features(mine)] + [hand_features(onehot[:, :, k]) for k in range(3)]
+    return torch.cat(parts, 1)
 
 
-def predict(net: QNetwork, rows: dict[str, torch.Tensor]) -> torch.Tensor:
+def predict(net: QNetwork, rows: dict[str, torch.Tensor], *, hands: bool = False) -> torch.Tensor:
     """Return the net's difference for every row, in output units."""
     n = len(rows["v"])
     with torch.no_grad():
         return torch.cat(
             [
-                net(features(rows["s"][i : i + EVAL_CHUNK], rows["h"][i : i + EVAL_CHUNK]))[:, 0]
+                net(features(rows["s"][i : i + EVAL_CHUNK], rows["h"][i : i + EVAL_CHUNK], hands=hands))[:, 0]
                 for i in range(0, n, EVAL_CHUNK)
             ]
         )
@@ -113,6 +135,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--td-lambda", type=float, default=1.0, help="1 = the actual result only")
     p.add_argument("--relabels", type=int, default=0, help="TD-lambda stages after the first (lambda = 1) one")
     p.add_argument("--init", default="", help="start from this value net and skip the lambda = 1 stage")
+    p.add_argument("--hand-features", action="store_true", help="add rank counts of all four hands (not in Dart yet)")
     p.add_argument("--no-augment", action="store_true", help="no suit-permutation augmentation")
     p.add_argument("--val-files", type=int, default=1, help="files held out (whole files: whole matches)")
     args = p.parse_args()
@@ -132,6 +155,7 @@ def save(net: QNetwork, args: argparse.Namespace) -> None:
             "outputs": "our minus their round points without call bonuses (x target_std points)",
             "td_lambda": str(args.td_lambda),
             "relabels": str(args.relabels),
+            "hand_features": str(args.hand_features),
         },
     )
 
@@ -148,18 +172,20 @@ def main() -> None:
     print(f"held-out difference without calls: mean {float(z_va.mean()):.1f}, sd {float(z_va.std()):.1f} points")
 
     model = (
-        load_mlp(Path(args.init)) if args.init else QNetwork(INPUTS, [int(x) for x in args.hidden.split(",")], 1)
+        load_mlp(Path(args.init)) if args.init else QNetwork(
+            INPUTS + (HAND_FEATURES if args.hand_features else 0), [int(x) for x in args.hidden.split(",")], 1
+        )
     ).to(device)
     target = z_tr
 
     def loss(idx: torch.Tensor) -> torch.Tensor:
-        x = features(tr["s"][idx], tr["h"][idx], augment=not args.no_augment)
+        x = features(tr["s"][idx], tr["h"][idx], augment=not args.no_augment, hands=args.hand_features)
         return functional.mse_loss(model(x)[:, 0], target[idx])
 
     t0 = time.time()
 
     def evaluate(net: QNetwork, epoch: int) -> float:
-        rmse = float(((predict(net, va) * args.scale - z_va) ** 2).mean().sqrt())
+        rmse = float(((predict(net, va, hands=args.hand_features) * args.scale - z_va) ** 2).mean().sqrt())
         print(f"  epoch {epoch + 1}: held-out difference RMSE {rmse:.1f} points [{time.time() - t0:.0f}s]", flush=True)
         return rmse
 
@@ -170,7 +196,7 @@ def main() -> None:
     for stage in range(1 if args.init else 0, args.relabels + 1):
         if stage > 0:
             model.eval()
-            target = td_lambda_targets(z_tr, predict(model, tr), tr["k"], tr["e"], args.td_lambda)
+            target = td_lambda_targets(z_tr, predict(model, tr, hands=args.hand_features), tr["k"], tr["e"], args.td_lambda)
             gap = float(((target - z_tr) * args.scale).pow(2).mean().sqrt())
             print(f"stage {stage}: lambda {args.td_lambda} targets, RMS {gap:.1f} points from the results", flush=True)
         else:

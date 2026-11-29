@@ -11,7 +11,14 @@
 // One JSON line per row:
 //   {"s": [state features], "h": [56 x holder: -1 none, 0 left, 1 partner,
 //    2 right], "y": [our round points, theirs], "f": first out (0 self,
-//    1 left, 2 partner, 3 right), "d": double victory (0 us, 1 them, 2 no)}
+//    1 left, 2 partner, 3 right), "d": double victory (0 us, 1 them, 2 no),
+//    "v": our minus their round points without the Tichu / Grand Tichu
+//    bonuses (the value net's label), "k": the player's team (0 = even
+//    seats), "e": 1 on the round's last row, else 0}
+//
+// The rows of a round are written together and in game order, so a
+// trainer can bootstrap each row from the next one (TD-lambda,
+// rl/value_train.py).
 //
 // No net runs, so this is far cheaper than self-play. Rounds whose replay
 // does not reach the recorded result are skipped, and so is the rest of a
@@ -162,7 +169,10 @@ Future<void> main(List<String> args) async {
         continue;
       }
       final order = [for (final id in score.finishOrder) _seatOf(id)];
-      for (final (s, h, seat) in pending) {
+      final last = score.rounds.last;
+      final cardOne = score.teamOneRound - last.teamOneBonusPoints;
+      final cardTwo = score.teamTwoRound - last.teamTwoBonusPoints;
+      for (final (i, (s, h, seat)) in pending.indexed) {
         final team = seat % 2;
         final us = team == 0 ? score.teamOneRound : score.teamTwoRound;
         final them = team == 0 ? score.teamTwoRound : score.teamOneRound;
@@ -176,6 +186,9 @@ Future<void> main(List<String> args) async {
             'y': [us, them],
             'f': order.isEmpty ? 0 : (order[0] - seat) % 4,
             'd': doubleWin,
+            'v': team == 0 ? cardOne - cardTwo : cardTwo - cardOne,
+            'k': team,
+            'e': i == pending.length - 1 ? 1 : 0,
           }),
         );
         written++;

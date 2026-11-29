@@ -5,6 +5,12 @@
   y (N, 2) float32       round points of the decider's team, of the other team
   f (N,) int8            first out: 0 self, 1 left, 2 partner, 3 right
   d (N,) int8            double victory: 0 us, 1 them, 2 neither
+  v (N,) float32         the value net's label: our minus their round points
+                         without the Tichu / Grand Tichu bonuses
+  k (N,) int8            the decider's team (0 = even seats)
+  e (N,) int8            1 on a round's last row (rows of a round are
+                         contiguous and in game order: TD-lambda bootstraps
+                         each row from the next)
 
 From self-play, or (much cheaper) by replaying recorded games with ``build/bin/value_rows``:
 
@@ -32,17 +38,23 @@ from schema import pad_state
 from training import expand
 
 CARDS = 56
+COLUMNS = "shyfdvke"
 
 
-def labels(end: dict[str, Any], team: int, seat: int) -> tuple[list[float], int, int]:
-    """Return (points us / them, first out relative to ``seat``, double victory) of a finished round."""
+def labels(end: dict[str, Any], team: int, seat: int) -> tuple[list[float], int, int, float]:
+    """Return (points us / them, first out relative to ``seat``, double victory, difference without calls)."""
     one, two = float(end["team_one_round"]), float(end["team_two_round"])
     y = [one, two] if team == 0 else [two, one]
     seats = end["finish_seats"]
     first = (int(seats[0]) - seat) % 4 if seats else 0
     teams = end["finish_teams"]
     double = (0 if teams[0] == team else 1) if len(teams) > 1 and teams[0] == teams[1] else 2
-    return y, first, double
+    # Each call is listed as its team, its kind, whether it succeeded and the seat.
+    bonus = [0.0, 0.0]
+    for call_team, kind, ok, *_ in end.get("calls", ()):
+        size = 200.0 if kind == "grandTichu" else 100.0
+        bonus[0 if int(call_team) == team else 1] += size if ok else -size
+    return y, first, double, (y[0] - bonus[0]) - (y[1] - bonus[1])
 
 
 def _save(out: Path, s: np.ndarray, cols: dict[str, list[Any]]) -> None:
@@ -54,6 +66,9 @@ def _save(out: Path, s: np.ndarray, cols: dict[str, list[Any]]) -> None:
         y=np.asarray(cols["y"], np.float32),
         f=np.asarray(cols["f"], np.int8),
         d=np.asarray(cols["d"], np.int8),
+        v=np.asarray(cols["v"], np.float32),
+        k=np.asarray(cols["k"], np.int8),
+        e=np.asarray(cols["e"], np.int8),
     )
     tmp.rename(out)
 
@@ -61,16 +76,17 @@ def _save(out: Path, s: np.ndarray, cols: dict[str, list[Any]]) -> None:
 def stream(cmd: list[str], out: Path, rate: float, seed: int) -> int:
     """Keep a ``rate`` sample of the play decisions of a headless run; return the row count."""
     rng = random.Random(seed)
-    cols: dict[str, list[Any]] = {k: [] for k in "shyfd"}
+    cols: dict[str, list[Any]] = {k: [] for k in COLUMNS}
     pending: list[tuple[np.ndarray, np.ndarray, int, int]] = []
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1 << 20) as p:
         for line in p.stdout or ():
             if '"round_end"' in line:
                 end = json.loads(line)
-                for s, h, team, seat in pending:
-                    y, f, d = labels(end, team, seat)
-                    for k, v in zip("shyfd", (s, h, y, f, d), strict=True):
-                        cols[k].append(v)
+                for i, (s, h, team, seat) in enumerate(pending):
+                    y, f, d, v = labels(end, team, seat)
+                    last = int(i == len(pending) - 1)
+                    for k, x in zip(COLUMNS, (s, h, y, f, d, v, team, last), strict=True):
+                        cols[k].append(x)
                 pending = []
                 continue
             if '"legal_play_chosen_index"' not in line or rng.random() >= rate:
@@ -95,7 +111,7 @@ def from_records(src: Path, out: Path, rate: float, seed: int) -> int:
     rows = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
     if not rows:
         return 0
-    _save(out, np.asarray([r["s"] for r in rows], np.float16), {k: [r[k] for r in rows] for k in "hyfd"})
+    _save(out, np.asarray([r["s"] for r in rows], np.float16), {k: [r[k] for r in rows] for k in COLUMNS[1:]})
     return len(rows)
 
 

@@ -37,6 +37,7 @@ jobs:
       - run: rl/.venv/bin/ruff format --check .
       - run: rl/.venv/bin/ty check
       - run: rl/.venv/bin/python rl/test_rollout_train.py
+      - run: rl/.venv/bin/python rl/test_value_train.py
 
   test:
     name: Test (${{ matrix.shard }}/2)

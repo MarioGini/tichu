@@ -18,7 +18,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     if (snapshot.scoreState.roundComplete) return;
     final pendingPlayer = snapshot.pendingOpponentPlayerId;
     if (pendingPlayer == null) return;
-    if (_isSelfManual && pendingPlayer == _humanId) return;
+    if (pendingPlayer == _humanId) return;
 
     final pendingKey = [
       snapshot.gameId,
@@ -41,7 +41,6 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
 
   @override
   void _maybeAutoPass(PlayerSnapshot snapshot) {
-    if (!_isSelfManual) return;
     if (!_autoPassEnabled) return;
     if (snapshot.phase != GamePhase.play) return;
     // A double victory ends the round while others still hold cards.
@@ -74,7 +73,6 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
 
   @override
   void _maybeAutoSelectFinisher(PlayerSnapshot snapshot) {
-    if (!_isSelfManual) return;
     if (snapshot.scoreState.roundComplete) return;
     final shouldAutoSelect = _playController.shouldAutoSelectFinisher(
       snapshot: snapshot,

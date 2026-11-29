@@ -9,14 +9,10 @@ class ActionBar extends StatelessWidget {
     required this.isBombEnabled,
     required this.isPassEnabled,
     required this.isPassPreferred,
-    required this.isSchupfEnabled,
-    required this.showSchupf,
     required this.showDeclareTichu,
-    this.schupfLabel = 'Schupf',
     required this.onPlay,
     required this.onBomb,
     required this.onPass,
-    required this.onSchupf,
     required this.onDeclareTichu,
   });
 
@@ -26,14 +22,10 @@ class ActionBar extends StatelessWidget {
   final bool isBombEnabled;
   final bool isPassEnabled;
   final bool isPassPreferred;
-  final bool isSchupfEnabled;
-  final bool showSchupf;
   final bool showDeclareTichu;
-  final String schupfLabel;
   final VoidCallback onPlay;
   final VoidCallback onBomb;
   final VoidCallback onPass;
-  final VoidCallback onSchupf;
   final VoidCallback onDeclareTichu;
 
   @override
@@ -102,17 +94,6 @@ class ActionBar extends StatelessWidget {
           ),
           label: const Text('PLAY'),
         ),
-        if (showSchupf)
-          ElevatedButton.icon(
-            onPressed: isSchupfEnabled ? onSchupf : null,
-            icon: const Icon(Icons.swap_horiz, size: 18),
-            style: ElevatedButton.styleFrom(
-              shape: shape,
-              padding: padding,
-              minimumSize: minSize,
-            ),
-            label: Text(schupfLabel),
-          ),
       ],
       if (showDeclareTichu)
         OutlinedButton.icon(

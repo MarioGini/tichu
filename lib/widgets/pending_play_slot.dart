@@ -15,13 +15,11 @@ class PendingPlaySlot extends StatelessWidget {
     super.key,
     this.cards = const [],
     this.isPassed = false,
-    this.alignment = Alignment.center,
     this.label,
   });
 
   final List<Card> cards;
   final bool isPassed;
-  final Alignment alignment;
 
   /// Optional player name shown above the cards, for slots that are not
   /// right next to the player's seat (the partner lane in landscape).
@@ -46,11 +44,7 @@ class PendingPlaySlot extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Expanded(
-            child: PendingPlaySlot(
-              cards: cards,
-              isPassed: isPassed,
-              alignment: alignment,
-            ),
+            child: PendingPlaySlot(cards: cards, isPassed: isPassed),
           ),
         ],
       );
@@ -92,7 +86,6 @@ class PendingPlaySlot extends StatelessWidget {
         return SizedBox.expand(
           child: ClipRect(
             child: Align(
-              alignment: alignment,
               child: OverlappingCardRow(
                 itemCount: pendingCount,
                 cardWidth: cardW,

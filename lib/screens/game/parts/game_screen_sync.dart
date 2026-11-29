@@ -2,7 +2,10 @@ part of '../game_screen.dart';
 
 mixin _GameScreenSync on _GameScreenStateBase {
   Future<void> _initializeMatch() async {
-    unawaited(CardWidget.precacheCardAssets(context));
+    // precacheImage reads MediaQuery, which initState may not use yet.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(CardWidget.precacheCardAssets(context));
+    });
     final matchId = _sessionHandle.matchId;
     if (matchId == null) {
       throw StateError('Session handle does not have an active matchId.');
@@ -23,7 +26,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
     if (!view.roundAcknowledgementRequired) {
       _roundCompleteAcknowledged = true;
     }
-    _selfControlMode = _controlModeFromSnapshot(view.snapshot);
     _gameId = view.matchId;
     _handleSnapshot(view.snapshot);
   }
@@ -54,19 +56,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
       }
       _hand = List<Card>.from(snapshot.hand)..sort(compareCardsForDisplay);
       _trickCards = List<Card>.from(snapshot.deck.turn.cards);
-      final uiProjection = _uiProjector.project(
-        snapshot: snapshot,
-        humanId: _humanId,
-        isSelfManual: _isSelfManual,
-        hand: _hand,
-        currentSelectedIndexes: _selectedIndexes,
-        currentSchupfToLeft: _schupfToLeft,
-        currentSchupfToPartner: _schupfToPartner,
-        currentSchupfToRight: _schupfToRight,
-      );
-      _pendingOpponentCards = uiProjection.pendingOpponentCards;
-      _pendingOpponentPass = uiProjection.pendingOpponentPass;
-      _pendingOpponentPlayerId = uiProjection.pendingOpponentPlayerId;
       if (snapshot.scoreState.roundNumber != _defaultWishRoundNumber) {
         _defaultWishFaceFromSchupf = null;
       }
@@ -80,18 +69,17 @@ mixin _GameScreenSync on _GameScreenStateBase {
         _dragonGiveKey = dragonKey;
         _dragonGiveTurn = snapshot.lastPlayedTurn;
       }
-      _schupfToLeft = uiProjection.schupfToLeft;
-      _schupfToPartner = uiProjection.schupfToPartner;
-      _schupfToRight = uiProjection.schupfToRight;
-      _selectedIndexes
-        ..clear()
-        ..addAll(uiProjection.selectedIndexes);
-      _aiSuggestionSelectionOwned = false;
-
-      // Initialize / reset schupf keyboard cursor.
       final isSchupfActive =
           snapshot.phase == GamePhase.schupf &&
           !snapshot.schupfCompletedPlayers.contains(_humanId);
+      if (!isSchupfActive) {
+        _schupfToLeft = null;
+        _schupfToPartner = null;
+        _schupfToRight = null;
+      }
+      _aiSuggestionSelectionOwned = false;
+
+      // Initialize / reset schupf keyboard cursor.
       if (_hasKeyboardForSchupf &&
           isSchupfActive &&
           _schupfCursorIndex == null) {
@@ -120,16 +108,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
       if (!mounted) return;
       _schupfFocusNode.requestFocus();
     });
-  }
-
-  PlayerControlMode _controlModeFromSnapshot(PlayerSnapshot snapshot) {
-    for (final player in snapshot.players) {
-      if (player.id != _humanId) continue;
-      return player.type == PlayerType.automated
-          ? PlayerControlMode.ai
-          : PlayerControlMode.manual;
-    }
-    return PlayerControlMode.manual;
   }
 
   @override

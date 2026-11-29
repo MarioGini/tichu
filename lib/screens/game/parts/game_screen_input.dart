@@ -26,9 +26,7 @@ mixin _GameScreenInput on _GameScreenStateBase {
       return;
     }
 
-    if (!_isSelfManual || snapshot.phase != GamePhase.play) {
-      return;
-    }
+    if (snapshot.phase != GamePhase.play) return;
     final pendingReceipts =
         _schupfAckPending || snapshot.schupfReceipts.isNotEmpty;
     final canPlay = !pendingReceipts && _canPlaySelected(snapshot);

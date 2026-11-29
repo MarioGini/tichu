@@ -131,7 +131,6 @@ class SchupfTargetBox extends StatelessWidget {
     this.isActive = false,
     this.labelGap = 4,
     this.onTap,
-    this.targetInset = 8,
   });
 
   final String label;
@@ -141,7 +140,6 @@ class SchupfTargetBox extends StatelessWidget {
   final bool isActive;
   final double labelGap;
   final VoidCallback? onTap;
-  final double targetInset;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -164,7 +162,7 @@ class SchupfTargetBox extends StatelessWidget {
             duration: const Duration(milliseconds: 150),
             width: targetWidth,
             height: targetHeight,
-            padding: EdgeInsets.all(targetInset),
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: isActive
                   ? Colors.amber.withValues(alpha: 0.15)

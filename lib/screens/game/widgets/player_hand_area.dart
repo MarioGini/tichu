@@ -39,7 +39,6 @@ class PlayerHandArea extends StatelessWidget {
     required this.showMatchEndBanner,
     required this.winningTeam,
     required this.onMatchContinue,
-    required this.isSelfManual,
   });
 
   // Hand display
@@ -53,7 +52,6 @@ class PlayerHandArea extends StatelessWidget {
   final int humanScore;
   final bool humanTichu;
   final bool humanGrandTichu;
-  final bool isSelfManual;
 
   // Schupf panel
   final bool isSchupfActive;
@@ -139,7 +137,7 @@ class PlayerHandArea extends StatelessWidget {
       final handDisplay = HandDisplay(
         cards: hand,
         selectedIndexes: selectedIndexes,
-        onCardTap: isSelfManual ? onCardTap : (_) {},
+        onCardTap: onCardTap,
         isActive: isActive,
         isFinished: isFinished,
         finishPosition: finishPosition,

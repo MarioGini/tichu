@@ -3,7 +3,6 @@ part of '../game_screen.dart';
 mixin _GameScreenActions on _GameScreenStateBase {
   @override
   void _toggleSelect(int index) {
-    if (!_isSelfManual) return;
     setState(() {
       _aiSuggestionSelectionOwned = false;
       if (_selectedIndexes.contains(index)) {
@@ -23,7 +22,6 @@ mixin _GameScreenActions on _GameScreenStateBase {
 
   @override
   Future<void> _playSelected() async {
-    if (!_isSelfManual) return;
     final snapshot = _snapshot;
     if (snapshot == null || _selectedIndexes.isEmpty) return;
 
@@ -65,7 +63,6 @@ mixin _GameScreenActions on _GameScreenStateBase {
 
   @override
   Future<void> _playBomb() async {
-    if (!_isSelfManual) return;
     final snapshot = _snapshot;
     if (snapshot == null) return;
 
@@ -119,7 +116,6 @@ mixin _GameScreenActions on _GameScreenStateBase {
 
   @override
   Future<void> _pass() async {
-    if (!_isSelfManual) return;
     final snapshot = _snapshot;
     if (snapshot == null) return;
     if (!_canPass(snapshot)) return;
@@ -136,7 +132,6 @@ mixin _GameScreenActions on _GameScreenStateBase {
 
   @override
   Future<void> _declareTichu() async {
-    if (!_isSelfManual) return;
     final snapshot = _snapshot;
     if (snapshot == null) {
       return;

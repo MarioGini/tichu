@@ -9,6 +9,7 @@ or played, 0 left, 1 partner, 2 right). Only ``base`` is in Dart so far.
   combos   base + per-hand structure (:func:`hand_structure`) of all four hands
   seats    four hand bitmaps by seat + public state + per-hand structure
   summary  seats without the hand bitmaps: per-hand structure + public state
+  settle   summary + the round's settlement worked out (:func:`settlement`)
 
 Card slots: suit * 13 + rank - 2 for the normal cards (2..A), then Mah Jong,
 Dog, Phoenix, Dragon (52..55).
@@ -19,7 +20,7 @@ from __future__ import annotations
 import torch
 from torch.nn import functional
 
-LAYOUTS = ("base", "hands", "combos", "seats", "summary")
+LAYOUTS = ("base", "hands", "combos", "seats", "summary", "settle")
 
 HAND = slice(0, 56)
 PLAYED = slice(56, 112)
@@ -113,6 +114,63 @@ def hand_structure(hand: torch.Tensor) -> torch.Tensor:
     )
 
 
+def _card_points() -> torch.Tensor:
+    """Card points by slot: 5 for fives, 10 for tens and kings, Dragon 25, Phoenix -25."""
+    pts = torch.zeros(56)
+    for suit in range(4):
+        pts[suit * 13 + 5 - 2] = 5
+        pts[suit * 13 + 10 - 2] = 10
+        pts[suit * 13 + 13 - 2] = 10
+    pts[DRAGON] = 25
+    pts[PHOENIX] = -25
+    return pts
+
+
+CARD_POINTS = _card_points()
+
+
+def settlement(s: torch.Tensor, hands: list[torch.Tensor]) -> torch.Tensor:
+    """The round's scoring rule applied to what is known, from the decider's team (seats: me, left, partner, right).
+
+    Points / 100: won by us and by them, in the current trick, whether we win it, in each hand; who went out first
+    (us / them), players out / 4; and for each seat the locked difference (us minus them) if that seat ends last:
+    its tricks go to the first player out's team and its hand to its opponents, every other won trick stays, the
+    other hands and the current trick are left out. With a flag per seat when it applies (first out known, seat
+    still in).
+    """
+    n = len(s)
+    us = torch.tensor([1.0, -1.0, 1.0, -1.0], device=s.device)  # team sign per relative seat
+    won = torch.stack([s[:, SELF.start + 4]] + [s[:, SEATS.start + 9 * k + 7] for k in range(3)], 1)
+    out = torch.stack([torch.zeros(n, device=s.device)] + [s[:, SEATS.start + 9 * k + 3] for k in range(3)], 1)
+    first = torch.stack([torch.zeros(n, device=s.device)] + [s[:, SEATS.start + 9 * k + 4] for k in range(3)], 1)
+    pts = CARD_POINTS.to(s.device)
+    in_hand = torch.stack([x @ pts for x in hands], 1) / 100
+    trick = s[:, TRICK.start + 10] * 50 / 100
+    winner = s[:, TRICK.start + 11 : TRICK.start + 15]  # me, left, partner, right
+    first_known = first.sum(1, keepdim=True)
+    first_team = (first * us).sum(1, keepdim=True)  # +1 us, -1 them, 0 none
+    signed_won = won * us
+    total = signed_won.sum(1, keepdim=True)
+    # seat i last: its tricks move to the first player's team, its hand to its opponents
+    if_last = total - signed_won + won * first_team - in_hand * us
+    applies = first_known * (1 - out)
+    return torch.cat(
+        [
+            (won * (us > 0)).sum(1, keepdim=True),
+            (won * (us < 0)).sum(1, keepdim=True),
+            trick.unsqueeze(1),
+            (winner * (us > 0)).sum(1, keepdim=True),
+            in_hand,
+            (first_team > 0).float(),
+            (first_team < 0).float(),
+            out.sum(1, keepdim=True) / 4,
+            if_last * applies,
+            applies,
+        ],
+        1,
+    )
+
+
 def build(s: torch.Tensor, h: torch.Tensor, layout: str) -> torch.Tensor:
     """Return the ``layout`` inputs of float state features ``s`` and holders ``h``."""
     onehot = functional.one_hot(h.long().clamp_min(0), 3).float() * (h >= 0).unsqueeze(-1).float()
@@ -131,5 +189,7 @@ def build(s: torch.Tensor, h: torch.Tensor, layout: str) -> torch.Tensor:
         return torch.cat([*hands, *public, *structure], 1)
     if layout == "summary":
         return torch.cat([*public, *structure], 1)
+    if layout == "settle":
+        return torch.cat([*public, *structure, settlement(s, hands)], 1)
     msg = f"unknown input layout {layout!r}"
     raise ValueError(msg)

@@ -57,13 +57,35 @@ def features(s: torch.Tensor, h: torch.Tensor, *, augment: bool = False, inputs:
     return value_inputs.build(s, h, inputs)
 
 
-def predict(net: QNetwork, rows: dict[str, torch.Tensor], *, inputs: str = "base") -> torch.Tensor:
+# --head factored: the round's outcome class c and the expected difference given c, g_c.
+# Classes: 0 double victory us, 1 double victory them, 2 + 4 * first + last (relative
+# seats; first == last never occurs). Card points settle by who is first and who is
+# last alone, so E[v] = sum_c P(c) g_c with g fixed at +-200 for the double victories.
+CLASSES = 18
+DOUBLE = 200.0
+
+
+def outcome_class(first: torch.Tensor, double: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
+    """Return the outcome class of each row (see ``CLASSES``)."""
+    return torch.where(double < 2, double.long(), 2 + 4 * first.long() + last.long().clamp_min(0))
+
+
+def value_of(out: torch.Tensor, scale: float) -> torch.Tensor:
+    """Return the expected difference (output units) of raw net outputs: a scalar head or the factored head."""
+    if out.shape[1] == 1:
+        return out[:, 0]
+    g = out[:, CLASSES:].clone()
+    g[:, 0], g[:, 1] = DOUBLE / scale, -DOUBLE / scale
+    return (functional.softmax(out[:, :CLASSES], 1) * g).sum(1)
+
+
+def predict(net: QNetwork, rows: dict[str, torch.Tensor], *, inputs: str = "base", scale: float = 100.0) -> torch.Tensor:
     """Return the net's difference for every row, in output units."""
     n = len(rows["v"])
     with torch.no_grad():
         return torch.cat(
             [
-                net(features(rows["s"][i : i + EVAL_CHUNK], rows["h"][i : i + EVAL_CHUNK], inputs=inputs))[:, 0]
+                value_of(net(features(rows["s"][i : i + EVAL_CHUNK], rows["h"][i : i + EVAL_CHUNK], inputs=inputs)), scale)
                 for i in range(0, n, EVAL_CHUNK)
             ]
         )
@@ -111,6 +133,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--relabels", type=int, default=0, help="TD-lambda stages after the first (lambda = 1) one")
     p.add_argument("--init", default="", help="start from this value net and skip the lambda = 1 stage")
     p.add_argument("--inputs", choices=value_inputs.LAYOUTS, default="base", help="input layout (only base in Dart)")
+    p.add_argument("--head", choices=("scalar", "factored"), default="scalar", help="see CLASSES")
+    p.add_argument("--class-weight", type=float, default=1.0, help="factored head: weight of the outcome-class loss")
     p.add_argument("--no-augment", action="store_true", help="no suit-permutation augmentation")
     p.add_argument("--val-files", type=int, default=1, help="files held out (whole files: whole matches)")
     args = p.parse_args()
@@ -131,6 +155,7 @@ def save(net: QNetwork, args: argparse.Namespace) -> None:
             "td_lambda": str(args.td_lambda),
             "relabels": str(args.relabels),
             "inputs": args.inputs,
+            "head": args.head,
         },
     )
 
@@ -140,7 +165,8 @@ def main() -> None:
     args = parse_args()
     device = select_device()
     # s stays float16 and h int8; features are built per batch.
-    nfiles, tr, va = load_rows(args.data, "shvke", args.val_files, device)
+    keys = "shvkefdl" if args.head == "factored" else "shvke"
+    nfiles, tr, va = load_rows(args.data, keys, args.val_files, device)
     print(f"{nfiles} files: {len(tr['v'])} train / {len(va['v'])} held-out positions", flush=True)
     z_tr = tr["v"].float() / args.scale
     z_va = va["v"].float()
@@ -148,19 +174,36 @@ def main() -> None:
 
     model = (
         load_mlp(Path(args.init)) if args.init else QNetwork(
-            features(tr["s"][:1], tr["h"][:1], inputs=args.inputs).shape[1], [int(x) for x in args.hidden.split(",")], 1
+            features(tr["s"][:1], tr["h"][:1], inputs=args.inputs).shape[1],
+            [int(x) for x in args.hidden.split(",")],
+            2 * CLASSES if args.head == "factored" else 1,
         )
     ).to(device)
     target = z_tr
 
+    if args.head == "factored":
+        if args.relabels:
+            p_msg = "--head factored trains on actual results only (no --relabels yet)"
+            raise SystemExit(p_msg)
+        cls_tr = outcome_class(tr["f"], tr["d"], tr["l"])
+        print(f"outcome classes seen: {int(torch.bincount(cls_tr, minlength=CLASSES).gt(0).sum())} of {CLASSES}")
+
     def loss(idx: torch.Tensor) -> torch.Tensor:
         x = features(tr["s"][idx], tr["h"][idx], augment=not args.no_augment, inputs=args.inputs)
-        return functional.mse_loss(model(x)[:, 0], target[idx])
+        out = model(x)
+        if args.head == "scalar":
+            return functional.mse_loss(out[:, 0], target[idx])
+        c = cls_tr[idx]
+        g = out[:, CLASSES:].gather(1, c.unsqueeze(1))[:, 0]
+        plain = c >= 2  # double victories have a fixed value
+        return args.class_weight * functional.cross_entropy(out[:, :CLASSES], c) + functional.mse_loss(
+            g[plain], target[idx][plain]
+        )
 
     t0 = time.time()
 
     def evaluate(net: QNetwork, epoch: int) -> float:
-        rmse = float(((predict(net, va, inputs=args.inputs) * args.scale - z_va) ** 2).mean().sqrt())
+        rmse = float(((predict(net, va, inputs=args.inputs, scale=args.scale) * args.scale - z_va) ** 2).mean().sqrt())
         print(f"  epoch {epoch + 1}: held-out difference RMSE {rmse:.1f} points [{time.time() - t0:.0f}s]", flush=True)
         return rmse
 
@@ -171,7 +214,7 @@ def main() -> None:
     for stage in range(1 if args.init else 0, args.relabels + 1):
         if stage > 0:
             model.eval()
-            target = td_lambda_targets(z_tr, predict(model, tr, inputs=args.inputs), tr["k"], tr["e"], args.td_lambda)
+            target = td_lambda_targets(z_tr, predict(model, tr, inputs=args.inputs, scale=args.scale), tr["k"], tr["e"], args.td_lambda)
             gap = float(((target - z_tr) * args.scale).pow(2).mean().sqrt())
             print(f"stage {stage}: lambda {args.td_lambda} targets, RMS {gap:.1f} points from the results", flush=True)
         else:

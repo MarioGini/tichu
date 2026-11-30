@@ -8,6 +8,8 @@
   v (N,) float32         the value net's label: our minus their round points
                          without the Tichu / Grand Tichu bonuses
   k (N,) int8            the decider's team (0 = even seats)
+  l (N,) int8            who finished last, relative to the decider (0 self,
+                         1 left, 2 partner, 3 right); -1 for a double victory
   e (N,) int8            1 on a round's last row (rows of a round are
                          contiguous and in game order: TD-lambda bootstraps
                          each row from the next)
@@ -38,11 +40,11 @@ from schema import pad_state
 from training import expand
 
 CARDS = 56
-COLUMNS = "shyfdvke"
+COLUMNS = "shyfdvkel"
 
 
-def labels(end: dict[str, Any], team: int, seat: int) -> tuple[list[float], int, int, float]:
-    """Return (points us / them, first out relative to ``seat``, double victory, difference without calls)."""
+def labels(end: dict[str, Any], team: int, seat: int) -> tuple[list[float], int, int, float, int]:
+    """Return (points us / them, first out and double victory, difference without calls, last out) for ``seat``."""
     one, two = float(end["team_one_round"]), float(end["team_two_round"])
     y = [one, two] if team == 0 else [two, one]
     seats = end["finish_seats"]
@@ -54,7 +56,8 @@ def labels(end: dict[str, Any], team: int, seat: int) -> tuple[list[float], int,
     for call_team, kind, ok, *_ in end.get("calls", ()):
         size = 200.0 if kind == "grandTichu" else 100.0
         bonus[0 if int(call_team) == team else 1] += size if ok else -size
-    return y, first, double, (y[0] - bonus[0]) - (y[1] - bonus[1])
+    last = -1 if double != 2 else (next(x for x in range(4) if x not in seats[:3]) - seat) % 4
+    return y, first, double, (y[0] - bonus[0]) - (y[1] - bonus[1]), last
 
 
 def _save(out: Path, s: np.ndarray, cols: dict[str, list[Any]]) -> None:
@@ -69,6 +72,7 @@ def _save(out: Path, s: np.ndarray, cols: dict[str, list[Any]]) -> None:
         v=np.asarray(cols["v"], np.float32),
         k=np.asarray(cols["k"], np.int8),
         e=np.asarray(cols["e"], np.int8),
+        l=np.asarray(cols["l"], np.int8),
     )
     tmp.rename(out)
 
@@ -83,9 +87,9 @@ def stream(cmd: list[str], out: Path, rate: float, seed: int) -> int:
             if '"round_end"' in line:
                 end = json.loads(line)
                 for i, (s, h, team, seat) in enumerate(pending):
-                    y, f, d, v = labels(end, team, seat)
+                    y, f, d, v, lo = labels(end, team, seat)
                     last = int(i == len(pending) - 1)
-                    for k, x in zip(COLUMNS, (s, h, y, f, d, v, team, last), strict=True):
+                    for k, x in zip(COLUMNS, (s, h, y, f, d, v, team, last, lo), strict=True):
                         cols[k].append(x)
                 pending = []
                 continue

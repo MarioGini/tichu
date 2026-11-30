@@ -14,7 +14,8 @@
 //    1 left, 2 partner, 3 right), "d": double victory (0 us, 1 them, 2 no),
 //    "v": our minus their round points without the Tichu / Grand Tichu
 //    bonuses (the value net's label), "k": the player's team (0 = even
-//    seats), "e": 1 on the round's last row, else 0}
+//    seats), "e": 1 on the round's last row, else 0, "l": who finished
+//    last (0 self, 1 left, 2 partner, 3 right; -1 for a double victory)}
 //
 // The rows of a round are written together and in game order, so a
 // trainer can bootstrap each row from the next one (TD-lambda,
@@ -189,6 +190,13 @@ Future<void> main(List<String> args) async {
             'v': team == 0 ? cardOne - cardTwo : cardTwo - cardOne,
             'k': team,
             'e': i == pending.length - 1 ? 1 : 0,
+            'l': doubleWin != 2
+                ? -1
+                : (([0, 1, 2, 3].firstWhere(
+                            (x) => !order.take(3).contains(x),
+                          )) -
+                          seat) %
+                      4,
           }),
         );
         written++;

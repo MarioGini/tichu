@@ -163,7 +163,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--scale", type=float, default=100.0, help="points per output unit")
     p.add_argument("--td-lambda", type=float, default=1.0, help="1 = the actual result only")
     p.add_argument("--relabels", type=int, default=0, help="TD-lambda stages after the first (lambda = 1) one")
-    p.add_argument("--init", default="", help="start from this value net and skip the lambda = 1 stage")
+    p.add_argument("--init", default="", help="start from this value net (.safetensors MLP or .pt transformer)")
     p.add_argument("--inputs", choices=value_inputs.LAYOUTS, default="base", help="input layout (only base in Dart)")
     p.add_argument("--arch", choices=("mlp", "transformer"), default="mlp", help="transformer: Python only")
     p.add_argument("--dim", type=int, default=128, help="transformer width")
@@ -220,6 +220,8 @@ def main() -> None:
             outputs,
         )
     ).to(device)
+    if args.init and isinstance(model, CardTransformer):
+        model.load_state_dict(torch.load(args.init, weights_only=False)["state_dict"])
     print(f"{args.arch}: {sum(p.numel() for p in model.parameters()) / 1e6:.2f} M parameters", flush=True)
     target = z_tr
 
@@ -253,7 +255,8 @@ def main() -> None:
     if args.init:
         model.eval()
         best = evaluate(model, -1)
-    for stage in range(1 if args.init else 0, args.relabels + 1):
+    # --init skips the lambda = 1 stage only when TD-lambda stages follow.
+    for stage in range(1 if args.init and args.relabels else 0, args.relabels + 1):
         if stage > 0:
             model.eval()
             target = td_lambda_targets(z_tr, predict(model, tr, inputs=args.inputs, scale=args.scale), tr["k"], tr["e"], args.td_lambda)

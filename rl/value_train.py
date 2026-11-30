@@ -168,6 +168,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--arch", choices=("mlp", "transformer"), default="mlp", help="transformer: Python only")
     p.add_argument("--dim", type=int, default=128, help="transformer width")
     p.add_argument("--layers", type=int, default=4, help="transformer layers")
+    p.add_argument("--hands-only", action="store_true", help="transformer: card tokens only for cards in a hand")
+    p.add_argument("--context", action="store_true", help="transformer: add the endgame context to the public token")
     p.add_argument("--head", choices=("scalar", "factored"), default="scalar", help="see CLASSES")
     p.add_argument("--class-weight", type=float, default=1.0, help="factored head: weight of the outcome-class loss")
     p.add_argument("--no-augment", action="store_true", help="no suit-permutation augmentation")
@@ -212,7 +214,7 @@ def main() -> None:
 
     outputs = 2 * CLASSES if args.head == "factored" else 1
     model: torch.nn.Module = (
-        CardTransformer(outputs, dim=args.dim, layers=args.layers)
+        CardTransformer(outputs, dim=args.dim, layers=args.layers, hands_only=args.hands_only, context=args.context)
         if args.arch == "transformer"
         else load_mlp(Path(args.init)) if args.init else QNetwork(
             features(tr["s"][:1], tr["h"][:1], inputs=args.inputs, o=tr["o"][:1] if "o" in tr else None).shape[1],

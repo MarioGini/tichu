@@ -2,12 +2,15 @@
 
 Tokens, each a ``dim``-vector:
 
-- 56 card tokens: a learned embedding per card (rank and suit) plus one per
-  location: my hand, left, partner, right (true holders), or played.
+- a card token per card still in a hand (``hands_only``; else all 56, played
+  ones included): a learned embedding per card (rank and suit) plus one per
+  location: my hand, left, partner, right (true holders), or played. Rows
+  with fewer cards are padded and masked.
 - 4 seat tokens (me, left, partner, right): the hand's structure
   (``value_inputs.hand_structure``, 28) projected, plus a seat embedding.
-- 1 public token: trick, seats, self and the settlement
-  (``value_inputs.settlement``) projected. Its output feeds the head.
+- 1 public token: trick, seats, self, the settlement
+  (``value_inputs.settlement``) and, with ``context``, the endgame context
+  (``value_inputs.endgame_context``) projected. Its output feeds the head.
 
 Attention lets every card relate to every other (what beats what, who holds
 the stoppers) with weights shared over cards and seats, where a flat MLP
@@ -28,7 +31,9 @@ STRUCTURE = 28
 PUBLIC = (vi.TRICK.stop - vi.TRICK.start) + (vi.SEATS.stop - vi.SEATS.start) + (vi.SELF.stop - vi.SELF.start) + 19
 
 
-def tokens(s: torch.Tensor, h: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+def tokens(
+    s: torch.Tensor, h: torch.Tensor, *, context: bool = False
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Return (card locations (N, 56) long, seat structure (N, 4, 28), public (N, PUBLIC)) of a batch."""
     onehot = functional.one_hot(h.long().clamp_min(0), 3).float() * (h >= 0).unsqueeze(-1).float()
     hands = [s[:, vi.HAND], *(onehot[:, :, k] for k in range(3))]
@@ -36,21 +41,34 @@ def tokens(s: torch.Tensor, h: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor
     for k, hand in enumerate(hands):
         loc = torch.where(hand > 0, k, loc)
     structure = torch.stack([vi.hand_structure(x) for x in hands], 1)
-    public = torch.cat([s[:, vi.TRICK], s[:, vi.SEATS], s[:, vi.SELF], vi.settlement(s, hands)], 1)
-    return loc, structure, public
+    public = [s[:, vi.TRICK], s[:, vi.SEATS], s[:, vi.SELF], vi.settlement(s, hands)]
+    if context:
+        public.append(vi.endgame_context(s))
+    return loc, structure, torch.cat(public, 1)
 
 
 class CardTransformer(nn.Module):
     """Transformer encoder over card, seat and public tokens; ``outputs`` from the public token."""
 
-    def __init__(self, outputs: int, dim: int = 128, layers: int = 4, heads: int = 4) -> None:
+    def __init__(
+        self,
+        outputs: int,
+        dim: int = 128,
+        layers: int = 4,
+        heads: int = 4,
+        *,
+        hands_only: bool = False,
+        context: bool = False,
+    ) -> None:
         """Build the embeddings, the encoder and the head."""
         super().__init__()
+        self.hands_only = hands_only
+        self.context = context
         self.card = nn.Embedding(CARDS, dim)
         self.location = nn.Embedding(LOCATIONS, dim)
         self.seat = nn.Embedding(4, dim)
         self.structure = nn.Linear(STRUCTURE, dim)
-        self.public = nn.Linear(PUBLIC, dim)
+        self.public = nn.Linear(PUBLIC + (vi.CONTEXT if context else 0), dim)
         layer = nn.TransformerEncoderLayer(dim, heads, 2 * dim, dropout=0.0, batch_first=True, norm_first=True)
         self.encoder = nn.TransformerEncoder(layer, layers)
         self.norm = nn.LayerNorm(dim)
@@ -58,9 +76,18 @@ class CardTransformer(nn.Module):
 
     def forward(self, s: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
         """Return the head's outputs for float state features ``s`` and holders ``h``."""
-        loc, structure, public = tokens(s, h)
+        loc, structure, public = tokens(s, h, context=self.context)
         n = len(s)
-        cards = self.card.weight.unsqueeze(0).expand(n, -1, -1) + self.location(loc)
         seats = self.structure(structure) + self.seat.weight.unsqueeze(0)
+        if self.hands_only:
+            held = loc < LOCATIONS - 1
+            k = max(1, int(held.sum(1).max()))
+            order = torch.argsort(held.to(torch.int8), dim=1, descending=True, stable=True)[:, :k]
+            cards = self.card(order) + self.location(loc.gather(1, order))
+            pad = ~held.gather(1, order)
+        else:
+            cards = self.card.weight.unsqueeze(0).expand(n, -1, -1) + self.location(loc)
+            pad = torch.zeros(n, CARDS, dtype=torch.bool, device=s.device)
         x = torch.cat([self.public(public).unsqueeze(1), seats, cards], 1)
-        return self.head(self.norm(self.encoder(x)[:, 0]))
+        mask = torch.cat([torch.zeros(n, 5, dtype=torch.bool, device=s.device), pad], 1)
+        return self.head(self.norm(self.encoder(x, src_key_padding_mask=mask)[:, 0]))

@@ -106,13 +106,13 @@ def stream(cmd: list[str], out: Path, rate: float, seed: int) -> int:
     return len(cols["s"])
 
 
-def from_records(src: Path, out: Path, rate: float, seed: int) -> int:
+def from_records(src: Path, out: Path, rate: float, seed: int, extra: tuple[str, ...] = ()) -> int:
     """Write the rows of one records file, replayed by ``build/bin/value_rows``; return the row count."""
     if out.exists():
         return 0
     binary = os.environ.get("TICHU_VALUE_ROWS", "build/bin/value_rows")
     data = lzma.decompress(src.read_bytes()) if src.suffix == ".xz" else src.read_bytes()
-    p = subprocess.run([binary, f"--rate={rate}", f"--seed={seed}"], input=data, capture_output=True, check=True)
+    p = subprocess.run([binary, f"--rate={rate}", f"--seed={seed}", *extra], input=data, capture_output=True, check=True)
     rows = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
     if not rows:
         return 0
@@ -131,13 +131,20 @@ def main() -> None:
     p.add_argument("--rate", type=float, default=0.2, help="share of play decisions kept")
     p.add_argument("--args", default="")
     p.add_argument("--records", default="", help="glob of recorded games to replay instead of self-play")
+    p.add_argument("--end-cards", type=int, default=0, help="records: turns with at most this many cards left ...")
+    p.add_argument("--end-rate", type=float, default=0.0, help="... are kept at this rate instead")
+    p.add_argument("--views", action="store_true", help="records: add the other players' views (column o)")
     args = p.parse_args()
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     if args.records:
         files = expand(args.records)
+        extra = (
+            *([f"--end-cards={args.end_cards}", f"--end-rate={args.end_rate}"] if args.end_cards else []),
+            *(["--views"] if args.views else []),
+        )
         jobs = [
-            (f, out / (f.name.split(".games")[0] + ".npz"), args.rate, args.seed * 100003 + i)
+            (f, out / (f.name.split(".games")[0] + ".npz"), args.rate, args.seed * 100003 + i, extra)
             for i, f in enumerate(files)
         ]
         with mp.Pool(args.shards) as pool:

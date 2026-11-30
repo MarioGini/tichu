@@ -8,6 +8,9 @@
 //       -o build/bin/value_rows
 //   xzcat run.games.jsonl.xz | build/bin/value_rows --rate=0.2 --seed=1
 //
+// --end-cards=N --end-rate=R: sample turns with at most N cards left in all
+// hands at rate R instead (endgame-heavy data).
+//
 // One JSON line per row:
 //   {"s": [state features], "h": [56 x holder: -1 none, 0 left, 1 partner,
 //    2 right], "y": [our round points, theirs], "f": first out (0 self,
@@ -16,7 +19,7 @@
 //    bonuses (the value net's label), "k": the player's team (0 = even
 //    seats), "e": 1 on the round's last row, else 0, "l": who finished
 //    last (0 self, 1 left, 2 partner, 3 right; -1 for a double victory),
-//    "o": the other players' views (left, partner, right), each their own
+//    "o" (with --views): the other players' views (left, partner, right), each their own
 //    state features' unseen, history, received and passed blocks (185)}
 //
 // The rows of a round are written together and in game order, so a
@@ -93,9 +96,18 @@ int _seatOf(String id) => _players.firstWhere((p) => p.id == id).seat;
 Future<void> main(List<String> args) async {
   var rate = 0.2;
   var seed = 1;
+  var endCards = 0;
+  var endRate = 0.0;
+  var views = false;
   for (final arg in args) {
     if (arg.startsWith('--rate=')) {
       rate = double.parse(arg.substring('--rate='.length));
+    } else if (arg.startsWith('--end-cards=')) {
+      endCards = int.parse(arg.substring('--end-cards='.length));
+    } else if (arg == '--views') {
+      views = true;
+    } else if (arg.startsWith('--end-rate=')) {
+      endRate = double.parse(arg.substring('--end-rate='.length));
     } else if (arg.startsWith('--seed=')) {
       seed = int.parse(arg.substring('--seed='.length));
     } else {
@@ -139,7 +151,11 @@ Future<void> main(List<String> args) async {
       var illegal = false;
       for (final a in rec['actions'] as List<dynamic>) {
         final request = AgentDecisions.next(engine, state);
-        if (request is TurnRequest && random.nextDouble() < rate) {
+        final left = request is TurnRequest
+            ? state.hands.values.fold<int>(0, (n, h) => n + h.length)
+            : 0;
+        final p = left <= endCards ? endRate : rate;
+        if (request is TurnRequest && random.nextDouble() < p) {
           final seat = _seatOf(request.playerId);
           final holders = List<int>.filled(CardKnowledge.slotCount, -1);
           for (var k = 0; k < 3; k++) {
@@ -154,7 +170,8 @@ Future<void> main(List<String> args) async {
             holders,
             seat,
             [
-              for (var k = 1; k <= 3; k++)
+              if (views)
+                for (var k = 1; k <= 3; k++)
                 ..._view(
                   encodeStateFeatures(
                     snapshot: snapshot,
@@ -190,7 +207,7 @@ Future<void> main(List<String> args) async {
       final last = score.rounds.last;
       final cardOne = score.teamOneRound - last.teamOneBonusPoints;
       final cardTwo = score.teamTwoRound - last.teamTwoBonusPoints;
-      for (final (i, (s, h, seat, views)) in pending.indexed) {
+      for (final (i, (s, h, seat, other)) in pending.indexed) {
         final team = seat % 2;
         final us = team == 0 ? score.teamOneRound : score.teamTwoRound;
         final them = team == 0 ? score.teamTwoRound : score.teamOneRound;
@@ -207,7 +224,7 @@ Future<void> main(List<String> args) async {
             'v': team == 0 ? cardOne - cardTwo : cardTwo - cardOne,
             'k': team,
             'e': i == pending.length - 1 ? 1 : 0,
-            'o': views,
+            if (other.isNotEmpty) 'o': other,
             'l': doubleWin != 2
                 ? -1
                 : (([0, 1, 2, 3].firstWhere(

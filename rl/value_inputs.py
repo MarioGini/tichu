@@ -10,6 +10,7 @@ or played, 0 left, 1 partner, 2 right). Only ``base`` is in Dart so far.
   seats    four hand bitmaps by seat + public state + per-hand structure
   summary  seats without the hand bitmaps: per-hand structure + public state
   settle   summary + the round's settlement worked out (:func:`settlement`)
+  settle2  settle + the endgame context (:func:`endgame_context`)
   views    settle + what each other player knows (row column ``o``: their
            unseen, history, received and passed blocks, 3 x 185)
 
@@ -22,7 +23,7 @@ from __future__ import annotations
 import torch
 from torch.nn import functional
 
-LAYOUTS = ("base", "hands", "combos", "seats", "summary", "settle", "views")
+LAYOUTS = ("base", "hands", "combos", "seats", "summary", "settle", "settle2", "views")
 
 HAND = slice(0, 56)
 PLAYED = slice(56, 112)
@@ -173,6 +174,33 @@ def settlement(s: torch.Tensor, hands: list[torch.Tensor]) -> torch.Tensor:
     )
 
 
+CONTEXT = 10
+
+
+def endgame_context(s: torch.Tensor) -> torch.Tensor:
+    """Who is still in and how the trick closes, made explicit: (N, CONTEXT).
+
+    Per seat (me, left, partner, right) still in (4), players in / 4, the next active player after me (left, partner,
+    right: 3), whether the trick's winner is out, and the passes still needed to close the trick / 3 (players in
+    other than the trick's winner, minus the passes made; 0 on a lead).
+    """
+    n = len(s)
+    out = torch.stack([torch.zeros(n, device=s.device)] + [s[:, SEATS.start + 9 * k + 3] for k in range(3)], 1)
+    active = 1 - out
+    nxt = torch.zeros(n, 3, device=s.device)
+    free = torch.ones(n, device=s.device)
+    for k in range(3):  # the first active seat in turn order
+        nxt[:, k] = active[:, k + 1] * free
+        free = free * (1 - active[:, k + 1])
+    winner = s[:, TRICK.start + 11 : TRICK.start + 15]
+    winner_out = (winner * out).sum(1)
+    passes = s[:, TRICK.start + 15] * 3
+    lead = s[:, TRICK.start]
+    others = active.sum(1) - (winner * active).sum(1)
+    needed = ((others - passes).clamp_min(0) * (1 - lead)) / 3
+    return torch.cat([active, active.sum(1, keepdim=True) / 4, nxt, winner_out.unsqueeze(1), needed.unsqueeze(1)], 1)
+
+
 def build(s: torch.Tensor, h: torch.Tensor, layout: str, views: torch.Tensor | None = None) -> torch.Tensor:
     """Return the ``layout`` inputs of float state features ``s`` and holders ``h``."""
     onehot = functional.one_hot(h.long().clamp_min(0), 3).float() * (h >= 0).unsqueeze(-1).float()
@@ -193,6 +221,8 @@ def build(s: torch.Tensor, h: torch.Tensor, layout: str, views: torch.Tensor | N
         return torch.cat([*public, *structure], 1)
     if layout == "settle":
         return torch.cat([*public, *structure, settlement(s, hands)], 1)
+    if layout == "settle2":
+        return torch.cat([*public, *structure, settlement(s, hands), endgame_context(s)], 1)
     if layout == "views":
         if views is None:
             msg = "the views layout needs the rows' o column"

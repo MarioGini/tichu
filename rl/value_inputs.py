@@ -70,7 +70,7 @@ def _longest_run_with_wild(present: torch.Tensor, wild: torch.Tensor) -> torch.T
 
 
 def hand_structure(hand: torch.Tensor) -> torch.Tensor:
-    """Per-hand structure of (N, 56) card bitmaps: (N, 31).
+    """Per-hand structure of (N, 56) card bitmaps: (N, 28).
 
     Rank counts / 4 (13), the four specials, card count / 14, pairs / 7, triples / 4, four-of-a-kind bombs,
     straight-flush bomb, longest straight / 14 (Phoenix may fill a gap), longest stairs / 7, full house, singles /

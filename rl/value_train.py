@@ -40,6 +40,7 @@ import torch
 from torch.nn import functional
 
 import value_inputs
+from value_transformer import CardTransformer
 from qnet import QNetwork, export_safetensors, load_mlp, select_device
 from rollout_train import HAND_OFFSET, PLAYED_OFFSET
 from training import Objective, Schedule, fit, load_rows, permute_suit_blocks, random_suit_perms
@@ -79,13 +80,25 @@ def value_of(out: torch.Tensor, scale: float) -> torch.Tensor:
     return (functional.softmax(out[:, :CLASSES], 1) * g).sum(1)
 
 
-def predict(net: QNetwork, rows: dict[str, torch.Tensor], *, inputs: str = "base", scale: float = 100.0) -> torch.Tensor:
+def forward(net: torch.nn.Module, s: torch.Tensor, h: torch.Tensor, *, augment: bool = False, inputs: str = "base"):
+    """Run ``net`` (an MLP on the ``inputs`` layout, or a :class:`CardTransformer`) on a batch."""
+    if isinstance(net, CardTransformer):
+        s = s.float()
+        if augment:
+            perms = random_suit_perms(len(s), s.device)
+            s = permute_suit_blocks(s, perms, (HAND_OFFSET, PLAYED_OFFSET))
+            h = permute_suit_blocks(h, perms, (0,))
+        return net(s, h)
+    return net(features(s, h, augment=augment, inputs=inputs))
+
+
+def predict(net: torch.nn.Module, rows: dict[str, torch.Tensor], *, inputs: str = "base", scale: float = 100.0) -> torch.Tensor:
     """Return the net's difference for every row, in output units."""
     n = len(rows["v"])
     with torch.no_grad():
         return torch.cat(
             [
-                value_of(net(features(rows["s"][i : i + EVAL_CHUNK], rows["h"][i : i + EVAL_CHUNK], inputs=inputs)), scale)
+                value_of(forward(net, rows["s"][i : i + EVAL_CHUNK], rows["h"][i : i + EVAL_CHUNK], inputs=inputs), scale)
                 for i in range(0, n, EVAL_CHUNK)
             ]
         )
@@ -133,6 +146,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--relabels", type=int, default=0, help="TD-lambda stages after the first (lambda = 1) one")
     p.add_argument("--init", default="", help="start from this value net and skip the lambda = 1 stage")
     p.add_argument("--inputs", choices=value_inputs.LAYOUTS, default="base", help="input layout (only base in Dart)")
+    p.add_argument("--arch", choices=("mlp", "transformer"), default="mlp", help="transformer: Python only")
+    p.add_argument("--dim", type=int, default=128, help="transformer width")
+    p.add_argument("--layers", type=int, default=4, help="transformer layers")
     p.add_argument("--head", choices=("scalar", "factored"), default="scalar", help="see CLASSES")
     p.add_argument("--class-weight", type=float, default=1.0, help="factored head: weight of the outcome-class loss")
     p.add_argument("--no-augment", action="store_true", help="no suit-permutation augmentation")
@@ -143,8 +159,11 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def save(net: QNetwork, args: argparse.Namespace) -> None:
-    """Export ``net`` for Dart."""
+def save(net: torch.nn.Module, args: argparse.Namespace) -> None:
+    """Export ``net`` for Dart (an MLP), or its weights with ``torch.save`` (a transformer)."""
+    if isinstance(net, CardTransformer):
+        torch.save({"state_dict": net.state_dict(), "args": vars(args)}, Path(args.output).with_suffix(".pt"))
+        return
     export_safetensors(
         net,
         Path(args.output),
@@ -172,13 +191,17 @@ def main() -> None:
     z_va = va["v"].float()
     print(f"held-out difference without calls: mean {float(z_va.mean()):.1f}, sd {float(z_va.std()):.1f} points")
 
-    model = (
-        load_mlp(Path(args.init)) if args.init else QNetwork(
+    outputs = 2 * CLASSES if args.head == "factored" else 1
+    model: torch.nn.Module = (
+        CardTransformer(outputs, dim=args.dim, layers=args.layers)
+        if args.arch == "transformer"
+        else load_mlp(Path(args.init)) if args.init else QNetwork(
             features(tr["s"][:1], tr["h"][:1], inputs=args.inputs).shape[1],
             [int(x) for x in args.hidden.split(",")],
-            2 * CLASSES if args.head == "factored" else 1,
+            outputs,
         )
     ).to(device)
+    print(f"{args.arch}: {sum(p.numel() for p in model.parameters()) / 1e6:.2f} M parameters", flush=True)
     target = z_tr
 
     if args.head == "factored":
@@ -189,8 +212,7 @@ def main() -> None:
         print(f"outcome classes seen: {int(torch.bincount(cls_tr, minlength=CLASSES).gt(0).sum())} of {CLASSES}")
 
     def loss(idx: torch.Tensor) -> torch.Tensor:
-        x = features(tr["s"][idx], tr["h"][idx], augment=not args.no_augment, inputs=args.inputs)
-        out = model(x)
+        out = forward(model, tr["s"][idx], tr["h"][idx], augment=not args.no_augment, inputs=args.inputs)
         if args.head == "scalar":
             return functional.mse_loss(out[:, 0], target[idx])
         c = cls_tr[idx]

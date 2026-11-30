@@ -10,6 +10,8 @@ or played, 0 left, 1 partner, 2 right). Only ``base`` is in Dart so far.
   seats    four hand bitmaps by seat + public state + per-hand structure
   summary  seats without the hand bitmaps: per-hand structure + public state
   settle   summary + the round's settlement worked out (:func:`settlement`)
+  views    settle + what each other player knows (row column ``o``: their
+           unseen, history, received and passed blocks, 3 x 185)
 
 Card slots: suit * 13 + rank - 2 for the normal cards (2..A), then Mah Jong,
 Dog, Phoenix, Dragon (52..55).
@@ -20,7 +22,7 @@ from __future__ import annotations
 import torch
 from torch.nn import functional
 
-LAYOUTS = ("base", "hands", "combos", "seats", "summary", "settle")
+LAYOUTS = ("base", "hands", "combos", "seats", "summary", "settle", "views")
 
 HAND = slice(0, 56)
 PLAYED = slice(56, 112)
@@ -171,7 +173,7 @@ def settlement(s: torch.Tensor, hands: list[torch.Tensor]) -> torch.Tensor:
     )
 
 
-def build(s: torch.Tensor, h: torch.Tensor, layout: str) -> torch.Tensor:
+def build(s: torch.Tensor, h: torch.Tensor, layout: str, views: torch.Tensor | None = None) -> torch.Tensor:
     """Return the ``layout`` inputs of float state features ``s`` and holders ``h``."""
     onehot = functional.one_hot(h.long().clamp_min(0), 3).float() * (h >= 0).unsqueeze(-1).float()
     hands = [s[:, HAND], *(onehot[:, :, k] for k in range(3))]  # mine, left, partner, right
@@ -191,5 +193,10 @@ def build(s: torch.Tensor, h: torch.Tensor, layout: str) -> torch.Tensor:
         return torch.cat([*public, *structure], 1)
     if layout == "settle":
         return torch.cat([*public, *structure, settlement(s, hands)], 1)
+    if layout == "views":
+        if views is None:
+            msg = "the views layout needs the rows' o column"
+            raise ValueError(msg)
+        return torch.cat([*public, *structure, settlement(s, hands), views.float()], 1)
     msg = f"unknown input layout {layout!r}"
     raise ValueError(msg)

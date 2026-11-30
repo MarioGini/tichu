@@ -48,14 +48,16 @@ from training import Objective, Schedule, fit, load_rows, permute_suit_blocks, r
 EVAL_CHUNK = 8192
 
 
-def features(s: torch.Tensor, h: torch.Tensor, *, augment: bool = False, inputs: str = "base") -> torch.Tensor:
+def features(
+    s: torch.Tensor, h: torch.Tensor, *, augment: bool = False, inputs: str = "base", o: torch.Tensor | None = None
+) -> torch.Tensor:
     """Build the ``inputs`` layout (:mod:`value_inputs`; ``base`` = Dart ``encodeValueFeatures``), optionally suit-relabelled."""
     s = s.float()
     if augment:
         perms = random_suit_perms(len(s), s.device)
         s = permute_suit_blocks(s, perms, (HAND_OFFSET, PLAYED_OFFSET))
         h = permute_suit_blocks(h, perms, (0,))
-    return value_inputs.build(s, h, inputs)
+    return value_inputs.build(s, h, inputs, o)
 
 
 # --head factored: the round's outcome class c and the expected difference given c, g_c.
@@ -80,7 +82,15 @@ def value_of(out: torch.Tensor, scale: float) -> torch.Tensor:
     return (functional.softmax(out[:, :CLASSES], 1) * g).sum(1)
 
 
-def forward(net: torch.nn.Module, s: torch.Tensor, h: torch.Tensor, *, augment: bool = False, inputs: str = "base"):
+def forward(
+    net: torch.nn.Module,
+    s: torch.Tensor,
+    h: torch.Tensor,
+    *,
+    augment: bool = False,
+    inputs: str = "base",
+    o: torch.Tensor | None = None,
+) -> torch.Tensor:
     """Run ``net`` (an MLP on the ``inputs`` layout, or a :class:`CardTransformer`) on a batch."""
     if isinstance(net, CardTransformer):
         s = s.float()
@@ -89,7 +99,7 @@ def forward(net: torch.nn.Module, s: torch.Tensor, h: torch.Tensor, *, augment: 
             s = permute_suit_blocks(s, perms, (HAND_OFFSET, PLAYED_OFFSET))
             h = permute_suit_blocks(h, perms, (0,))
         return net(s, h)
-    return net(features(s, h, augment=augment, inputs=inputs))
+    return net(features(s, h, augment=augment, inputs=inputs, o=o))
 
 
 def predict(net: torch.nn.Module, rows: dict[str, torch.Tensor], *, inputs: str = "base", scale: float = 100.0) -> torch.Tensor:
@@ -98,7 +108,16 @@ def predict(net: torch.nn.Module, rows: dict[str, torch.Tensor], *, inputs: str 
     with torch.no_grad():
         return torch.cat(
             [
-                value_of(forward(net, rows["s"][i : i + EVAL_CHUNK], rows["h"][i : i + EVAL_CHUNK], inputs=inputs), scale)
+                value_of(
+                    forward(
+                        net,
+                        rows["s"][i : i + EVAL_CHUNK],
+                        rows["h"][i : i + EVAL_CHUNK],
+                        inputs=inputs,
+                        o=rows["o"][i : i + EVAL_CHUNK] if "o" in rows else None,
+                    ),
+                    scale,
+                )
                 for i in range(0, n, EVAL_CHUNK)
             ]
         )
@@ -184,7 +203,7 @@ def main() -> None:
     args = parse_args()
     device = select_device()
     # s stays float16 and h int8; features are built per batch.
-    keys = "shvkefdl" if args.head == "factored" else "shvke"
+    keys = ("shvkefdl" if args.head == "factored" else "shvke") + ("o" if args.inputs == "views" else "")
     nfiles, tr, va = load_rows(args.data, keys, args.val_files, device)
     print(f"{nfiles} files: {len(tr['v'])} train / {len(va['v'])} held-out positions", flush=True)
     z_tr = tr["v"].float() / args.scale
@@ -196,7 +215,7 @@ def main() -> None:
         CardTransformer(outputs, dim=args.dim, layers=args.layers)
         if args.arch == "transformer"
         else load_mlp(Path(args.init)) if args.init else QNetwork(
-            features(tr["s"][:1], tr["h"][:1], inputs=args.inputs).shape[1],
+            features(tr["s"][:1], tr["h"][:1], inputs=args.inputs, o=tr["o"][:1] if "o" in tr else None).shape[1],
             [int(x) for x in args.hidden.split(",")],
             outputs,
         )
@@ -212,7 +231,8 @@ def main() -> None:
         print(f"outcome classes seen: {int(torch.bincount(cls_tr, minlength=CLASSES).gt(0).sum())} of {CLASSES}")
 
     def loss(idx: torch.Tensor) -> torch.Tensor:
-        out = forward(model, tr["s"][idx], tr["h"][idx], augment=not args.no_augment, inputs=args.inputs)
+        o = tr["o"][idx] if "o" in tr else None
+        out = forward(model, tr["s"][idx], tr["h"][idx], augment=not args.no_augment, inputs=args.inputs, o=o)
         if args.head == "scalar":
             return functional.mse_loss(out[:, 0], target[idx])
         c = cls_tr[idx]

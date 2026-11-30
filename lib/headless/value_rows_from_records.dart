@@ -15,7 +15,9 @@
 //    "v": our minus their round points without the Tichu / Grand Tichu
 //    bonuses (the value net's label), "k": the player's team (0 = even
 //    seats), "e": 1 on the round's last row, else 0, "l": who finished
-//    last (0 self, 1 left, 2 partner, 3 right; -1 for a double victory)}
+//    last (0 self, 1 left, 2 partner, 3 right; -1 for a double victory),
+//    "o": the other players' views (left, partner, right), each their own
+//    state features' unseen, history, received and passed blocks (185)}
 //
 // The rows of a round are written together and in game order, so a
 // trainer can bootstrap each row from the next one (TD-lambda,
@@ -78,6 +80,14 @@ GameAction _decode(List<dynamic> a) {
   };
 }
 
+/// What a player knows beyond the cards: unseen counts, history, received
+/// and passed cards (blocks of their state features).
+List<double> _view(List<double> f) => [
+  ...f.sublist(unseenOffset, unseenOffset + unseenFeatureCount),
+  ...f.sublist(historyOffset, historyOffset + historyFeatureCount),
+  ...f.sublist(receivedOffset, stateFeatureCount),
+];
+
 int _seatOf(String id) => _players.firstWhere((p) => p.id == id).seat;
 
 Future<void> main(List<String> args) async {
@@ -125,7 +135,7 @@ Future<void> main(List<String> args) async {
         state.reservedHands[_players[seat].id] = cards.sublist(8);
       }
       // (state features, holders, seat) of the sampled turns.
-      final pending = <(List<double>, List<int>, int)>[];
+      final pending = <(List<double>, List<int>, int, List<double>)>[];
       var illegal = false;
       for (final a in rec['actions'] as List<dynamic>) {
         final request = AgentDecisions.next(engine, state);
@@ -138,13 +148,20 @@ Future<void> main(List<String> args) async {
               holders[cardSlot(card)] = k;
             }
           }
+          final snapshot = engine.buildSnapshot(state);
           pending.add((
-            encodeStateFeatures(
-              snapshot: engine.buildSnapshot(state),
-              playerId: request.playerId,
-            ),
+            encodeStateFeatures(snapshot: snapshot, playerId: request.playerId),
             holders,
             seat,
+            [
+              for (var k = 1; k <= 3; k++)
+                ..._view(
+                  encodeStateFeatures(
+                    snapshot: snapshot,
+                    playerId: _players[(seat + k) % 4].id,
+                  ),
+                ),
+            ],
           ));
         }
         try {
@@ -173,7 +190,7 @@ Future<void> main(List<String> args) async {
       final last = score.rounds.last;
       final cardOne = score.teamOneRound - last.teamOneBonusPoints;
       final cardTwo = score.teamTwoRound - last.teamTwoBonusPoints;
-      for (final (i, (s, h, seat)) in pending.indexed) {
+      for (final (i, (s, h, seat, views)) in pending.indexed) {
         final team = seat % 2;
         final us = team == 0 ? score.teamOneRound : score.teamTwoRound;
         final them = team == 0 ? score.teamTwoRound : score.teamOneRound;
@@ -190,6 +207,7 @@ Future<void> main(List<String> args) async {
             'v': team == 0 ? cardOne - cardTwo : cardTwo - cardOne,
             'k': team,
             'e': i == pending.length - 1 ? 1 : 0,
+            'o': views,
             'l': doubleWin != 2
                 ? -1
                 : (([0, 1, 2, 3].firstWhere(

@@ -73,6 +73,7 @@ def _save(out: Path, s: np.ndarray, cols: dict[str, list[Any]]) -> None:
         k=np.asarray(cols["k"], np.int8),
         e=np.asarray(cols["e"], np.int8),
         l=np.asarray(cols["l"], np.int8),
+        **({"o": np.asarray(cols["o"], np.float16)} if cols.get("o") else {}),
     )
     tmp.rename(out)
 
@@ -115,7 +116,8 @@ def from_records(src: Path, out: Path, rate: float, seed: int) -> int:
     rows = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
     if not rows:
         return 0
-    _save(out, np.asarray([r["s"] for r in rows], np.float16), {k: [r[k] for r in rows] for k in COLUMNS[1:]})
+    keys = [*COLUMNS[1:], *(["o"] if "o" in rows[0] else [])]
+    _save(out, np.asarray([r["s"] for r in rows], np.float16), {k: [r[k] for r in rows] for k in keys})
     return len(rows)
 
 

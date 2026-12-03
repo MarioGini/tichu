@@ -7,10 +7,16 @@ Tokens, each a ``dim``-vector:
   location: my hand, left, partner, right (true holders), or played. Rows
   with fewer cards are padded and masked.
 - 4 seat tokens (me, left, partner, right): the hand's structure
-  (``value_inputs.hand_structure``, 28) projected, plus a seat embedding.
+  (``value_inputs.hand_structure``, 28) projected, plus a seat embedding;
+  with ``plays`` also how fast it goes out and what it controls
+  (``value_inputs.plays``, row column ``m``).
 - 1 public token: trick, seats, self, the settlement
   (``value_inputs.settlement``) and, with ``context``, the endgame context
   (``value_inputs.endgame_context``) projected. Its output feeds the head.
+
+With ``fate``, each card token also predicts whether the player's team
+scores that card (an auxiliary target, like KataGo's ownership head): the
+outputs gain 56 logits, one per card slot (0 for cards without a token).
 
 Attention lets every card relate to every other (what beats what, who holds
 the stoppers) with weights shared over cards and seats, where a flat MLP
@@ -59,6 +65,8 @@ class CardTransformer(nn.Module):
         *,
         hands_only: bool = False,
         context: bool = False,
+        plays: bool = False,
+        fate: bool = False,
     ) -> None:
         """Build the embeddings, the encoder and the head."""
         super().__init__()
@@ -73,12 +81,25 @@ class CardTransformer(nn.Module):
         self.encoder = nn.TransformerEncoder(layer, layers)
         self.norm = nn.LayerNorm(dim)
         self.head = nn.Sequential(nn.Linear(dim, dim), nn.ReLU(), nn.Linear(dim, outputs))
+        # Zero-initialised: a net started from one without them computes the same at first.
+        self.plays = nn.Linear(vi.PLAYS, dim) if plays else None
+        if self.plays is not None:
+            nn.init.zeros_(self.plays.weight)
+            nn.init.zeros_(self.plays.bias)
+        self.fate = nn.Linear(dim, 1) if fate else None
 
-    def forward(self, s: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
-        """Return the head's outputs for float state features ``s`` and holders ``h``."""
+    def forward(self, s: torch.Tensor, h: torch.Tensor, m: torch.Tensor | None = None) -> torch.Tensor:
+        """Return the head's outputs (then the 56 fate logits) for float state features ``s``, holders ``h``, plays ``m``."""
         loc, structure, public = tokens(s, h, context=self.context)
         n = len(s)
         seats = self.structure(structure) + self.seat.weight.unsqueeze(0)
+        if self.plays is not None:
+            if m is None:
+                msg = "this transformer needs the rows' m column"
+                raise ValueError(msg)
+            onehot = functional.one_hot(h.long().clamp_min(0), 3).float() * (h >= 0).unsqueeze(-1).float()
+            hands = [s[:, vi.HAND], *(onehot[:, :, k] for k in range(3))]
+            seats = seats + self.plays(vi.plays(hands, m))
         if self.hands_only:
             held = loc < LOCATIONS - 1
             k = max(1, int(held.sum(1).max()))
@@ -86,8 +107,15 @@ class CardTransformer(nn.Module):
             cards = self.card(order) + self.location(loc.gather(1, order))
             pad = ~held.gather(1, order)
         else:
+            order = torch.arange(CARDS, device=s.device).unsqueeze(0).expand(n, -1)
             cards = self.card.weight.unsqueeze(0).expand(n, -1, -1) + self.location(loc)
             pad = torch.zeros(n, CARDS, dtype=torch.bool, device=s.device)
         x = torch.cat([self.public(public).unsqueeze(1), seats, cards], 1)
         mask = torch.cat([torch.zeros(n, 5, dtype=torch.bool, device=s.device), pad], 1)
-        return self.head(self.norm(self.encoder(x, src_key_padding_mask=mask)[:, 0]))
+        y = self.norm(self.encoder(x, src_key_padding_mask=mask))
+        out = self.head(y[:, 0])
+        if self.fate is None:
+            return out
+        logits = self.fate(y[:, 5:])[:, :, 0].masked_fill(pad, 0.0)
+        fate = torch.zeros(n, CARDS, device=s.device).scatter(1, order, logits)
+        return torch.cat([out, fate], 1)

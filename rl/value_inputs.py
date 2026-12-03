@@ -13,6 +13,8 @@ or played, 0 left, 1 partner, 2 right). Only ``base`` is in Dart so far.
   settle2  settle + the endgame context (:func:`endgame_context`)
   views    settle + what each other player knows (row column ``o``: their
            unseen, history, received and passed blocks, 3 x 185)
+  plays    settle + per hand the fewest plays that empty it and who holds
+           the top single, pair and triple (:func:`plays`; row column ``m``)
 
 Card slots: suit * 13 + rank - 2 for the normal cards (2..A), then Mah Jong,
 Dog, Phoenix, Dragon (52..55).
@@ -23,7 +25,7 @@ from __future__ import annotations
 import torch
 from torch.nn import functional
 
-LAYOUTS = ("base", "hands", "combos", "seats", "summary", "settle", "settle2", "views")
+LAYOUTS = ("base", "hands", "combos", "seats", "summary", "settle", "settle2", "views", "plays")
 
 HAND = slice(0, 56)
 PLAYED = slice(56, 112)
@@ -201,7 +203,38 @@ def endgame_context(s: torch.Tensor) -> torch.Tensor:
     return torch.cat([active, active.sum(1, keepdim=True) / 4, nxt, winner_out.unsqueeze(1), needed.unsqueeze(1)], 1)
 
 
-def build(s: torch.Tensor, h: torch.Tensor, layout: str, views: torch.Tensor | None = None) -> torch.Tensor:
+PLAYS = 8  # per hand
+
+
+def plays(hands: list[torch.Tensor], m: torch.Tensor) -> torch.Tensor:
+    """Per hand (me, left, partner, right) how fast it goes out and what it controls: (N, 4, PLAYS).
+
+    Fewest plays that empty it / 14 and the singles among them / 14 (row column ``m``, Dart ``_minPlays``); its
+    top single (Dragon 16, Phoenix 15, Ace 14 ... Mah Jong 1), top pair and top triple rank (the Phoenix completing
+    one) / 16; and whether it holds the table's top single, pair and triple (ties: all of them).
+    """
+    tops = []
+    for x in hands:
+        counts = x[:, :52].reshape(-1, 4, 13).sum(1)
+        ph = x[:, PHOENIX : PHOENIX + 1]
+        rank = torch.arange(2, 15, device=x.device).float()
+
+        def top(need: int, counts: torch.Tensor = counts, ph: torch.Tensor = ph, rank: torch.Tensor = rank) -> torch.Tensor:
+            ok = (counts >= need) | ((counts >= need - 1) & (counts > 0) & (ph > 0))
+            return torch.where(ok, rank, 0.0).amax(1)
+
+        single = torch.maximum(top(1), x[:, MAHJONG])
+        single = torch.where(ph[:, 0] > 0, 15.0, single)
+        single = torch.where(x[:, DRAGON] > 0, 16.0, single)
+        tops.append(torch.stack([single, top(2), top(3)], 1))
+    t = torch.stack(tops, 1)  # (N, 4, 3)
+    held = (t > 0) & (t == t.amax(1, keepdim=True))
+    return torch.cat([m.float().reshape(-1, 4, 2) / 14, t / 16, held.float()], 2)
+
+
+def build(
+    s: torch.Tensor, h: torch.Tensor, layout: str, views: torch.Tensor | None = None, m: torch.Tensor | None = None
+) -> torch.Tensor:
     """Return the ``layout`` inputs of float state features ``s`` and holders ``h``."""
     onehot = functional.one_hot(h.long().clamp_min(0), 3).float() * (h >= 0).unsqueeze(-1).float()
     hands = [s[:, HAND], *(onehot[:, :, k] for k in range(3))]  # mine, left, partner, right
@@ -223,6 +256,11 @@ def build(s: torch.Tensor, h: torch.Tensor, layout: str, views: torch.Tensor | N
         return torch.cat([*public, *structure, settlement(s, hands)], 1)
     if layout == "settle2":
         return torch.cat([*public, *structure, settlement(s, hands), endgame_context(s)], 1)
+    if layout == "plays":
+        if m is None:
+            msg = "the plays layout needs the rows' m column"
+            raise ValueError(msg)
+        return torch.cat([*public, *structure, settlement(s, hands), plays(hands, m).reshape(len(s), -1)], 1)
     if layout == "views":
         if views is None:
             msg = "the views layout needs the rows' o column"

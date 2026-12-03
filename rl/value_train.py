@@ -46,18 +46,32 @@ from rollout_train import HAND_OFFSET, PLAYED_OFFSET
 from training import Objective, Schedule, fit, load_rows, permute_suit_blocks, random_suit_perms
 
 EVAL_CHUNK = 8192
+CARDS = 56
+
+
+def augmented(
+    s: torch.Tensor, h: torch.Tensor, c: torch.Tensor | None = None
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+    """Relabel the suits of a batch at random: state features, holders and (when given) card fates alike."""
+    perms = random_suit_perms(len(s), s.device)
+    s = permute_suit_blocks(s.float(), perms, (HAND_OFFSET, PLAYED_OFFSET))
+    h = permute_suit_blocks(h, perms, (0,))
+    return s, h, None if c is None else permute_suit_blocks(c, perms, (0,))
 
 
 def features(
-    s: torch.Tensor, h: torch.Tensor, *, augment: bool = False, inputs: str = "base", o: torch.Tensor | None = None
+    s: torch.Tensor,
+    h: torch.Tensor,
+    *,
+    augment: bool = False,
+    inputs: str = "base",
+    o: torch.Tensor | None = None,
+    m: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Build the ``inputs`` layout (:mod:`value_inputs`; ``base`` = Dart ``encodeValueFeatures``), optionally suit-relabelled."""
-    s = s.float()
     if augment:
-        perms = random_suit_perms(len(s), s.device)
-        s = permute_suit_blocks(s, perms, (HAND_OFFSET, PLAYED_OFFSET))
-        h = permute_suit_blocks(h, perms, (0,))
-    return value_inputs.build(s, h, inputs, o)
+        s, h, _ = augmented(s, h)
+    return value_inputs.build(s.float(), h, inputs, o, m)
 
 
 # --head factored: the round's outcome class c and the expected difference given c, g_c.
@@ -77,7 +91,7 @@ def value_of(out: torch.Tensor, scale: float) -> torch.Tensor:
     """Return the expected difference (output units) of raw net outputs: a scalar head or the factored head."""
     if out.shape[1] == 1:
         return out[:, 0]
-    g = out[:, CLASSES:].clone()
+    g = out[:, CLASSES : 2 * CLASSES].clone()  # (fate logits follow)
     g[:, 0], g[:, 1] = DOUBLE / scale, -DOUBLE / scale
     return (functional.softmax(out[:, :CLASSES], 1) * g).sum(1)
 
@@ -90,16 +104,14 @@ def forward(
     augment: bool = False,
     inputs: str = "base",
     o: torch.Tensor | None = None,
+    m: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Run ``net`` (an MLP on the ``inputs`` layout, or a :class:`CardTransformer`) on a batch."""
     if isinstance(net, CardTransformer):
-        s = s.float()
         if augment:
-            perms = random_suit_perms(len(s), s.device)
-            s = permute_suit_blocks(s, perms, (HAND_OFFSET, PLAYED_OFFSET))
-            h = permute_suit_blocks(h, perms, (0,))
-        return net(s, h)
-    return net(features(s, h, augment=augment, inputs=inputs, o=o))
+            s, h, _ = augmented(s, h)
+        return net(s.float(), h, m)
+    return net(features(s, h, augment=augment, inputs=inputs, o=o, m=m))
 
 
 def predict(net: torch.nn.Module, rows: dict[str, torch.Tensor], *, inputs: str = "base", scale: float = 100.0) -> torch.Tensor:
@@ -115,6 +127,7 @@ def predict(net: torch.nn.Module, rows: dict[str, torch.Tensor], *, inputs: str 
                         rows["h"][i : i + EVAL_CHUNK],
                         inputs=inputs,
                         o=rows["o"][i : i + EVAL_CHUNK] if "o" in rows else None,
+                        m=rows["m"][i : i + EVAL_CHUNK] if "m" in rows else None,
                     ),
                     scale,
                 )
@@ -171,12 +184,16 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--hands-only", action="store_true", help="transformer: card tokens only for cards in a hand")
     p.add_argument("--context", action="store_true", help="transformer: add the endgame context to the public token")
     p.add_argument("--head", choices=("scalar", "factored"), default="scalar", help="see CLASSES")
+    p.add_argument("--plays", action="store_true", help="transformer: add value_inputs.plays to the seat tokens")
+    p.add_argument("--fate", type=float, default=0.0, help="factored head: weight of the auxiliary card-fate loss")
     p.add_argument("--class-weight", type=float, default=1.0, help="factored head: weight of the outcome-class loss")
     p.add_argument("--no-augment", action="store_true", help="no suit-permutation augmentation")
     p.add_argument("--val-files", type=int, default=1, help="files held out (whole files: whole matches)")
     args = p.parse_args()
     if not 0 <= args.td_lambda <= 1:
         p.error("--td-lambda must be in [0, 1]")
+    if args.fate and args.head != "factored":
+        p.error("--fate needs --head factored")
     return args
 
 
@@ -196,6 +213,7 @@ def save(net: torch.nn.Module, args: argparse.Namespace) -> None:
             "relabels": str(args.relabels),
             "inputs": args.inputs,
             "head": args.head,
+            "fate": str(args.fate),
         },
     )
 
@@ -205,7 +223,12 @@ def main() -> None:
     args = parse_args()
     device = select_device()
     # s stays float16 and h int8; features are built per batch.
-    keys = ("shvkefdl" if args.head == "factored" else "shvke") + ("o" if args.inputs == "views" else "")
+    keys = (
+        ("shvkefdl" if args.head == "factored" else "shvke")
+        + ("o" if args.inputs == "views" else "")
+        + ("m" if args.plays or args.inputs == "plays" else "")
+        + ("c" if args.fate else "")
+    )
     nfiles, tr, va = load_rows(args.data, keys, args.val_files, device)
     print(f"{nfiles} files: {len(tr['v'])} train / {len(va['v'])} held-out positions", flush=True)
     z_tr = tr["v"].float() / args.scale
@@ -213,17 +236,30 @@ def main() -> None:
     print(f"held-out difference without calls: mean {float(z_va.mean()):.1f}, sd {float(z_va.std()):.1f} points")
 
     outputs = 2 * CLASSES if args.head == "factored" else 1
+    one = {k: tr[k][:1] for k in "som" if k in tr}
     model: torch.nn.Module = (
-        CardTransformer(outputs, dim=args.dim, layers=args.layers, hands_only=args.hands_only, context=args.context)
+        CardTransformer(
+            outputs,
+            dim=args.dim,
+            layers=args.layers,
+            hands_only=args.hands_only,
+            context=args.context,
+            plays=args.plays,
+            fate=bool(args.fate),
+        )
         if args.arch == "transformer"
         else load_mlp(Path(args.init)) if args.init else QNetwork(
-            features(tr["s"][:1], tr["h"][:1], inputs=args.inputs, o=tr["o"][:1] if "o" in tr else None).shape[1],
+            features(one["s"], tr["h"][:1], inputs=args.inputs, o=one.get("o"), m=one.get("m")).shape[1],
             [int(x) for x in args.hidden.split(",")],
-            outputs,
+            outputs + (CARDS if args.fate and args.arch == "mlp" else 0),
         )
     ).to(device)
     if args.init and isinstance(model, CardTransformer):
-        model.load_state_dict(torch.load(args.init, weights_only=False)["state_dict"])
+        # A start without the plays input or the fate head leaves those new (zero / fresh) layers as they are.
+        missing, unexpected = model.load_state_dict(torch.load(args.init, weights_only=False)["state_dict"], strict=False)
+        if unexpected or any(not k.startswith(("plays.", "fate.")) for k in missing):
+            msg = f"--init does not fit: missing {missing}, unexpected {unexpected}"
+            raise SystemExit(msg)
     print(f"{args.arch}: {sum(p.numel() for p in model.parameters()) / 1e6:.2f} M parameters", flush=True)
     target = z_tr
 
@@ -236,15 +272,28 @@ def main() -> None:
 
     def loss(idx: torch.Tensor) -> torch.Tensor:
         o = tr["o"][idx] if "o" in tr else None
-        out = forward(model, tr["s"][idx], tr["h"][idx], augment=not args.no_augment, inputs=args.inputs, o=o)
+        m = tr["m"][idx] if "m" in tr else None
+        s, h, fate = tr["s"][idx], tr["h"][idx], tr["c"][idx] if "c" in tr else None
+        if not args.no_augment:
+            s, h, fate = augmented(s, h, fate)
+        out = forward(model, s, h, inputs=args.inputs, o=o, m=m)
         if args.head == "scalar":
             return functional.mse_loss(out[:, 0], target[idx])
         c = cls_tr[idx]
-        g = out[:, CLASSES:].gather(1, c.unsqueeze(1))[:, 0]
+        g = out[:, CLASSES : 2 * CLASSES].gather(1, c.unsqueeze(1))[:, 0]
         plain = c >= 2  # double victories have a fixed value
-        return args.class_weight * functional.cross_entropy(out[:, :CLASSES], c) + functional.mse_loss(
+        total = args.class_weight * functional.cross_entropy(out[:, :CLASSES], c) + functional.mse_loss(
             g[plain], target[idx][plain]
         )
+        if fate is not None:
+            # Cards with a fate (no double victory, not the Dog) and, for a hands-only transformer, a token.
+            known = fate >= 0
+            if isinstance(model, CardTransformer) and model.hands_only:
+                known &= h >= 0
+                known |= (s[:, value_inputs.HAND] > 0) & (fate >= 0)
+            logits = out[:, 2 * CLASSES :]
+            total = total + args.fate * functional.binary_cross_entropy_with_logits(logits[known], fate[known].float())
+        return total
 
     t0 = time.time()
 

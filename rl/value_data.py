@@ -14,6 +14,14 @@
                          contiguous and in game order: TD-lambda bootstraps
                          each row from the next)
 
+Replayed records add (``value_rows``):
+
+  c (N, 56) int8         per card slot the team that scored it: 1 the
+                         decider's, 0 the other, -1 none (a double victory,
+                         or the Dog)
+  m (N, 8) int8          per hand (me, left, partner, right): fewest plays
+                         that empty it, singles among them
+
 From self-play, or (much cheaper) by replaying recorded games with ``build/bin/value_rows``:
 
   rl/.venv/bin/python rl/value_data.py --out-dir=rl/outputs/value --seed=1 --episodes=200 --shards=4 --args="..."
@@ -74,6 +82,8 @@ def _save(out: Path, s: np.ndarray, cols: dict[str, list[Any]]) -> None:
         e=np.asarray(cols["e"], np.int8),
         l=np.asarray(cols["l"], np.int8),
         **({"o": np.asarray(cols["o"], np.float16)} if cols.get("o") else {}),
+        **({"c": np.asarray(cols["c"], np.int8)} if cols.get("c") else {}),
+        **({"m": np.asarray(cols["m"], np.int8)} if cols.get("m") else {}),
     )
     tmp.rename(out)
 
@@ -116,7 +126,7 @@ def from_records(src: Path, out: Path, rate: float, seed: int, extra: tuple[str,
     rows = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
     if not rows:
         return 0
-    keys = [*COLUMNS[1:], *(["o"] if "o" in rows[0] else [])]
+    keys = [*COLUMNS[1:], *(k for k in "ocm" if k in rows[0])]
     _save(out, np.asarray([r["s"] for r in rows], np.float16), {k: [r[k] for r in rows] for k in keys})
     return len(rows)
 

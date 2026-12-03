@@ -20,7 +20,14 @@
 //    seats), "e": 1 on the round's last row, else 0, "l": who finished
 //    last (0 self, 1 left, 2 partner, 3 right; -1 for a double victory),
 //    "o" (with --views): the other players' views (left, partner, right), each their own
-//    state features' unseen, history, received and passed blocks (185)}
+//    state features' unseen, history, received and passed blocks (185),
+//    "c": per card slot (56) the team that scored it at the round's end
+//    (1 the player's team, 0 the other; -1 for all after a double victory,
+//    which scores no cards): won tricks stay with their winner's team, except
+//    the last player's, which go to the first player out's team, and the
+//    last player's hand goes to the opponents,
+//    "m": per hand (me, left, partner, right) the fewest plays that empty it
+//    and the singles among such plays (_minPlays), 8 values}
 //
 // The rows of a round are written together and in game order, so a
 // trainer can bootstrap each row from the next one (TD-lambda,
@@ -93,6 +100,137 @@ List<double> _view(List<double> f) => [
 
 int _seatOf(String id) => _players.firstWhere((p) => p.id == id).seat;
 
+final Map<int, (int, int)> _memo = {};
+
+/// Fewest plays that empty a hand, and the fewest singles among such
+/// decompositions: (plays, singles). Combos by rank counts ([counts] index
+/// = rank, 1 = Mah Jong, 2..14), the Phoenix as a wild card (a single, or
+/// one missing card of a pair, triple, full house, straight or pair run).
+/// Four of a kind (a bomb) is one play; suits are ignored (a straight flush
+/// is a straight). Dog and Dragon are singles of their own.
+(int, int) _minPlays(List<int> counts, {required bool phoenix}) {
+  var key = phoenix ? 1 : 0;
+  for (var r = 1; r <= 14; r++) {
+    key = key * 5 + counts[r];
+  }
+  final hit = _memo[key];
+  if (hit != null) return hit;
+  var low = 1;
+  while (low <= 14 && counts[low] == 0) {
+    low++;
+  }
+  if (low > 14) return phoenix ? (1, 1) : (0, 0);
+  var best = (99, 99);
+  void consider((int, int) rest, int singles) {
+    final c = (rest.$1 + 1, rest.$2 + singles);
+    if (c.$1 < best.$1 || (c.$1 == best.$1 && c.$2 < best.$2)) best = c;
+  }
+
+  // Take [n] cards of rank [r] (Phoenix filling one when [wild]), recurse,
+  // put them back.
+  (int, int) sub(List<(int, int)> take, {required bool wild}) {
+    for (final (r, n) in take) {
+      counts[r] -= n;
+    }
+    final rest = _minPlays(counts, phoenix: phoenix && !wild);
+    for (final (r, n) in take) {
+      counts[r] += n;
+    }
+    return rest;
+  }
+
+  final c = counts[low];
+  consider(sub([(low, 1)], wild: false), 1);
+  if (low >= 2) {
+    // pair, triple, bomb, full house with the low rank as triple or pair
+    for (final size in [2, 3]) {
+      for (final wild in [false, true]) {
+        final own = wild ? size - 1 : size;
+        if (own < 1 || c < own || (wild && !phoenix)) continue;
+        consider(sub([(low, own)], wild: wild), 0);
+        for (var t = low + 1; t <= 14; t++) {
+          final other = 5 - size; // the full house's other part
+          for (final wild2 in [false, true]) {
+            if (wild && wild2) continue;
+            if (wild2 && !phoenix) continue;
+            final need = wild2 ? other - 1 : other;
+            if (need < 1 || counts[t] < need) continue;
+            consider(sub([(low, own), (t, need)], wild: wild || wild2), 0);
+          }
+        }
+      }
+    }
+    if (c == 4) consider(sub([(low, 4)], wild: false), 0);
+    // pair runs from the low rank
+    for (final wild in [false, true]) {
+      if (wild && !phoenix) continue;
+      final take = <(int, int)>[];
+      var usedWild = false;
+      for (var r = low; r <= 14; r++) {
+        if (counts[r] >= 2) {
+          take.add((r, 2));
+        } else if (wild && !usedWild && counts[r] >= 1) {
+          take.add((r, 1));
+          usedWild = true;
+        } else {
+          break;
+        }
+        if (take.length >= 2 && (!wild || usedWild)) {
+          consider(sub(List.of(take), wild: wild), 0);
+        }
+      }
+    }
+  }
+  // straights from the low rank (the Phoenix may fill one missing rank)
+  for (final wild in [false, true]) {
+    if (wild && !phoenix) continue;
+    final take = <(int, int)>[];
+    var usedWild = false;
+    var length = 0;
+    for (var r = low; r <= 14; r++) {
+      if (counts[r] >= 1) {
+        take.add((r, 1));
+      } else if (wild && !usedWild && r > low) {
+        usedWild = true;
+      } else {
+        break;
+      }
+      length++;
+      if (length >= 5 && (!wild || usedWild)) {
+        consider(sub(List.of(take), wild: wild), 0);
+      }
+    }
+    // the Phoenix extending a straight at its top
+    if (wild && !usedWild && length >= 4 && low + length <= 14) {
+      consider(sub(List.of(take), wild: true), 0);
+    }
+  }
+  _memo[key] = best;
+  return best;
+}
+
+/// [_minPlays] of a hand as [plays, singles], counting Dog and Dragon as
+/// singles of their own.
+List<int> _handPlays(List<Card> hand) {
+  final counts = List<int>.filled(15, 0);
+  var phoenix = false;
+  var extra = 0;
+  for (final card in hand) {
+    final slot = cardSlot(card);
+    if (slot < 52) {
+      counts[2 + slot % 13]++;
+    } else if (slot == CardKnowledge.mahJongSlot) {
+      counts[1]++;
+    } else if (slot == CardKnowledge.phoenixSlot) {
+      phoenix = true;
+    } else {
+      extra++; // Dog, Dragon
+    }
+  }
+  final (plays, singles) = _minPlays(counts, phoenix: phoenix);
+  return [plays + extra, singles + extra];
+}
+
 Future<void> main(List<String> args) async {
   var rate = 0.2;
   var seed = 1;
@@ -147,7 +285,8 @@ Future<void> main(List<String> args) async {
         state.reservedHands[_players[seat].id] = cards.sublist(8);
       }
       // (state features, holders, seat) of the sampled turns.
-      final pending = <(List<double>, List<int>, int, List<double>)>[];
+      final pending =
+          <(List<double>, List<int>, int, List<double>, List<int>)>[];
       var illegal = false;
       for (final a in rec['actions'] as List<dynamic>) {
         final request = AgentDecisions.next(engine, state);
@@ -172,11 +311,17 @@ Future<void> main(List<String> args) async {
             [
               if (views)
                 for (var k = 1; k <= 3; k++)
-                ..._view(
-                  encodeStateFeatures(
-                    snapshot: snapshot,
-                    playerId: _players[(seat + k) % 4].id,
+                  ..._view(
+                    encodeStateFeatures(
+                      snapshot: snapshot,
+                      playerId: _players[(seat + k) % 4].id,
+                    ),
                   ),
+            ],
+            [
+              for (var k = 0; k < 4; k++)
+                ..._handPlays(
+                  state.hands[_players[(seat + k) % 4].id] ?? const <Card>[],
                 ),
             ],
           ));
@@ -207,7 +352,27 @@ Future<void> main(List<String> args) async {
       final last = score.rounds.last;
       final cardOne = score.teamOneRound - last.teamOneBonusPoints;
       final cardTwo = score.teamTwoRound - last.teamTwoBonusPoints;
-      for (final (i, (s, h, seat, other)) in pending.indexed) {
+      // Team (0 = even seats) that scored each card slot; null after a double victory.
+      final doubleVictory = order.length >= 2 && order[0] % 2 == order[1] % 2;
+      final fate = List<int>.filled(CardKnowledge.slotCount, -1);
+      if (!doubleVictory) {
+        final tracker = state.scoreTracker.toJson(cardSlot);
+        final lastSeat = order.last;
+        for (final MapEntry(:key, :value)
+            in (tracker['captured']! as Map<String, Object?>).entries) {
+          final winner = _seatOf(key);
+          final team = winner == lastSeat ? order.first % 2 : winner % 2;
+          for (final slot in value! as List<Object?>) {
+            fate[slot! as int] = team;
+          }
+        }
+        for (final card
+            in state.hands[_players[lastSeat].id] ?? const <Card>[]) {
+          fate[cardSlot(card)] = 1 - lastSeat % 2;
+        }
+      }
+      for (final (i, (s, h, seat, other, plays)) in pending.indexed) {
+        final ours = seat % 2;
         final team = seat % 2;
         final us = team == 0 ? score.teamOneRound : score.teamTwoRound;
         final them = team == 0 ? score.teamTwoRound : score.teamOneRound;
@@ -225,11 +390,19 @@ Future<void> main(List<String> args) async {
             'k': team,
             'e': i == pending.length - 1 ? 1 : 0,
             if (other.isNotEmpty) 'o': other,
+            'c': [
+              for (final t in fate)
+                if (t < 0) -1 else if (t == ours) 1 else 0,
+            ],
+            'm': plays,
             'l': doubleWin != 2
                 ? -1
-                : (([0, 1, 2, 3].firstWhere(
-                            (x) => !order.take(3).contains(x),
-                          )) -
+                : (([
+                            0,
+                            1,
+                            2,
+                            3,
+                          ].firstWhere((x) => !order.take(3).contains(x))) -
                           seat) %
                       4,
           }),

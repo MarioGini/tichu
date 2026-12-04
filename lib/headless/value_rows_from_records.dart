@@ -11,6 +11,12 @@
 // --end-cards=N --end-rate=R: sample turns with at most N cards left in all
 // hands at rate R instead (endgame-heavy data).
 //
+// --playouts=K --noise=E --net=PLAY_NET: also play each sampled turn out K
+// times from its position with the bot of PLAY_NET, which picks a uniformly
+// random legal play with probability E per turn, and write the mean
+// call-free difference as "a" (an averaged label: a single round's outcome
+// is a chaotic function of the opening, see rl/value_train.py --label=avg).
+//
 // One JSON line per row:
 //   {"s": [state features], "h": [56 x holder: -1 none, 0 left, 1 partner,
 //    2 right], "y": [our round points, theirs], "f": first out (0 self,
@@ -27,13 +33,15 @@
 //    the last player's, which go to the first player out's team, and the
 //    last player's hand goes to the opponents,
 //    "m": per hand (me, left, partner, right) the fewest plays that empty it
-//    and the singles among such plays (_minPlays), 8 values}
+//    and the singles among such plays (_minPlays), 8 values,
+//    "a" (with --playouts): the mean call-free difference (ours minus
+//    theirs) of the noisy playouts}
 //
 // The rows of a round are written together and in game order, so a
 // trainer can bootstrap each row from the next one (TD-lambda,
 // rl/value_train.py).
 //
-// No net runs, so this is far cheaper than self-play. Rounds whose replay
+// Without --playouts no net runs, so this is far cheaper than self-play. Rounds whose replay
 // does not reach the recorded result are skipped, and so is the rest of a
 // match after a recorded move the current rules reject (records from
 // before a rule fix); both are counted on stderr.
@@ -41,14 +49,21 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
+import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/card_identifiers.dart';
+import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/player_agent.dart';
+import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
+import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 const _players = [
@@ -99,6 +114,51 @@ List<double> _view(List<double> f) => [
 ];
 
 int _seatOf(String id) => _players.firstWhere((p) => p.id == id).seat;
+
+/// Plays [fork] to the round's end on [simulationEngine] with [config]'s
+/// bots, a uniformly random legal play with probability [noise] per turn;
+/// returns team one's minus team two's points without the call bonuses.
+Future<int> _playOut(
+  GameEngineState fork,
+  BotConfig config,
+  double noise,
+  Random random,
+) async {
+  final agents = <String, PlayerAgent>{
+    for (final p in _players) p.id: config.build(p.id),
+  };
+  while (!fork.scoreTracker.state.roundComplete) {
+    final request = AgentDecisions.next(simulationEngine, fork)!;
+    final snapshot = simulationEngine.buildSnapshot(fork);
+    final GameAction? action;
+    if (request is TurnRequest && random.nextDouble() < noise) {
+      final hand = List<Card>.from(snapshot.hands[request.playerId]!);
+      final turns = LegalPlayGuard.filterMoveGeneratorTurns(
+        deck: snapshot.deck,
+        hand: hand,
+        moveGeneratorTurns: generateLegalTurns(snapshot.deck, hand),
+      );
+      final pass = LegalPlayGuard.canPass(deck: snapshot.deck, hand: hand);
+      final i = random.nextInt(turns.length + (pass ? 1 : 0));
+      final agent = agents[request.playerId]! as SmartAiAgent;
+      action = i < turns.length
+          ? agent.playActionFor(snapshot, turns[i])
+          : PassAction(playerId: request.playerId);
+    } else {
+      action = await AgentDecisions.resolve(
+        request,
+        agents[request.playerId]!,
+        snapshot,
+        fork,
+      );
+    }
+    if (action != null) simulationEngine.applyAction(fork, action);
+  }
+  final score = fork.scoreTracker.state;
+  final last = score.rounds.last;
+  return (score.teamOneRound - last.teamOneBonusPoints) -
+      (score.teamTwoRound - last.teamTwoBonusPoints);
+}
 
 final Map<int, (int, int)> _memo = {};
 
@@ -237,8 +297,21 @@ Future<void> main(List<String> args) async {
   var endCards = 0;
   var endRate = 0.0;
   var views = false;
+  var playouts = 0;
+  var noise = 0.01;
+  BotConfig? bots;
   for (final arg in args) {
-    if (arg.startsWith('--rate=')) {
+    if (arg.startsWith('--playouts=')) {
+      playouts = int.parse(arg.substring('--playouts='.length));
+    } else if (arg.startsWith('--noise=')) {
+      noise = double.parse(arg.substring('--noise='.length));
+    } else if (arg.startsWith('--net=')) {
+      bots = BotConfig(
+        play: LoadedNet.fromBytes(
+          File(arg.substring('--net='.length)).readAsBytesSync(),
+        ),
+      );
+    } else if (arg.startsWith('--rate=')) {
       rate = double.parse(arg.substring('--rate='.length));
     } else if (arg.startsWith('--end-cards=')) {
       endCards = int.parse(arg.substring('--end-cards='.length));
@@ -253,6 +326,11 @@ Future<void> main(List<String> args) async {
       exitCode = 64;
       return;
     }
+  }
+  if (playouts > 0 && bots == null) {
+    stderr.writeln('--playouts needs --net');
+    exitCode = 64;
+    return;
   }
   final random = Random(seed);
   final byEpisode = <int, List<Map<String, dynamic>>>{};
@@ -286,7 +364,16 @@ Future<void> main(List<String> args) async {
       }
       // (state features, holders, seat) of the sampled turns.
       final pending =
-          <(List<double>, List<int>, int, List<double>, List<int>)>[];
+          <
+            (
+              List<double>,
+              List<int>,
+              int,
+              List<double>,
+              List<int>,
+              double?,
+            )
+          >[];
       var illegal = false;
       for (final a in rec['actions'] as List<dynamic>) {
         final request = AgentDecisions.next(engine, state);
@@ -304,6 +391,14 @@ Future<void> main(List<String> args) async {
             }
           }
           final snapshot = engine.buildSnapshot(state);
+          double? average;
+          if (playouts > 0) {
+            var sum = 0;
+            for (var r = 0; r < playouts; r++) {
+              sum += await _playOut(state.copy(), bots!, noise, random);
+            }
+            average = (seat.isEven ? sum : -sum) / playouts;
+          }
           pending.add((
             encodeStateFeatures(snapshot: snapshot, playerId: request.playerId),
             holders,
@@ -324,6 +419,7 @@ Future<void> main(List<String> args) async {
                   state.hands[_players[(seat + k) % 4].id] ?? const <Card>[],
                 ),
             ],
+            average,
           ));
         }
         try {
@@ -371,7 +467,7 @@ Future<void> main(List<String> args) async {
           fate[cardSlot(card)] = 1 - lastSeat % 2;
         }
       }
-      for (final (i, (s, h, seat, other, plays)) in pending.indexed) {
+      for (final (i, (s, h, seat, other, plays, average)) in pending.indexed) {
         final ours = seat % 2;
         final team = seat % 2;
         final us = team == 0 ? score.teamOneRound : score.teamTwoRound;
@@ -395,6 +491,7 @@ Future<void> main(List<String> args) async {
                 if (t < 0) -1 else if (t == ours) 1 else 0,
             ],
             'm': plays,
+            'a': ?average,
             'l': doubleWin != 2
                 ? -1
                 : (([

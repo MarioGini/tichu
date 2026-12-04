@@ -21,6 +21,8 @@ Replayed records add (``value_rows``):
                          or the Dog)
   m (N, 8) int8          per hand (me, left, partner, right): fewest plays
                          that empty it, singles among them
+  a (N,) float32         (--playouts) mean call-free difference of noisy
+                         playouts from the row's position (averaged label)
 
 From self-play, or (much cheaper) by replaying recorded games with ``build/bin/value_rows``:
 
@@ -84,6 +86,7 @@ def _save(out: Path, s: np.ndarray, cols: dict[str, list[Any]]) -> None:
         **({"o": np.asarray(cols["o"], np.float16)} if cols.get("o") else {}),
         **({"c": np.asarray(cols["c"], np.int8)} if cols.get("c") else {}),
         **({"m": np.asarray(cols["m"], np.int8)} if cols.get("m") else {}),
+        **({"a": np.asarray(cols["a"], np.float32)} if cols.get("a") else {}),
     )
     tmp.rename(out)
 
@@ -126,7 +129,7 @@ def from_records(src: Path, out: Path, rate: float, seed: int, extra: tuple[str,
     rows = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
     if not rows:
         return 0
-    keys = [*COLUMNS[1:], *(k for k in "ocm" if k in rows[0])]
+    keys = [*COLUMNS[1:], *(k for k in "ocma" if k in rows[0])]
     _save(out, np.asarray([r["s"] for r in rows], np.float16), {k: [r[k] for r in rows] for k in keys})
     return len(rows)
 
@@ -144,6 +147,9 @@ def main() -> None:
     p.add_argument("--end-cards", type=int, default=0, help="records: turns with at most this many cards left ...")
     p.add_argument("--end-rate", type=float, default=0.0, help="... are kept at this rate instead")
     p.add_argument("--views", action="store_true", help="records: add the other players' views (column o)")
+    p.add_argument("--playouts", type=int, default=0, help="records: noisy playouts per row for the averaged label (column a)")
+    p.add_argument("--noise", type=float, default=0.02, help="records: random-play rate in those playouts")
+    p.add_argument("--net", default="", help="records: play net of the playout bots")
     args = p.parse_args()
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -152,6 +158,7 @@ def main() -> None:
         extra = (
             *([f"--end-cards={args.end_cards}", f"--end-rate={args.end_rate}"] if args.end_cards else []),
             *(["--views"] if args.views else []),
+            *([f"--playouts={args.playouts}", f"--noise={args.noise}", f"--net={args.net}"] if args.playouts else []),
         )
         jobs = [
             (f, out / (f.name.split(".games")[0] + ".npz"), args.rate, args.seed * 100003 + i, extra)

@@ -187,9 +187,17 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--plays", action="store_true", help="transformer: add value_inputs.plays to the seat tokens")
     p.add_argument("--fate", type=float, default=0.0, help="factored head: weight of the auxiliary card-fate loss")
     p.add_argument("--class-weight", type=float, default=1.0, help="factored head: weight of the outcome-class loss")
+    p.add_argument(
+        "--label",
+        choices=("result", "avg"),
+        default="result",
+        help="avg: the mean of noisy playouts from each row (column a, value_data.py --playouts), scalar head, no TD",
+    )
     p.add_argument("--no-augment", action="store_true", help="no suit-permutation augmentation")
     p.add_argument("--val-files", type=int, default=1, help="files held out (whole files: whole matches)")
     args = p.parse_args()
+    if args.label == "avg" and (args.head != "scalar" or args.relabels or args.fate):
+        p.error("--label=avg trains a scalar head on the averaged labels only (no --relabels, no --fate)")
     if not 0 <= args.td_lambda <= 1:
         p.error("--td-lambda must be in [0, 1]")
     if args.fate and args.head != "factored":
@@ -228,12 +236,17 @@ def main() -> None:
         + ("o" if args.inputs == "views" else "")
         + ("m" if args.plays or args.inputs == "plays" else "")
         + ("c" if args.fate else "")
+        + ("a" if args.label == "avg" else "")
     )
     nfiles, tr, va = load_rows(args.data, keys, args.val_files, device)
     print(f"{nfiles} files: {len(tr['v'])} train / {len(va['v'])} held-out positions", flush=True)
-    z_tr = tr["v"].float() / args.scale
-    z_va = va["v"].float()
-    print(f"held-out difference without calls: mean {float(z_va.mean()):.1f}, sd {float(z_va.std()):.1f} points")
+    label = "a" if args.label == "avg" else "v"
+    z_tr = tr[label].float() / args.scale
+    z_va = va[label].float()
+    print(f"held-out {args.label} label: mean {float(z_va.mean()):.1f}, sd {float(z_va.std()):.1f} points")
+    if label == "a":
+        gap = float((va["a"] - va["v"]).float().pow(2).mean().sqrt())
+        print(f"held-out RMS between the averaged label and the single result: {gap:.1f} points")
 
     outputs = 2 * CLASSES if args.head == "factored" else 1
     one = {k: tr[k][:1] for k in "som" if k in tr}
@@ -255,9 +268,16 @@ def main() -> None:
         )
     ).to(device)
     if args.init and isinstance(model, CardTransformer):
-        # A start without the plays input or the fate head leaves those new (zero / fresh) layers as they are.
-        missing, unexpected = model.load_state_dict(torch.load(args.init, weights_only=False)["state_dict"], strict=False)
-        if unexpected or any(not k.startswith(("plays.", "fate.")) for k in missing):
+        # A start without the plays input or the fate head leaves those new (zero / fresh) layers as they are,
+        # and so does one with another head (e.g. factored -> scalar) for the head's output layer.
+        state = model.state_dict()
+        old = {
+            k: v
+            for k, v in torch.load(args.init, weights_only=False)["state_dict"].items()
+            if not (k.startswith("head.2.") and k in state and v.shape != state[k].shape)
+        }
+        missing, unexpected = model.load_state_dict(old, strict=False)
+        if unexpected or any(not k.startswith(("plays.", "fate.", "head.2.")) for k in missing):
             msg = f"--init does not fit: missing {missing}, unexpected {unexpected}"
             raise SystemExit(msg)
     print(f"{args.arch}: {sum(p.numel() for p in model.parameters()) / 1e6:.2f} M parameters", flush=True)
@@ -298,8 +318,10 @@ def main() -> None:
     t0 = time.time()
 
     def evaluate(net: QNetwork, epoch: int) -> float:
-        rmse = float(((predict(net, va, inputs=args.inputs, scale=args.scale) * args.scale - z_va) ** 2).mean().sqrt())
-        print(f"  epoch {epoch + 1}: held-out difference RMSE {rmse:.1f} points [{time.time() - t0:.0f}s]", flush=True)
+        p = predict(net, va, inputs=args.inputs, scale=args.scale) * args.scale
+        rmse = float(((p - z_va) ** 2).mean().sqrt())
+        single = f", vs the single results {float(((p - va['v']) ** 2).mean().sqrt()):.1f}" if label == "a" else ""
+        print(f"  epoch {epoch + 1}: held-out {args.label} RMSE {rmse:.1f} points{single} [{time.time() - t0:.0f}s]", flush=True)
         return rmse
 
     best = float("inf")

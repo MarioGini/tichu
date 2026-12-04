@@ -336,7 +336,7 @@ def main() -> None:
             gap = float(((target - z_tr) * args.scale).pow(2).mean().sqrt())
             print(f"stage {stage}: lambda {args.td_lambda} targets, RMS {gap:.1f} points from the results", flush=True)
         else:
-            print("stage 0: lambda 1 (actual results)", flush=True)
+            print("stage 0: " + ("averaged playouts" if label == "a" else "lambda 1 (actual results)"), flush=True)
         best = fit(
             model,
             torch.arange(len(z_tr), device=device),

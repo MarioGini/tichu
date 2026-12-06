@@ -184,6 +184,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--hands-only", action="store_true", help="transformer: card tokens only for cards in a hand")
     p.add_argument("--context", action="store_true", help="transformer: add the endgame context to the public token")
     p.add_argument("--head", choices=("scalar", "factored"), default="scalar", help="see CLASSES")
+    p.add_argument("--rank-tokens", action="store_true", help="transformer: one token per rank, not per card (3x faster)")
     p.add_argument("--plays", action="store_true", help="transformer: add value_inputs.plays to the seat tokens")
     p.add_argument("--fate", type=float, default=0.0, help="factored head: weight of the auxiliary card-fate loss")
     p.add_argument("--class-weight", type=float, default=1.0, help="factored head: weight of the outcome-class loss")
@@ -259,6 +260,7 @@ def main() -> None:
             context=args.context,
             plays=args.plays,
             fate=bool(args.fate),
+            rank_tokens=args.rank_tokens,
         )
         if args.arch == "transformer"
         else load_mlp(Path(args.init)) if args.init else QNetwork(
@@ -308,7 +310,7 @@ def main() -> None:
         if fate is not None:
             # Cards with a fate (no double victory, not the Dog) and, for a hands-only transformer, a token.
             known = fate >= 0
-            if isinstance(model, CardTransformer) and model.hands_only:
+            if isinstance(model, CardTransformer) and model.hands_only and not model.rank_tokens:
                 known &= h >= 0
                 known |= (s[:, value_inputs.HAND] > 0) & (fate >= 0)
             logits = out[:, 2 * CLASSES :]

@@ -6,6 +6,10 @@ Tokens, each a ``dim``-vector:
   ones included): a learned embedding per card (rank and suit) plus one per
   location: my hand, left, partner, right (true holders), or played. Rows
   with fewer cards are padded and masked.
+  With ``rank_tokens`` instead one token per rank (13) plus one for the 4
+  special cards: the location of each of its 4 cards (4 x 5 one-hot)
+  projected, plus a learned rank embedding. The same information in 19
+  tokens instead of up to 61, so a step costs about a third.
 - 4 seat tokens (me, left, partner, right): the hand's structure
   (``value_inputs.hand_structure``, 28) projected, plus a seat embedding;
   with ``plays`` also how fast it goes out and what it controls
@@ -16,7 +20,8 @@ Tokens, each a ``dim``-vector:
 
 With ``fate``, each card token also predicts whether the player's team
 scores that card (an auxiliary target, like KataGo's ownership head): the
-outputs gain 56 logits, one per card slot (0 for cards without a token).
+outputs gain 56 logits, one per card slot (0 for cards without a token;
+with ``rank_tokens``, each rank token predicts its 4 cards).
 
 Attention lets every card relate to every other (what beats what, who holds
 the stoppers) with weights shared over cards and seats, where a flat MLP
@@ -34,6 +39,9 @@ import value_inputs as vi
 CARDS = 56
 LOCATIONS = 5  # mine, left, partner, right, played (absent cards: played)
 STRUCTURE = 28
+RANKS = 13
+SUITS = 4
+SPECIALS = 4
 PUBLIC = (vi.TRICK.stop - vi.TRICK.start) + (vi.SEATS.stop - vi.SEATS.start) + (vi.SELF.stop - vi.SELF.start) + 19
 
 
@@ -67,13 +75,19 @@ class CardTransformer(nn.Module):
         context: bool = False,
         plays: bool = False,
         fate: bool = False,
+        rank_tokens: bool = False,
     ) -> None:
         """Build the embeddings, the encoder and the head."""
         super().__init__()
         self.hands_only = hands_only
         self.context = context
-        self.card = nn.Embedding(CARDS, dim)
-        self.location = nn.Embedding(LOCATIONS, dim)
+        self.rank_tokens = rank_tokens
+        if rank_tokens:
+            self.rank = nn.Embedding(RANKS + 1, dim)
+            self.holders = nn.Linear(SUITS * LOCATIONS, dim)
+        else:
+            self.card = nn.Embedding(CARDS, dim)
+            self.location = nn.Embedding(LOCATIONS, dim)
         self.seat = nn.Embedding(4, dim)
         self.structure = nn.Linear(STRUCTURE, dim)
         self.public = nn.Linear(PUBLIC + (vi.CONTEXT if context else 0), dim)
@@ -86,7 +100,7 @@ class CardTransformer(nn.Module):
         if self.plays is not None:
             nn.init.zeros_(self.plays.weight)
             nn.init.zeros_(self.plays.bias)
-        self.fate = nn.Linear(dim, 1) if fate else None
+        self.fate = nn.Linear(dim, SUITS if rank_tokens else 1) if fate else None
 
     def forward(self, s: torch.Tensor, h: torch.Tensor, m: torch.Tensor | None = None) -> torch.Tensor:
         """Return the head's outputs (then the 56 fate logits) for float state features ``s``, holders ``h``, plays ``m``."""
@@ -100,6 +114,8 @@ class CardTransformer(nn.Module):
             onehot = functional.one_hot(h.long().clamp_min(0), 3).float() * (h >= 0).unsqueeze(-1).float()
             hands = [s[:, vi.HAND], *(onehot[:, :, k] for k in range(3))]
             seats = seats + self.plays(vi.plays(hands, m))
+        if self.rank_tokens:
+            return self._ranked(public, seats, loc)
         if self.hands_only:
             held = loc < LOCATIONS - 1
             k = max(1, int(held.sum(1).max()))
@@ -112,10 +128,46 @@ class CardTransformer(nn.Module):
             pad = torch.zeros(n, CARDS, dtype=torch.bool, device=s.device)
         x = torch.cat([self.public(public).unsqueeze(1), seats, cards], 1)
         mask = torch.cat([torch.zeros(n, 5, dtype=torch.bool, device=s.device), pad], 1)
-        y = self.norm(self.encoder(x, src_key_padding_mask=mask))
+        y = self.norm(self._encode(x, mask))
         out = self.head(y[:, 0])
         if self.fate is None:
             return out
         logits = self.fate(y[:, 5:])[:, :, 0].masked_fill(pad, 0.0)
         fate = torch.zeros(n, CARDS, device=s.device).scatter(1, order, logits)
         return torch.cat([out, fate], 1)
+
+    def _ranked(self, public: torch.Tensor, seats: torch.Tensor, loc: torch.Tensor) -> torch.Tensor:
+        """Run the rank-token layout: 13 rank tokens and 1 special-card token after the public and seat tokens."""
+        n = len(loc)
+        where = functional.one_hot(loc, LOCATIONS).float()
+        suited = where[:, : SUITS * RANKS].view(n, SUITS, RANKS, LOCATIONS).transpose(1, 2).reshape(n, RANKS, -1)
+        holders = torch.cat([suited, where[:, SUITS * RANKS :].reshape(n, 1, -1)], 1)
+        ranks = self.holders(holders) + self.rank.weight.unsqueeze(0)
+        x = torch.cat([self.public(public).unsqueeze(1), seats, ranks], 1)
+        y = self.norm(self._encode(x, None))
+        out = self.head(y[:, 0])
+        if self.fate is None:
+            return out
+        logits = self.fate(y[:, 5:])
+        played = loc == LOCATIONS - 1
+        suited = logits[:, :RANKS].transpose(1, 2).reshape(n, SUITS * RANKS)
+        fate = torch.cat([suited, logits[:, RANKS]], 1).masked_fill(played, 0.0)
+        return torch.cat([out, fate], 1)
+
+    def _encode(self, x: torch.Tensor, pad: torch.Tensor | None) -> torch.Tensor:
+        """Run the encoder layers (pre-norm) with plain ops: the same weights and result as ``self.encoder(x)``, faster."""
+        n, length, dim = x.shape
+        bias = None
+        if pad is not None:
+            bias = torch.zeros(n, 1, 1, length, dtype=x.dtype, device=x.device).masked_fill(
+                pad[:, None, None, :], float("-inf")
+            )
+        for layer in self.encoder.layers:
+            attention = layer.self_attn
+            heads = attention.num_heads
+            qkv = functional.linear(layer.norm1(x), attention.in_proj_weight, attention.in_proj_bias)
+            q, k, v = qkv.view(n, length, 3, heads, dim // heads).permute(2, 0, 3, 1, 4)
+            y = functional.scaled_dot_product_attention(q, k, v, attn_mask=bias)
+            x = x + attention.out_proj(y.transpose(1, 2).reshape(n, length, dim))
+            x = x + layer.linear2(functional.relu(layer.linear1(layer.norm2(x))))
+        return x

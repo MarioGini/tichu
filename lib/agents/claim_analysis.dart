@@ -90,7 +90,9 @@ class ClaimSolver {
   /// one; the thresholds are only recomputed when the unseen cards change).
   factory ClaimSolver.of(CardKnowledge k) {
     if (!k.isTracking) {
-      return _untracked ??= ClaimSolver._(Int32List(_kinds)..fillRange(0, _kinds, 15));
+      return _untracked ??= ClaimSolver._(
+        Int32List(_kinds)..fillRange(0, _kinds, 15),
+      );
     }
     final u = k.unseenRankCounts;
     // Mixed-radix key of the unseen counts (< 2^36; plain arithmetic).
@@ -251,9 +253,6 @@ class ClaimSolver {
     );
   }
 
-  static final Int32List _runDown = Int32List(16);
-  static final Int32List _runUp = Int32List(16);
-
   /// Lower bound on the beatable combinations of a hand without straight
   /// flushes: ranks held once that no unbeatable combination can contain
   /// (the single is beatable, no Phoenix pair / full house with it is
@@ -265,47 +264,74 @@ class ClaimSolver {
   /// below that it may return any value under cap - 1: when fewer ranks
   /// are held once under the single threshold, it returns their count.
   static int _unsafeSingletons(Int32List c, int ph, Int32List t) {
-    final single = t[ClaimSolver._kSingle];
-    var candidates = 0;
-    for (var r = 1; r < single && r <= 14; r++) {
-      if (c[r] == 1) candidates++;
-    }
-    if (candidates < ClaimResult.cap - 1) return candidates;
-    final down = _runDown;
+    // Rank bit masks (bit r = rank r, 1..14): held, held once, held >= 2.
+    var held = 0;
+    var once = 0;
+    var multi = 0;
+    var triple = 0;
     for (var r = 1; r <= 14; r++) {
-      down[r] = c[r] > 0 ? down[r - 1] + 1 : 0;
+      final cr = c[r];
+      if (cr == 0) continue;
+      final bit = 1 << r;
+      held |= bit;
+      if (cr == 1) {
+        once |= bit;
+      } else {
+        multi |= bit;
+        if (cr >= 3) triple |= bit;
+      }
     }
-    final up = _runUp;
-    for (var r = 14; r >= 1; r--) {
-      up[r] = c[r] > 0 ? up[r + 1] + 1 : 0;
-    }
-    var fullHouse = false;
+    var candidates = once & ((1 << t[ClaimSolver._kSingle]) - 1);
+    final count = _bitCount(candidates);
+    if (count < ClaimResult.cap - 1) return count;
     if (ph == 1) {
-      for (var r = 2; r <= 14; r++) {
-        if (c[r] >= 3 && r >= t[ClaimSolver._kFullHouse]) fullHouse = true;
-      }
+      // Ranks 2..14 that a Phoenix pair, full house or pair straight saves.
+      const fromTwo = 0x7ffc;
+      final atLeast = fromTwo & ~((1 << t[ClaimSolver._kFullHouse]) - 1);
+      final saved = triple & atLeast != 0
+          ? fromTwo
+          : fromTwo &
+                (~((1 << t[ClaimSolver._kPair]) - 1) |
+                    (multi << 1) |
+                    (multi >> 1));
+      candidates &= ~saved;
     }
-    final pair = t[ClaimSolver._kPair];
+    // Ranks not held, with the sentinels 0 and 15.
+    final free = 0xffff ^ held;
     var n = 0;
-    for (var r = 1; r <= 14; r++) {
-      if (c[r] != 1 || r >= single) continue;
-      if (ph == 1 &&
-          r >= 2 &&
-          (r >= pair ||
-              fullHouse ||
-              c[r - 1] >= 2 ||
-              (r < 14 && c[r + 1] >= 2))) {
-        continue; // Phoenix pair, full house or pair straight
-      }
-      final len = down[r] + up[r] - 1;
+    while (candidates != 0) {
+      final low = candidates & -candidates;
+      candidates ^= low;
+      final r = low.bitLength - 1;
+      final below = _freeAtOrBelow(free, r); // missing rank under the run
+      final above = _freeAtOrAbove(free, r); // missing rank over the run
+      final len = above - below - 1;
       if (len >= 5) continue;
       if (ph == 1) {
-        final below = r - down[r]; // missing rank under the run (>= 0)
-        final above = r + up[r]; // missing rank over the run (<= 15)
-        final l2 = below >= 1 ? down[below - 1] : 0;
-        final r2 = above <= 14 ? up[above + 1] : 0;
+        final l2 = below >= 1 ? below - 1 - _freeAtOrBelow(free, below - 1) : 0;
+        final r2 = above <= 14
+            ? _freeAtOrAbove(free, above + 1) - above - 1
+            : 0;
         if (len + 1 + l2 + r2 >= 5) continue;
       }
+      n++;
+    }
+    return n;
+  }
+
+  /// Highest set bit of [free] at or below [r] (bit 0 is always set).
+  static int _freeAtOrBelow(int free, int r) =>
+      (free & ((2 << r) - 1)).bitLength - 1;
+
+  /// Lowest set bit of [free] at or above [r] (bit 15 is always set).
+  static int _freeAtOrAbove(int free, int r) {
+    final m = free & ~((1 << r) - 1);
+    return (m & -m).bitLength - 1;
+  }
+
+  static int _bitCount(int m) {
+    var n = 0;
+    for (var x = m; x != 0; x &= x - 1) {
       n++;
     }
     return n;

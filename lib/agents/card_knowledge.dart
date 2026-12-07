@@ -48,15 +48,17 @@ class CardKnowledge {
     : isTracking = snapshot.phase == GamePhase.play,
       _owner = List<int>.filled(slotCount, 0),
       _unseenRank = List<int>.filled(15, 0) {
-    for (final card in snapshot.hands[playerId] ?? const <Card>[]) {
-      final slot = cardSlot(card);
+    final own = snapshot.hands[playerId] ?? const <Card>[];
+    for (var i = 0; i < own.length; i++) {
+      final slot = cardSlot(own[i]);
       if (slot >= 0) _owner[slot] = 1;
     }
     if (!isTracking) return;
     for (final entry in snapshot.hands.entries) {
       if (entry.key == playerId) continue;
-      for (final card in entry.value) {
-        final slot = cardSlot(card);
+      final cards = entry.value;
+      for (var i = 0; i < cards.length; i++) {
+        final slot = cardSlot(cards[i]);
         if (slot >= 0 && _owner[slot] == 0) _owner[slot] = 2;
       }
     }

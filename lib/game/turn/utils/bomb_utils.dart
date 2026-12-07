@@ -50,7 +50,8 @@ bool? _quickHasBomb(List<Card> cards) {
   var green = 0;
   var red = 0;
   var blue = 0;
-  for (final card in cards) {
+  for (var i = 0; i < cards.length; i++) {
+    final card = cards[i];
     final face = 1 << card.face.index;
     five |= four & face;
     four |= thrice & face;

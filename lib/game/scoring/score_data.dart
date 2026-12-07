@@ -13,6 +13,14 @@ int pointsForCard(Card card) => _facePoints(card.face);
 
 int pointsForCards(Iterable<Card> cards) {
   var total = 0;
+  if (cards is List<Card>) {
+    // Indexed: a for-in over a list of unknown class goes through an
+    // iterator object.
+    for (var i = 0; i < cards.length; i++) {
+      total += _facePoints(cards[i].face);
+    }
+    return total;
+  }
   for (final c in cards) {
     total += _facePoints(c.face);
   }

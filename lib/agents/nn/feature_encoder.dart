@@ -193,7 +193,9 @@ class FeatureEncoder {
     // 32-bit for bitwise operations on the web (dart2js).
     var playedLo = 0;
     var playedHi = 0;
-    for (final card in play.cards) {
+    final cards = play.cards;
+    for (var i = 0; i < cards.length; i++) {
+      final card = cards[i];
       final slot = cardSlot(card);
       if (slot >= 32) {
         playedHi |= 1 << (slot - 32);
@@ -334,10 +336,14 @@ int _seatOf(GameSnapshot snapshot, String playerId) {
   return 0;
 }
 
-List<int> _slotsOf(List<Card> cards) => [
-  for (final c in cards)
-    if (cardSlot(c) >= 0) cardSlot(c),
-];
+List<int> _slotsOf(List<Card> cards) {
+  final slots = <int>[];
+  for (var i = 0; i < cards.length; i++) {
+    final slot = cardSlot(cards[i]);
+    if (slot >= 0) slots.add(slot);
+  }
+  return slots;
+}
 
 /// Rank used for highest/lowest-rank features. A played phoenix takes its
 /// assigned value; dragon = 15, mahjong = 1, dog = 0.

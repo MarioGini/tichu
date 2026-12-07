@@ -155,8 +155,8 @@ class ClaimSolver {
     if (!hand._flush) {
       var key = hand._key;
       var extra = hand._extra;
-      for (final card in played) {
-        final slot = cardSlot(card);
+      for (var i = 0; i < played.length; i++) {
+        final slot = cardSlot(played[i]);
         if (slot < 0) {
           continue;
         } else if (slot < 52) {

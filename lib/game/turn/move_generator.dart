@@ -127,19 +127,19 @@ List<TichuTurn> _generateAnyPairStraights(List<Card> hand) {
 
 List<TichuTurn> _generateSingles(List<Card> hand, DeckState? deck) {
   final turns = <TichuTurn>[];
-  final phoenix = hand.where((card) => card.face == CardFace.phoenix).toList();
-  final nonPhoenix = hand
-      .where((card) => card.face != CardFace.phoenix)
-      .toList();
-
-  for (final card in nonPhoenix) {
+  var phoenix = false;
+  for (final card in hand) {
+    if (card.face == CardFace.phoenix) {
+      phoenix = true;
+      continue;
+    }
     final turn = TichuTurn(TurnType.single, [card]);
     if (deck == null || validTurn(deck.turn, turn)) {
       turns.add(turn);
     }
   }
 
-  if (phoenix.isNotEmpty) {
+  if (phoenix) {
     if (deck == null) {
       turns.add(TichuTurn(TurnType.single, const [Card.phoenix(1.5)]));
     } else if (deck.turn.cards.isNotEmpty &&
@@ -153,37 +153,38 @@ List<TichuTurn> _generateSingles(List<Card> hand, DeckState? deck) {
   return turns;
 }
 
+/// The cards of [hand] other than the Phoenix grouped by face
+/// ([groupByFace]), and whether the hand holds the Phoenix.
+(List<List<Card>>, bool) _faceGroups(List<Card> hand) {
+  var phoenix = false;
+  final nonPhoenix = <Card>[];
+  for (final card in hand) {
+    if (card.face == CardFace.phoenix) {
+      phoenix = true;
+    } else {
+      nonPhoenix.add(card);
+    }
+  }
+  return (groupByFace(nonPhoenix), phoenix);
+}
+
 List<TichuTurn> _generatePairs(List<Card> hand, DeckState? deck) {
   final turns = <TichuTurn>[];
-  final phoenixPresent = hand.any((card) => card.face == CardFace.phoenix);
-  final nonPhoenix = hand
-      .where((card) => card.face != CardFace.phoenix)
-      .toList();
-  final occurrenceCount = getOccurrenceCount(nonPhoenix);
+  final (groups, phoenixPresent) = _faceGroups(hand);
 
-  for (final entry in occurrenceCount.entries) {
-    final face = entry.key;
-    final count = entry.value;
-    if (_isForbiddenPairFace(face)) {
+  for (final faceCards in groups) {
+    if (_isForbiddenPairFace(faceCards.first.face)) {
       continue;
     }
-    if (count >= 2) {
-      final faceCards = nonPhoenix
-          .where((card) => card.face == face)
-          .toList(growable: false);
-      for (var i = 0; i < faceCards.length - 1; i++) {
-        for (var j = i + 1; j < faceCards.length; j++) {
-          final turn = TichuTurn(TurnType.pair, [faceCards[i], faceCards[j]]);
-          if (deck == null || validTurn(deck.turn, turn)) {
-            turns.add(turn);
-          }
+    for (var i = 0; i < faceCards.length - 1; i++) {
+      for (var j = i + 1; j < faceCards.length; j++) {
+        final turn = TichuTurn(TurnType.pair, [faceCards[i], faceCards[j]]);
+        if (deck == null || validTurn(deck.turn, turn)) {
+          turns.add(turn);
         }
       }
     }
-    if (phoenixPresent && count >= 1) {
-      final faceCards = nonPhoenix
-          .where((card) => card.face == face)
-          .toList(growable: false);
+    if (phoenixPresent) {
       for (final card in faceCards) {
         final turn = TichuTurn(TurnType.pair, [card, Card.phoenix(card.value)]);
         if (deck == null || validTurn(deck.turn, turn)) {
@@ -201,38 +202,24 @@ bool _isForbiddenPairFace(CardFace face) =>
 
 List<TichuTurn> _generateTriplets(List<Card> hand, DeckState? deck) {
   final turns = <TichuTurn>[];
-  final phoenixPresent = hand.any((card) => card.face == CardFace.phoenix);
-  final nonPhoenix = hand
-      .where((card) => card.face != CardFace.phoenix)
-      .toList();
-  final occurrenceCount = getOccurrenceCount(nonPhoenix);
+  final (groups, phoenixPresent) = _faceGroups(hand);
 
-  for (final entry in occurrenceCount.entries) {
-    final face = entry.key;
-    final count = entry.value;
-    if (count >= 3) {
-      final faceCards = nonPhoenix
-          .where((card) => card.face == face)
-          .toList(growable: false);
-      for (var i = 0; i < faceCards.length - 2; i++) {
-        for (var j = i + 1; j < faceCards.length - 1; j++) {
-          for (var k = j + 1; k < faceCards.length; k++) {
-            final turn = TichuTurn(TurnType.triplet, [
-              faceCards[i],
-              faceCards[j],
-              faceCards[k],
-            ]);
-            if (deck == null || validTurn(deck.turn, turn)) {
-              turns.add(turn);
-            }
+  for (final faceCards in groups) {
+    for (var i = 0; i < faceCards.length - 2; i++) {
+      for (var j = i + 1; j < faceCards.length - 1; j++) {
+        for (var k = j + 1; k < faceCards.length; k++) {
+          final turn = TichuTurn(TurnType.triplet, [
+            faceCards[i],
+            faceCards[j],
+            faceCards[k],
+          ]);
+          if (deck == null || validTurn(deck.turn, turn)) {
+            turns.add(turn);
           }
         }
       }
     }
-    if (phoenixPresent && count >= 2) {
-      final faceCards = nonPhoenix
-          .where((card) => card.face == face)
-          .toList(growable: false);
+    if (phoenixPresent) {
       for (var i = 0; i < faceCards.length - 1; i++) {
         for (var j = i + 1; j < faceCards.length; j++) {
           final turn = TichuTurn(TurnType.triplet, [

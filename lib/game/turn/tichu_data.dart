@@ -132,30 +132,37 @@ class TichuTurn {
   /// No turn: an empty trick (type [TurnType.none]).
   TichuTurn.invalid() : this(TurnType.none, const []);
 
+  /// The turn's rank value: the highest card value (bombs of five or more
+  /// cards add 20; a full house takes its triplet's value). One pass over
+  /// [cards] (the hot path of the move generator), the same values as
+  /// reading them off the cards sorted by [compareCards].
   static double getValue(TurnType type, List<Card> cards) {
-    final sortedCards = [...cards]..sort(compareCards);
-
-    return switch (type) {
-      TurnType.single ||
-      TurnType.pair ||
-      TurnType.pairStraight ||
-      TurnType.straight ||
-      TurnType.triplet => sortedCards.first.value,
-      TurnType.bomb =>
-        sortedCards.length == 4
-            ? sortedCards.first.value
-            : 20 + sortedCards.first.value,
-      TurnType.fullHouse => () {
-        final firstValueCount = sortedCards
-            .where((card) => card.value == sortedCards.first.value)
-            .length;
-        return firstValueCount == 3
-            ? sortedCards.first.value
-            : sortedCards.last.value;
-      }(),
-      TurnType.empty || TurnType.dog => 1.0,
-      TurnType.none => 0.0,
-    };
+    switch (type) {
+      case TurnType.empty || TurnType.dog:
+        return 1;
+      case TurnType.none:
+        return 0;
+      case _:
+    }
+    var high = cards.first.value;
+    var low = high;
+    for (var i = 1; i < cards.length; i++) {
+      final v = cards[i].value;
+      if (v > high) high = v;
+      if (v < low) low = v;
+    }
+    switch (type) {
+      case TurnType.bomb:
+        return cards.length == 4 ? high : 20 + high;
+      case TurnType.fullHouse:
+        var atHigh = 0;
+        for (final card in cards) {
+          if (card.value == high) atHigh++;
+        }
+        return atHigh == 3 ? high : low;
+      case _:
+        return high;
+    }
   }
 
   @override

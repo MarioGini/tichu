@@ -16,92 +16,64 @@ List<TichuTurn> getFullHouses(List<Card> input) {
   final fullHouses = <TichuTurn>[];
   cards.sort(compareCards);
 
-  final occurrenceCount = getOccurrenceCount(cards);
-
-  final tripledFaces = occurrenceCount.keys
-      .where((key) => occurrenceCount[key]! >= 3)
-      .toList();
-  final pairedFaces = occurrenceCount.keys
-      .where((key) => occurrenceCount[key] == 2)
-      .toList();
+  // Faces in the order of the sorted cards, with their cards.
+  final groups = groupByFace(cards);
+  final tripled = [
+    for (final group in groups)
+      if (group.length >= 3) group,
+  ];
+  final paired = [
+    for (final group in groups)
+      if (group.length == 2) group,
+  ];
 
   // TODO(fullHouse): there are many full house combinations when color of
   // card is taken into account.
-  for (var i = 0; i < tripledFaces.length; ++i) {
-    final tripleFace = tripledFaces[i];
-
-    final fullHouseCards = cards
-        .where((card) => card.face == tripleFace)
-        .toList()
-        .sublist(0, 3);
-
-    final possiblePairs = tripledFaces
-        .where((element) => element != tripleFace)
-        .toList();
-    possiblePairs.addAll(pairedFaces);
-
-    for (var j = 0; j < possiblePairs.length; ++j) {
-      final pair = cards
-          .where((card) => card.face == possiblePairs[j])
-          .toList()
-          .sublist(0, 2);
-      fullHouses.add(TichuTurn(TurnType.fullHouse, fullHouseCards + pair));
+  for (final triple in tripled) {
+    final fullHouseCards = triple.sublist(0, 3);
+    for (final pair in [
+      for (final other in tripled)
+        if (!identical(other, triple)) other,
+      ...paired,
+    ]) {
+      fullHouses.add(
+        TichuTurn(TurnType.fullHouse, fullHouseCards + pair.sublist(0, 2)),
+      );
     }
   }
 
-  if (cards.any((element) => element.face == CardFace.phoenix)) {
-    if (pairedFaces.isNotEmpty) {
-      // We can promote any pair to a triplet and then use any of the other pair
-      // to form full house.
-      for (var i = 0; i < pairedFaces.length; ++i) {
-        final tripleFace = pairedFaces[i];
-
-        final phoenixCards = cards
-            .where((card) => card.face == tripleFace)
-            .toList()
-            .sublist(0, 2);
-        phoenixCards.add(Card.phoenix(phoenixCards.first.value));
-
-        final possiblePairs = pairedFaces
-            .where((element) => element != tripleFace)
-            .toList();
-        possiblePairs.addAll(tripledFaces);
-
-        for (var j = 0; j < possiblePairs.length; ++j) {
-          final pair = cards
-              .where((card) => card.face == possiblePairs[j])
-              .toList()
-              .sublist(0, 2);
-          fullHouses.add(TichuTurn(TurnType.fullHouse, phoenixCards + pair));
-        }
+  final phoenix = cards.any((element) => element.face == CardFace.phoenix);
+  if (phoenix) {
+    // We can promote any pair to a triplet and then use any of the other
+    // pairs to form a full house.
+    for (final promoted in paired) {
+      final phoenixCards = promoted.sublist(0, 2)
+        ..add(Card.phoenix(promoted.first.value));
+      for (final pair in [
+        for (final other in paired)
+          if (!identical(other, promoted)) other,
+        ...tripled,
+      ]) {
+        fullHouses.add(
+          TichuTurn(TurnType.fullHouse, phoenixCards + pair.sublist(0, 2)),
+        );
       }
     }
 
-    if (tripledFaces.isNotEmpty) {
-      // In that case, we can also form full houses by promoting single card to
-      // pair.
-      for (var i = 0; i < tripledFaces.length; ++i) {
-        final tripleFace = tripledFaces[i];
-
-        final fullHouseCards = cards
-            .where((card) => card.face == tripleFace)
-            .toList()
-            .sublist(0, 3);
-        final availablePairs = occurrenceCount.keys
-            .where(
-              (element) =>
-                  occurrenceCount[element] == 1 && element != CardFace.phoenix,
-            )
-            .toList();
-        for (var j = 0; j < availablePairs.length; ++j) {
-          final pairCard = cards
-              .where((element) => element.face == availablePairs[j])
-              .first;
-          final phoenix = Card.phoenix(pairCard.value);
-          fullHouses.add(
-            TichuTurn(TurnType.fullHouse, fullHouseCards + [pairCard, phoenix]),
-          );
+    // We can also form full houses by promoting a single card to a pair.
+    for (final triple in tripled) {
+      final fullHouseCards = triple.sublist(0, 3);
+      for (final single in groups) {
+        if (single.length != 1 || single.first.face == CardFace.phoenix) {
+          continue;
         }
+        final pairCard = single.first;
+        fullHouses.add(
+          TichuTurn(
+            TurnType.fullHouse,
+            fullHouseCards + [pairCard, Card.phoenix(pairCard.value)],
+          ),
+        );
       }
     }
   }

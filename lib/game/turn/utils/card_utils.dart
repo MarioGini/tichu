@@ -20,6 +20,25 @@ Map<CardFace, int> getOccurrenceCount(List<Card> cards) {
   return occurrenceCount;
 }
 
+/// [cards] grouped by face, the groups in the order of each face's first
+/// card and each group in the order of [cards]: the entries of
+/// [getOccurrenceCount] with their cards, without a map.
+List<List<Card>> groupByFace(List<Card> cards) {
+  final byFace = List<List<Card>?>.filled(CardFace.values.length, null);
+  final groups = <List<Card>>[];
+  for (final card in cards) {
+    final group = byFace[card.face.index];
+    if (group == null) {
+      final created = [card];
+      byFace[card.face.index] = created;
+      groups.add(created);
+    } else {
+      group.add(card);
+    }
+  }
+  return groups;
+}
+
 // Returns true when all cards in the list have the same color.
 bool uniformColor(List<Card> cards) {
   var uniformColor = true;

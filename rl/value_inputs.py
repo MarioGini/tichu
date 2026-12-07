@@ -89,7 +89,7 @@ def hand_structure(hand: torch.Tensor) -> torch.Tensor:
     # Mah Jong counts as rank 1 in a straight.
     ranks = torch.cat([hand[:, MAHJONG : MAHJONG + 1], (counts > 0).float()], 1)
     in_straight = _runs_through(ranks) >= STRAIGHT
-    flush = torch.stack([_longest_run(suits[:, k]) for k in range(4)], 1).amax(1)
+    flush = _longest_run(suits.reshape(-1, 13)).view(-1, 4).amax(1)  # all four suits in one pass
     pairs = (counts >= PAIR).float()
     singles = ((counts == 1) & ~in_straight[:, 1:]).float().sum(1)
     singles += hand[:, MAHJONG] * (~in_straight[:, 0]).float() + hand[:, DOG] + hand[:, DRAGON]
@@ -118,6 +118,12 @@ def hand_structure(hand: torch.Tensor) -> torch.Tensor:
         ],
         1,
     )
+
+
+def hand_structures(hands: list[torch.Tensor]) -> torch.Tensor:
+    """Return :func:`hand_structure` of several (N, 56) hands at once: (N, len(hands), 28)."""
+    n = len(hands[0])
+    return hand_structure(torch.cat(hands)).view(len(hands), n, -1).transpose(0, 1)
 
 
 def _card_points() -> torch.Tensor:
@@ -251,7 +257,7 @@ def build(
     public = [s[:, PLAYED], s[:, TRICK], s[:, SEATS], s[:, SELF]]
 
     def structure() -> list[torch.Tensor]:
-        return [hand_structure(x) for x in hands]
+        return list(hand_structures(hands).unbind(1))
 
     def settled() -> list[torch.Tensor]:
         return [*public, *structure(), settlement(s, hands)]

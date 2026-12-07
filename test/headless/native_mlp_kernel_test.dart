@@ -92,21 +92,14 @@ void main() {
     });
   }
 
-  test('scorers of one net keep their own prefixes', () {
+  // Native memory is never freed and searches build fresh bots for every
+  // rollout: the kernel must hand out one scorer per net and prefix length.
+  test('shares one scorer per net and prefix length', () {
     final net = Mlp(layerSizes: const [20, 12, 1], seed: 5);
-    final simd = net.simdPrefixScorer(10);
-    final first = kernel.scorer(net, 10);
-    final second = kernel.scorer(net, 10);
-    final a = Float64List.fromList(List.generate(10, (i) => i.isEven ? 1 : 0));
-    final b = Float64List.fromList(
-      List.generate(10, (i) => i % 3 == 0 ? 1 : 0),
-    );
-    final suffix = Float64List.fromList(List.generate(10, (i) => i / 10));
-    first.setPrefix(a);
-    second.setPrefix(b);
-    simd.setPrefix(a);
-    expect(first.score(suffix), simd.score(suffix));
-    simd.setPrefix(b);
-    expect(second.score(suffix), simd.score(suffix));
+    final other = Mlp(layerSizes: const [20, 12, 1], seed: 5);
+    final scorer = kernel.scorer(net, 10);
+    expect(kernel.scorer(net, 10), same(scorer));
+    expect(kernel.scorer(net, 12), isNot(same(scorer)));
+    expect(kernel.scorer(other, 10), isNot(same(scorer)));
   });
 }

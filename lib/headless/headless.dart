@@ -5,13 +5,13 @@ import 'dart:math';
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/heuristic_options.dart';
+import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
-import 'package:tichu/agents/nn/value_model.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/table_relationships.dart';
@@ -180,12 +180,11 @@ Future<void> main(List<String> args) async {
               final LoadedNet net => BeliefModel(net.network),
               null => null,
             },
-            value: switch (await _loadNet(config.valueNetPath)) {
-              final LoadedNet net => ValueModel(
-                net.network,
-                scale: net.targetStd,
+            value: switch (config.valueNetPath) {
+              final String path when path.isNotEmpty => loadLeafEvaluator(
+                await File(path).readAsBytes(),
               ),
-              null => null,
+              _ => null,
             },
           )
         : null,

@@ -3,10 +3,10 @@ import 'dart:math';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/endgame_solver.dart';
 import 'package:tichu/agents/halving_search.dart';
+import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/match_utility.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
-import 'package:tichu/agents/nn/value_model.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/engine.dart';
@@ -469,9 +469,9 @@ class EndgameSearcher {
   /// before, so the result does not depend on it.
   final RolloutWorkers? workers;
 
-  /// Perfect-information value net for truncated rollouts
+  /// Perfect-information evaluator for truncated rollouts
   /// ([EndgameSearch.leafAfter]).
-  final ValueModel? value;
+  final LeafEvaluator? value;
 
   /// Match-win model for [EndgameSearch.matchUtility].
   final MatchUtility matchModel;
@@ -670,11 +670,12 @@ class EndgameSearcher {
     final themTotal = (team == 0 ? score.teamTwoTotal : score.teamOneTotal)
         .toDouble();
     (double, double) leaf(GameEngineState s, String id) {
-      final estimate = value!.estimate(simulationEngine.buildSnapshot(s), id);
+      final (us, them) = value!.roundPoints(
+        simulationEngine.buildSnapshot(s),
+        id,
+      );
       final seat = s.players.firstWhere((p) => p.id == id).seat;
-      return seat.isEven
-          ? (estimate.us, estimate.them)
-          : (estimate.them, estimate.us);
+      return seat.isEven ? (us, them) : (them, us);
     }
 
     // Full rollouts scored in points: the same as the grid search, so they

@@ -1,0 +1,619 @@
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/nn/feature_encoder.dart';
+import 'package:tichu/agents/nn/safetensors.dart';
+import 'package:tichu/agents/table_relationships.dart';
+import 'package:tichu/game/game_snapshot.dart';
+import 'package:tichu/game/turn/tichu_data.dart';
+
+/// Rank-token value transformer (`rl/value_transformer.py` with
+/// `rank_tokens`, exported by `rl/value_export.py`): the round outcome from
+/// the full deal, as seen by the player to move.
+///
+/// Inputs: the player's state features `s` (`encodeStateFeatures`) and
+/// who holds every card slot `h` (-1 the player or played, 0 left
+/// opponent, 1 partner, 2 right opponent). 19 tokens: a public token (trick,
+/// seats, self, settlement, endgame context), 4 seat tokens (hand structure)
+/// and 14 card tokens (one per rank, one for the specials: where each of
+/// their 4 cards is). The head reads the public token.
+class ValueTransformer {
+  final int dim;
+  final int heads;
+  final bool context;
+
+  /// Whether the head is factored ([outcomeClasses] logits, then the
+  /// expected difference per class) or one scalar difference.
+  final bool factored;
+
+  /// Points per output unit.
+  final double scale;
+
+  final List<_Layer> _layers;
+  final Float64List _rank;
+  final _Linear _holders;
+  final Float64List _seat;
+  final _Linear _structure;
+  final _Linear _public;
+  final _Norm _norm;
+  final _Linear _head0;
+  final _Linear _head2;
+
+  ValueTransformer._(
+    this.dim,
+    this.heads,
+    this.context,
+    this.factored,
+    this.scale,
+    this._layers,
+    this._rank,
+    this._holders,
+    this._seat,
+    this._structure,
+    this._public,
+    this._norm,
+    this._head0,
+    this._head2,
+  );
+
+  factory ValueTransformer.fromSafetensorsBytes(Uint8List bytes) {
+    final file = Safetensors.parse(bytes);
+    if (file.meta('kind') != 'value_transformer' ||
+        file.meta('tokens') != 'rank') {
+      throw const FormatException('not a rank-token value transformer');
+    }
+    final dim = int.parse(file.meta('dim'));
+    final heads = int.parse(file.meta('heads'));
+    final layers = int.parse(file.meta('layers'));
+    final context = file.meta('context') == 'true';
+    final factored = file.meta('head') == 'factored';
+    _Linear linear(String name, int outputs, int inputs) => _Linear(
+      file.tensor('$name.weight', [outputs, inputs]),
+      file.tensor('$name.bias', [outputs]),
+      inputs,
+    );
+    _Norm norm(String name) => _Norm(
+      file.tensor('$name.weight', [dim]),
+      file.tensor('$name.bias', [dim]),
+    );
+    return ValueTransformer._(
+      dim,
+      heads,
+      context,
+      factored,
+      double.parse(file.meta('scale')),
+      [
+        for (var i = 0; i < layers; i++)
+          _Layer(
+            norm1: norm('encoder.layers.$i.norm1'),
+            qkv: _Linear(
+              file.tensor('encoder.layers.$i.self_attn.in_proj_weight', [
+                3 * dim,
+                dim,
+              ]),
+              file.tensor('encoder.layers.$i.self_attn.in_proj_bias', [
+                3 * dim,
+              ]),
+              dim,
+            ),
+            out: linear('encoder.layers.$i.self_attn.out_proj', dim, dim),
+            norm2: norm('encoder.layers.$i.norm2'),
+            up: linear('encoder.layers.$i.linear1', 2 * dim, dim),
+            down: linear('encoder.layers.$i.linear2', dim, 2 * dim),
+          ),
+      ],
+      file.tensor('rank.weight', [_ranks + 1, dim]),
+      linear('holders', dim, _suits * _locations),
+      file.tensor('seat.weight', [4, dim]),
+      linear('structure', dim, handStructureCount),
+      linear('public', dim, _publicCount + (context ? endgameContextCount : 0)),
+      norm('norm'),
+      linear('head.0', dim, dim),
+      linear('head.2', factored ? 2 * outcomeClasses : 1, dim),
+    );
+  }
+
+  /// The round's outcome for [playerId] in [snapshot], whose hands are all
+  /// known (a world of the search).
+  RoundOutcome estimate(GameSnapshot snapshot, String playerId) {
+    final (s, h) = encodeTransformerInputs(snapshot, playerId);
+    return outcome(outputs(s, h));
+  }
+
+  /// The head's raw outputs for state features [s] and holders [h].
+  Float64List outputs(List<double> s, List<int> h) {
+    final hands = transformerHands(s, h);
+    final x = List<Float64List>.generate(_tokens, (_) => Float64List(dim));
+    final public = [
+      ...s.sublist(_trick, _trick + 20),
+      ...s.sublist(_seats, _seats + 27),
+      ...s.sublist(_self, _self + 15),
+      ...settlement(s, hands),
+      if (context) ...endgameContext(s),
+    ];
+    _public.apply(public, x[0]);
+    for (var k = 0; k < 4; k++) {
+      _structure.apply(handStructure(hands[k]), x[1 + k]);
+      for (var d = 0; d < dim; d++) {
+        x[1 + k][d] += _seat[k * dim + d];
+      }
+    }
+    final loc = List<int>.filled(_cards, _locations - 1);
+    for (var k = 0; k < 4; k++) {
+      for (var c = 0; c < _cards; c++) {
+        if (hands[k][c] > 0) loc[c] = k;
+      }
+    }
+    final where = Float64List(_suits * _locations);
+    for (var r = 0; r <= _ranks; r++) {
+      where.fillRange(0, where.length, 0);
+      for (var suit = 0; suit < _suits; suit++) {
+        final slot = r < _ranks ? suit * _ranks + r : _specials + suit;
+        where[suit * _locations + loc[slot]] = 1;
+      }
+      final token = x[5 + r];
+      _holders.apply(where, token);
+      for (var d = 0; d < dim; d++) {
+        token[d] += _rank[r * dim + d];
+      }
+    }
+    for (var i = 0; i < _layers.length; i++) {
+      // The last layer only feeds the public token to the head.
+      _layers[i].apply(x, heads, last: i == _layers.length - 1);
+    }
+    final y = Float64List(dim);
+    _norm.apply(x[0], y);
+    final hidden = Float64List(dim);
+    _head0.apply(y, hidden);
+    for (var d = 0; d < dim; d++) {
+      hidden[d] = max(0, hidden[d]);
+    }
+    final out = Float64List(_head2.outputs);
+    _head2.apply(hidden, out);
+    return out;
+  }
+
+  /// The outcome of [outputs]: class probabilities and the expected
+  /// difference per class (points, the player's team minus the other).
+  RoundOutcome outcome(Float64List outputs) {
+    if (!factored) {
+      return RoundOutcome.scalar(outputs[0] * scale);
+    }
+    var top = outputs[0];
+    for (var c = 1; c < outcomeClasses; c++) {
+      top = max(top, outputs[c]);
+    }
+    final p = Float64List(outcomeClasses);
+    var z = 0.0;
+    for (var c = 0; c < outcomeClasses; c++) {
+      z += p[c] = exp(outputs[c] - top);
+    }
+    final diff = Float64List(outcomeClasses);
+    for (var c = 0; c < outcomeClasses; c++) {
+      p[c] /= z;
+      diff[c] = outputs[outcomeClasses + c] * scale;
+    }
+    diff[0] = doubleVictoryPoints;
+    diff[1] = -doubleVictoryPoints;
+    return RoundOutcome(p, diff);
+  }
+}
+
+/// Outcome classes of the factored head: double victory of the player's
+/// team, of the other team, then `2 + 4 * first + last` with the seats
+/// relative to the player (0 self, 1 left, 2 partner, 3 right).
+const int outcomeClasses = 18;
+
+/// The card-point difference of a double victory.
+const double doubleVictoryPoints = 200;
+
+/// How a round ends: a probability and the expected card-point difference
+/// (the player's team minus the other, calls left out) per outcome class.
+class RoundOutcome {
+  final Float64List probability;
+  final Float64List difference;
+
+  const RoundOutcome(this.probability, this.difference);
+
+  /// A scalar head: the difference only, as if one certain class.
+  factory RoundOutcome.scalar(double difference) => RoundOutcome(
+    Float64List.fromList([0, 0, 1, ...List.filled(outcomeClasses - 3, 0)]),
+    Float64List.fromList([
+      doubleVictoryPoints,
+      -doubleVictoryPoints,
+      difference,
+      ...List.filled(outcomeClasses - 3, 0),
+    ]),
+  );
+
+  /// Expected card-point difference.
+  double get diff {
+    var v = 0.0;
+    for (var c = 0; c < outcomeClasses; c++) {
+      v += probability[c] * difference[c];
+    }
+    return v;
+  }
+
+  /// P(double victory) of the player's team and of the other team.
+  double get doubleUs => probability[0];
+  double get doubleThem => probability[1];
+
+  /// P(relative seat goes out first) for self, left, partner, right; a
+  /// double victory splits evenly between the two partners.
+  List<double> get firstOut {
+    final p = [
+      probability[0] / 2,
+      probability[1] / 2,
+      probability[0] / 2,
+      probability[1] / 2,
+    ];
+    for (var c = 2; c < outcomeClasses; c++) {
+      p[(c - 2) ~/ 4] += probability[c];
+    }
+    return p;
+  }
+}
+
+const int _cards = 56;
+const int _ranks = 13;
+const int _suits = 4;
+const int _locations = 5;
+const int _specials = 52;
+const int _mahjong = 52;
+const int _dog = 53;
+const int _phoenix = 54;
+const int _dragon = 55;
+const int _tokens = 1 + 4 + _ranks + 1;
+const int _trick = 129;
+const int _seats = 149;
+const int _self = 176;
+const int _publicCount = 20 + 27 + 15 + settlementCount;
+const int _straight = 5;
+
+/// Features per hand of [handStructure], of [settlement] and of
+/// [endgameContext].
+const int handStructureCount = 28;
+const int settlementCount = 19;
+const int endgameContextCount = 10;
+
+/// The transformer's inputs for [playerId] in [snapshot]: the state
+/// features and who holds each card slot (-1 the player or nobody, 0 left
+/// opponent, 1 partner, 2 right opponent).
+(List<double>, List<int>) encodeTransformerInputs(
+  GameSnapshot snapshot,
+  String playerId,
+) {
+  final table = TableRelationships(snapshot, playerId);
+  final holders = [
+    table.playerBySeat(table.leftSeat()).id,
+    table.partnerId!,
+    table.playerBySeat(table.rightSeat()).id,
+  ];
+  final h = List<int>.filled(CardKnowledge.slotCount, -1);
+  for (var k = 0; k < 3; k++) {
+    for (final card in snapshot.hands[holders[k]] ?? const <Card>[]) {
+      final slot = cardSlot(card);
+      if (slot >= 0) h[slot] = k;
+    }
+  }
+  return (encodeStateFeatures(snapshot: snapshot, playerId: playerId), h);
+}
+
+/// The 4 hands (self, left, partner, right) as 56-slot bitmaps.
+List<Float64List> transformerHands(List<double> s, List<int> h) {
+  final hands = [
+    Float64List.fromList(s.sublist(0, _cards)),
+    for (var k = 0; k < 3; k++) Float64List(_cards),
+  ];
+  for (var c = 0; c < _cards; c++) {
+    if (h[c] >= 0) hands[1 + h[c]][c] = 1;
+  }
+  return hands;
+}
+
+/// `value_inputs.hand_structure` of one hand (56-slot bitmap).
+List<double> handStructure(List<double> hand) {
+  final counts = List<double>.filled(_ranks, 0);
+  for (var suit = 0; suit < _suits; suit++) {
+    for (var r = 0; r < _ranks; r++) {
+      counts[r] += hand[suit * _ranks + r];
+    }
+  }
+  final phoenix = hand[_phoenix];
+  // The Mah Jong counts as rank 1 in a straight.
+  final ranks = [hand[_mahjong], for (final c in counts) _flag(c > 0)];
+  final through = _runsThrough(ranks);
+  var flush = 0.0;
+  for (var suit = 0; suit < _suits; suit++) {
+    flush = max(
+      flush,
+      _longestRun(hand.sublist(suit * _ranks, (suit + 1) * _ranks)),
+    );
+  }
+  final pairs = [for (final c in counts) _flag(c >= 2)];
+  var singles = 0.0;
+  var top = 0.0;
+  var triples = 0.0;
+  var quads = 0.0;
+  for (var r = 0; r < _ranks; r++) {
+    if (counts[r] == 1 && through[r + 1] < _straight) singles++;
+    if (counts[r] > 0) top = r + 2.0;
+    if (counts[r] >= 3) triples++;
+    if (counts[r] == 4) quads++;
+  }
+  if (through[0] < _straight) singles += hand[_mahjong];
+  singles += hand[_dog] + hand[_dragon];
+  final pairCount = pairs.reduce((a, b) => a + b);
+  return [
+    for (final c in counts) c / 4,
+    ...hand.sublist(_specials, _cards),
+    hand.reduce((a, b) => a + b) / 14,
+    pairCount / 7,
+    triples / 4,
+    quads,
+    _flag(flush >= _straight),
+    _longestRunWithWild(ranks, phoenix) / 14,
+    _longestRun(pairs) / 7,
+    _flag(triples > 0 && pairCount >= 2),
+    singles / 14,
+    (counts[12] + phoenix + hand[_dragon]) / 6,
+    top / 14,
+  ];
+}
+
+double _flag(bool b) => b ? 1 : 0;
+
+double _longestRun(List<double> present) {
+  var run = 0.0;
+  var best = 0.0;
+  for (final p in present) {
+    run = (run + 1) * p;
+    best = max(best, run);
+  }
+  return best;
+}
+
+List<double> _runsThrough(List<double> present) {
+  final n = present.length;
+  final fwd = List<double>.filled(n, 0);
+  final bwd = List<double>.filled(n, 0);
+  var run = 0.0;
+  for (var i = 0; i < n; i++) {
+    fwd[i] = run = (run + 1) * present[i];
+  }
+  run = 0;
+  for (var i = n - 1; i >= 0; i--) {
+    bwd[i] = run = (run + 1) * present[i];
+  }
+  return [for (var i = 0; i < n; i++) max(0, fwd[i] + bwd[i] - 1) * present[i]];
+}
+
+double _longestRunWithWild(List<double> present, double wild) {
+  var plain = 0.0;
+  var filled = 0.0;
+  var best = 0.0;
+  for (final p in present) {
+    filled = p > 0 ? filled + 1 : (plain + 1) * wild;
+    plain = (plain + 1) * p;
+    best = max(best, max(plain, filled));
+  }
+  return best;
+}
+
+double _cardPoints(int slot) {
+  if (slot == _dragon) return 25;
+  if (slot == _phoenix) return -25;
+  if (slot >= _specials) return 0;
+  return switch (slot % _ranks + 2) {
+    5 => 5,
+    10 || 13 => 10,
+    _ => 0,
+  };
+}
+
+/// `value_inputs.settlement`: the round's scoring applied to what is known.
+List<double> settlement(List<double> s, List<Float64List> hands) {
+  const us = [1.0, -1.0, 1.0, -1.0];
+  final won = [s[_self + 4], for (var k = 0; k < 3; k++) s[_seats + 9 * k + 7]];
+  final out = [0.0, for (var k = 0; k < 3; k++) s[_seats + 9 * k + 3]];
+  final first = [0.0, for (var k = 0; k < 3; k++) s[_seats + 9 * k + 4]];
+  final inHand = [
+    for (final hand in hands)
+      [for (var c = 0; c < _cards; c++) hand[c] * _cardPoints(c)]
+              .reduce((a, b) => a + b) /
+          100,
+  ];
+  var firstKnown = 0.0;
+  var firstTeam = 0.0;
+  var total = 0.0;
+  var wonUs = 0.0;
+  var wonThem = 0.0;
+  for (var i = 0; i < 4; i++) {
+    firstKnown += first[i];
+    firstTeam += first[i] * us[i];
+    total += won[i] * us[i];
+    if (us[i] > 0) {
+      wonUs += won[i];
+    } else {
+      wonThem += won[i];
+    }
+  }
+  final applies = [for (var i = 0; i < 4; i++) firstKnown * (1 - out[i])];
+  return [
+    wonUs,
+    wonThem,
+    s[_trick + 10] * 50 / 100,
+    s[_trick + 11] + s[_trick + 13],
+    ...inHand,
+    _flag(firstTeam > 0),
+    _flag(firstTeam < 0),
+    out.reduce((a, b) => a + b) / 4,
+    for (var i = 0; i < 4; i++)
+      (total - won[i] * us[i] + won[i] * firstTeam - inHand[i] * us[i]) *
+          applies[i],
+    ...applies,
+  ];
+}
+
+/// `value_inputs.endgame_context`: who is still in and how the trick closes.
+List<double> endgameContext(List<double> s) {
+  final out = [0.0, for (var k = 0; k < 3; k++) s[_seats + 9 * k + 3]];
+  final active = [for (final o in out) 1 - o];
+  final next = List<double>.filled(3, 0);
+  var free = 1.0;
+  for (var k = 0; k < 3; k++) {
+    next[k] = active[k + 1] * free;
+    free *= 1 - active[k + 1];
+  }
+  var winnerOut = 0.0;
+  var winnerActive = 0.0;
+  for (var i = 0; i < 4; i++) {
+    winnerOut += s[_trick + 11 + i] * out[i];
+    winnerActive += s[_trick + 11 + i] * active[i];
+  }
+  final passes = s[_trick + 15] * 3;
+  final lead = s[_trick];
+  final activeCount = active.reduce((a, b) => a + b);
+  final others = activeCount - winnerActive;
+  return [
+    ...active,
+    activeCount / 4,
+    ...next,
+    winnerOut,
+    max(0, others - passes) * (1 - lead) / 3,
+  ];
+}
+
+class _Linear {
+  final Float64List weight;
+  final Float64List bias;
+  final int inputs;
+
+  _Linear(this.weight, this.bias, this.inputs);
+
+  int get outputs => bias.length;
+
+  /// `out = weight * x + bias`.
+  void apply(List<double> x, Float64List out) {
+    for (var o = 0; o < bias.length; o++) {
+      var v = bias[o];
+      final row = o * inputs;
+      for (var i = 0; i < inputs; i++) {
+        v += weight[row + i] * x[i];
+      }
+      out[o] = v;
+    }
+  }
+}
+
+class _Norm {
+  final Float64List weight;
+  final Float64List bias;
+
+  _Norm(this.weight, this.bias);
+
+  void apply(Float64List x, Float64List out) {
+    final n = x.length;
+    var mean = 0.0;
+    for (var i = 0; i < n; i++) {
+      mean += x[i];
+    }
+    mean /= n;
+    var variance = 0.0;
+    for (var i = 0; i < n; i++) {
+      final d = x[i] - mean;
+      variance += d * d;
+    }
+    final inv = 1 / sqrt(variance / n + 1e-5);
+    for (var i = 0; i < n; i++) {
+      out[i] = (x[i] - mean) * inv * weight[i] + bias[i];
+    }
+  }
+}
+
+/// A pre-norm encoder layer: attention then feed-forward, each added to
+/// its input.
+class _Layer {
+  final _Norm norm1;
+  final _Linear qkv;
+  final _Linear out;
+  final _Norm norm2;
+  final _Linear up;
+  final _Linear down;
+
+  _Layer({
+    required this.norm1,
+    required this.qkv,
+    required this.out,
+    required this.norm2,
+    required this.up,
+    required this.down,
+  });
+
+  /// Update the tokens [x] in place; with [last] only token 0.
+  void apply(List<Float64List> x, int heads, {required bool last}) {
+    final n = x.length;
+    final dim = x[0].length;
+    final width = dim ~/ heads;
+    final normed = Float64List(dim);
+    final projected = [for (var t = 0; t < n; t++) Float64List(3 * dim)];
+    for (var t = 0; t < n; t++) {
+      norm1.apply(x[t], normed);
+      qkv.apply(normed, projected[t]);
+    }
+    final queries = last ? 1 : n;
+    final weights = Float64List(n);
+    final attended = Float64List(dim);
+    final delta = Float64List(dim);
+    final hidden = Float64List(2 * dim);
+    final scaling = 1 / sqrt(width);
+    final updated = <Float64List>[];
+    for (var t = 0; t < queries; t++) {
+      final q = projected[t];
+      for (var head = 0; head < heads; head++) {
+        final from = head * width;
+        var top = double.negativeInfinity;
+        for (var u = 0; u < n; u++) {
+          final k = projected[u];
+          var dot = 0.0;
+          for (var d = 0; d < width; d++) {
+            dot += q[from + d] * k[dim + from + d];
+          }
+          weights[u] = dot * scaling;
+          top = max(top, weights[u]);
+        }
+        var z = 0.0;
+        for (var u = 0; u < n; u++) {
+          z += weights[u] = exp(weights[u] - top);
+        }
+        for (var d = 0; d < width; d++) {
+          var v = 0.0;
+          for (var u = 0; u < n; u++) {
+            v += weights[u] * projected[u][2 * dim + from + d];
+          }
+          attended[from + d] = v / z;
+        }
+      }
+      out.apply(attended, delta);
+      final y = Float64List(dim);
+      for (var d = 0; d < dim; d++) {
+        y[d] = x[t][d] + delta[d];
+      }
+      updated.add(y);
+    }
+    for (var t = 0; t < queries; t++) {
+      final y = updated[t];
+      norm2.apply(y, normed);
+      up.apply(normed, hidden);
+      for (var i = 0; i < hidden.length; i++) {
+        hidden[i] = max(0, hidden[i]);
+      }
+      down.apply(hidden, delta);
+      for (var d = 0; d < dim; d++) {
+        x[t][d] = y[d] + delta[d];
+      }
+    }
+  }
+}

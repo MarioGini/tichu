@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/halving_search.dart';
+import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/value_model.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
@@ -171,7 +173,7 @@ void main() {
 
     Future<void> checkLegalAndDeterministic(
       EndgameSearch config, {
-      ValueModel? value,
+      LeafEvaluator? value,
     }) async {
       final searcher = EndgameSearcher(
         rolloutAgent: (id, _) => SmartAiAgent(id),
@@ -219,8 +221,25 @@ void main() {
           matchUtility: true,
           beliefWorlds: true,
         ),
-        value: ValueModel(
-          Mlp(layerSizes: [valueFeatureCount, 8, valueOutputCount], seed: 5),
+        value: MlpLeafEvaluator(
+          ValueModel(
+            Mlp(layerSizes: [valueFeatureCount, 8, valueOutputCount], seed: 5),
+          ),
+        ),
+      );
+    });
+
+    test('truncated rollouts with the value transformer', () async {
+      await checkLegalAndDeterministic(
+        const EndgameSearch(
+          maxCards: 14,
+          maxActions: 10,
+          halvingBudget: 24,
+          leafAfter: 4,
+        ),
+        value: loadLeafEvaluator(
+          File('test/fixtures/value_transformer_test_net.safetensors')
+              .readAsBytesSync(),
         ),
       );
     });

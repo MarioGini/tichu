@@ -57,7 +57,7 @@ def tokens(
     loc = torch.full(h.shape, 4, dtype=torch.long, device=h.device)
     for k, hand in enumerate(hands):
         loc = torch.where(hand > 0, k, loc)
-    structure = torch.stack([vi.hand_structure(x) for x in hands], 1)
+    structure = vi.hand_structures(hands)
     public = [s[:, vi.TRICK], s[:, vi.SEATS], s[:, vi.SELF], vi.settlement(s, hands)]
     if context:
         public.append(vi.endgame_context(s))

@@ -34,11 +34,11 @@ chunk() {
   [ -f "$KERNEL" ] && kernel=(--native-kernel="$KERNEL")
   local t0=$SECONDS
   if "$BIN" --seed=$((2000000 + 10#$c)) --episodes=1000 --target-score=1000 \
-      --format=bc-jsonl --record-games --skip-play-rows --epsilon=0 \
+      --format=records --epsilon=0 \
       --nn-policy=assets/bots/tichu_q_v10.safetensors \
       --schupf-net=assets/bots/tichu_schupf_v5.safetensors --schupf-extended \
       "${kernel[@]}" --output=/dev/stdout 2> "$OUT/logs/c$c.err" \
-      | grep '"game_record"' | xz -T1 -6 > "$rec.tmp"; then
+      | xz -T1 -6 > "$rec.tmp"; then
     mv "$rec.tmp" "$rec"
     rm -f "$OUT/logs/c$c.err"
     echo "$(date '+%F %T') chunk $c done ($((SECONDS - t0)) s)"

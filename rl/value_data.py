@@ -5,6 +5,24 @@
   y (N, 2) float32       round points of the decider's team, of the other team
   f (N,) int8            first out: 0 self, 1 left, 2 partner, 3 right
   d (N,) int8            double victory: 0 us, 1 them, 2 neither
+  v (N,) float32         the value net's label: our minus their round points
+                         without the Tichu / Grand Tichu bonuses
+  k (N,) int8            the decider's team (0 = even seats)
+  l (N,) int8            who finished last, relative to the decider (0 self,
+                         1 left, 2 partner, 3 right); -1 for a double victory
+  e (N,) int8            1 on a round's last row (rows of a round are
+                         contiguous and in game order: TD-lambda bootstraps
+                         each row from the next)
+
+Replayed records add (``value_rows``):
+
+  c (N, 56) int8         per card slot the team that scored it: 1 the
+                         decider's, 0 the other, -1 none (a double victory,
+                         or the Dog)
+  m (N, 8) int8          per hand (me, left, partner, right): fewest plays
+                         that empty it, singles among them
+  a (N,) float32         (--playouts) mean call-free difference of noisy
+                         playouts from the row's position (averaged label)
 
 From self-play, or (much cheaper) by replaying recorded games with ``build/bin/value_rows``:
 
@@ -32,45 +50,56 @@ from schema import pad_state
 from training import expand
 
 CARDS = 56
+COLUMNS = "shyfdvkel"
 
 
-def labels(end: dict[str, Any], team: int, seat: int) -> tuple[list[float], int, int]:
-    """Return (points us / them, first out relative to ``seat``, double victory) of a finished round."""
+NO_DOUBLE = 2  # double victory: 0 ours, 1 theirs, 2 none
+
+
+def labels(end: dict[str, Any], team: int, seat: int) -> tuple[list[float], int, int, float, int]:
+    """Return (points us / them, first out and double victory, difference without calls, last out) for ``seat``."""
     one, two = float(end["team_one_round"]), float(end["team_two_round"])
     y = [one, two] if team == 0 else [two, one]
     seats = end["finish_seats"]
     first = (int(seats[0]) - seat) % 4 if seats else 0
     teams = end["finish_teams"]
-    double = (0 if teams[0] == team else 1) if len(teams) > 1 and teams[0] == teams[1] else 2
-    return y, first, double
+    double = (0 if teams[0] == team else 1) if len(teams) > 1 and teams[0] == teams[1] else NO_DOUBLE
+    # Each call is listed as its team, its kind, whether it succeeded and the seat.
+    bonus = [0.0, 0.0]
+    for call_team, kind, ok, *_ in end.get("calls", ()):
+        size = 200.0 if kind == "grandTichu" else 100.0
+        bonus[0 if int(call_team) == team else 1] += size if ok else -size
+    last = -1 if double != NO_DOUBLE else (next(x for x in range(4) if x not in seats[:3]) - seat) % 4
+    return y, first, double, (y[0] - bonus[0]) - (y[1] - bonus[1]), last
 
 
 def _save(out: Path, s: np.ndarray, cols: dict[str, list[Any]]) -> None:
     tmp = out.with_suffix(".tmp.npz")
-    np.savez_compressed(
-        tmp,
-        s=pad_state(s),
-        h=np.asarray(cols["h"], np.int8),
-        y=np.asarray(cols["y"], np.float32),
-        f=np.asarray(cols["f"], np.int8),
-        d=np.asarray(cols["d"], np.int8),
-    )
+    types: dict[str, type[np.generic]] = {
+        **dict.fromkeys("hfdkelcm", np.int8),
+        **dict.fromkeys("yva", np.float32),
+        "o": np.float16,
+    }
+    # Optional columns (o, c, m, a) are written only when the rows have them.
+    arrays: dict[str, Any] = {k: np.asarray(cols[k], dtype) for k, dtype in types.items() if len(cols.get(k, ())) > 0}
+    np.savez_compressed(tmp, s=pad_state(s), **arrays)
     tmp.rename(out)
 
 
 def stream(cmd: list[str], out: Path, rate: float, seed: int) -> int:
     """Keep a ``rate`` sample of the play decisions of a headless run; return the row count."""
     rng = random.Random(seed)
-    cols: dict[str, list[Any]] = {k: [] for k in "shyfd"}
+    cols: dict[str, list[Any]] = {k: [] for k in COLUMNS}
     pending: list[tuple[np.ndarray, np.ndarray, int, int]] = []
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1 << 20) as p:
         for line in p.stdout or ():
             if '"round_end"' in line:
                 end = json.loads(line)
-                for s, h, team, seat in pending:
-                    y, f, d = labels(end, team, seat)
-                    for k, v in zip("shyfd", (s, h, y, f, d), strict=True):
-                        cols[k].append(v)
+                for i, (s, h, team, seat) in enumerate(pending):
+                    y, f, d, v, lo = labels(end, team, seat)
+                    last = int(i == len(pending) - 1)
+                    for k, x in zip(COLUMNS, (s, h, y, f, d, v, team, last, lo), strict=True):
+                        cols[k].append(x)
                 pending = []
                 continue
             if '"legal_play_chosen_index"' not in line or rng.random() >= rate:
@@ -85,17 +114,19 @@ def stream(cmd: list[str], out: Path, rate: float, seed: int) -> int:
     return len(cols["s"])
 
 
-def from_records(src: Path, out: Path, rate: float, seed: int) -> int:
+def from_records(src: Path, out: Path, rate: float, seed: int, extra: tuple[str, ...] = ()) -> int:
     """Write the rows of one records file, replayed by ``build/bin/value_rows``; return the row count."""
     if out.exists():
         return 0
     binary = os.environ.get("TICHU_VALUE_ROWS", "build/bin/value_rows")
     data = lzma.decompress(src.read_bytes()) if src.suffix == ".xz" else src.read_bytes()
-    p = subprocess.run([binary, f"--rate={rate}", f"--seed={seed}"], input=data, capture_output=True, check=True)
+    command = [binary, f"--rate={rate}", f"--seed={seed}", *extra]
+    p = subprocess.run(command, input=data, capture_output=True, check=True)
     rows = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
     if not rows:
         return 0
-    _save(out, np.asarray([r["s"] for r in rows], np.float16), {k: [r[k] for r in rows] for k in "hyfd"})
+    keys = [*COLUMNS[1:], *(k for k in "ocma" if k in rows[0])]
+    _save(out, np.asarray([r["s"] for r in rows], np.float16), {k: [r[k] for r in rows] for k in keys})
     return len(rows)
 
 
@@ -109,13 +140,24 @@ def main() -> None:
     p.add_argument("--rate", type=float, default=0.2, help="share of play decisions kept")
     p.add_argument("--args", default="")
     p.add_argument("--records", default="", help="glob of recorded games to replay instead of self-play")
+    p.add_argument("--end-cards", type=int, default=0, help="records: turns with at most this many cards left ...")
+    p.add_argument("--end-rate", type=float, default=0.0, help="... are kept at this rate instead")
+    p.add_argument("--views", action="store_true", help="records: add the other players' views (column o)")
+    p.add_argument("--playouts", type=int, default=0, help="records: noisy playouts per row, averaged label (column a)")
+    p.add_argument("--noise", type=float, default=0.02, help="records: random-play rate in those playouts")
+    p.add_argument("--net", default="", help="records: play net of the playout bots")
     args = p.parse_args()
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     if args.records:
         files = expand(args.records)
+        extra = (
+            *([f"--end-cards={args.end_cards}", f"--end-rate={args.end_rate}"] if args.end_cards else []),
+            *(["--views"] if args.views else []),
+            *([f"--playouts={args.playouts}", f"--noise={args.noise}", f"--net={args.net}"] if args.playouts else []),
+        )
         jobs = [
-            (f, out / (f.name.split(".games")[0] + ".npz"), args.rate, args.seed * 100003 + i)
+            (f, out / (f.name.split(".games")[0] + ".npz"), args.rate, args.seed * 100003 + i, extra)
             for i, f in enumerate(files)
         ]
         with mp.Pool(args.shards) as pool:

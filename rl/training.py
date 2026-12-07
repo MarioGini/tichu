@@ -135,7 +135,18 @@ def load_rows(
     nval = max(1, min(val_files, len(files) - 1))
 
     def cat(ps: list[np.lib.npyio.NpzFile]) -> dict[str, torch.Tensor]:
-        return {k: torch.from_numpy(np.concatenate([d[k] for d in ps])).to(device) for k in keys}
+        # Fill one preallocated array per key: peak memory stays at the result's size.
+        sizes = [len(d["v"]) for d in ps]
+        out = {}
+        for k in keys:
+            first = ps[0][k]
+            arr = np.empty((sum(sizes), *first.shape[1:]), first.dtype)
+            at = 0
+            for d, n in zip(ps, sizes, strict=True):
+                arr[at : at + n] = d[k]
+                at += n
+            out[k] = torch.from_numpy(arr).to(device)
+        return out
 
     return len(files), cat(parts[nval:]), cat(parts[:nval])
 

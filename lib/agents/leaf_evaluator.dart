@@ -104,11 +104,15 @@ class TransformerLeafEvaluator implements LeafEvaluator {
 }
 
 /// The leaf evaluator in a safetensors file: a value transformer
-/// (`rl/value_export.py`) or an MLP value net (`rl/value_train.py`).
-LeafEvaluator loadLeafEvaluator(Uint8List bytes) {
+/// (`rl/value_export.py`; its encoder layers on [encoder], default Dart) or
+/// an MLP value net (`rl/value_train.py`).
+LeafEvaluator loadLeafEvaluator(
+  Uint8List bytes, {
+  TokenEncoderFactory? encoder,
+}) {
   if (Safetensors.parse(bytes).metadata['kind'] == 'value_transformer') {
     return TransformerLeafEvaluator(
-      ValueTransformer.fromSafetensorsBytes(bytes),
+      ValueTransformer.fromSafetensorsBytes(bytes, encoder: encoder),
     );
   }
   final (network, _, scale) = Mlp.fromSafetensorsBytes(bytes);

@@ -12,6 +12,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
+import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/table_relationships.dart';
@@ -34,6 +35,7 @@ import 'package:tichu/game/turn/turn_handler.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 import 'package:tichu/headless/ai_specs.dart';
 import 'package:tichu/headless/native_mlp_kernel.dart';
+import 'package:tichu/headless/native_transformer_kernel.dart';
 import 'package:tichu/headless/play_rows.dart';
 
 part 'bc_action_encoding.dart';
@@ -77,6 +79,9 @@ Future<void> main(List<String> args) async {
       : NativeMlpKernel.open(nativeKernelPath);
   final playScorer = kernel?.scorer;
   final schupfScorer = kernel?.columnScorer;
+  final transformerEncoder = nativeKernelPath == null
+      ? null
+      : NativeTransformerKernel.open(nativeKernelPath).encoder;
   final policyConfig = BotConfig(
     play: await _loadNet(config.nnPolicyPath),
     tichu: await _loadNet(config.tichuNetPath),
@@ -135,6 +140,7 @@ Future<void> main(List<String> args) async {
               playScorer: playScorer,
               schupfScorer: schupfScorer,
               simd: config.simd,
+              transformerEncoder: transformerEncoder,
               // Rows of the --ai side only.
               onSearched: i == 0 ? playRows?.add : null,
             ),
@@ -203,7 +209,7 @@ Future<void> main(List<String> args) async {
     pimcWorlds: config.pimcWorlds,
     searches: ais != null
         ? const {}
-        : await _sharedSearch(config, plainFactory),
+        : await _sharedSearch(config, plainFactory, transformerEncoder),
     aiPlayer: ais == null
         ? null
         : (playerId, seat) => aiAt(seat).player(playerId),
@@ -248,6 +254,7 @@ String _cardToken(Card card) {
 Future<Map<int, DecisionSearch>> _sharedSearch(
   _HeadlessConfig config,
   PlayerAgent Function(String, int) plainFactory,
+  TokenEncoderFactory? transformerEncoder,
 ) async {
   if (config.endgameSearch == null && config.opponentEndgameSearch == null) {
     return const {};
@@ -261,6 +268,7 @@ Future<Map<int, DecisionSearch>> _sharedSearch(
     value: switch (config.valueNetPath) {
       final String path when path.isNotEmpty => loadLeafEvaluator(
         await File(path).readAsBytes(),
+        encoder: transformerEncoder,
       ),
       _ => null,
     },

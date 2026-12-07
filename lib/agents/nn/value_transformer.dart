@@ -30,7 +30,7 @@ class ValueTransformer {
   /// Points per output unit.
   final double scale;
 
-  final List<_Layer> _layers;
+  final TokenEncoder _encoder;
   final Float64List _rank;
   final _Linear _holders;
   final Float64List _seat;
@@ -46,7 +46,7 @@ class ValueTransformer {
     this.context,
     this.factored,
     this.scale,
-    this._layers,
+    this._encoder,
     this._rank,
     this._holders,
     this._seat,
@@ -57,17 +57,27 @@ class ValueTransformer {
     this._head2,
   );
 
-  factory ValueTransformer.fromSafetensorsBytes(Uint8List bytes) {
+  /// The value net in [bytes]; [encoder] runs its encoder layers (null:
+  /// the Dart layers).
+  factory ValueTransformer.fromSafetensorsBytes(
+    Uint8List bytes, {
+    TokenEncoderFactory? encoder,
+  }) {
     final file = Safetensors.parse(bytes);
     if (file.meta('kind') != 'value_transformer') {
       throw const FormatException('not a value transformer');
     }
-    return ValueTransformer.read(file);
+    return ValueTransformer.read(file, encoder: encoder);
   }
 
   /// The trunk and value head in [file], their tensors named with [prefix]
-  /// (a play net's trunk: `trunk.`).
-  factory ValueTransformer.read(Safetensors file, {String prefix = ''}) {
+  /// (a play net's trunk: `trunk.`); [encoder] runs the encoder layers
+  /// (null: the Dart layers).
+  factory ValueTransformer.read(
+    Safetensors file, {
+    String prefix = '',
+    TokenEncoderFactory? encoder,
+  }) {
     if (file.meta('tokens') != 'rank') {
       throw const FormatException('not a rank-token transformer');
     }
@@ -91,26 +101,13 @@ class ValueTransformer {
       context,
       factored,
       double.parse(file.meta('scale')),
-      [
-        for (var i = 0; i < layers; i++)
-          _Layer(
-            norm1: norm('encoder.layers.$i.norm1'),
-            qkv: _Linear(
-              file.tensor(
-                '${prefix}encoder.layers.$i.self_attn.in_proj_weight',
-                [3 * dim, dim],
-              ),
-              file.tensor('${prefix}encoder.layers.$i.self_attn.in_proj_bias', [
-                3 * dim,
-              ]),
-              dim,
-            ),
-            out: linear('encoder.layers.$i.self_attn.out_proj', dim, dim),
-            norm2: norm('encoder.layers.$i.norm2'),
-            up: linear('encoder.layers.$i.linear1', 2 * dim, dim),
-            down: linear('encoder.layers.$i.linear2', dim, 2 * dim),
-          ),
-      ],
+      (encoder ?? dartTokenEncoder)(
+        file,
+        prefix,
+        dim: dim,
+        heads: heads,
+        layers: layers,
+      ),
       file.tensor('${prefix}rank.weight', [_ranks + 1, dim]),
       linear('holders', dim, _suits * _locations),
       file.tensor('${prefix}seat.weight', [4, dim]),
@@ -194,10 +191,7 @@ class ValueTransformer {
         token[d] += _rank[r * dim + d];
       }
     }
-    for (var i = 0; i < _layers.length; i++) {
-      // Without allTokens the last layer only feeds the public token.
-      _layers[i].apply(x, heads, last: !allTokens && i == _layers.length - 1);
-    }
+    _encoder.encode(x, allTokens: allTokens);
     return [
       for (var t = 0; t < (allTokens ? _tokens : 1); t++)
         _norm.applied(x[t], dim),
@@ -608,6 +602,78 @@ class _Norm {
     final out = Float64List(length);
     apply(x, out);
     return out;
+  }
+}
+
+/// Runs a transformer's encoder layers on the tokens of one position (the
+/// Dart layers, or the headless runner's native kernel).
+abstract interface class TokenEncoder {
+  /// Updates the tokens [x] in place; unless [allTokens], the last layer
+  /// updates token 0 only (all the value head reads).
+  void encode(List<Float64List> x, {required bool allTokens});
+}
+
+/// Builds the [TokenEncoder] of the encoder layers in [file] (tensors
+/// `${prefix}encoder.layers.N.*`).
+typedef TokenEncoderFactory = TokenEncoder Function(
+  Safetensors file,
+  String prefix, {
+  required int dim,
+  required int heads,
+  required int layers,
+});
+
+/// The encoder layers in [file] as Dart code (the default
+/// [TokenEncoderFactory]; the web and the app).
+TokenEncoder dartTokenEncoder(
+  Safetensors file,
+  String prefix, {
+  required int dim,
+  required int heads,
+  required int layers,
+}) {
+  _Linear linear(String name, int outputs, int inputs) => _Linear(
+    file.tensor('$prefix$name.weight', [outputs, inputs]),
+    file.tensor('$prefix$name.bias', [outputs]),
+    inputs,
+  );
+  _Norm norm(String name) => _Norm(
+    file.tensor('$prefix$name.weight', [dim]),
+    file.tensor('$prefix$name.bias', [dim]),
+  );
+  return _DartEncoder(heads, [
+    for (var i = 0; i < layers; i++)
+      _Layer(
+        norm1: norm('encoder.layers.$i.norm1'),
+        qkv: _Linear(
+          file.tensor('${prefix}encoder.layers.$i.self_attn.in_proj_weight', [
+            3 * dim,
+            dim,
+          ]),
+          file.tensor('${prefix}encoder.layers.$i.self_attn.in_proj_bias', [
+            3 * dim,
+          ]),
+          dim,
+        ),
+        out: linear('encoder.layers.$i.self_attn.out_proj', dim, dim),
+        norm2: norm('encoder.layers.$i.norm2'),
+        up: linear('encoder.layers.$i.linear1', 2 * dim, dim),
+        down: linear('encoder.layers.$i.linear2', dim, 2 * dim),
+      ),
+  ]);
+}
+
+class _DartEncoder implements TokenEncoder {
+  final int heads;
+  final List<_Layer> layers;
+
+  _DartEncoder(this.heads, this.layers);
+
+  @override
+  void encode(List<Float64List> x, {required bool allTokens}) {
+    for (var i = 0; i < layers.length; i++) {
+      layers[i].apply(x, heads, last: !allTokens && i == layers.length - 1);
+    }
   }
 }
 

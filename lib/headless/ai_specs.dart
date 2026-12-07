@@ -6,6 +6,7 @@ import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
+import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 
@@ -29,13 +30,15 @@ const aiSpecHelp =
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N]';
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
-/// play and schupf nets (the native kernel; null = Dart); [onSearched]
+/// play and schupf nets and [transformerEncoder] the transformers' encoder
+/// layers (the native kernels; null = Dart); [onSearched]
 /// receives the decisions its search makes.
 TichuAi loadAi(
   String spec, {
   PrefixScorerFactory? playScorer,
   ColumnScorerFactory? schupfScorer,
   bool simd = false,
+  TokenEncoderFactory? transformerEncoder,
   void Function(SearchedDecision decision)? onSearched,
 }) {
   final (name, options) = _split(spec);
@@ -93,6 +96,7 @@ TichuAi loadAi(
           : PlayTransformer.fromSafetensorsBytes(
               File(playPath).readAsBytesSync(),
               belief: beliefModel,
+              encoder: transformerEncoder,
             );
       return BotAi(
         spec,
@@ -103,7 +107,10 @@ TichuAi loadAi(
               ),
         rollouts: search,
         belief: beliefModel,
-        value: loadLeafEvaluator(File(value).readAsBytesSync()),
+        value: loadLeafEvaluator(
+          File(value).readAsBytesSync(),
+          encoder: transformerEncoder,
+        ),
         onSearched: onSearched,
       );
     default:

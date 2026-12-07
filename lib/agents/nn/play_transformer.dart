@@ -39,6 +39,7 @@ class PlayTransformer {
   factory PlayTransformer.fromSafetensorsBytes(
     Uint8List bytes, {
     required BeliefModel belief,
+    TokenEncoderFactory? encoder,
   }) {
     final file = Safetensors.parse(bytes);
     if (file.meta('kind') != 'play_transformer') {
@@ -48,7 +49,11 @@ class PlayTransformer {
         int.parse(file.meta('action_tokens')) != actionTokenCount) {
       throw const FormatException('play transformer: other action inputs');
     }
-    final trunk = ValueTransformer.read(file, prefix: 'trunk.');
+    final trunk = ValueTransformer.read(
+      file,
+      prefix: 'trunk.',
+      encoder: encoder,
+    );
     final dim = trunk.dim;
     _Dense dense(String name, int outputs, int inputs, {bool bias = true}) =>
         _Dense(

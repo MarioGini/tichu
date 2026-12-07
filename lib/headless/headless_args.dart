@@ -133,7 +133,7 @@ class _HeadlessConfig {
   });
 }
 
-enum _HeadlessOutputFormat { csv, bcJsonl, summary, none }
+enum _HeadlessOutputFormat { csv, bcJsonl, records, summary, none }
 
 _HeadlessConfig _parseArgs(List<String> args) {
   int? seed;
@@ -261,6 +261,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
           outputFormat = _HeadlessOutputFormat.csv;
         case 'bc-jsonl':
           outputFormat = _HeadlessOutputFormat.bcJsonl;
+        case 'records':
+          outputFormat = _HeadlessOutputFormat.records;
         case 'summary':
           outputFormat = _HeadlessOutputFormat.summary;
         case 'none':
@@ -649,6 +651,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
 
   if (!outputProvided &&
       (outputFormat == _HeadlessOutputFormat.bcJsonl ||
+          outputFormat == _HeadlessOutputFormat.records ||
           outputFormat == _HeadlessOutputFormat.summary)) {
     outputPath = 'game.jsonl';
   }
@@ -800,7 +803,9 @@ void _printUsage() {
   stdout.writeln('Usage: dart run lib/headless/headless.dart [--seed=N]');
   stdout.writeln('       [--target-score=N] [--rounds=N] [--episodes=N]');
   stdout.writeln('       [--max-steps=N]');
-  stdout.writeln('       [--format=csv|bc-jsonl|summary|none] [--output=path]');
+  stdout.writeln(
+    '       [--format=csv|bc-jsonl|records|summary|none] [--output=path]  (records: only the game records, no training rows)',
+  );
   stdout.writeln('       [--no-timestamps]');
   stdout.writeln('       [--nn-policy=model.safetensors] [--mixed]');
   stdout.writeln('       [--opponent-policy=model.safetensors] [--swap-teams]');

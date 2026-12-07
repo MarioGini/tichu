@@ -231,7 +231,10 @@ class _HeadlessSimulator {
       targetScore: targetScore,
     );
     engine.startGame(state);
-    _recorder = recordGames && outputFormat == _HeadlessOutputFormat.bcJsonl
+    // --format=records writes the game records alone (no training rows).
+    _recorder =
+        (recordGames && outputFormat == _HeadlessOutputFormat.bcJsonl) ||
+            outputFormat == _HeadlessOutputFormat.records
         ? (_GameRecorder()..startRound(state))
         : null;
 
@@ -367,9 +370,7 @@ class _HeadlessSimulator {
         completedRounds++;
         final recorder = _recorder;
         if (recorder != null) {
-          bcWriter?.output.writeln(
-            jsonEncode(recorder.record(episodeNumber, snapshot)),
-          );
+          output?.writeln(jsonEncode(recorder.record(episodeNumber, snapshot)));
         }
         bcWriter?.emitRoundEnd(snapshot, cardsLeftAtFirstOut: _cardsAtFirstOut);
         _cardsAtFirstOut = null;

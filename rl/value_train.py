@@ -26,6 +26,11 @@ bootstrap from); each of the --relabels further stages freezes the current
 net, recomputes every target with --td-lambda, and trains on. Held-out
 RMSE is always against the actual result z.
 
+--head factored in a TD-lambda stage: the outcome class keeps its actual
+label (cross-entropy), and the expected difference sum_c P(c) g_c regresses
+on G instead of g_c on z for the actual class (only the difference has a
+bootstrapped target).
+
   rl/.venv/bin/python rl/value_train.py --data='rl/outputs/value/*.npz' \
       --output=rl/outputs/value/value.safetensors --td-lambda=0.8 --relabels=2
 """
@@ -34,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -222,7 +228,9 @@ def _rows(args: argparse.Namespace, device: torch.device) -> tuple[dict[str, tor
         + ("c" if args.fate else "")
         + ("a" if args.label == "avg" else "")
     )
-    nfiles, tr, va = load_rows(args.data, keys, args.val_files, device)
+    # A transformer reads the state only up to the self block (hand, trick, seats, self): half the memory.
+    columns = {"s": value_inputs.SELF.stop} if args.arch == "transformer" else None
+    nfiles, tr, va = load_rows(args.data, keys, args.val_files, device, columns)
     print(f"{nfiles} files: {len(tr['v'])} train / {len(va['v'])} held-out positions", flush=True)
     z_va = va[_label(args)].float()
     print(f"held-out {args.label} label: mean {float(z_va.mean()):.1f}, sd {float(z_va.std()):.1f} points")
@@ -258,6 +266,12 @@ def _model(args: argparse.Namespace, tr: dict[str, torch.Tensor], device: torch.
             for k, v in torch.load(args.init, weights_only=False)["state_dict"].items()
             if not (k.startswith("head.2.") and k in state and v.shape != state[k].shape)
         }
+        # A start without the endgame context: its new public-token inputs get zero weights.
+        wide = state["public.weight"]
+        if old["public.weight"].shape[1] < wide.shape[1]:
+            old["public.weight"] = torch.cat(
+                [old["public.weight"], wide.new_zeros(wide.shape[0], wide.shape[1] - old["public.weight"].shape[1])], 1
+            )
         missing, unexpected = model.load_state_dict(old, strict=False)
         if unexpected or any(not k.startswith(("plays.", "fate.", "head.2.")) for k in missing):
             msg = f"--init does not fit: missing {missing}, unexpected {unexpected}"
@@ -265,10 +279,18 @@ def _model(args: argparse.Namespace, tr: dict[str, torch.Tensor], device: torch.
     return model
 
 
+@dataclass
+class Target:
+    """The training target of the current stage: ``z`` (output units) and whether it is a TD-lambda return."""
+
+    z: torch.Tensor
+    bootstrapped: bool = False
+
+
 def _loss(
-    args: argparse.Namespace, model: torch.nn.Module, tr: dict[str, torch.Tensor], target: list[torch.Tensor]
+    args: argparse.Namespace, model: torch.nn.Module, tr: dict[str, torch.Tensor], target: Target
 ) -> Callable[[torch.Tensor], torch.Tensor]:
-    """Return the batch loss against ``target[0]`` (the caller swaps it between stages)."""
+    """Return the batch loss against ``target`` (the caller swaps it between stages)."""
     cls = outcome_class(tr["f"], tr["d"], tr["l"]) if args.head == "factored" else None
     if cls is not None:
         print(f"outcome classes seen: {int(torch.bincount(cls, minlength=CLASSES).gt(0).sum())} of {CLASSES}")
@@ -282,13 +304,17 @@ def _loss(
             if fate is not None:
                 batch["c"] = fate
         out = forward(model, batch, args.inputs)
-        z = target[0][idx]
+        z = target.z[idx]
         if cls is None:
             return functional.mse_loss(out[:, 0], z)
         c = cls[idx]
-        g = out[:, CLASSES : 2 * CLASSES].gather(1, c.unsqueeze(1))[:, 0]
-        plain = c >= DOUBLES  # double victories have a fixed value
-        total = class_weight * functional.cross_entropy(out[:, :CLASSES], c) + functional.mse_loss(g[plain], z[plain])
+        if target.bootstrapped:
+            difference = functional.mse_loss(value_of(out, args.scale), z)
+        else:
+            g = out[:, CLASSES : 2 * CLASSES].gather(1, c.unsqueeze(1))[:, 0]
+            plain = c >= DOUBLES  # double victories have a fixed value
+            difference = functional.mse_loss(g[plain], z[plain])
+        total = class_weight * functional.cross_entropy(out[:, :CLASSES], c) + difference
         if "c" not in batch:
             return total
         # Cards with a fate (no double victory, not the Dog) and, for a hands-only card-token net, a token.
@@ -312,10 +338,7 @@ def main() -> None:
     z_va = va[label].float()
     model = _model(args, tr, device)
     print(f"{args.arch}: {sum(p.numel() for p in model.parameters()) / 1e6:.2f} M parameters", flush=True)
-    if args.head == "factored" and args.relabels:
-        msg = "--head factored trains on actual results only (no --relabels yet)"
-        raise SystemExit(msg)
-    target = [z_tr]
+    target = Target(z_tr)
     loss = _loss(args, model, tr, target)
     t0 = time.time()
 
@@ -336,8 +359,9 @@ def main() -> None:
         if stage > 0:
             model.eval()
             values = predict(model, tr, inputs=args.inputs, scale=args.scale)
-            target[0] = td_lambda_targets(z_tr, values, tr["k"], tr["e"], args.td_lambda)
-            gap = float(((target[0] - z_tr) * args.scale).pow(2).mean().sqrt())
+            target.z = td_lambda_targets(z_tr, values, tr["k"], tr["e"], args.td_lambda)
+            target.bootstrapped = True
+            gap = float(((target.z - z_tr) * args.scale).pow(2).mean().sqrt())
             print(f"stage {stage}: lambda {args.td_lambda} targets, RMS {gap:.1f} points from the results", flush=True)
         else:
             print("stage 0: " + ("averaged playouts" if label == "a" else "lambda 1 (actual results)"), flush=True)

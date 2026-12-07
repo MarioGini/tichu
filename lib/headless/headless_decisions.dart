@@ -7,6 +7,7 @@ extension _Decisions on _HeadlessSimulator {
     required GameEngineState state,
     required GameSnapshot snapshot,
     required Map<String, PlayerAgent> agents,
+    required Map<String, AiPlayer>? ais,
   }) async {
     _lastActionExplored = false;
     final round = state.scoreTracker.state.roundNumber;
@@ -14,6 +15,7 @@ extension _Decisions on _HeadlessSimulator {
       _preSchupfRound = round;
       _preSchupfDecided.clear();
     }
+    if (ais != null) return _aiDecision(engine, state, snapshot, ais);
     var request = AgentDecisions.next(
       engine,
       state,
@@ -110,19 +112,19 @@ extension _Decisions on _HeadlessSimulator {
           playerId: playerId,
           agent: agent,
         );
-        final searcher = endgameSearcher;
+        final searcher = searches[_seatOf(state, playerId)];
         if (turn == null || searcher == null || _lastActionExplored) {
           return turn;
         }
         return searcher.refine(state: state, agent: agent, chosen: turn);
-      case DragonGiveRequest():
+      case DragonGiveRequest(:final playerId):
         final gift = await AgentDecisions.resolve(
           request,
           agent,
           snapshot,
           state,
         );
-        final searcher = endgameSearcher;
+        final searcher = searches[_seatOf(state, playerId)];
         if (gift is! GiveDragonAction || searcher == null) return gift;
         return searcher.refineDragonGift(
           state: state,
@@ -133,6 +135,42 @@ extension _Decisions on _HeadlessSimulator {
         return AgentDecisions.resolve(request, agent, snapshot, state);
     }
   }
+
+  /// Whole AIs (`--ai`): every decision, pre-schupf Tichu included, is the
+  /// seat's AI's, without exploration or labels.
+  Future<GameAction?> _aiDecision(
+    GameEngine engine,
+    GameEngineState state,
+    GameSnapshot snapshot,
+    Map<String, AiPlayer> ais,
+  ) async {
+    var request = AgentDecisions.next(
+      engine,
+      state,
+      preSchupfDecided: _preSchupfDecided,
+    );
+    while (request is PreSchupfTichuRequest) {
+      _preSchupfDecided.add(request.playerId);
+      final call = await ais[request.playerId]!.decide(
+        request,
+        snapshot,
+        state,
+      );
+      if (call != null) return call;
+      request = AgentDecisions.next(
+        engine,
+        state,
+        preSchupfDecided: _preSchupfDecided,
+      );
+    }
+    if (request == null) {
+      throw StateError('No pending decision in phase ${state.phase}.');
+    }
+    return ais[request.playerId]!.decide(request, snapshot, state);
+  }
+
+  int _seatOf(GameEngineState state, String playerId) =>
+      state.players.firstWhere((p) => p.id == playerId).seat;
 
   Future<GameAction?> _selectTurn({
     required GameEngine engine,

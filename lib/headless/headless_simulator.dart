@@ -48,8 +48,16 @@ class _HeadlessSimulator {
   /// estimate (`--pimc-worlds`, see [_counterfactualCall]).
   final int pimcWorlds;
 
-  /// Runs the endgame search of agents that have one (null = no agent has).
-  final EndgameSearcher? endgameSearcher;
+  /// Decision-time search by seat (a seat without one plays its agent's
+  /// choices): each AI's own search, or one endgame searcher for all.
+  final Map<int, DecisionSearch> searches;
+
+  /// Whole AIs by seat (`--ai`): they make every decision; [agentFactory]
+  /// and [searches] are then unused.
+  final AiPlayer Function(String playerId, int seat)? aiPlayer;
+
+  /// Called with the state when a round is complete.
+  final void Function(GameEngineState state)? onRoundEnd;
 
   /// Branch details of the last [_counterfactualCall] (see there).
   Map<String, Object?>? _lastCallDetails;
@@ -152,7 +160,9 @@ class _HeadlessSimulator {
     this.recordGames = false,
     this.schupfExtended = false,
     this.pimcWorlds = 0,
-    this.endgameSearcher,
+    this.searches = const {},
+    this.aiPlayer,
+    this.onRoundEnd,
   });
 
   static bool _everySeat(int _) => true;
@@ -191,13 +201,17 @@ class _HeadlessSimulator {
       // sink would buffer the whole run in memory.
       await output?.flush();
     }
-    final searcher = endgameSearcher;
-    if (searcher != null) {
+    for (final searcher
+        in searches.values.toSet().whereType<EndgameSearcher>()) {
       final ms = searcher.stopwatch.elapsedMicroseconds / 1000;
       stderr.writeln(
         jsonEncode({
           'endgame_search_stats': true,
           'episodes': episodes,
+          'seats': [
+            for (final MapEntry(:key, :value) in searches.entries)
+              if (identical(value, searcher)) key,
+          ],
           'searches': searcher.searches,
           'switches': searcher.switches,
           'rollouts': searcher.rollouts,
@@ -216,9 +230,14 @@ class _HeadlessSimulator {
 
   Future<void> _runEpisode(int episodeNumber) async {
     final players = _buildAutomatedPlayers();
-    final agents = {
-      for (final player in players)
-        player.id: agentFactory(player.id, player.seat),
+    final aiPlayer = this.aiPlayer;
+    final ais = aiPlayer == null
+        ? null
+        : {for (final p in players) p.id: aiPlayer(p.id, p.seat)};
+    final agents = <String, PlayerAgent>{
+      if (ais == null)
+        for (final player in players)
+          player.id: agentFactory(player.id, player.seat),
     };
     final engine = GameEngineImpl(
       random: dealSeed == null
@@ -286,6 +305,7 @@ class _HeadlessSimulator {
         state: state,
         snapshot: snapshot,
         agents: agents,
+        ais: ais,
       );
 
       if (action == null) {
@@ -368,6 +388,7 @@ class _HeadlessSimulator {
       if (!before.scoreState.roundComplete &&
           snapshot.scoreState.roundComplete) {
         completedRounds++;
+        onRoundEnd?.call(state);
         final recorder = _recorder;
         if (recorder != null) {
           output?.writeln(jsonEncode(recorder.record(episodeNumber, snapshot)));

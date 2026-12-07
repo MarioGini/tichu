@@ -150,11 +150,7 @@ class CardTransformer(nn.Module):
     def _ranked(self, lead: torch.Tensor, loc: torch.Tensor) -> torch.Tensor:
         """Run the rank-token layout: 13 rank tokens and 1 special-card token."""
         n = len(loc)
-        where = functional.one_hot(loc, LOCATIONS).float()
-        suited = where[:, : SUITS * RANKS].view(n, SUITS, RANKS, LOCATIONS).transpose(1, 2).reshape(n, RANKS, -1)
-        holders = torch.cat([suited, where[:, SUITS * RANKS :].reshape(n, 1, -1)], 1)
-        ranks = self.holders(holders) + self.rank.weight.unsqueeze(0)
-        y = self.norm(self._encode(torch.cat([lead, ranks], 1), None))
+        y = self.ranked_states(lead, functional.one_hot(loc, LOCATIONS).float())
         out = cast("torch.Tensor", self.head(y[:, 0]))
         if self.fate is None:
             return out
@@ -162,6 +158,18 @@ class CardTransformer(nn.Module):
         suited = logits[:, :RANKS].transpose(1, 2).reshape(n, SUITS * RANKS)
         fate = torch.cat([suited, logits[:, RANKS]], 1).masked_fill(loc == LOCATIONS - 1, 0.0)
         return torch.cat([out, fate], 1)
+
+    def ranked_states(self, lead: torch.Tensor, where: torch.Tensor) -> torch.Tensor:
+        """Return the normed outputs of every token (N, 5 + 14, dim) of the rank-token layout.
+
+        ``lead`` the public and seat tokens (N, 5, dim); ``where`` each card's location (N, 56, 5), one-hot or (a
+        play net's beliefs about hidden cards) probabilities.
+        """
+        n = len(where)
+        suited = where[:, : SUITS * RANKS].view(n, SUITS, RANKS, LOCATIONS).transpose(1, 2).reshape(n, RANKS, -1)
+        holders = torch.cat([suited, where[:, SUITS * RANKS :].reshape(n, 1, -1)], 1)
+        ranks = self.holders(holders) + self.rank.weight.unsqueeze(0)
+        return cast("torch.Tensor", self.norm(self._encode(torch.cat([lead, ranks], 1), None)))
 
     def _encode(self, x: torch.Tensor, pad: torch.Tensor | None) -> torch.Tensor:
         """Run the pre-norm encoder layers with plain ops: ``self.encoder``'s weights and result, faster."""

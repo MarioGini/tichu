@@ -3,12 +3,13 @@ import 'dart:math';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/endgame_solver.dart';
 import 'package:tichu/agents/halving_search.dart';
+import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/match_utility.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
-import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
-import 'package:tichu/agents/nn/value_model.dart';
 import 'package:tichu/agents/partner_convention.dart';
+import 'package:tichu/agents/play_selection_strategy.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
+import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -439,7 +440,7 @@ abstract interface class RolloutWorkers {
 /// rollout bots play plain and the search cannot recurse. The worlds use a
 /// Random seeded from what the decider knows, so the search is
 /// deterministic.
-class EndgameSearcher {
+class EndgameSearcher implements DecisionSearch {
   /// Fresh agents for the rollouts, by player id and seat.
   final PlayerAgent Function(String playerId, int seat) rolloutAgent;
 
@@ -469,12 +470,16 @@ class EndgameSearcher {
   /// before, so the result does not depend on it.
   final RolloutWorkers? workers;
 
-  /// Perfect-information value net for truncated rollouts
+  /// Perfect-information evaluator for truncated rollouts
   /// ([EndgameSearch.leafAfter]).
-  final ValueModel? value;
+  final LeafEvaluator? value;
 
   /// Match-win model for [EndgameSearch.matchUtility].
   final MatchUtility matchModel;
+
+  /// Called with every decision the halving search makes (training rows
+  /// for a play net, `rl/play_train.py`).
+  final void Function(SearchedDecision decision)? onSearched;
 
   EndgameSearcher({
     required this.rolloutAgent,
@@ -483,11 +488,13 @@ class EndgameSearcher {
     this.workers,
     this.value,
     this.matchModel = const MatchUtility(),
+    this.onSearched,
   });
 
   /// The action to play instead of [chosen] (which [agent] picked in
   /// [state]); [chosen] itself when the search does not apply or finds
   /// nothing clearly better.
+  @override
   Future<GameAction> refine({
     required GameEngineState state,
     required PlayerAgent agent,
@@ -650,9 +657,14 @@ class EndgameSearcher {
           agent.playActionFor(snapshot, turns[i]),
     ];
     final strategy = agent.playSelectionStrategy;
-    final q = strategy is NnPlaySelectionStrategy
-        ? strategy.pointValues(snapshot, turns, canPass: canPass)
-        : null;
+    final q = switch (strategy) {
+      final PointValuePolicy policy => policy.pointValues(
+        snapshot,
+        turns,
+        canPass: canPass,
+      ),
+      _ => null,
+    };
     final random = Random(searchSeed(state, playerId));
     final holders = config.beliefWorlds && belief != null
         ? belief!.holderProbabilities(snapshot, playerId)
@@ -670,11 +682,12 @@ class EndgameSearcher {
     final themTotal = (team == 0 ? score.teamTwoTotal : score.teamOneTotal)
         .toDouble();
     (double, double) leaf(GameEngineState s, String id) {
-      final estimate = value!.estimate(simulationEngine.buildSnapshot(s), id);
+      final (us, them) = value!.roundPoints(
+        simulationEngine.buildSnapshot(s),
+        id,
+      );
       final seat = s.players.firstWhere((p) => p.id == id).seat;
-      return seat.isEven
-          ? (estimate.us, estimate.them)
-          : (estimate.them, estimate.us);
+      return seat.isEven ? (us, them) : (them, us);
     }
 
     // Full rollouts scored in points: the same as the grid search, so they
@@ -749,6 +762,18 @@ class EndgameSearcher {
       priorWeight: config.priorWeight,
       margin: config.margin,
       minZ: config.minZ,
+    );
+    onSearched?.call(
+      SearchedDecision(
+        snapshot: snapshot,
+        playerId: playerId,
+        turns: [
+          for (final i in indices)
+            if (i < turns.length) turns[i] else null,
+        ],
+        holders: holders,
+        result: result,
+      ),
     );
     if (result.pick == indices.indexOf(chosenIndex)) return chosen;
     switches++;
@@ -886,8 +911,8 @@ class EndgameSearcher {
     final keep = <int>{chosenIndex, if (canPass) turns.length};
     final strategy = agent.playSelectionStrategy;
     final order = [for (var i = 0; i < turns.length; i++) i];
-    if (strategy is NnPlaySelectionStrategy) {
-      final q = strategy.qValues(snapshot, turns);
+    if (strategy case final PointValuePolicy policy) {
+      final q = policy.pointValues(snapshot, turns, canPass: false);
       order.sort((a, b) => q[b].compareTo(q[a]));
     }
     for (final i in order) {
@@ -935,6 +960,7 @@ class EndgameSearcher {
   /// [agent]): the solver's in a one-on-one endgame, else [chosen]. Who
   /// gets the trick matters there: the last player's tricks go to the
   /// first player out.
+  @override
   Future<GameAction> refineDragonGift({
     required GameEngineState state,
     required PlayerAgent agent,
@@ -992,4 +1018,30 @@ class EndgameSearcher {
           inputWish: action.inputWish,
         )
       : action;
+}
+
+/// A decision of the halving search: the candidates and what the search
+/// found for each.
+class SearchedDecision {
+  /// What the player saw.
+  final GameSnapshot snapshot;
+  final String playerId;
+
+  /// The candidates (null = the pass), in the order of [result]'s lists.
+  final List<TichuTurn?> turns;
+
+  /// The belief net's `p[slot][k]` the worlds were dealt from (null: the
+  /// search dealt uniformly).
+  final List<List<double>>? holders;
+
+  /// The pick, each candidate's mean value (points) and worlds.
+  final HalvingResult result;
+
+  const SearchedDecision({
+    required this.snapshot,
+    required this.playerId,
+    required this.turns,
+    required this.holders,
+    required this.result,
+  });
 }

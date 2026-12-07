@@ -141,12 +141,18 @@ class NativeMlpKernel {
   ColumnScorer columnScorer(Mlp net) =>
       _columnScorers[net] ??= _NativeColumnScorer(this, net);
 
-  /// A [PrefixScorerFactory] on this kernel.
+  final Map<Mlp, Map<int, _NativePrefixScorer>> _prefixScorers = Map.identity();
+
+  /// A [PrefixScorerFactory] on this kernel. One scorer per net and prefix
+  /// length, shared by every strategy that asks (searches build fresh bots
+  /// for each rollout, and native memory is never freed): a scorer holds
+  /// no state between calls, since [PrefixScorer.setPrefix] and the
+  /// scoring after it run synchronously.
   PrefixScorer scorer(Mlp net, int prefixLength) {
     if (prefixLength < 0 || prefixLength > net.inputSize) {
       throw ArgumentError.value(prefixLength, 'prefixLength');
     }
-    return _NativePrefixScorer(
+    return (_prefixScorers[net] ??= {})[prefixLength] ??= _NativePrefixScorer(
       this,
       _nets[net] ??= _load(net),
       net,

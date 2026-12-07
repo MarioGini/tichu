@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the headless runner's native play-net kernel (mlp_kernel.c) for
+# Builds the headless runner's native kernels (mlp_kernel.c: the play net;
+# transformer_kernel.c: the value / play transformer's encoder) for
 # this machine's CPU into build/bin/libmlp_kernel.so ($OUT instead).
 # The headless runner loads it with --native-kernel=<path>
 # (rl/headless_runner.py passes it when the file exists).
@@ -11,5 +12,6 @@ cd "$(dirname "$0")/.."
 out=${OUT:-build/bin/libmlp_kernel.so}
 mkdir -p "$(dirname "$out")"
 "${CC:-cc}" -O3 -march=native -ffp-contract=off -fno-fast-math -std=c11 \
-  -shared -fPIC -Wall -Wextra -o "$out" native_kernel/mlp_kernel.c
+  -shared -fPIC -Wall -Wextra -o "$out" native_kernel/mlp_kernel.c \
+  native_kernel/transformer_kernel.c -lm
 ls -l "$out"

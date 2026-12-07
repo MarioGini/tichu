@@ -260,12 +260,21 @@ class ClaimSolver {
   /// unbeatable, and no straight through it is possible even with the
   /// Phoenix, generously). Each needs a beatable combination of its own:
   /// two such cards never fit in one full house, pair straight or straight.
+  ///
+  /// Callers only compare the bound with [ClaimResult.cap] - 1 and above, so
+  /// below that it may return any value under cap - 1: when fewer ranks
+  /// are held once under the single threshold, it returns their count.
   static int _unsafeSingletons(List<int> c, int ph, List<int> t) {
+    final single = t[ClaimSolver._kSingle];
     final down = _runDown;
-    final up = _runUp;
+    var candidates = 0;
     for (var r = 1; r <= 14; r++) {
-      down[r] = c[r] > 0 ? down[r - 1] + 1 : 0;
+      final cr = c[r];
+      down[r] = cr > 0 ? down[r - 1] + 1 : 0;
+      if (cr == 1 && r < single) candidates++;
     }
+    if (candidates < ClaimResult.cap - 1) return candidates;
+    final up = _runUp;
     for (var r = 14; r >= 1; r--) {
       up[r] = c[r] > 0 ? up[r + 1] + 1 : 0;
     }
@@ -275,7 +284,6 @@ class ClaimSolver {
         if (c[r] >= 3 && r >= t[ClaimSolver._kFullHouse]) fullHouse = true;
       }
     }
-    final single = t[ClaimSolver._kSingle];
     final pair = t[ClaimSolver._kPair];
     var n = 0;
     for (var r = 1; r <= 14; r++) {

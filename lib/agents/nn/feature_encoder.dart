@@ -243,8 +243,13 @@ class FeatureEncoder {
       out[offset + 18] = _relativeSeat(deck.currentWinner) == 2 ? 1.0 : 0.0;
     }
     final wish = snapshot.activeWish;
-    if (wish != CardFace.none && play.cards.any((c) => c.face == wish)) {
-      out[offset + 19] = 1.0;
+    if (wish != CardFace.none) {
+      for (final c in play.cards) {
+        if (c.face == wish) {
+          out[offset + 19] = 1.0;
+          break;
+        }
+      }
     }
 
     final remaining = <int>[
@@ -288,15 +293,21 @@ class FeatureEncoder {
         final total = _k.unseenTotal;
         if (total > 0) out[o + 1] = (beaters / total).clamp(0.0, 1.0);
       }
-      for (final (rel, idx) in [(1, 2), (3, 3)]) {
-        final p = _playerAtSeat((_mySeat + rel) % 4);
-        final count = p == null ? 0 : (snapshot.hands[p.id]?.length ?? 0);
-        if (count >= play.cards.length) out[o + idx] = 1.0;
-      }
+      if (_leftCount >= play.cards.length) out[o + 2] = 1.0;
+      if (_rightCount >= play.cards.length) out[o + 3] = 1.0;
     }
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────
+
+  /// Cards held by the opponent to the left / right (0 if no such seat).
+  late final int _leftCount = _handCountAtSeat((_mySeat + 1) % 4);
+  late final int _rightCount = _handCountAtSeat((_mySeat + 3) % 4);
+
+  int _handCountAtSeat(int seat) {
+    final p = _playerAtSeat(seat);
+    return p == null ? 0 : (snapshot.hands[p.id]?.length ?? 0);
+  }
 
   int _relativeSeat(String otherId) {
     for (final p in snapshot.players) {

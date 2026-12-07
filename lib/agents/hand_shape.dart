@@ -108,17 +108,17 @@ class HandShape {
     }
 
     // Straight-flush bombs: any colour with >= 5 consecutive ranks.
-    var straightFlushes = 0;
-    for (final m in [black, green, red, blue]) {
-      if (m & (m >> 1) & (m >> 2) & (m >> 3) & (m >> 4) != 0) {
-        straightFlushes++;
-      }
-    }
+    final straightFlushes =
+        _runOf5(black) + _runOf5(green) + _runOf5(red) + _runOf5(blue);
 
     // Longest straight (mahjong = rank 1), phoenix may fill one gap.
     var longestRun = 0;
     var bestRunSingles = 0;
     for (var start = 1; start <= 14; start++) {
+      // A run from just after a held rank is that run minus its first
+      // card (the Phoenix fills the same gap): one shorter, never longer.
+      if (counts[start - 1] > 0) continue;
+      if (!phoenix && counts[start] == 0) continue;
       var gapUsed = !phoenix;
       var len = 0;
       var singlesInRun = 0;
@@ -167,6 +167,9 @@ class HandShape {
       lowSingles: lowSingles,
     );
   }
+
+  static int _runOf5(int m) =>
+      m & (m >> 1) & (m >> 2) & (m >> 3) & (m >> 4) != 0 ? 1 : 0;
 
   /// Write the 10 normalised shape features at [offset].
   void writeTo(List<double> out, int offset) {

@@ -60,7 +60,7 @@ class ClaimSolver {
   /// Highest value of an unseen combination per kind (see [_kSingle] etc.):
   /// a combination of value v is unbeatable iff v >= threshold. 0 = nothing
   /// unseen of that kind, 15 = everything of that kind can be beaten.
-  final List<int> _threshold;
+  final Int32List _threshold;
 
   /// Memo of the capped search (the features) and, on demand, of the
   /// exact one ([ofSlots]).
@@ -90,7 +90,7 @@ class ClaimSolver {
   /// one; the thresholds are only recomputed when the unseen cards change).
   factory ClaimSolver.of(CardKnowledge k) {
     if (!k.isTracking) {
-      return _untracked ??= ClaimSolver._(List<int>.filled(_kinds, 15));
+      return _untracked ??= ClaimSolver._(Int32List(_kinds)..fillRange(0, _kinds, 15));
     }
     final u = k.unseenRankCounts;
     // Mixed-radix key of the unseen counts (< 2^36; plain arithmetic).
@@ -128,7 +128,7 @@ class ClaimSolver {
 
   /// Rank counts of the hand being analysed (index 1 = Mah Jong, 2..14);
   /// scratch space, the solver is not re-entrant.
-  static final List<int> _counts = List<int>.filled(15, 0);
+  static final Int32List _counts = Int32List(15);
 
   /// `64 * minBeatable - unbeatable` of the hand [slots] (see
   /// [ClaimResult.fromScore]); allocation-free unless the hand holds a
@@ -251,8 +251,8 @@ class ClaimSolver {
     );
   }
 
-  static final List<int> _runDown = List<int>.filled(16, 0);
-  static final List<int> _runUp = List<int>.filled(16, 0);
+  static final Int32List _runDown = Int32List(16);
+  static final Int32List _runUp = Int32List(16);
 
   /// Lower bound on the beatable combinations of a hand without straight
   /// flushes: ranks held once that no unbeatable combination can contain
@@ -264,16 +264,17 @@ class ClaimSolver {
   /// Callers only compare the bound with [ClaimResult.cap] - 1 and above, so
   /// below that it may return any value under cap - 1: when fewer ranks
   /// are held once under the single threshold, it returns their count.
-  static int _unsafeSingletons(List<int> c, int ph, List<int> t) {
+  static int _unsafeSingletons(Int32List c, int ph, Int32List t) {
     final single = t[ClaimSolver._kSingle];
-    final down = _runDown;
     var candidates = 0;
-    for (var r = 1; r <= 14; r++) {
-      final cr = c[r];
-      down[r] = cr > 0 ? down[r - 1] + 1 : 0;
-      if (cr == 1 && r < single) candidates++;
+    for (var r = 1; r < single && r <= 14; r++) {
+      if (c[r] == 1) candidates++;
     }
     if (candidates < ClaimResult.cap - 1) return candidates;
+    final down = _runDown;
+    for (var r = 1; r <= 14; r++) {
+      down[r] = c[r] > 0 ? down[r - 1] + 1 : 0;
+    }
     final up = _runUp;
     for (var r = 14; r >= 1; r--) {
       up[r] = c[r] > 0 ? up[r + 1] + 1 : 0;
@@ -337,7 +338,7 @@ class ClaimSolver {
     List<(int, int, int)> flushes,
     int from,
     int key,
-    List<int> counts,
+    Int32List counts,
     int ph, [
     List<(int, int, int)> used = const [],
   ]) {
@@ -371,8 +372,8 @@ class ClaimSolver {
   /// Unbeatability thresholds, mirroring [CardKnowledge.canBeBeaten]: the
   /// highest value of each kind the unseen cards can form, searched from
   /// the top with prefix sums (O(1) per straight window).
-  static List<int> _thresholds(List<int> u, bool phx, bool dragon) {
-    final t = List<int>.filled(_kinds, 0);
+  static Int32List _thresholds(List<int> u, bool phx, bool dragon) {
+    final t = Int32List(_kinds);
     // Singles: the Dragon or the Phoenix beat every other single.
     if (dragon || phx) {
       t[_kSingle] = 15;
@@ -595,7 +596,7 @@ class _ClaimMemo {
 
   /// Score of the hand (state [key], rank counts [c], [ph] Phoenix) under
   /// thresholds [t]; see [solve].
-  int score(int key, List<int> c, int ph, List<int> t) {
+  int score(int key, Int32List c, int ph, Int32List t) {
     if (_keys == null ||
         _generation != _currentGeneration ||
         _count >= _size >> 1) {
@@ -640,7 +641,7 @@ class _ClaimMemo {
   /// Minimum of `64 * beatable - unbeatable` over the partitions of the
   /// rank multiset [c] (index 1..14) plus [ph] Phoenix, with key [key].
   /// [c] is modified during the search and restored.
-  int solve(int key, List<int> c, int ph, List<int> t) {
+  int solve(int key, Int32List c, int ph, Int32List t) {
     if (key == 0) return 0;
     final keys = _keys!;
     final full = (_id * _idStride + key).toDouble();
@@ -796,7 +797,7 @@ class _ClaimMemo {
     return best;
   }
 
-  static bool _runToAce(List<int> c, int a) {
+  static bool _runToAce(Int32List c, int a) {
     for (var r = a; r <= 14; r++) {
       if (c[r] == 0) return false;
     }
@@ -816,6 +817,6 @@ class _ClaimMemo {
     _count++;
   }
 
-  static int _cost(List<int> t, int kind, int value) =>
+  static int _cost(Int32List t, int kind, int value) =>
       value >= t[kind] ? -1 : 64;
 }

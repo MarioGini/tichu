@@ -24,6 +24,8 @@ List<TichuTurn> pairStraightsOfLength(
 /// Every pair straight in [input] of any length, before the per-length
 /// filter of [getPairStraights].
 List<TichuTurn> allPairStraightCandidates(List<Card> input) {
+  // Every pair straight is built on natural pairs: none, none to build.
+  if (!_holdsPair(input)) return <TichuTurn>[];
   // Work on a copy: callers pass live hands.
   final cards = List<Card>.of(input);
   final pairStraights = <TichuTurn>[];
@@ -127,6 +129,23 @@ List<TichuTurn> allPairStraightCandidates(List<Card> input) {
     allPairStraights.addAll(getPairStraightPermutations(pairStraight.cards));
   }
   return allPairStraights;
+}
+
+/// Whether [cards] hold two cards of one face that can be in a pair
+/// straight (not the Dragon, Dog or Mah Jong).
+bool _holdsPair(List<Card> cards) {
+  var seen = 0;
+  for (final card in cards) {
+    switch (card.face) {
+      case CardFace.dragon || CardFace.dog || CardFace.mahJong:
+        continue;
+      case _:
+        final bit = 1 << card.face.index;
+        if (seen & bit != 0) return true;
+        seen |= bit;
+    }
+  }
+  return false;
 }
 
 TichuTurn addPhoenixPadding(

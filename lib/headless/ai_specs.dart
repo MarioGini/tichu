@@ -5,6 +5,7 @@ import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 
@@ -18,19 +19,24 @@ import 'package:tichu/agents/tichu_ai.dart';
 ///   with the search over the whole round (`cards`, default 14), its
 ///   rollouts cut after `leaf` actions (default 8) and finished by the
 ///   value net at PATH (a value transformer or an MLP value net),
-///   `budget` rollouts per decision (default 56).
+///   `budget` rollouts per decision (default 56). With `play=PATH` the
+///   transformer play net at PATH (`rl/play_train.py`) chooses the plays
+///   and is the search's prior; the rollouts keep v10's play net.
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
-    'heuristic | v10 | value-search:value=PATH[,leaf=N][,cards=N][,budget=N]';
+    'heuristic | v10 | '
+    'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N]';
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
-/// play and schupf nets (the native kernel; null = Dart).
+/// play and schupf nets (the native kernel; null = Dart); [onSearched]
+/// receives the decisions its search makes.
 TichuAi loadAi(
   String spec, {
   PrefixScorerFactory? playScorer,
   ColumnScorerFactory? schupfScorer,
   bool simd = false,
+  void Function(SearchedDecision decision)? onSearched,
 }) {
   final (name, options) = _split(spec);
   BotConfig shipped(EndgameSearch search) => BotConfig(
@@ -51,28 +57,54 @@ TichuAi loadAi(
       return BotAi(spec, BotConfig.heuristic);
     case 'v10':
       _expectOptions(spec, options, const {});
-      return BotAi(spec, shipped(ShippedBots.endgameSearch), belief: belief());
+      return BotAi(
+        spec,
+        shipped(ShippedBots.endgameSearch),
+        belief: belief(),
+        onSearched: onSearched,
+      );
     case 'value-search':
-      _expectOptions(spec, options, const {'value', 'leaf', 'cards', 'budget'});
+      _expectOptions(spec, options, const {
+        'value',
+        'play',
+        'leaf',
+        'cards',
+        'budget',
+      });
       final value = options['value'];
       if (value == null) {
         throw FormatException('$spec: value-search needs value=PATH');
       }
+      final search = shipped(
+        EndgameSearch(
+          maxCards: option('cards', 14),
+          solveOneOnOne: true,
+          beliefWorlds: true,
+          halvingBudget: option('budget', 56),
+          priorWeight: 1,
+          minZ: 1,
+          leafAfter: option('leaf', 8),
+        ),
+      );
+      final playPath = options['play'];
+      final beliefModel = belief();
+      final playNet = playPath == null
+          ? null
+          : PlayTransformer.fromSafetensorsBytes(
+              File(playPath).readAsBytesSync(),
+              belief: beliefModel,
+            );
       return BotAi(
         spec,
-        shipped(
-          EndgameSearch(
-            maxCards: option('cards', 14),
-            solveOneOnOne: true,
-            beliefWorlds: true,
-            halvingBudget: option('budget', 56),
-            priorWeight: 1,
-            minZ: 1,
-            leafAfter: option('leaf', 8),
-          ),
-        ),
-        belief: belief(),
+        playNet == null
+            ? search
+            : search.withPlayStrategy(
+                (playerId) => TransformerPlayStrategy(playNet, playerId),
+              ),
+        rollouts: search,
+        belief: beliefModel,
         value: loadLeafEvaluator(File(value).readAsBytesSync()),
+        onSearched: onSearched,
       );
     default:
       throw FormatException('unknown AI "$name" (known: $aiSpecHelp)');

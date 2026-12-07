@@ -59,9 +59,17 @@ class ValueTransformer {
 
   factory ValueTransformer.fromSafetensorsBytes(Uint8List bytes) {
     final file = Safetensors.parse(bytes);
-    if (file.meta('kind') != 'value_transformer' ||
-        file.meta('tokens') != 'rank') {
-      throw const FormatException('not a rank-token value transformer');
+    if (file.meta('kind') != 'value_transformer') {
+      throw const FormatException('not a value transformer');
+    }
+    return ValueTransformer.read(file);
+  }
+
+  /// The trunk and value head in [file], their tensors named with [prefix]
+  /// (a play net's trunk: `trunk.`).
+  factory ValueTransformer.read(Safetensors file, {String prefix = ''}) {
+    if (file.meta('tokens') != 'rank') {
+      throw const FormatException('not a rank-token transformer');
     }
     final dim = int.parse(file.meta('dim'));
     final heads = int.parse(file.meta('heads'));
@@ -69,13 +77,13 @@ class ValueTransformer {
     final context = file.meta('context') == 'true';
     final factored = file.meta('head') == 'factored';
     _Linear linear(String name, int outputs, int inputs) => _Linear(
-      file.tensor('$name.weight', [outputs, inputs]),
-      file.tensor('$name.bias', [outputs]),
+      file.tensor('$prefix$name.weight', [outputs, inputs]),
+      file.tensor('$prefix$name.bias', [outputs]),
       inputs,
     );
     _Norm norm(String name) => _Norm(
-      file.tensor('$name.weight', [dim]),
-      file.tensor('$name.bias', [dim]),
+      file.tensor('$prefix$name.weight', [dim]),
+      file.tensor('$prefix$name.bias', [dim]),
     );
     return ValueTransformer._(
       dim,
@@ -88,11 +96,11 @@ class ValueTransformer {
           _Layer(
             norm1: norm('encoder.layers.$i.norm1'),
             qkv: _Linear(
-              file.tensor('encoder.layers.$i.self_attn.in_proj_weight', [
-                3 * dim,
-                dim,
-              ]),
-              file.tensor('encoder.layers.$i.self_attn.in_proj_bias', [
+              file.tensor(
+                '${prefix}encoder.layers.$i.self_attn.in_proj_weight',
+                [3 * dim, dim],
+              ),
+              file.tensor('${prefix}encoder.layers.$i.self_attn.in_proj_bias', [
                 3 * dim,
               ]),
               dim,
@@ -103,9 +111,9 @@ class ValueTransformer {
             down: linear('encoder.layers.$i.linear2', dim, 2 * dim),
           ),
       ],
-      file.tensor('rank.weight', [_ranks + 1, dim]),
+      file.tensor('${prefix}rank.weight', [_ranks + 1, dim]),
       linear('holders', dim, _suits * _locations),
-      file.tensor('seat.weight', [4, dim]),
+      file.tensor('${prefix}seat.weight', [4, dim]),
       linear('structure', dim, handStructureCount),
       linear('public', dim, _publicCount + (context ? endgameContextCount : 0)),
       norm('norm'),
@@ -124,48 +132,82 @@ class ValueTransformer {
   /// The head's raw outputs for state features [s] and holders [h].
   Float64List outputs(List<double> s, List<int> h) {
     final hands = transformerHands(s, h);
+    final where = Float64List(_cards * _locations);
+    for (var c = 0; c < _cards; c++) {
+      var loc = _locations - 1;
+      for (var k = 0; k < 4; k++) {
+        if (hands[k][c] > 0) loc = k;
+      }
+      where[c * _locations + loc] = 1;
+    }
+    final x = tokenStates(
+      publicInputs(s, hands),
+      [for (final hand in hands) handStructure(hand)],
+      where,
+      allTokens: false,
+    );
+    return head(x[0]);
+  }
+
+  /// The public token's inputs: trick, seats, self, the settlement of
+  /// [hands] (mine, left, partner, right; probabilities give its
+  /// expectation, as the settlement is linear in them) and the endgame
+  /// context.
+  List<double> publicInputs(List<double> s, List<Float64List> hands) => [
+    ...s.sublist(_trick, _trick + 20),
+    ...s.sublist(_seats, _seats + 27),
+    ...s.sublist(_self, _self + 15),
+    ...settlement(s, hands),
+    if (context) ...endgameContext(s),
+  ];
+
+  /// The trunk's normed token outputs: [publicInputs], the seats' hand
+  /// [structures] (me, left, partner, right) and [where] each card slot is
+  /// (slot * 5 + location: mine, left, partner, right, played; one-hot, or
+  /// a play net's beliefs). Only token 0 (the head's input) unless
+  /// [allTokens]: then the public token, 4 seat tokens and 14 rank tokens.
+  List<Float64List> tokenStates(
+    List<double> publicInputs,
+    List<List<double>> structures,
+    Float64List where, {
+    required bool allTokens,
+  }) {
     final x = List<Float64List>.generate(_tokens, (_) => Float64List(dim));
-    final public = [
-      ...s.sublist(_trick, _trick + 20),
-      ...s.sublist(_seats, _seats + 27),
-      ...s.sublist(_self, _self + 15),
-      ...settlement(s, hands),
-      if (context) ...endgameContext(s),
-    ];
-    _public.apply(public, x[0]);
+    _public.apply(publicInputs, x[0]);
     for (var k = 0; k < 4; k++) {
-      _structure.apply(handStructure(hands[k]), x[1 + k]);
+      _structure.apply(structures[k], x[1 + k]);
       for (var d = 0; d < dim; d++) {
         x[1 + k][d] += _seat[k * dim + d];
       }
     }
-    final loc = List<int>.filled(_cards, _locations - 1);
-    for (var k = 0; k < 4; k++) {
-      for (var c = 0; c < _cards; c++) {
-        if (hands[k][c] > 0) loc[c] = k;
-      }
-    }
-    final where = Float64List(_suits * _locations);
+    final holders = Float64List(_suits * _locations);
     for (var r = 0; r <= _ranks; r++) {
-      where.fillRange(0, where.length, 0);
       for (var suit = 0; suit < _suits; suit++) {
         final slot = r < _ranks ? suit * _ranks + r : _specials + suit;
-        where[suit * _locations + loc[slot]] = 1;
+        for (var l = 0; l < _locations; l++) {
+          holders[suit * _locations + l] = where[slot * _locations + l];
+        }
       }
       final token = x[5 + r];
-      _holders.apply(where, token);
+      _holders.apply(holders, token);
       for (var d = 0; d < dim; d++) {
         token[d] += _rank[r * dim + d];
       }
     }
     for (var i = 0; i < _layers.length; i++) {
-      // The last layer only feeds the public token to the head.
-      _layers[i].apply(x, heads, last: i == _layers.length - 1);
+      // Without allTokens the last layer only feeds the public token.
+      _layers[i].apply(x, heads, last: !allTokens && i == _layers.length - 1);
     }
-    final y = Float64List(dim);
-    _norm.apply(x[0], y);
+    return [
+      for (var t = 0; t < (allTokens ? _tokens : 1); t++)
+        _norm.applied(x[t], dim),
+    ];
+  }
+
+  /// The value head's raw outputs for the public token's state [y0].
+  Float64List head(Float64List y0) {
     final hidden = Float64List(dim);
-    _head0.apply(y, hidden);
+    _head0.apply(y0, hidden);
     for (var d = 0; d < dim; d++) {
       hidden[d] = max(0, hidden[d]);
     }
@@ -559,6 +601,13 @@ class _Norm {
     for (var i = 0; i < n; i++) {
       out[i] = (x[i] - mean) * inv * weight[i] + bias[i];
     }
+  }
+
+  /// [x] normed into a new vector of [length].
+  Float64List applied(Float64List x, int length) {
+    final out = Float64List(length);
+    apply(x, out);
+    return out;
   }
 }
 

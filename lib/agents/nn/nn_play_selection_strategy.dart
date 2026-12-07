@@ -21,7 +21,8 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// for training.
 ///
 /// Falls back to [DefaultPlaySelectionStrategy] when the network is null.
-class NnPlaySelectionStrategy implements PlaySelectionStrategy, FullTurnPolicy {
+class NnPlaySelectionStrategy
+    implements PlaySelectionStrategy, FullTurnPolicy, PointValuePolicy {
   final String playerId;
   final Mlp network;
   final PlaySelectionStrategy fallback;
@@ -158,6 +159,7 @@ class NnPlaySelectionStrategy implements PlaySelectionStrategy, FullTurnPolicy {
 
   /// Q of each of [plays] in round points and, with [canPass], of the
   /// pass (last): the prior of a search (`sequentialHalving`).
+  @override
   List<double> pointValues(
     GameSnapshot snapshot,
     List<TichuTurn> plays, {

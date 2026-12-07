@@ -26,6 +26,19 @@ abstract interface class FullTurnPolicy {
   });
 }
 
+/// A play strategy that values every legal action in round points (us
+/// minus them): the prior and candidate order of a decision-time search
+/// (`EndgameSearcher`).
+abstract interface class PointValuePolicy {
+  /// The value of each of [plays] (same order) and, with [canPass], of the
+  /// pass (last).
+  List<double> pointValues(
+    GameSnapshot snapshot,
+    List<TichuTurn> plays, {
+    required bool canPass,
+  });
+}
+
 class DefaultPlaySelectionStrategy implements PlaySelectionStrategy {
   final TurnScorer turnScorer;
 

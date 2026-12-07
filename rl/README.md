@@ -215,6 +215,30 @@ its search:
 rl/.venv/bin/python rl/duel.py --a="--ai=value-search:value=value.safetensors,leaf=8" --deals=600
 ```
 
+### Play net on the value net's trunk (expert iteration)
+
+`rl/play_transformer.py` puts a play head on the rank-token value
+transformer: the same trunk, run on what the player sees (the belief net's
+probabilities for the hidden cards), values every legal action in points
+with one trunk pass per decision. It learns from the value-search AI's own
+decisions: each candidate's mean over the halving search's worlds
+(weighted by its worlds), plus the round result through the value head.
+
+```bash
+# 1. rows: the value-search AI's searched decisions (JSON lines)
+build/bin/headless --ai=value-search:value=V.safetensors --opponent-ai=v10 \
+    --mixed --episodes=200 --play-rows=rl/outputs/play/rows01.jsonl
+# 2. train from the value net's trunk (the .pt of value_train.py)
+rl/.venv/bin/python rl/play_train.py --data='rl/outputs/play/*.jsonl' \
+    --value-net=V.pt --output=rl/outputs/play/play.safetensors
+# 3. duel: the play net chooses and is the search's prior; rollouts keep v10
+rl/.venv/bin/python rl/duel.py \
+    --a="--ai=value-search:value=V.safetensors,play=rl/outputs/play/play.safetensors"
+```
+
+Repeat 1–3 with the new play net in step 1. `rl/play_fixtures.py` writes
+the Dart parity fixtures (`test/agents/play_transformer_test.dart`).
+
 Duels are duplicate: every deal sequence is played once with each seating
 (`--deal-seed`). The result is the share of matches won and the margin per
 match, each with its standard error. Ship rule: the new bot wins 60–70 % of

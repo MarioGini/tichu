@@ -10,6 +10,7 @@ import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/partner_convention.dart';
+import 'package:tichu/agents/play_selection_strategy.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
@@ -96,6 +97,10 @@ class BotConfig {
   /// (the headless runner: the native kernel); null = Dart.
   final ColumnScorerFactory? schupfScorer;
 
+  /// A play strategy per player instead of [play]'s (e.g. the transformer
+  /// play net, `TransformerPlayStrategy`); with it, [play] is not used.
+  final PlaySelectionStrategy Function(String playerId)? playStrategy;
+
   const BotConfig({
     this.play,
     this.tichu,
@@ -113,10 +118,22 @@ class BotConfig {
     this.endgameSearch,
     this.playScorer,
     this.schupfScorer,
+    this.playStrategy,
   });
 
   /// This config with [search] as its endgame search (null = off).
-  BotConfig withEndgameSearch(EndgameSearch? search) => BotConfig(
+  BotConfig withEndgameSearch(EndgameSearch? search) =>
+      _with(search, playStrategy);
+
+  /// This config with [strategy] choosing the plays instead of [play].
+  BotConfig withPlayStrategy(
+    PlaySelectionStrategy Function(String playerId) strategy,
+  ) => _with(endgameSearch, strategy);
+
+  BotConfig _with(
+    EndgameSearch? search,
+    PlaySelectionStrategy Function(String playerId)? strategy,
+  ) => BotConfig(
     play: play,
     tichu: tichu,
     grandTichu: grandTichu,
@@ -133,6 +150,7 @@ class BotConfig {
     endgameSearch: search,
     playScorer: playScorer,
     schupfScorer: schupfScorer,
+    playStrategy: strategy,
   );
 
   /// The belief model the play net reads, if it was trained with one.
@@ -155,22 +173,27 @@ class BotConfig {
   PlayerAgent build(String playerId) {
     final play = this.play;
     final schupf = this.schupf;
+    final playStrategy = this.playStrategy;
     return SmartAiAgent(
       playerId,
       options: heuristicOptions,
       // The search needs the play net's moves to improve on.
-      endgameSearch: play == null ? null : endgameSearch,
-      playSelectionStrategy: (play == null
+      endgameSearch: play == null && playStrategy == null
           ? null
-          : NnPlaySelectionStrategy(
-              playerId: playerId,
-              network: play.network,
-              simd: simdInference,
-              scorerFactory: playScorer,
-              style: style,
-              outputScale: play.targetStd,
-              belief: _playBelief(play),
-            )),
+          : endgameSearch,
+      playSelectionStrategy: playStrategy != null
+          ? playStrategy(playerId)
+          : (play == null
+                ? null
+                : NnPlaySelectionStrategy(
+                    playerId: playerId,
+                    network: play.network,
+                    simd: simdInference,
+                    scorerFactory: playScorer,
+                    style: style,
+                    outputScale: play.targetStd,
+                    belief: _playBelief(play),
+                  )),
       tichuCallStrategy:
           tichu == null && grandTichu == null && preSchupfTichu == null
           ? calls

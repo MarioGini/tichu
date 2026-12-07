@@ -1,10 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
+import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/shipped_bots.dart';
+import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/headless/ai_specs.dart';
 
 const _testNet = 'test/fixtures/value_transformer_test_net.safetensors';
+const _testPlayNet = 'test/fixtures/play_transformer_test_net.safetensors';
 
 void main() {
   test('heuristic: no nets, no search', () {
@@ -30,6 +33,14 @@ void main() {
     expect(search.maxCards, 14);
     expect(search.leafAfter, 3);
     expect(search.halvingBudget, 20);
+  });
+
+  test('value-search with play=: the transformer play net chooses', () {
+    final ai =
+        loadAi('value-search:value=$_testNet,play=$_testPlayNet') as BotAi;
+    final agent = ai.bot.build('p1') as SmartAiAgent;
+    expect(agent.playSelectionStrategy, isA<TransformerPlayStrategy>());
+    expect(agent.endgameSearch, isNotNull);
   });
 
   test('bad specs are refused', () {

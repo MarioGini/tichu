@@ -34,6 +34,7 @@ import 'package:tichu/game/turn/turn_handler.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 import 'package:tichu/headless/ai_specs.dart';
 import 'package:tichu/headless/native_mlp_kernel.dart';
+import 'package:tichu/headless/play_rows.dart';
 
 part 'bc_action_encoding.dart';
 part 'bc_transition_writer.dart';
@@ -120,15 +121,22 @@ Future<void> main(List<String> args) async {
   // Whole AIs (--ai): each team plays its own, nets and search included;
   // --swap-teams seats [ai] on the odd seats as in the duels below.
   final aiSpec = config.ai;
+  final playRowsSink = switch (config.playRowsPath) {
+    final String path => File(path).openWrite(),
+    null => null,
+  };
+  final playRows = playRowsSink == null ? null : PlayRowsWriter(playRowsSink);
   final ais = aiSpec == null
       ? null
       : [
-          for (final spec in [aiSpec, config.opponentAi ?? aiSpec])
+          for (final (i, spec) in [aiSpec, config.opponentAi ?? aiSpec].indexed)
             loadAi(
               spec,
               playScorer: playScorer,
               schupfScorer: schupfScorer,
               simd: config.simd,
+              // Rows of the --ai side only.
+              onSearched: i == 0 ? playRows?.add : null,
             ),
         ];
   TichuAi aiAt(int seat) => ais![seat.isEven != config.swapTeams ? 0 : 1];
@@ -199,11 +207,17 @@ Future<void> main(List<String> args) async {
     aiPlayer: ais == null
         ? null
         : (playerId, seat) => aiAt(seat).player(playerId),
+    onRoundEnd: playRows?.endRound,
   );
 
   try {
     await simulator.run();
   } finally {
+    if (playRowsSink != null) {
+      await playRowsSink.flush();
+      await playRowsSink.close();
+      stderr.writeln('play rows: ${playRows!.rows} decisions');
+    }
     if (outputSink != null) {
       await outputSink.flush();
       await outputSink.close();

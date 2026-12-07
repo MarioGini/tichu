@@ -6,8 +6,8 @@ import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/match_utility.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
-import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/partner_convention.dart';
+import 'package:tichu/agents/play_selection_strategy.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/engine.dart';
@@ -477,6 +477,10 @@ class EndgameSearcher implements DecisionSearch {
   /// Match-win model for [EndgameSearch.matchUtility].
   final MatchUtility matchModel;
 
+  /// Called with every decision the halving search makes (training rows
+  /// for a play net, `rl/play_train.py`).
+  final void Function(SearchedDecision decision)? onSearched;
+
   EndgameSearcher({
     required this.rolloutAgent,
     this.yieldBetweenRollouts = false,
@@ -484,6 +488,7 @@ class EndgameSearcher implements DecisionSearch {
     this.workers,
     this.value,
     this.matchModel = const MatchUtility(),
+    this.onSearched,
   });
 
   /// The action to play instead of [chosen] (which [agent] picked in
@@ -652,9 +657,14 @@ class EndgameSearcher implements DecisionSearch {
           agent.playActionFor(snapshot, turns[i]),
     ];
     final strategy = agent.playSelectionStrategy;
-    final q = strategy is NnPlaySelectionStrategy
-        ? strategy.pointValues(snapshot, turns, canPass: canPass)
-        : null;
+    final q = switch (strategy) {
+      final PointValuePolicy policy => policy.pointValues(
+        snapshot,
+        turns,
+        canPass: canPass,
+      ),
+      _ => null,
+    };
     final random = Random(searchSeed(state, playerId));
     final holders = config.beliefWorlds && belief != null
         ? belief!.holderProbabilities(snapshot, playerId)
@@ -752,6 +762,18 @@ class EndgameSearcher implements DecisionSearch {
       priorWeight: config.priorWeight,
       margin: config.margin,
       minZ: config.minZ,
+    );
+    onSearched?.call(
+      SearchedDecision(
+        snapshot: snapshot,
+        playerId: playerId,
+        turns: [
+          for (final i in indices)
+            if (i < turns.length) turns[i] else null,
+        ],
+        holders: holders,
+        result: result,
+      ),
     );
     if (result.pick == indices.indexOf(chosenIndex)) return chosen;
     switches++;
@@ -889,8 +911,8 @@ class EndgameSearcher implements DecisionSearch {
     final keep = <int>{chosenIndex, if (canPass) turns.length};
     final strategy = agent.playSelectionStrategy;
     final order = [for (var i = 0; i < turns.length; i++) i];
-    if (strategy is NnPlaySelectionStrategy) {
-      final q = strategy.qValues(snapshot, turns);
+    if (strategy case final PointValuePolicy policy) {
+      final q = policy.pointValues(snapshot, turns, canPass: false);
       order.sort((a, b) => q[b].compareTo(q[a]));
     }
     for (final i in order) {
@@ -996,4 +1018,30 @@ class EndgameSearcher implements DecisionSearch {
           inputWish: action.inputWish,
         )
       : action;
+}
+
+/// A decision of the halving search: the candidates and what the search
+/// found for each.
+class SearchedDecision {
+  /// What the player saw.
+  final GameSnapshot snapshot;
+  final String playerId;
+
+  /// The candidates (null = the pass), in the order of [result]'s lists.
+  final List<TichuTurn?> turns;
+
+  /// The belief net's `p[slot][k]` the worlds were dealt from (null: the
+  /// search dealt uniformly).
+  final List<List<double>>? holders;
+
+  /// The pick, each candidate's mean value (points) and worlds.
+  final HalvingResult result;
+
+  const SearchedDecision({
+    required this.snapshot,
+    required this.playerId,
+    required this.turns,
+    required this.holders,
+    required this.result,
+  });
 }

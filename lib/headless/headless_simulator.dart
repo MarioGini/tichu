@@ -56,6 +56,9 @@ class _HeadlessSimulator {
   /// and [searches] are then unused.
   final AiPlayer Function(String playerId, int seat)? aiPlayer;
 
+  /// Called with the state when a round is complete.
+  final void Function(GameEngineState state)? onRoundEnd;
+
   /// Branch details of the last [_counterfactualCall] (see there).
   Map<String, Object?>? _lastCallDetails;
 
@@ -159,6 +162,7 @@ class _HeadlessSimulator {
     this.pimcWorlds = 0,
     this.searches = const {},
     this.aiPlayer,
+    this.onRoundEnd,
   });
 
   static bool _everySeat(int _) => true;
@@ -381,6 +385,7 @@ class _HeadlessSimulator {
       if (!before.scoreState.roundComplete &&
           snapshot.scoreState.roundComplete) {
         completedRounds++;
+        onRoundEnd?.call(state);
         final recorder = _recorder;
         if (recorder != null) {
           bcWriter?.output.writeln(

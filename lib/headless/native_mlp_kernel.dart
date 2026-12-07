@@ -141,8 +141,7 @@ class NativeMlpKernel {
   ColumnScorer columnScorer(Mlp net) =>
       _columnScorers[net] ??= _NativeColumnScorer(this, net);
 
-  final Map<Mlp, Map<int, _NativePrefixScorer>> _prefixScorers =
-      Map.identity();
+  final Map<Mlp, Map<int, _NativePrefixScorer>> _prefixScorers = Map.identity();
 
   /// A [PrefixScorerFactory] on this kernel. One scorer per net and prefix
   /// length, shared by every strategy that asks (searches build fresh bots

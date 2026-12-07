@@ -60,7 +60,8 @@ abstract interface class DecisionSearch {
 }
 
 /// An AI made of a [BotConfig] and, when the bot has an endgame search, an
-/// [EndgameSearcher] whose rollouts play the same bot on every seat, with
+/// [EndgameSearcher] whose rollouts play `rollouts` (default: the same bot;
+/// a cheaper one when the bot's play net is slow) on every seat, with
 /// `belief` worlds and `value` leaves.
 ///
 /// Its calls and schupf come from the config's nets (or heuristics) as the
@@ -71,14 +72,21 @@ class BotAi implements TichuAi {
   final BotConfig bot;
   final EndgameSearcher? search;
 
-  BotAi(this.name, this.bot, {BeliefModel? belief, LeafEvaluator? value})
-    : search = bot.endgameSearch == null
-          ? null
-          : EndgameSearcher(
-              rolloutAgent: (playerId, _) => bot.build(playerId),
-              belief: belief,
-              value: value,
-            );
+  BotAi(
+    this.name,
+    this.bot, {
+    BotConfig? rollouts,
+    BeliefModel? belief,
+    LeafEvaluator? value,
+    void Function(SearchedDecision decision)? onSearched,
+  }) : search = bot.endgameSearch == null
+           ? null
+           : EndgameSearcher(
+               rolloutAgent: (playerId, _) => (rollouts ?? bot).build(playerId),
+               belief: belief,
+               value: value,
+               onSearched: onSearched,
+             );
 
   @override
   AiPlayer player(String playerId) => _BotAiPlayer(bot.build(playerId), search);

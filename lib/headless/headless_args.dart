@@ -50,6 +50,10 @@ class _HeadlessConfig {
   /// each with its own nets and search.
   final String? ai;
   final String? opponentAi;
+
+  /// Where [ai]'s searched decisions go as play net training rows
+  /// (`--play-rows`, `play_rows.dart`); null = none.
+  final String? playRowsPath;
   final bool recordGames;
   final double schupfEpsilon;
   final bool shadowHeuristic;
@@ -116,6 +120,7 @@ class _HeadlessConfig {
     required this.valueNetPath,
     this.ai,
     this.opponentAi,
+    this.playRowsPath,
     required this.recordGames,
     required this.schupfEpsilon,
     required this.shadowHeuristic,
@@ -209,6 +214,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
   String? valueNetPath;
   String? ai;
   String? opponentAi;
+  String? playRowsPath;
   var recordGames = false;
   var endgameBelief = false;
   var opponentEndgameBelief = false;
@@ -412,6 +418,10 @@ _HeadlessConfig _parseArgs(List<String> args) {
     }
     if (arg.startsWith('--opponent-ai=')) {
       opponentAi = arg.substring('--opponent-ai='.length);
+      continue;
+    }
+    if (arg.startsWith('--play-rows=')) {
+      playRowsPath = arg.substring('--play-rows='.length);
       continue;
     }
     if (arg.startsWith('--value-net=')) {
@@ -730,6 +740,9 @@ _HeadlessConfig _parseArgs(List<String> args) {
   if (ai == null && opponentAi != null) {
     reject('--opponent-ai needs --ai');
   }
+  if (ai == null && playRowsPath != null) {
+    reject('--play-rows needs --ai');
+  }
   if (ai != null &&
       (nnPolicyPath != null ||
           opponentPolicyPath != null ||
@@ -821,6 +834,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
     valueNetPath: valueNetPath,
     ai: ai,
     opponentAi: opponentAi,
+    playRowsPath: playRowsPath,
     recordGames: recordGames,
     schupfEpsilon: schupfEpsilon,
     shadowHeuristic: shadowHeuristic,
@@ -919,6 +933,9 @@ void _printUsage() {
   );
   stdout.writeln(
     '       [--ai=SPEC] [--opponent-ai=SPEC]  (whole AIs: $aiSpecHelp)',
+  );
+  stdout.writeln(
+    '       [--play-rows=PATH]  (--ai: its searched decisions, play net rows)',
   );
   stdout.writeln(
     '       [--value-net=..] [--endgame-leaf-after=N] '

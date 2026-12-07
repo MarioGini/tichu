@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train the value net (Dart ``ValueModel``): the round's point difference from the full deal.
+r"""Train the value net (Dart ``ValueModel``): the round's point difference from the full deal.
 
 Output: one number, our minus their round points WITHOUT the Tichu / Grand
 Tichu bonuses (card points, or 200:0 for a double victory), x --scale.
@@ -26,7 +26,7 @@ bootstrap from); each of the --relabels further stages freezes the current
 net, recomputes every target with --td-lambda, and trains on. Held-out
 RMSE is always against the actual result z.
 
-  rl/.venv/bin/python rl/value_train.py --data='rl/outputs/value/*.npz' \\
+  rl/.venv/bin/python rl/value_train.py --data='rl/outputs/value/*.npz' \
       --output=rl/outputs/value/value.safetensors --td-lambda=0.8 --relabels=2
 """
 
@@ -35,15 +35,19 @@ from __future__ import annotations
 import argparse
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import torch
 from torch.nn import functional
 
 import value_inputs
-from value_transformer import CardTransformer
 from qnet import QNetwork, export_safetensors, load_mlp, select_device
 from rollout_train import HAND_OFFSET, PLAYED_OFFSET
 from training import Objective, Schedule, fit, load_rows, permute_suit_blocks, random_suit_perms
+from value_transformer import CardTransformer, Layout
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 EVAL_CHUNK = 8192
 CARDS = 56
@@ -60,17 +64,9 @@ def augmented(
 
 
 def features(
-    s: torch.Tensor,
-    h: torch.Tensor,
-    *,
-    augment: bool = False,
-    inputs: str = "base",
-    o: torch.Tensor | None = None,
-    m: torch.Tensor | None = None,
+    s: torch.Tensor, h: torch.Tensor, inputs: str = "base", o: torch.Tensor | None = None, m: torch.Tensor | None = None
 ) -> torch.Tensor:
-    """Build the ``inputs`` layout (:mod:`value_inputs`; ``base`` = Dart ``encodeValueFeatures``), optionally suit-relabelled."""
-    if augment:
-        s, h, _ = augmented(s, h)
+    """Build the ``inputs`` layout (:mod:`value_inputs`; ``base`` = Dart ``encodeValueFeatures``)."""
     return value_inputs.build(s.float(), h, inputs, o, m)
 
 
@@ -79,12 +75,13 @@ def features(
 # seats; first == last never occurs). Card points settle by who is first and who is
 # last alone, so E[v] = sum_c P(c) g_c with g fixed at +-200 for the double victories.
 CLASSES = 18
+DOUBLES = 2  # classes 0 and 1; also the double column's "none"
 DOUBLE = 200.0
 
 
 def outcome_class(first: torch.Tensor, double: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
     """Return the outcome class of each row (see ``CLASSES``)."""
-    return torch.where(double < 2, double.long(), 2 + 4 * first.long() + last.long().clamp_min(0))
+    return torch.where(double < DOUBLES, double.long(), DOUBLES + 4 * first.long() + last.long().clamp_min(0))
 
 
 def value_of(out: torch.Tensor, scale: float) -> torch.Tensor:
@@ -96,42 +93,24 @@ def value_of(out: torch.Tensor, scale: float) -> torch.Tensor:
     return (functional.softmax(out[:, :CLASSES], 1) * g).sum(1)
 
 
-def forward(
-    net: torch.nn.Module,
-    s: torch.Tensor,
-    h: torch.Tensor,
-    *,
-    augment: bool = False,
-    inputs: str = "base",
-    o: torch.Tensor | None = None,
-    m: torch.Tensor | None = None,
-) -> torch.Tensor:
-    """Run ``net`` (an MLP on the ``inputs`` layout, or a :class:`CardTransformer`) on a batch."""
+def forward(net: torch.nn.Module, rows: dict[str, torch.Tensor], inputs: str = "base") -> torch.Tensor:
+    """Run ``net`` (an MLP on the ``inputs`` layout, or a :class:`CardTransformer`) on a batch of row columns."""
+    s, h, m = rows["s"].float(), rows["h"], rows.get("m")
     if isinstance(net, CardTransformer):
-        if augment:
-            s, h, _ = augmented(s, h)
-        return net(s.float(), h, m)
-    return net(features(s, h, augment=augment, inputs=inputs, o=o, m=m))
+        return cast("torch.Tensor", net(s, h, m))
+    return cast("torch.Tensor", net(features(s, h, inputs, rows.get("o"), m)))
 
 
-def predict(net: torch.nn.Module, rows: dict[str, torch.Tensor], *, inputs: str = "base", scale: float = 100.0) -> torch.Tensor:
+def predict(
+    net: torch.nn.Module, rows: dict[str, torch.Tensor], *, inputs: str = "base", scale: float = 100.0
+) -> torch.Tensor:
     """Return the net's difference for every row, in output units."""
-    n = len(rows["v"])
+    columns = [k for k in "shom" if k in rows]
     with torch.no_grad():
         return torch.cat(
             [
-                value_of(
-                    forward(
-                        net,
-                        rows["s"][i : i + EVAL_CHUNK],
-                        rows["h"][i : i + EVAL_CHUNK],
-                        inputs=inputs,
-                        o=rows["o"][i : i + EVAL_CHUNK] if "o" in rows else None,
-                        m=rows["m"][i : i + EVAL_CHUNK] if "m" in rows else None,
-                    ),
-                    scale,
-                )
-                for i in range(0, n, EVAL_CHUNK)
+                value_of(forward(net, {k: rows[k][i : i + EVAL_CHUNK] for k in columns}, inputs), scale)
+                for i in range(0, len(rows["v"]), EVAL_CHUNK)
             ]
         )
 
@@ -184,7 +163,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--hands-only", action="store_true", help="transformer: card tokens only for cards in a hand")
     p.add_argument("--context", action="store_true", help="transformer: add the endgame context to the public token")
     p.add_argument("--head", choices=("scalar", "factored"), default="scalar", help="see CLASSES")
-    p.add_argument("--rank-tokens", action="store_true", help="transformer: one token per rank, not per card (3x faster)")
+    p.add_argument(
+        "--rank-tokens", action="store_true", help="transformer: one token per rank, not per card (3x faster)"
+    )
     p.add_argument("--plays", action="store_true", help="transformer: add value_inputs.plays to the seat tokens")
     p.add_argument("--fate", type=float, default=0.0, help="factored head: weight of the auxiliary card-fate loss")
     p.add_argument("--class-weight", type=float, default=1.0, help="factored head: weight of the outcome-class loss")
@@ -208,7 +189,7 @@ def parse_args() -> argparse.Namespace:
 
 def save(net: torch.nn.Module, args: argparse.Namespace) -> None:
     """Export ``net`` for Dart (an MLP), or its weights with ``torch.save`` (a transformer)."""
-    if isinstance(net, CardTransformer):
+    if not isinstance(net, QNetwork):
         torch.save({"state_dict": net.state_dict(), "args": vars(args)}, Path(args.output).with_suffix(".pt"))
         return
     export_safetensors(
@@ -227,11 +208,13 @@ def save(net: torch.nn.Module, args: argparse.Namespace) -> None:
     )
 
 
-def main() -> None:
-    """Train and export the value net."""
-    args = parse_args()
-    device = select_device()
-    # s stays float16 and h int8; features are built per batch.
+def _label(args: argparse.Namespace) -> str:
+    """Return the row column trained on: a (averaged playouts) or v (the single result)."""
+    return "a" if args.label == "avg" else "v"
+
+
+def _rows(args: argparse.Namespace, device: torch.device) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
+    """Load the train and held-out row columns the run needs (s stays float16, h int8)."""
     keys = (
         ("shvkefdl" if args.head == "factored" else "shvke")
         + ("o" if args.inputs == "views" else "")
@@ -241,35 +224,32 @@ def main() -> None:
     )
     nfiles, tr, va = load_rows(args.data, keys, args.val_files, device)
     print(f"{nfiles} files: {len(tr['v'])} train / {len(va['v'])} held-out positions", flush=True)
-    label = "a" if args.label == "avg" else "v"
-    z_tr = tr[label].float() / args.scale
-    z_va = va[label].float()
+    z_va = va[_label(args)].float()
     print(f"held-out {args.label} label: mean {float(z_va.mean()):.1f}, sd {float(z_va.std()):.1f} points")
-    if label == "a":
+    if args.label == "avg":
         gap = float((va["a"] - va["v"]).float().pow(2).mean().sqrt())
         print(f"held-out RMS between the averaged label and the single result: {gap:.1f} points")
+    return tr, va
 
+
+def _model(args: argparse.Namespace, tr: dict[str, torch.Tensor], device: torch.device) -> torch.nn.Module:
+    """Build the net (an MLP, or a transformer), started from ``--init`` when given."""
     outputs = 2 * CLASSES if args.head == "factored" else 1
-    one = {k: tr[k][:1] for k in "som" if k in tr}
-    model: torch.nn.Module = (
-        CardTransformer(
-            outputs,
-            dim=args.dim,
-            layers=args.layers,
-            hands_only=args.hands_only,
-            context=args.context,
-            plays=args.plays,
-            fate=bool(args.fate),
-            rank_tokens=args.rank_tokens,
-        )
-        if args.arch == "transformer"
-        else load_mlp(Path(args.init)) if args.init else QNetwork(
-            features(one["s"], tr["h"][:1], inputs=args.inputs, o=one.get("o"), m=one.get("m")).shape[1],
-            [int(x) for x in args.hidden.split(",")],
-            outputs + (CARDS if args.fate and args.arch == "mlp" else 0),
-        )
-    ).to(device)
-    if args.init and isinstance(model, CardTransformer):
+    if args.arch == "mlp":
+        if args.init:
+            return load_mlp(Path(args.init)).to(device)
+        width = features(tr["s"][:1], tr["h"][:1], args.inputs, *(tr[k][:1] if k in tr else None for k in "om"))
+        hidden = [int(x) for x in args.hidden.split(",")]
+        return QNetwork(width.shape[1], hidden, outputs + (CARDS if args.fate else 0)).to(device)
+    layout = Layout(
+        hands_only=args.hands_only,
+        context=args.context,
+        plays=args.plays,
+        fate=bool(args.fate),
+        rank_tokens=args.rank_tokens,
+    )
+    model = CardTransformer(outputs, layout, dim=args.dim, layers=args.layers).to(device)
+    if args.init:
         # A start without the plays input or the fate head leaves those new (zero / fresh) layers as they are,
         # and so does one with another head (e.g. factored -> scalar) for the head's output layer.
         state = model.state_dict()
@@ -282,48 +262,69 @@ def main() -> None:
         if unexpected or any(not k.startswith(("plays.", "fate.", "head.2.")) for k in missing):
             msg = f"--init does not fit: missing {missing}, unexpected {unexpected}"
             raise SystemExit(msg)
-    print(f"{args.arch}: {sum(p.numel() for p in model.parameters()) / 1e6:.2f} M parameters", flush=True)
-    target = z_tr
+    return model
 
-    if args.head == "factored":
-        if args.relabels:
-            p_msg = "--head factored trains on actual results only (no --relabels yet)"
-            raise SystemExit(p_msg)
-        cls_tr = outcome_class(tr["f"], tr["d"], tr["l"])
-        print(f"outcome classes seen: {int(torch.bincount(cls_tr, minlength=CLASSES).gt(0).sum())} of {CLASSES}")
+
+def _loss(
+    args: argparse.Namespace, model: torch.nn.Module, tr: dict[str, torch.Tensor], target: list[torch.Tensor]
+) -> Callable[[torch.Tensor], torch.Tensor]:
+    """Return the batch loss against ``target[0]`` (the caller swaps it between stages)."""
+    cls = outcome_class(tr["f"], tr["d"], tr["l"]) if args.head == "factored" else None
+    if cls is not None:
+        print(f"outcome classes seen: {int(torch.bincount(cls, minlength=CLASSES).gt(0).sum())} of {CLASSES}")
+    class_weight, fate_weight = float(args.class_weight), float(args.fate)
+    card_tokens = isinstance(model, CardTransformer) and model.layout.hands_only and not model.layout.rank_tokens
 
     def loss(idx: torch.Tensor) -> torch.Tensor:
-        o = tr["o"][idx] if "o" in tr else None
-        m = tr["m"][idx] if "m" in tr else None
-        s, h, fate = tr["s"][idx], tr["h"][idx], tr["c"][idx] if "c" in tr else None
+        batch = {k: tr[k][idx] for k in "shomc" if k in tr}
         if not args.no_augment:
-            s, h, fate = augmented(s, h, fate)
-        out = forward(model, s, h, inputs=args.inputs, o=o, m=m)
-        if args.head == "scalar":
-            return functional.mse_loss(out[:, 0], target[idx])
-        c = cls_tr[idx]
+            batch["s"], batch["h"], fate = augmented(batch["s"], batch["h"], batch.get("c"))
+            if fate is not None:
+                batch["c"] = fate
+        out = forward(model, batch, args.inputs)
+        z = target[0][idx]
+        if cls is None:
+            return functional.mse_loss(out[:, 0], z)
+        c = cls[idx]
         g = out[:, CLASSES : 2 * CLASSES].gather(1, c.unsqueeze(1))[:, 0]
-        plain = c >= 2  # double victories have a fixed value
-        total = args.class_weight * functional.cross_entropy(out[:, :CLASSES], c) + functional.mse_loss(
-            g[plain], target[idx][plain]
-        )
-        if fate is not None:
-            # Cards with a fate (no double victory, not the Dog) and, for a hands-only transformer, a token.
-            known = fate >= 0
-            if isinstance(model, CardTransformer) and model.hands_only and not model.rank_tokens:
-                known &= h >= 0
-                known |= (s[:, value_inputs.HAND] > 0) & (fate >= 0)
-            logits = out[:, 2 * CLASSES :]
-            total = total + args.fate * functional.binary_cross_entropy_with_logits(logits[known], fate[known].float())
-        return total
+        plain = c >= DOUBLES  # double victories have a fixed value
+        total = class_weight * functional.cross_entropy(out[:, :CLASSES], c) + functional.mse_loss(g[plain], z[plain])
+        if "c" not in batch:
+            return total
+        # Cards with a fate (no double victory, not the Dog) and, for a hands-only card-token net, a token.
+        fate = batch["c"]
+        known = fate >= 0
+        if card_tokens:
+            known &= (batch["h"] >= 0) | (batch["s"][:, value_inputs.HAND] > 0)
+        logits = out[:, 2 * CLASSES :]
+        return total + fate_weight * functional.binary_cross_entropy_with_logits(logits[known], fate[known].float())
 
+    return loss
+
+
+def main() -> None:
+    """Train and export the value net."""
+    args = parse_args()
+    device = select_device()
+    tr, va = _rows(args, device)
+    label = _label(args)
+    z_tr = tr[label].float() / args.scale
+    z_va = va[label].float()
+    model = _model(args, tr, device)
+    print(f"{args.arch}: {sum(p.numel() for p in model.parameters()) / 1e6:.2f} M parameters", flush=True)
+    if args.head == "factored" and args.relabels:
+        msg = "--head factored trains on actual results only (no --relabels yet)"
+        raise SystemExit(msg)
+    target = [z_tr]
+    loss = _loss(args, model, tr, target)
     t0 = time.time()
 
-    def evaluate(net: QNetwork, epoch: int) -> float:
+    def evaluate(net: torch.nn.Module, epoch: int) -> float:
         p = predict(net, va, inputs=args.inputs, scale=args.scale) * args.scale
         rmse = float(((p - z_va) ** 2).mean().sqrt())
         single = f", vs the single results {float(((p - va['v']) ** 2).mean().sqrt()):.1f}" if label == "a" else ""
-        print(f"  epoch {epoch + 1}: held-out {args.label} RMSE {rmse:.1f} points{single} [{time.time() - t0:.0f}s]", flush=True)
+        elapsed = time.time() - t0
+        print(f"  epoch {epoch + 1}: held-out {args.label} RMSE {rmse:.1f} points{single} [{elapsed:.0f}s]", flush=True)
         return rmse
 
     best = float("inf")
@@ -334,8 +335,9 @@ def main() -> None:
     for stage in range(1 if args.init and args.relabels else 0, args.relabels + 1):
         if stage > 0:
             model.eval()
-            target = td_lambda_targets(z_tr, predict(model, tr, inputs=args.inputs, scale=args.scale), tr["k"], tr["e"], args.td_lambda)
-            gap = float(((target - z_tr) * args.scale).pow(2).mean().sqrt())
+            values = predict(model, tr, inputs=args.inputs, scale=args.scale)
+            target[0] = td_lambda_targets(z_tr, values, tr["k"], tr["e"], args.td_lambda)
+            gap = float(((target[0] - z_tr) * args.scale).pow(2).mean().sqrt())
             print(f"stage {stage}: lambda {args.td_lambda} targets, RMS {gap:.1f} points from the results", flush=True)
         else:
             print("stage 0: " + ("averaged playouts" if label == "a" else "lambda 1 (actual results)"), flush=True)

@@ -34,6 +34,7 @@ SEATS = slice(149, 176)  # left, partner, right: 9 each (count, calls, finish, p
 SELF = slice(176, 191)  # own count, calls, points, finish count, match score context
 MAHJONG, DOG, PHOENIX, DRAGON = 52, 53, 54, 55
 STRAIGHT = 5
+PAIR, TRIPLE, QUAD = 2, 3, 4
 
 
 def _longest_run(present: torch.Tensor) -> torch.Tensor:
@@ -89,11 +90,11 @@ def hand_structure(hand: torch.Tensor) -> torch.Tensor:
     ranks = torch.cat([hand[:, MAHJONG : MAHJONG + 1], (counts > 0).float()], 1)
     in_straight = _runs_through(ranks) >= STRAIGHT
     flush = torch.stack([_longest_run(suits[:, k]) for k in range(4)], 1).amax(1)
-    pairs = (counts >= 2).float()
+    pairs = (counts >= PAIR).float()
     singles = ((counts == 1) & ~in_straight[:, 1:]).float().sum(1)
     singles += hand[:, MAHJONG] * (~in_straight[:, 0]).float() + hand[:, DOG] + hand[:, DRAGON]
     top = torch.where(counts > 0, torch.arange(2, 15, device=hand.device).float(), 0.0).amax(1)
-    full_house = ((counts >= 3).any(1) & (pairs.sum(1) >= 2)).float()
+    full_house = ((counts >= TRIPLE).any(1) & (pairs.sum(1) >= PAIR)).float()
     return torch.cat(
         [
             counts / 4,
@@ -102,8 +103,8 @@ def hand_structure(hand: torch.Tensor) -> torch.Tensor:
                 [
                     hand.sum(1) / 14,
                     pairs.sum(1) / 7,
-                    (counts >= 3).float().sum(1) / 4,
-                    (counts == 4).float().sum(1),
+                    (counts >= TRIPLE).float().sum(1) / 4,
+                    (counts == QUAD).float().sum(1),
                     (flush >= STRAIGHT).float(),
                     _longest_run_with_wild(ranks, phoenix) / 14,
                     _longest_run(pairs) / 7,
@@ -135,7 +136,7 @@ CARD_POINTS = _card_points()
 
 
 def settlement(s: torch.Tensor, hands: list[torch.Tensor]) -> torch.Tensor:
-    """The round's scoring rule applied to what is known, from the decider's team (seats: me, left, partner, right).
+    """Apply the round's scoring rule to what is known, from the decider's team (seats: me, left, partner, right).
 
     Points / 100: won by us and by them, in the current trick, whether we win it, in each hand; who went out first
     (us / them), players out / 4; and for each seat the locked difference (us minus them) if that seat ends last:
@@ -193,7 +194,7 @@ def endgame_context(s: torch.Tensor) -> torch.Tensor:
     free = torch.ones(n, device=s.device)
     for k in range(3):  # the first active seat in turn order
         nxt[:, k] = active[:, k + 1] * free
-        free = free * (1 - active[:, k + 1])
+        free *= 1 - active[:, k + 1]
     winner = s[:, TRICK.start + 11 : TRICK.start + 15]
     winner_out = (winner * out).sum(1)
     passes = s[:, TRICK.start + 15] * 3
@@ -204,6 +205,12 @@ def endgame_context(s: torch.Tensor) -> torch.Tensor:
 
 
 PLAYS = 8  # per hand
+
+
+def _top_rank(counts: torch.Tensor, phoenix: torch.Tensor, need: int) -> torch.Tensor:
+    """Top normal rank (2..14) with ``need`` cards of it, the Phoenix completing one; 0 for none."""
+    ok = (counts >= need) | ((counts >= need - 1) & (counts > 0) & (phoenix > 0))
+    return torch.where(ok, torch.arange(2, 15, device=counts.device).float(), 0.0).amax(1)
 
 
 def plays(hands: list[torch.Tensor], m: torch.Tensor) -> torch.Tensor:
@@ -217,19 +224,21 @@ def plays(hands: list[torch.Tensor], m: torch.Tensor) -> torch.Tensor:
     for x in hands:
         counts = x[:, :52].reshape(-1, 4, 13).sum(1)
         ph = x[:, PHOENIX : PHOENIX + 1]
-        rank = torch.arange(2, 15, device=x.device).float()
-
-        def top(need: int, counts: torch.Tensor = counts, ph: torch.Tensor = ph, rank: torch.Tensor = rank) -> torch.Tensor:
-            ok = (counts >= need) | ((counts >= need - 1) & (counts > 0) & (ph > 0))
-            return torch.where(ok, rank, 0.0).amax(1)
-
-        single = torch.maximum(top(1), x[:, MAHJONG])
+        single = torch.maximum(_top_rank(counts, ph, 1), x[:, MAHJONG])
         single = torch.where(ph[:, 0] > 0, 15.0, single)
         single = torch.where(x[:, DRAGON] > 0, 16.0, single)
-        tops.append(torch.stack([single, top(2), top(3)], 1))
+        tops.append(torch.stack([single, _top_rank(counts, ph, PAIR), _top_rank(counts, ph, TRIPLE)], 1))
     t = torch.stack(tops, 1)  # (N, 4, 3)
     held = (t > 0) & (t == t.amax(1, keepdim=True))
     return torch.cat([m.float().reshape(-1, 4, 2) / 14, t / 16, held.float()], 2)
+
+
+def _column(x: torch.Tensor | None, layout: str, column: str) -> torch.Tensor:
+    """Return the row column ``x`` a layout needs; raise when the rows lack it."""
+    if x is None:
+        msg = f"the {layout} layout needs the rows' {column} column"
+        raise ValueError(msg)
+    return x
 
 
 def build(
@@ -237,34 +246,35 @@ def build(
 ) -> torch.Tensor:
     """Return the ``layout`` inputs of float state features ``s`` and holders ``h``."""
     onehot = functional.one_hot(h.long().clamp_min(0), 3).float() * (h >= 0).unsqueeze(-1).float()
+    holders = onehot.reshape(len(h), -1)
     hands = [s[:, HAND], *(onehot[:, :, k] for k in range(3))]  # mine, left, partner, right
-    if layout == "base":
-        return torch.cat([s, onehot.reshape(len(h), -1)], 1)
-    if layout == "hands":
-        extra = [torch.cat([x[:, :52].reshape(-1, 4, 13).sum(1) / 4, x[:, 52:], x.sum(1, keepdim=True) / 14], 1)
-                 for x in hands]
-        return torch.cat([s, onehot.reshape(len(h), -1), *extra], 1)
-    structure = [hand_structure(x) for x in hands]
-    if layout == "combos":
-        return torch.cat([s, onehot.reshape(len(h), -1), *structure], 1)
     public = [s[:, PLAYED], s[:, TRICK], s[:, SEATS], s[:, SELF]]
-    if layout == "seats":
-        return torch.cat([*hands, *public, *structure], 1)
-    if layout == "summary":
-        return torch.cat([*public, *structure], 1)
-    if layout == "settle":
-        return torch.cat([*public, *structure, settlement(s, hands)], 1)
-    if layout == "settle2":
-        return torch.cat([*public, *structure, settlement(s, hands), endgame_context(s)], 1)
-    if layout == "plays":
-        if m is None:
-            msg = "the plays layout needs the rows' m column"
-            raise ValueError(msg)
-        return torch.cat([*public, *structure, settlement(s, hands), plays(hands, m).reshape(len(s), -1)], 1)
-    if layout == "views":
-        if views is None:
-            msg = "the views layout needs the rows' o column"
-            raise ValueError(msg)
-        return torch.cat([*public, *structure, settlement(s, hands), views.float()], 1)
-    msg = f"unknown input layout {layout!r}"
-    raise ValueError(msg)
+
+    def structure() -> list[torch.Tensor]:
+        return [hand_structure(x) for x in hands]
+
+    def settled() -> list[torch.Tensor]:
+        return [*public, *structure(), settlement(s, hands)]
+
+    parts = {
+        "base": lambda: [s, holders],
+        "hands": lambda: [
+            s,
+            holders,
+            *(
+                torch.cat([x[:, :52].reshape(-1, 4, 13).sum(1) / 4, x[:, 52:], x.sum(1, keepdim=True) / 14], 1)
+                for x in hands
+            ),
+        ],
+        "combos": lambda: [s, holders, *structure()],
+        "seats": lambda: [*hands, *public, *structure()],
+        "summary": lambda: [*public, *structure()],
+        "settle": settled,
+        "settle2": lambda: [*settled(), endgame_context(s)],
+        "plays": lambda: [*settled(), plays(hands, _column(m, layout, "m")).reshape(len(s), -1)],
+        "views": lambda: [*settled(), _column(views, layout, "o").float()],
+    }
+    if layout not in parts:
+        msg = f"unknown input layout {layout!r}"
+        raise ValueError(msg)
+    return torch.cat(parts[layout](), 1)

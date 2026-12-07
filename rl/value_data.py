@@ -53,6 +53,9 @@ CARDS = 56
 COLUMNS = "shyfdvkel"
 
 
+NO_DOUBLE = 2  # double victory: 0 ours, 1 theirs, 2 none
+
+
 def labels(end: dict[str, Any], team: int, seat: int) -> tuple[list[float], int, int, float, int]:
     """Return (points us / them, first out and double victory, difference without calls, last out) for ``seat``."""
     one, two = float(end["team_one_round"]), float(end["team_two_round"])
@@ -60,34 +63,26 @@ def labels(end: dict[str, Any], team: int, seat: int) -> tuple[list[float], int,
     seats = end["finish_seats"]
     first = (int(seats[0]) - seat) % 4 if seats else 0
     teams = end["finish_teams"]
-    double = (0 if teams[0] == team else 1) if len(teams) > 1 and teams[0] == teams[1] else 2
+    double = (0 if teams[0] == team else 1) if len(teams) > 1 and teams[0] == teams[1] else NO_DOUBLE
     # Each call is listed as its team, its kind, whether it succeeded and the seat.
     bonus = [0.0, 0.0]
     for call_team, kind, ok, *_ in end.get("calls", ()):
         size = 200.0 if kind == "grandTichu" else 100.0
         bonus[0 if int(call_team) == team else 1] += size if ok else -size
-    last = -1 if double != 2 else (next(x for x in range(4) if x not in seats[:3]) - seat) % 4
+    last = -1 if double != NO_DOUBLE else (next(x for x in range(4) if x not in seats[:3]) - seat) % 4
     return y, first, double, (y[0] - bonus[0]) - (y[1] - bonus[1]), last
 
 
 def _save(out: Path, s: np.ndarray, cols: dict[str, list[Any]]) -> None:
     tmp = out.with_suffix(".tmp.npz")
-    np.savez_compressed(
-        tmp,
-        s=pad_state(s),
-        h=np.asarray(cols["h"], np.int8),
-        y=np.asarray(cols["y"], np.float32),
-        f=np.asarray(cols["f"], np.int8),
-        d=np.asarray(cols["d"], np.int8),
-        v=np.asarray(cols["v"], np.float32),
-        k=np.asarray(cols["k"], np.int8),
-        e=np.asarray(cols["e"], np.int8),
-        l=np.asarray(cols["l"], np.int8),
-        **({"o": np.asarray(cols["o"], np.float16)} if cols.get("o") else {}),
-        **({"c": np.asarray(cols["c"], np.int8)} if cols.get("c") else {}),
-        **({"m": np.asarray(cols["m"], np.int8)} if cols.get("m") else {}),
-        **({"a": np.asarray(cols["a"], np.float32)} if cols.get("a") else {}),
-    )
+    types: dict[str, type[np.generic]] = {
+        **dict.fromkeys("hfdkelcm", np.int8),
+        **dict.fromkeys("yva", np.float32),
+        "o": np.float16,
+    }
+    # Optional columns (o, c, m, a) are written only when the rows have them.
+    arrays: dict[str, Any] = {k: np.asarray(cols[k], dtype) for k, dtype in types.items() if len(cols.get(k, ())) > 0}
+    np.savez_compressed(tmp, s=pad_state(s), **arrays)
     tmp.rename(out)
 
 
@@ -125,7 +120,8 @@ def from_records(src: Path, out: Path, rate: float, seed: int, extra: tuple[str,
         return 0
     binary = os.environ.get("TICHU_VALUE_ROWS", "build/bin/value_rows")
     data = lzma.decompress(src.read_bytes()) if src.suffix == ".xz" else src.read_bytes()
-    p = subprocess.run([binary, f"--rate={rate}", f"--seed={seed}", *extra], input=data, capture_output=True, check=True)
+    command = [binary, f"--rate={rate}", f"--seed={seed}", *extra]
+    p = subprocess.run(command, input=data, capture_output=True, check=True)
     rows = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
     if not rows:
         return 0
@@ -147,7 +143,7 @@ def main() -> None:
     p.add_argument("--end-cards", type=int, default=0, help="records: turns with at most this many cards left ...")
     p.add_argument("--end-rate", type=float, default=0.0, help="... are kept at this rate instead")
     p.add_argument("--views", action="store_true", help="records: add the other players' views (column o)")
-    p.add_argument("--playouts", type=int, default=0, help="records: noisy playouts per row for the averaged label (column a)")
+    p.add_argument("--playouts", type=int, default=0, help="records: noisy playouts per row, averaged label (column a)")
     p.add_argument("--noise", type=float, default=0.02, help="records: random-play rate in those playouts")
     p.add_argument("--net", default="", help="records: play net of the playout bots")
     args = p.parse_args()

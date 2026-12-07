@@ -364,16 +364,7 @@ Future<void> main(List<String> args) async {
       }
       // (state features, holders, seat) of the sampled turns.
       final pending =
-          <
-            (
-              List<double>,
-              List<int>,
-              int,
-              List<double>,
-              List<int>,
-              double?,
-            )
-          >[];
+          <(List<double>, List<int>, int, List<double>, List<int>, double?)>[];
       var illegal = false;
       for (final a in rec['actions'] as List<dynamic>) {
         final request = AgentDecisions.next(engine, state);

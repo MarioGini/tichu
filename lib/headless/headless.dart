@@ -133,8 +133,9 @@ Future<void> main(List<String> args) async {
         ];
   TichuAi aiAt(int seat) => ais![seat.isEven != config.swapTeams ? 0 : 1];
   if (ais != null) {
-    agentFactory = (playerId, seat) => aiAt(seat).agent(playerId);
-    plainFactory = agentFactory;
+    // The AIs make every decision (_HeadlessSimulator.aiPlayer).
+    agentFactory = plainFactory = (playerId, seat) =>
+        throw StateError('--ai seats play through their AI');
   } else if (opponentPolicy != null || opponentSchupf != null || config.mixed) {
     plainFactory = (playerId, seat) => seat.isEven != config.swapTeams
         ? policyConfig.build(playerId)
@@ -193,12 +194,11 @@ Future<void> main(List<String> args) async {
     schupfExtended: config.schupfExtended || config.schupfLabelExtended,
     pimcWorlds: config.pimcWorlds,
     searches: ais != null
-        ? {
-            for (var seat = 0; seat < 4; seat++)
-              if (aiAt(seat).search case final DecisionSearch search)
-                seat: search,
-          }
+        ? const {}
         : await _sharedSearch(config, plainFactory),
+    aiPlayer: ais == null
+        ? null
+        : (playerId, seat) => aiAt(seat).player(playerId),
   );
 
   try {

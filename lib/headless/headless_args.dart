@@ -741,6 +741,21 @@ _HeadlessConfig _parseArgs(List<String> args) {
       '--opponent-policy, --value-net or --endgame-search with it',
     );
   }
+  if (ai != null &&
+      (epsilon > 0 ||
+          callEpsilon > 0 ||
+          schupfEpsilon > 0 ||
+          rolloutRate > 0 ||
+          sideRolloutRate > 0 ||
+          schupfRolloutRate > 0 ||
+          counterfactualCalls ||
+          shadowHeuristic ||
+          outputFormat == _HeadlessOutputFormat.bcJsonl)) {
+    reject(
+      '--ai plays the AIs as they are: no exploration, labels or '
+      'bc-jsonl output',
+    );
+  }
   if (valueNetPath == null &&
       (policySearch?.leafAfter != null || opponentSearch?.leafAfter != null)) {
     reject('--endgame-leaf-after needs --value-net');

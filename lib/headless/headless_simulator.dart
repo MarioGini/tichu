@@ -52,6 +52,10 @@ class _HeadlessSimulator {
   /// choices): each AI's own search, or one endgame searcher for all.
   final Map<int, DecisionSearch> searches;
 
+  /// Whole AIs by seat (`--ai`): they make every decision; [agentFactory]
+  /// and [searches] are then unused.
+  final AiPlayer Function(String playerId, int seat)? aiPlayer;
+
   /// Branch details of the last [_counterfactualCall] (see there).
   Map<String, Object?>? _lastCallDetails;
 
@@ -154,6 +158,7 @@ class _HeadlessSimulator {
     this.schupfExtended = false,
     this.pimcWorlds = 0,
     this.searches = const {},
+    this.aiPlayer,
   });
 
   static bool _everySeat(int _) => true;
@@ -221,9 +226,14 @@ class _HeadlessSimulator {
 
   Future<void> _runEpisode(int episodeNumber) async {
     final players = _buildAutomatedPlayers();
-    final agents = {
-      for (final player in players)
-        player.id: agentFactory(player.id, player.seat),
+    final aiPlayer = this.aiPlayer;
+    final ais = aiPlayer == null
+        ? null
+        : {for (final p in players) p.id: aiPlayer(p.id, p.seat)};
+    final agents = <String, PlayerAgent>{
+      if (ais == null)
+        for (final player in players)
+          player.id: agentFactory(player.id, player.seat),
     };
     final engine = GameEngineImpl(
       random: dealSeed == null
@@ -288,6 +298,7 @@ class _HeadlessSimulator {
         state: state,
         snapshot: snapshot,
         agents: agents,
+        ais: ais,
       );
 
       if (action == null) {

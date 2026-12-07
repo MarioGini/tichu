@@ -2,31 +2,46 @@ import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
+import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/player_agent.dart';
 
-/// A complete AI, swapped as a whole: whatever nets and search it uses stay
+/// A complete AI, swapped as a whole: every decision of a seat (Grand
+/// Tichu, Tichu before the schupf, the schupf, plays and Tichu calls in
+/// play, the Dragon gift) and whatever nets and searches make them stay
 /// inside, so two AIs built on entirely different models can sit at one
 /// table (a duplicate duel, or the app switching its bots).
-///
-/// Its [agent]s decide everything from what a player sees (calls, schupf,
-/// plays, the Dragon); its [search], if any, may then change a play or a
-/// Dragon gift. The search gets the driver's engine state and must only
-/// simulate on forks of it (`simulationEngine`).
 abstract interface class TichuAi {
   /// Short name for reports (e.g. `v10`).
   String get name;
 
-  /// A fresh agent for [playerId], for one game.
-  PlayerAgent agent(String playerId);
-
-  /// Decision-time search over the agents' choices; null = none.
-  DecisionSearch? get search;
+  /// A fresh player for [playerId], for one game.
+  AiPlayer player(String playerId);
 }
 
-/// Decision-time search a driver runs after the agent chose (the headless
-/// simulator, the app's `AiTurnRunner`). [EndgameSearcher] is one.
+/// One seat of a [TichuAi].
+abstract interface class AiPlayer {
+  String get playerId;
+
+  /// The action for [request] (every [DecisionRequest] kind; null = no
+  /// action, e.g. no Tichu before the schupf), from [snapshot], what the
+  /// player sees.
+  ///
+  /// [state] is the driver's full engine state, there for searches only:
+  /// they fork it on `simulationEngine` and re-deal the cards the player
+  /// cannot see. Nothing may read those cards from it otherwise.
+  Future<GameAction?> decide(
+    DecisionRequest request,
+    GameSnapshot snapshot,
+    GameEngineState state,
+  );
+}
+
+/// Decision-time search a driver runs after a [PlayerAgent] chose (the
+/// shared search of the headless simulator, the app's `AiTurnRunner`).
+/// [EndgameSearcher] is one.
 abstract interface class DecisionSearch {
   /// The play to make instead of [chosen] ([agent]'s choice in [state]);
   /// [chosen] itself when the search does not apply.
@@ -44,15 +59,16 @@ abstract interface class DecisionSearch {
   });
 }
 
-/// An AI made of a [BotConfig] (its nets and heuristics) and, when the bot
-/// has an endgame search, an [EndgameSearcher] whose rollouts play the same
-/// bot on every seat, with `belief` worlds and `value` leaves.
+/// An AI made of a [BotConfig] and, when the bot has an endgame search, an
+/// [EndgameSearcher] whose rollouts play the same bot on every seat, with
+/// `belief` worlds and `value` leaves.
+///
+/// Its calls and schupf come from the config's nets (or heuristics) as the
+/// player sees the game; its plays and Dragon gifts are then searched.
 class BotAi implements TichuAi {
   @override
   final String name;
   final BotConfig bot;
-
-  @override
   final EndgameSearcher? search;
 
   BotAi(this.name, this.bot, {BeliefModel? belief, LeafEvaluator? value})
@@ -65,5 +81,41 @@ class BotAi implements TichuAi {
             );
 
   @override
-  PlayerAgent agent(String playerId) => bot.build(playerId);
+  AiPlayer player(String playerId) => _BotAiPlayer(bot.build(playerId), search);
+}
+
+class _BotAiPlayer implements AiPlayer {
+  final PlayerAgent agent;
+  final EndgameSearcher? search;
+
+  _BotAiPlayer(this.agent, this.search);
+
+  @override
+  String get playerId => agent.playerId;
+
+  @override
+  Future<GameAction?> decide(
+    DecisionRequest request,
+    GameSnapshot snapshot,
+    GameEngineState state,
+  ) async {
+    final chosen = await AgentDecisions.resolve(
+      request,
+      agent,
+      snapshot,
+      state,
+    );
+    final search = this.search;
+    if (search == null || chosen == null) return chosen;
+    return switch (request) {
+      TurnRequest() => search.refine(
+        state: state,
+        agent: agent,
+        chosen: chosen,
+      ),
+      DragonGiveRequest() when chosen is GiveDragonAction =>
+        search.refineDragonGift(state: state, agent: agent, chosen: chosen),
+      _ => chosen,
+    };
+  }
 }

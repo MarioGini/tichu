@@ -7,6 +7,7 @@ extension _Decisions on _HeadlessSimulator {
     required GameEngineState state,
     required GameSnapshot snapshot,
     required Map<String, PlayerAgent> agents,
+    required Map<String, AiPlayer>? ais,
   }) async {
     _lastActionExplored = false;
     final round = state.scoreTracker.state.roundNumber;
@@ -14,6 +15,7 @@ extension _Decisions on _HeadlessSimulator {
       _preSchupfRound = round;
       _preSchupfDecided.clear();
     }
+    if (ais != null) return _aiDecision(engine, state, snapshot, ais);
     var request = AgentDecisions.next(
       engine,
       state,
@@ -132,6 +134,39 @@ extension _Decisions on _HeadlessSimulator {
       case SchupfReceiptRequest() || PreSchupfTichuRequest():
         return AgentDecisions.resolve(request, agent, snapshot, state);
     }
+  }
+
+  /// Whole AIs (`--ai`): every decision, pre-schupf Tichu included, is the
+  /// seat's AI's, without exploration or labels.
+  Future<GameAction?> _aiDecision(
+    GameEngine engine,
+    GameEngineState state,
+    GameSnapshot snapshot,
+    Map<String, AiPlayer> ais,
+  ) async {
+    var request = AgentDecisions.next(
+      engine,
+      state,
+      preSchupfDecided: _preSchupfDecided,
+    );
+    while (request is PreSchupfTichuRequest) {
+      _preSchupfDecided.add(request.playerId);
+      final call = await ais[request.playerId]!.decide(
+        request,
+        snapshot,
+        state,
+      );
+      if (call != null) return call;
+      request = AgentDecisions.next(
+        engine,
+        state,
+        preSchupfDecided: _preSchupfDecided,
+      );
+    }
+    if (request == null) {
+      throw StateError('No pending decision in phase ${state.phase}.');
+    }
+    return ais[request.playerId]!.decide(request, snapshot, state);
   }
 
   int _seatOf(GameEngineState state, String playerId) =>

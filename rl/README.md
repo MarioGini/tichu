@@ -33,7 +33,14 @@ use another binary. When `build/bin/libmlp_kernel.so` exists they pass
 `native_kernel/mlp_kernel.c` (built for the machine's CPU with
 `-march=native`, so build it on each machine). It scores four moves at a
 time on the widest vectors and gives bit for bit the same scores, so the
-games are identical. `TICHU_TORCH_THREADS` limits the trainer's threads, for
+games are identical. The value / play transformers' encoder layers run on
+`native_kernel/transformer_kernel.c` too (float32, AVX-512 where the CPU
+has it). On CPUs with AMX (Intel Sapphire Rapids and later), add
+`--native-bf16` for bf16 products on the tiles (nets of dim a multiple of
+32). On the rk_all value net
+that is about 2× the float32 encoder, at an RMS cost of 0.25 points per
+value (max 2.7) over 20k positions. The float32 path rounds differently with
+and without AVX-512, so compare bots on one machine (a duel already does). `TICHU_TORCH_THREADS` limits the trainer's threads, for
 example when it shares the cores with game generation.
 
 Training on an AMD GPU (ROCm). On a Radeon 780M iGPU (`gfx1103`),

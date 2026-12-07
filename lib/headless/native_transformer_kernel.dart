@@ -1,18 +1,31 @@
 import 'dart:ffi';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 
+/// How the native encoder multiplies its matrices (transformer_kernel.c
+/// `tf_set_mode`; the index is its mode).
+enum TransformerPrecision {
+  /// Float32 with fused multiply-adds, on AVX-512 where the CPU has it.
+  fp32,
+
+  /// Matrices and their inputs rounded to bf16, products on the AMX tiles
+  /// with float32 sums (Intel Sapphire Rapids and later, Linux).
+  bf16,
+}
+
 /// The transformer's encoder layers in native code
 /// (`native_kernel/transformer_kernel.c`, in the library
 /// `native_kernel/build.sh` builds) for the headless runner: float32 on the
-/// CPU's widest vectors, several times the Dart layers' speed. The value
-/// and play nets take [encoder] as their [TokenEncoderFactory].
+/// CPU's widest vectors (or bf16 on its AMX tiles, [precision]), several
+/// times the Dart layers' speed. The value and play nets take [encoder] as
+/// their [TokenEncoderFactory].
 ///
 /// Each encoder owns its native scratch buffers, so it serves one isolate.
 class NativeTransformerKernel {
-  NativeTransformerKernel._(DynamicLibrary lib)
+  NativeTransformerKernel._(DynamicLibrary lib, this.precision)
     : _new = lib
           .lookupFunction<
             Pointer<Void> Function(Int32, Int32, Int32),
@@ -28,6 +41,15 @@ class NativeTransformerKernel {
             Void Function(Pointer<Void>, Int32, Int32, Pointer<Double>, Int32),
             void Function(Pointer<Void>, int, int, Pointer<Double>, int)
           >('tf_encode', isLeaf: true),
+      _supports = lib.lookupFunction<Int32 Function(Int32), int Function(int)>(
+        'tf_supports',
+        isLeaf: true,
+      ),
+      _setMode = lib
+          .lookupFunction<
+            Int32 Function(Pointer<Void>, Int32),
+            int Function(Pointer<Void>, int)
+          >('tf_set_mode', isLeaf: true),
       _alloc = lib
           .lookupFunction<
             Pointer<Void> Function(Int32),
@@ -35,17 +57,29 @@ class NativeTransformerKernel {
           >('tk_alloc', isLeaf: true);
 
   /// Loads the kernel library at [path].
-  factory NativeTransformerKernel.open(String path) =>
-      NativeTransformerKernel._(DynamicLibrary.open(path));
+  factory NativeTransformerKernel.open(
+    String path, {
+    TransformerPrecision precision = TransformerPrecision.fp32,
+  }) => NativeTransformerKernel._(DynamicLibrary.open(path), precision);
+
+  /// The arithmetic of every [encoder].
+  final TransformerPrecision precision;
 
   final Pointer<Void> Function(int, int, int) _new;
   final Pointer<Float> Function(Pointer<Void>, int, int) _param;
   final void Function(Pointer<Void>, int, int, Pointer<Double>, int) _encode;
+  final int Function(int) _supports;
+  final int Function(Pointer<Void>, int) _setMode;
+
+  /// Whether this CPU, OS and library build can run [precision].
+  bool supports(TransformerPrecision precision) =>
+      _supports(precision.index) == 1;
   final Pointer<Void> Function(int) _alloc;
 
   /// The encoder layers in [file] on this kernel (a [TokenEncoderFactory]).
   /// Their weights are copied into native memory, which lives as long as
-  /// the process.
+  /// the process. [precision] must be [supports]ed, and [TransformerPrecision.bf16]
+  /// needs a [dim] that is a multiple of 32.
   TokenEncoder encoder(
     Safetensors file,
     String prefix, {
@@ -53,6 +87,13 @@ class NativeTransformerKernel {
     required int heads,
     required int layers,
   }) {
+    if (precision == TransformerPrecision.bf16 && dim % 32 != 0) {
+      throw ArgumentError.value(
+        dim,
+        'dim',
+        'bf16 (--native-bf16) needs a multiple of 32',
+      );
+    }
     final handle = _new(dim, heads, layers);
     if (handle == nullptr) {
       throw StateError('tf_new($dim, $heads, $layers) failed');
@@ -89,6 +130,9 @@ class NativeTransformerKernel {
       matrix(l, _downW, '$at.linear2.weight', dim, 2 * dim);
       vector(l, _downB, '$at.linear2.bias', dim);
     }
+    if (_setMode(handle, precision.index) != 1) {
+      throw StateError('tf_set_mode($precision) failed (dim $dim)');
+    }
     return _NativeEncoder(this, handle, dim);
   }
 }
@@ -117,19 +161,47 @@ class _NativeEncoder implements TokenEncoder {
   _NativeEncoder(this._kernel, this._handle, this._dim);
 
   @override
-  void encode(List<Float64List> x, {required bool allTokens}) {
-    final length = x.length * _dim;
+  void encode(List<Float64List> x, {required bool allTokens}) =>
+      encodeAll([x], allTokens: allTokens);
+
+  @override
+  void encodeAll(List<List<Float64List>> positions, {required bool allTokens}) {
+    if (positions.isEmpty) return;
+    final tokens = positions.first.length;
+    final length = positions.length * tokens * _dim;
     if (_view.length < length) {
-      // Never freed, like the kernel's other buffers: one per encoder.
-      _tokens = _kernel._alloc(length * 8).cast();
-      _view = _tokens.asTypedList(length);
+      // Doubled until the largest batch fits: the old buffer is never
+      // freed (tk_alloc has no free), so it is replaced only a few times.
+      var size = max(_view.length, 1);
+      while (size < length) {
+        size *= 2;
+      }
+      _tokens = _kernel._alloc(size * 8).cast();
+      _view = _tokens.asTypedList(size);
     }
-    for (var t = 0; t < x.length; t++) {
-      _view.setAll(t * _dim, x[t]);
+    var at = 0;
+    for (final x in positions) {
+      if (x.length != tokens) {
+        throw ArgumentError('positions of ${x.length} and $tokens tokens');
+      }
+      for (final token in x) {
+        _view.setAll(at, token);
+        at += _dim;
+      }
     }
-    _kernel._encode(_handle, 1, x.length, _tokens, allTokens ? 1 : 0);
-    for (var t = 0; t < x.length; t++) {
-      x[t].setAll(0, Float64List.sublistView(_view, t * _dim, (t + 1) * _dim));
+    _kernel._encode(
+      _handle,
+      positions.length,
+      tokens,
+      _tokens,
+      allTokens ? 1 : 0,
+    );
+    at = 0;
+    for (final x in positions) {
+      for (final token in x) {
+        token.setAll(0, Float64List.sublistView(_view, at, at + _dim));
+        at += _dim;
+      }
     }
   }
 }

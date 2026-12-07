@@ -5,6 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/tichu_data.dart';
+
+import 'ai_test_fixtures.dart';
 
 /// An outcome certain of class [c] with card-point difference [diff].
 RoundOutcome _certain(int c, double diff) {
@@ -69,6 +72,35 @@ void main() {
     test('a double victory splits who is first between the partners', () {
       expect(_certain(0, 0).firstOut, [0.5, 0, 0.5, 0]);
     });
+  });
+
+  test('roundPointsAll: the batch gives each leaf its own roundPoints', () {
+    final evaluator = loadLeafEvaluator(
+      File('test/fixtures/value_transformer_test_net.safetensors')
+          .readAsBytesSync(),
+    );
+    final leaves = [
+      (
+        aiSnapshot(
+          myHand: aiDefaultHand(),
+          tichuCalls: {aiTestLeftId: TichuCall.tichu},
+        ),
+        aiTestSelfId,
+      ),
+      (
+        aiSnapshot(
+          myHand: [Card(CardFace.ace, CardColor.red)],
+          currentPlayerId: aiTestPartnerId,
+        ),
+        aiTestPartnerId,
+      ),
+      (aiSnapshot(myHand: aiDefaultHand()), aiTestRightId),
+    ];
+    final batch = evaluator.roundPointsAll(leaves);
+    expect(batch, hasLength(leaves.length));
+    for (final (i, (snapshot, id)) in leaves.indexed) {
+      expect(batch[i], evaluator.roundPoints(snapshot, id), reason: 'leaf $i');
+    }
   });
 
   test('loadLeafEvaluator reads either net kind', () {

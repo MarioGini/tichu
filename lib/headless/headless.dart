@@ -79,9 +79,20 @@ Future<void> main(List<String> args) async {
       : NativeMlpKernel.open(nativeKernelPath);
   final playScorer = kernel?.scorer;
   final schupfScorer = kernel?.columnScorer;
-  final transformerEncoder = nativeKernelPath == null
+  final transformerKernel = nativeKernelPath == null
       ? null
-      : NativeTransformerKernel.open(nativeKernelPath).encoder;
+      : NativeTransformerKernel.open(
+          nativeKernelPath,
+          precision: config.nativeBf16
+              ? TransformerPrecision.bf16
+              : TransformerPrecision.fp32,
+        );
+  if (transformerKernel != null &&
+      !transformerKernel.supports(transformerKernel.precision)) {
+    stderr.writeln('--native-bf16: this CPU or kernel build has no AMX bf16');
+    exit(64);
+  }
+  final transformerEncoder = transformerKernel?.encoder;
   final policyConfig = BotConfig(
     play: await _loadNet(config.nnPolicyPath),
     tichu: await _loadNet(config.tichuNetPath),

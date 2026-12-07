@@ -6,7 +6,9 @@
 # (rl/headless_runner.py passes it when the file exists).
 #
 # -ffp-contract=off keeps one multiply and one add per term (no FMA), so
-# the scores are bit for bit those of the Dart SIMD scorer.
+# the play net's scores are bit for bit those of the Dart SIMD scorer. The
+# transformer kernel's fast paths use fused multiply-adds through
+# intrinsics (AVX-512, AMX), which the flag leaves alone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=${OUT:-build/bin/libmlp_kernel.so}

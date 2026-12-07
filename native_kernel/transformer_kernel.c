@@ -13,11 +13,18 @@
 //     the residual stay float32. Faster on large batches, less precise.
 // The tokens' inputs and outputs are doubles (Dart's Float64List).
 //
+// MODE_FP32 rounds differently with and without AVX-512 (fused
+// multiply-adds, sums in another order, a polynomial exp), so its last
+// bits, and in rare close calls a search's choice, depend on the CPU:
+// compare bots on one machine (a duel already does).
+//
 // API (all sizes in floats):
 //   tf_new(dim, heads, layers)          -> handle
 //   tf_param(handle, layer, which)      -> buffer to fill (see PARAMS)
 //   tf_supports(mode)                   -> 1 if this CPU / OS / build runs it
-//   tf_set_mode(handle, mode)           -> 1 (0 if unsupported); call after
+//   tf_set_mode(handle, mode)           -> 1 (0 if unsupported, or for
+//                                          MODE_AMX_BF16 a dim that is not a
+//                                          multiple of 32); call after
 //                                          filling the params
 //   tf_encode(handle, batch, tokens, x, all_tokens)
 //     x: batch * tokens * dim doubles, updated in place; without
@@ -44,9 +51,6 @@ enum {
 
 enum { MODE_FP32, MODE_AMX_BF16 };
 
-// The matrices among PARAMS, in the bf16 tile layout of MODE_AMX_BF16.
-static const int MATRICES[] = {QKV_W, OUT_W, UP_W, DOWN_W};
-
 typedef struct {
   int dim, heads, layers;
   float **params;  // layers * PARAMS
@@ -55,7 +59,6 @@ typedef struct {
   // vectors), and the rows' bf16 inputs.
   unsigned short **packed;
   unsigned short *rows_bf16;
-  float *tile_out;
   // Scratch, grown to the largest batch * tokens seen.
   int capacity;
   float *x, *normed, *qkv, *attended, *hidden, *delta;
@@ -227,7 +230,30 @@ static void linear_rows_fp32(const float *x, int xs, int n, const float *wt,
     return;
   }
 #endif
-  for (int r = 0; r < n; r++) {
+  // Elsewhere: blocks of 4 rows share each loaded weight row.
+  int r = 0;
+  for (; r + 4 <= n; r += 4) {
+    float *restrict y0 = y + (size_t)r * ys, *restrict y1 = y0 + ys,
+                    *restrict y2 = y1 + ys, *restrict y3 = y2 + ys;
+    const float *x0 = x + (size_t)r * xs, *x1 = x0 + xs, *x2 = x1 + xs,
+                *x3 = x2 + xs;
+    memcpy(y0, b, (size_t)outputs * sizeof(float));
+    memcpy(y1, b, (size_t)outputs * sizeof(float));
+    memcpy(y2, b, (size_t)outputs * sizeof(float));
+    memcpy(y3, b, (size_t)outputs * sizeof(float));
+    for (int i = 0; i < inputs; i++) {
+      const float *restrict row = wt + (size_t)i * outputs;
+      float a0 = x0[i], a1 = x1[i], a2 = x2[i], a3 = x3[i];
+      for (int o = 0; o < outputs; o++) {
+        float w = row[o];
+        y0[o] += a0 * w;
+        y1[o] += a1 * w;
+        y2[o] += a2 * w;
+        y3[o] += a3 * w;
+      }
+    }
+  }
+  for (; r < n; r++) {
     linear(x + (size_t)r * xs, wt, b, inputs, outputs, y + (size_t)r * ys);
   }
 }
@@ -267,6 +293,9 @@ typedef struct {
   unsigned short colsb[16];
   unsigned char rows[16];
 } tile_config;
+
+// The matrices among PARAMS, in the bf16 tile layout of MODE_AMX_BF16.
+static const int MATRICES[] = {QKV_W, OUT_W, UP_W, DOWN_W};
 
 // Tiles 0-3: sums (16 rows x 16 floats); 4: inputs (16 rows x 32 bf16);
 // 5-7: weights (16 pairs x 16 outputs x 2 bf16).
@@ -380,20 +409,28 @@ int tf_set_mode(void *handle, int mode) {
 #if defined(HAVE_AMX)
   if (net->dim % 32 != 0) return 0;
   if (!net->packed) {
-    net->packed = calloc((size_t)net->layers * PARAMS, sizeof *net->packed);
-    if (!net->packed) return 0;
-    for (int l = 0; l < net->layers; l++) {
-      for (int m = 0; m < 4; m++) {
+    // Kept only once every matrix is packed.
+    size_t count = (size_t)net->layers * PARAMS;
+    unsigned short **packed = calloc(count, sizeof *packed);
+    if (!packed) return 0;
+    int ok = 1;
+    for (int l = 0; ok && l < net->layers; l++) {
+      for (int m = 0; ok && m < 4; m++) {
         int which = MATRICES[m];
         int d = net->dim;
         int inputs = which == DOWN_W ? 2 * d : d;
         int outputs = (int)(param_size(d, which) / inputs);
-        unsigned short *packed =
+        packed[l * PARAMS + which] =
             pack_bf16(net->params[l * PARAMS + which], inputs, outputs);
-        if (!packed) return 0;
-        net->packed[l * PARAMS + which] = packed;
+        ok = packed[l * PARAMS + which] != NULL;
       }
     }
+    if (!ok) {
+      for (size_t i = 0; i < count; i++) free(packed[i]);
+      free(packed);
+      return 0;
+    }
+    net->packed = packed;
   }
   net->mode = mode;
   net->capacity = 0;  // grow() allocates the bf16 rows
@@ -603,4 +640,8 @@ void tf_encode(void *handle, int batch, int tokens, double *x,
     encode_chunk(net, size, tokens, x + (size_t)n * tokens * net->dim,
                  all_tokens);
   }
+#if defined(HAVE_AMX)
+  // Released, so the thread's context switches skip the tile state.
+  if (net->mode == MODE_AMX_BF16) _tile_release();
+#endif
 }

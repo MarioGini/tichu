@@ -941,7 +941,9 @@ void _printUsage() {
   stdout.writeln('       [--label-seats=policy|opponent|all] [--describe]');
   stdout.writeln('       [--shadow-heuristics=spec|spec|...] [--no-simd]');
   stdout.writeln('       [--native-kernel=build/bin/libmlp_kernel.so]');
-  stdout.writeln('       [--native-bf16]  (transformer matrices on AMX)');
+  stdout.writeln(
+    '       [--native-bf16]  (transformer matrices on AMX; dims of 32k)',
+  );
   stdout.writeln('       [--schupf-rollout-rate=p] [--schupf-candidates=N]');
   stdout.writeln('       [--endgame-search] [--opponent-endgame-search]');
   stdout.writeln('       [--endgame-worlds=8] [--endgame-max-cards=5]');

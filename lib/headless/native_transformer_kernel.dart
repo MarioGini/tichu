@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/nn/safetensors.dart';
@@ -77,7 +78,8 @@ class NativeTransformerKernel {
 
   /// The encoder layers in [file] on this kernel (a [TokenEncoderFactory]).
   /// Their weights are copied into native memory, which lives as long as
-  /// the process. [precision] must be [supports]ed.
+  /// the process. [precision] must be [supports]ed, and [TransformerPrecision.bf16]
+  /// needs a [dim] that is a multiple of 32.
   TokenEncoder encoder(
     Safetensors file,
     String prefix, {
@@ -85,6 +87,13 @@ class NativeTransformerKernel {
     required int heads,
     required int layers,
   }) {
+    if (precision == TransformerPrecision.bf16 && dim % 32 != 0) {
+      throw ArgumentError.value(
+        dim,
+        'dim',
+        'bf16 (--native-bf16) needs a multiple of 32',
+      );
+    }
     final handle = _new(dim, heads, layers);
     if (handle == nullptr) {
       throw StateError('tf_new($dim, $heads, $layers) failed');
@@ -161,10 +170,14 @@ class _NativeEncoder implements TokenEncoder {
     final tokens = positions.first.length;
     final length = positions.length * tokens * _dim;
     if (_view.length < length) {
-      // Grown to the largest batch; the old buffer is never freed, like
-      // the kernel's other buffers (they stop growing after a few calls).
-      _tokens = _kernel._alloc(length * 8).cast();
-      _view = _tokens.asTypedList(length);
+      // Doubled until the largest batch fits: the old buffer is never
+      // freed (tk_alloc has no free), so it is replaced only a few times.
+      var size = max(_view.length, 1);
+      while (size < length) {
+        size *= 2;
+      }
+      _tokens = _kernel._alloc(size * 8).cast();
+      _view = _tokens.asTypedList(size);
     }
     var at = 0;
     for (final x in positions) {

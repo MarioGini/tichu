@@ -712,6 +712,23 @@ _HeadlessConfig _parseArgs(List<String> args) {
     showHelp = true;
   }
 
+  // Records hold no training rows: labelling work there would be thrown away.
+  if (outputFormat == _HeadlessOutputFormat.records &&
+      (rolloutRate > 0 ||
+          schupfRolloutRate > 0 ||
+          sideRolloutRate > 0 ||
+          counterfactualCalls)) {
+    reject(
+      '--format=records writes no training rows: --rollout-rate, '
+      '--schupf-rollout-rate, --side-rollout-rate and --counterfactual-calls '
+      'need --format=bc-jsonl',
+    );
+  }
+  if (recordGames &&
+      outputFormat != _HeadlessOutputFormat.bcJsonl &&
+      outputFormat != _HeadlessOutputFormat.records) {
+    reject('--record-games needs --format=bc-jsonl (or use --format=records)');
+  }
   if (valueNetPath == null &&
       (policySearch?.leafAfter != null || opponentSearch?.leafAfter != null)) {
     reject('--endgame-leaf-after needs --value-net');

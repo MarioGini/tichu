@@ -239,6 +239,60 @@ void main() {
     }
   });
 
+  test('records output holds exactly the game records of bc-jsonl', () async {
+    final tempDir = await Directory.systemTemp.createTemp(
+      'tichu_headless_records_',
+    );
+    final records = File('${tempDir.path}/records.jsonl');
+    final full = File('${tempDir.path}/full.jsonl');
+    const run = ['--seed=5', '--target-score=50', '--episodes=2'];
+
+    try {
+      await headless.main([
+        ...run,
+        '--format=records',
+        '--output=${records.path}',
+      ]);
+      await headless.main([
+        ...run,
+        '--format=bc-jsonl',
+        '--record-games',
+        '--output=${full.path}',
+      ]);
+      final lines = await records.readAsLines();
+      expect(lines, isNotEmpty);
+      expect(lines.every((l) => l.contains('"game_record"')), isTrue);
+      expect(
+        lines,
+        (await full.readAsLines()).where((l) => l.contains('"game_record"')),
+      );
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  test('records output refuses labelling flags', () async {
+    final tempDir = await Directory.systemTemp.createTemp(
+      'tichu_headless_records_reject_',
+    );
+    final output = File('${tempDir.path}/records.jsonl');
+
+    try {
+      await headless.main([
+        '--seed=5',
+        '--episodes=1',
+        '--format=records',
+        '--rollout-rate=0.5',
+        '--output=${output.path}',
+      ]);
+      expect(exitCode, 64);
+      expect(output.existsSync(), isFalse);
+    } finally {
+      exitCode = 0;
+      await tempDir.delete(recursive: true);
+    }
+  });
+
   test('headless summary output writes one line per match', () async {
     final tempDir = await Directory.systemTemp.createTemp(
       'tichu_headless_summary_',

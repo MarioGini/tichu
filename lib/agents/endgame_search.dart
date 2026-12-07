@@ -9,6 +9,7 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
+import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -439,7 +440,7 @@ abstract interface class RolloutWorkers {
 /// rollout bots play plain and the search cannot recurse. The worlds use a
 /// Random seeded from what the decider knows, so the search is
 /// deterministic.
-class EndgameSearcher {
+class EndgameSearcher implements DecisionSearch {
   /// Fresh agents for the rollouts, by player id and seat.
   final PlayerAgent Function(String playerId, int seat) rolloutAgent;
 
@@ -488,6 +489,7 @@ class EndgameSearcher {
   /// The action to play instead of [chosen] (which [agent] picked in
   /// [state]); [chosen] itself when the search does not apply or finds
   /// nothing clearly better.
+  @override
   Future<GameAction> refine({
     required GameEngineState state,
     required PlayerAgent agent,
@@ -936,6 +938,7 @@ class EndgameSearcher {
   /// [agent]): the solver's in a one-on-one endgame, else [chosen]. Who
   /// gets the trick matters there: the last player's tricks go to the
   /// first player out.
+  @override
   Future<GameAction> refineDragonGift({
     required GameEngineState state,
     required PlayerAgent agent,

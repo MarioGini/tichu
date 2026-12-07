@@ -267,4 +267,36 @@ void main() {
       await tempDir.delete(recursive: true);
     }
   });
+
+  test('--ai plays whole AIs per team, each with its own search', () async {
+    final tempDir = await Directory.systemTemp.createTemp('tichu_headless_ai_');
+    final outputFile = File('${tempDir.path}/duel.jsonl');
+    const value = 'value=test/fixtures/value_transformer_test_net.safetensors';
+    try {
+      await headless.main([
+        '--seed=5',
+        '--deal-seed=5',
+        '--target-score=50',
+        '--episodes=1',
+        '--format=summary',
+        '--output=${outputFile.path}',
+        '--ai=value-search:$value,cards=6,budget=8,leaf=2',
+        '--opponent-ai=heuristic',
+      ]);
+      final row = jsonDecode((await outputFile.readAsLines()).single) as Map;
+      expect(row['done'], isTrue);
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  test('--ai refuses the single-net flags', () async {
+    await headless.main([
+      '--ai=v10',
+      '--nn-policy=assets/bots/tichu_q_v10.safetensors',
+      '--format=none',
+    ]);
+    expect(exitCode, 64);
+    exitCode = 0;
+  });
 }

@@ -486,24 +486,53 @@ List<double> endgameContext(List<double> s) {
   ];
 }
 
+/// `out = weight * x + bias` in float32 lanes of 4 (Float32x4: SSE / NEON
+/// natively), about 4x the float64 loop; the inputs are padded to a
+/// multiple of 4 with zero weights.
 class _Linear {
-  final Float64List weight;
+  final Float32x4List _weight;
   final Float64List bias;
   final int inputs;
+  final int _lanes;
+  final Float32List _x;
+  final Float32x4List _x4;
 
-  _Linear(this.weight, this.bias, this.inputs);
+  factory _Linear(Float64List weight, Float64List bias, int inputs) {
+    final lanes = (inputs + 3) ~/ 4;
+    final padded = Float32List(bias.length * lanes * 4);
+    for (var o = 0; o < bias.length; o++) {
+      for (var i = 0; i < inputs; i++) {
+        padded[o * lanes * 4 + i] = weight[o * inputs + i];
+      }
+    }
+    return _Linear._(
+      Float32x4List.view(padded.buffer),
+      bias,
+      inputs,
+      lanes,
+      Float32List(lanes * 4),
+    );
+  }
+
+  _Linear._(this._weight, this.bias, this.inputs, this._lanes, this._x)
+    : _x4 = Float32x4List.view(_x.buffer);
 
   int get outputs => bias.length;
 
-  /// `out = weight * x + bias`.
   void apply(List<double> x, Float64List out) {
+    for (var i = 0; i < inputs; i++) {
+      _x[i] = x[i];
+    }
+    final x4 = _x4;
+    final w = _weight;
+    final lanes = _lanes;
     for (var o = 0; o < bias.length; o++) {
-      var v = bias[o];
-      final row = o * inputs;
-      for (var i = 0; i < inputs; i++) {
-        v += weight[row + i] * x[i];
+      var acc = Float32x4.zero();
+      final row = o * lanes;
+      for (var i = 0; i < lanes; i++) {
+        acc += w[row + i] * x4[i];
       }
-      out[o] = v;
+      out[o] = bias[o] + acc.x + acc.y + acc.z + acc.w;
     }
   }
 }

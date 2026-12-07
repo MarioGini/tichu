@@ -44,6 +44,12 @@ class _HeadlessConfig {
   /// Perfect-information value net for truncated search rollouts
   /// (`--value-net`, `rl/value_train.py`).
   final String? valueNetPath;
+
+  /// Whole AIs by name (`--ai`, `--opponent-ai`, see `ai_specs.dart`): the
+  /// policy team plays [ai] and the other team [opponentAi] (or [ai]),
+  /// each with its own nets and search.
+  final String? ai;
+  final String? opponentAi;
   final bool recordGames;
   final double schupfEpsilon;
   final bool shadowHeuristic;
@@ -108,6 +114,8 @@ class _HeadlessConfig {
     required this.schupfLabelExtended,
     required this.beliefNetPath,
     required this.valueNetPath,
+    this.ai,
+    this.opponentAi,
     required this.recordGames,
     required this.schupfEpsilon,
     required this.shadowHeuristic,
@@ -199,6 +207,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var solveMaxCards = 10;
   String? beliefNetPath;
   String? valueNetPath;
+  String? ai;
+  String? opponentAi;
   var recordGames = false;
   var endgameBelief = false;
   var opponentEndgameBelief = false;
@@ -394,6 +404,14 @@ _HeadlessConfig _parseArgs(List<String> args) {
     }
     if (arg == '--opponent-endgame-solve') {
       opponentEndgameSolve = true;
+      continue;
+    }
+    if (arg.startsWith('--ai=')) {
+      ai = arg.substring('--ai='.length);
+      continue;
+    }
+    if (arg.startsWith('--opponent-ai=')) {
+      opponentAi = arg.substring('--opponent-ai='.length);
       continue;
     }
     if (arg.startsWith('--value-net=')) {
@@ -709,6 +727,20 @@ _HeadlessConfig _parseArgs(List<String> args) {
     showHelp = true;
   }
 
+  if (ai == null && opponentAi != null) {
+    reject('--opponent-ai needs --ai');
+  }
+  if (ai != null &&
+      (nnPolicyPath != null ||
+          opponentPolicyPath != null ||
+          valueNetPath != null ||
+          policySearch != null ||
+          opponentSearch != null)) {
+    reject(
+      '--ai brings its own nets and search: no --nn-policy, '
+      '--opponent-policy, --value-net or --endgame-search with it',
+    );
+  }
   if (valueNetPath == null &&
       (policySearch?.leafAfter != null || opponentSearch?.leafAfter != null)) {
     reject('--endgame-leaf-after needs --value-net');
@@ -772,6 +804,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
     schupfLabelExtended: schupfLabelExtended,
     beliefNetPath: beliefNetPath,
     valueNetPath: valueNetPath,
+    ai: ai,
+    opponentAi: opponentAi,
     recordGames: recordGames,
     schupfEpsilon: schupfEpsilon,
     shadowHeuristic: shadowHeuristic,
@@ -867,6 +901,9 @@ void _printUsage() {
     '[--opponent-endgame-max-actions=N] [--endgame-prior-weight=w] '
     '[--endgame-min-z=z] [--opponent-endgame-prior-weight=w] '
     '[--opponent-endgame-min-z=z]',
+  );
+  stdout.writeln(
+    '       [--ai=SPEC] [--opponent-ai=SPEC]  (whole AIs: $aiSpecHelp)',
   );
   stdout.writeln(
     '       [--value-net=..] [--endgame-leaf-after=N] '

@@ -48,8 +48,9 @@ class _HeadlessSimulator {
   /// estimate (`--pimc-worlds`, see [_counterfactualCall]).
   final int pimcWorlds;
 
-  /// Runs the endgame search of agents that have one (null = no agent has).
-  final EndgameSearcher? endgameSearcher;
+  /// Decision-time search by seat (a seat without one plays its agent's
+  /// choices): each AI's own search, or one endgame searcher for all.
+  final Map<int, DecisionSearch> searches;
 
   /// Branch details of the last [_counterfactualCall] (see there).
   Map<String, Object?>? _lastCallDetails;
@@ -152,7 +153,7 @@ class _HeadlessSimulator {
     this.recordGames = false,
     this.schupfExtended = false,
     this.pimcWorlds = 0,
-    this.endgameSearcher,
+    this.searches = const {},
   });
 
   static bool _everySeat(int _) => true;
@@ -191,13 +192,17 @@ class _HeadlessSimulator {
       // sink would buffer the whole run in memory.
       await output?.flush();
     }
-    final searcher = endgameSearcher;
-    if (searcher != null) {
+    for (final searcher
+        in searches.values.toSet().whereType<EndgameSearcher>()) {
       final ms = searcher.stopwatch.elapsedMicroseconds / 1000;
       stderr.writeln(
         jsonEncode({
           'endgame_search_stats': true,
           'episodes': episodes,
+          'seats': [
+            for (final MapEntry(:key, :value) in searches.entries)
+              if (identical(value, searcher)) key,
+          ],
           'searches': searcher.searches,
           'switches': searcher.switches,
           'rollouts': searcher.rollouts,

@@ -204,6 +204,17 @@ rl/.venv/bin/python rl/duel.py --a="--nn-policy=A.safetensors --endgame-search" 
 #   --opponent-endgame-halving=56 --opponent-endgame-prior-weight=1 --opponent-endgame-min-z=1
 ```
 
+Whole AIs (`lib/agents/tichu_ai.dart`, named in `lib/headless/ai_specs.dart`)
+carry their own nets and search, so AIs on entirely different models play
+each other. Side B then defaults to `--opponent-ai=v10`, the app's bot with
+its search:
+
+```bash
+# v10's nets, search over the whole round, rollouts cut after 8 actions and
+# finished by a value net (rl/value_export.py: transformer, or an MLP value net)
+rl/.venv/bin/python rl/duel.py --a="--ai=value-search:value=value.safetensors,leaf=8" --deals=600
+```
+
 Duels are duplicate: every deal sequence is played once with each seating
 (`--deal-seed`). The result is the share of matches won and the margin per
 match, each with its standard error. Ship rule: the new bot wins 60–70 % of

@@ -15,6 +15,7 @@ import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/table_relationships.dart';
+import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
@@ -31,6 +32,7 @@ import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/turn_handler.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
+import 'package:tichu/headless/ai_specs.dart';
 import 'package:tichu/headless/native_mlp_kernel.dart';
 
 part 'bc_action_encoding.dart';
@@ -115,7 +117,25 @@ Future<void> main(List<String> args) async {
   final PlayerAgent Function(String, int) agentFactory;
   // The bots that play the endgame-search rollouts: the same bots, plain.
   final PlayerAgent Function(String, int) plainFactory;
-  if (opponentPolicy != null || opponentSchupf != null || config.mixed) {
+  // Whole AIs (--ai): each team plays its own, nets and search included;
+  // --swap-teams seats [ai] on the odd seats as in the duels below.
+  final aiSpec = config.ai;
+  final ais = aiSpec == null
+      ? null
+      : [
+          for (final spec in [aiSpec, config.opponentAi ?? aiSpec])
+            loadAi(
+              spec,
+              playScorer: playScorer,
+              schupfScorer: schupfScorer,
+              simd: config.simd,
+            ),
+        ];
+  TichuAi aiAt(int seat) => ais![seat.isEven != config.swapTeams ? 0 : 1];
+  if (ais != null) {
+    agentFactory = (playerId, seat) => aiAt(seat).agent(playerId);
+    plainFactory = agentFactory;
+  } else if (opponentPolicy != null || opponentSchupf != null || config.mixed) {
     plainFactory = (playerId, seat) => seat.isEven != config.swapTeams
         ? policyConfig.build(playerId)
         : opponentConfig.build(playerId);
@@ -172,22 +192,13 @@ Future<void> main(List<String> args) async {
     recordGames: config.recordGames,
     schupfExtended: config.schupfExtended || config.schupfLabelExtended,
     pimcWorlds: config.pimcWorlds,
-    endgameSearcher:
-        config.endgameSearch != null || config.opponentEndgameSearch != null
-        ? EndgameSearcher(
-            rolloutAgent: plainFactory,
-            belief: switch (await _loadNet(config.beliefNetPath)) {
-              final LoadedNet net => BeliefModel(net.network),
-              null => null,
-            },
-            value: switch (config.valueNetPath) {
-              final String path when path.isNotEmpty => loadLeafEvaluator(
-                await File(path).readAsBytes(),
-              ),
-              _ => null,
-            },
-          )
-        : null,
+    searches: ais != null
+        ? {
+            for (var seat = 0; seat < 4; seat++)
+              if (aiAt(seat).search case final DecisionSearch search)
+                seat: search,
+          }
+        : await _sharedSearch(config, plainFactory),
   );
 
   try {
@@ -216,6 +227,31 @@ String _cardToken(Card card) {
     return 'phoenix:${card.value.toStringAsFixed(1)}';
   }
   return '${card.face.name}-${card.color.name}';
+}
+
+/// One endgame searcher for every seat (the bots' `--endgame-search`
+/// settings decide where it applies); none without a search.
+Future<Map<int, DecisionSearch>> _sharedSearch(
+  _HeadlessConfig config,
+  PlayerAgent Function(String, int) plainFactory,
+) async {
+  if (config.endgameSearch == null && config.opponentEndgameSearch == null) {
+    return const {};
+  }
+  final searcher = EndgameSearcher(
+    rolloutAgent: plainFactory,
+    belief: switch (await _loadNet(config.beliefNetPath)) {
+      final LoadedNet net => BeliefModel(net.network),
+      null => null,
+    },
+    value: switch (config.valueNetPath) {
+      final String path when path.isNotEmpty => loadLeafEvaluator(
+        await File(path).readAsBytes(),
+      ),
+      _ => null,
+    },
+  );
+  return {for (var seat = 0; seat < 4; seat++) seat: searcher};
 }
 
 Future<LoadedNet?> _loadNet(String? path) async {

@@ -110,19 +110,19 @@ extension _Decisions on _HeadlessSimulator {
           playerId: playerId,
           agent: agent,
         );
-        final searcher = endgameSearcher;
+        final searcher = searches[_seatOf(state, playerId)];
         if (turn == null || searcher == null || _lastActionExplored) {
           return turn;
         }
         return searcher.refine(state: state, agent: agent, chosen: turn);
-      case DragonGiveRequest():
+      case DragonGiveRequest(:final playerId):
         final gift = await AgentDecisions.resolve(
           request,
           agent,
           snapshot,
           state,
         );
-        final searcher = endgameSearcher;
+        final searcher = searches[_seatOf(state, playerId)];
         if (gift is! GiveDragonAction || searcher == null) return gift;
         return searcher.refineDragonGift(
           state: state,
@@ -133,6 +133,9 @@ extension _Decisions on _HeadlessSimulator {
         return AgentDecisions.resolve(request, agent, snapshot, state);
     }
   }
+
+  int _seatOf(GameEngineState state, String playerId) =>
+      state.players.firstWhere((p) => p.id == playerId).seat;
 
   Future<GameAction?> _selectTurn({
     required GameEngine engine,

@@ -125,8 +125,13 @@ def load_rows(
     keys: str,
     val_files: int,
     device: torch.device,
+    columns: dict[str, int] | None = None,
 ) -> tuple[int, dict[str, torch.Tensor], dict[str, torch.Tensor]]:
-    """Load ``keys`` of the ``.npz`` row files: (file count, train, held-out = the first ``val_files`` files)."""
+    """Load ``keys`` of the ``.npz`` row files: (file count, train, held-out = the first ``val_files`` files).
+
+    ``columns`` keeps only the first n columns of a key (memory: a net that reads part of a wide column).
+    """
+    keep = columns or {}
     files = expand(pattern)
     if len(files) < _MIN_ROW_FILES:
         msg = "need at least two files (one is held out)"
@@ -140,10 +145,11 @@ def load_rows(
         out = {}
         for k in keys:
             first = ps[0][k]
-            arr = np.empty((sum(sizes), *first.shape[1:]), first.dtype)
+            width = first.shape[1:2] if k not in keep else (keep[k],)
+            arr = np.empty((sum(sizes), *width, *first.shape[2:]), first.dtype)
             at = 0
             for d, n in zip(ps, sizes, strict=True):
-                arr[at : at + n] = d[k]
+                arr[at : at + n] = d[k][:, : keep[k]] if k in keep else d[k]
                 at += n
             out[k] = torch.from_numpy(arr).to(device)
         return out

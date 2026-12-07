@@ -222,7 +222,9 @@ def _rows(args: argparse.Namespace, device: torch.device) -> tuple[dict[str, tor
         + ("c" if args.fate else "")
         + ("a" if args.label == "avg" else "")
     )
-    nfiles, tr, va = load_rows(args.data, keys, args.val_files, device)
+    # A transformer reads the state only up to the self block (hand, trick, seats, self): half the memory.
+    columns = {"s": value_inputs.SELF.stop} if args.arch == "transformer" else None
+    nfiles, tr, va = load_rows(args.data, keys, args.val_files, device, columns)
     print(f"{nfiles} files: {len(tr['v'])} train / {len(va['v'])} held-out positions", flush=True)
     z_va = va[_label(args)].float()
     print(f"held-out {args.label} label: mean {float(z_va.mean()):.1f}, sd {float(z_va.std()):.1f} points")
@@ -258,6 +260,12 @@ def _model(args: argparse.Namespace, tr: dict[str, torch.Tensor], device: torch.
             for k, v in torch.load(args.init, weights_only=False)["state_dict"].items()
             if not (k.startswith("head.2.") and k in state and v.shape != state[k].shape)
         }
+        # A start without the endgame context: its new public-token inputs get zero weights.
+        wide = state["public.weight"]
+        if old["public.weight"].shape[1] < wide.shape[1]:
+            old["public.weight"] = torch.cat(
+                [old["public.weight"], wide.new_zeros(wide.shape[0], wide.shape[1] - old["public.weight"].shape[1])], 1
+            )
         missing, unexpected = model.load_state_dict(old, strict=False)
         if unexpected or any(not k.startswith(("plays.", "fate.", "head.2.")) for k in missing):
             msg = f"--init does not fit: missing {missing}, unexpected {unexpected}"

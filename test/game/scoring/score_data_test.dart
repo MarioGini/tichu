@@ -22,6 +22,20 @@ void main() {
       expect(cardPoints.containsKey(CardFace.ace), isFalse);
     });
 
+    test('pointsForCard agrees with the map for every face', () {
+      for (final face in CardFace.values) {
+        final color = switch (face) {
+          CardFace.mahJong ||
+          CardFace.dragon ||
+          CardFace.phoenix ||
+          CardFace.dog ||
+          CardFace.none => CardColor.special,
+          _ => CardColor.red,
+        };
+        expect(pointsForCard(_card(face, color)), cardPoints[face] ?? 0);
+      }
+    });
+
     test('point values sum to 100 per full deck', () {
       // A full Tichu deck has 4 copies of each normal face (2–Ace)
       // plus 1 each of dragon, phoenix, mahJong, dog.

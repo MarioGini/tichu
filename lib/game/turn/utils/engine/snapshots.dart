@@ -73,14 +73,14 @@ GameSnapshot buildGameSnapshot(
         player.id:
             hasBombByPlayer[player.id]! && _canPlayerBombNow(state, player.id),
     },
-    grandTichuDecisions: Map<String, bool>.from(state.grandTichuDecisions),
+    grandTichuDecisions: Map<String, bool>.of(state.grandTichuDecisions),
     schupfCompletedPlayers: List<String>.from(state.schupfSelections.keys),
-    schupfSelections: Map<String, SchupfAction>.from(
+    schupfSelections: Map<String, SchupfAction>.of(
       state.schupfSelections.isNotEmpty
           ? state.schupfSelections
           : state.completedSchupfSelections,
     ),
-    schupfReceipts: Map<String, List<SchupfReceipt>>.from(state.schupfReceipts),
+    schupfReceipts: Map<String, List<SchupfReceipt>>.of(state.schupfReceipts),
     roundLog: _frozen(state.roundLog, _frozenLogs),
   );
 }

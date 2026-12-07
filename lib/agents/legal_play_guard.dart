@@ -38,12 +38,19 @@ class LegalPlayGuard {
     // Wish enforcement only matters when there is an active wish on the deck.
     // mahJong() returns false when there's no active wish, regardless of the
     // turn — so when the deck has no wish we can skip the per-turn check.
-    if (deck.wish == CardFace.none) {
+    final wish = deck.wish;
+    if (wish == CardFace.none || !hand.any((c) => c.face == wish)) {
       return moveGeneratorTurns;
     }
-    return moveGeneratorTurns
-        .where((turn) => !mahJong(deck, turn, hand))
-        .toList(growable: false);
+    // [mahJong] per turn, with its turn-independent part (whether the hand
+    // can play the wish at all) computed once.
+    bool? canPlay;
+    return [
+      for (final turn in moveGeneratorTurns)
+        if (turn.cards.any((c) => c.face == wish) ||
+            !(canPlay ??= canPlayWish(deck, hand)))
+          turn,
+    ];
   }
 
   static bool isStrictlyLegalTurn({

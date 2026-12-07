@@ -42,7 +42,7 @@ GameSnapshot buildGameSnapshot(
 
   return GameSnapshot(
     gameId: state.gameId,
-    players: List<GamePlayer>.from(state.players),
+    players: _frozen(state.players, _frozenPlayers),
     hands: snapshotHands,
     deck: snapshotDeck,
     trickPoints: pointsForCards(state.currentTrickCards),
@@ -81,8 +81,37 @@ GameSnapshot buildGameSnapshot(
           : state.completedSchupfSelections,
     ),
     schupfReceipts: Map<String, List<SchupfReceipt>>.from(state.schupfReceipts),
-    roundLog: List<RoundLogEntry>.unmodifiable(state.roundLog),
+    roundLog: _frozen(state.roundLog, _frozenLogs),
   );
+}
+
+/// Unmodifiable copies of the state's player list and round log, kept per
+/// list: snapshots share one until the list changes (the log grows by a
+/// trick at a time, so most snapshots in a row see the same one).
+final Expando<List<GamePlayer>> _frozenPlayers = Expando();
+final Expando<List<RoundLogEntry>> _frozenLogs = Expando();
+
+/// An unmodifiable copy of [list] (kept in [cache]), reused while [list]
+/// is unchanged: short lists (the players) compare every element; longer
+/// ones (the log, which the engine only appends to between clears, each
+/// entry a new object) the length and the first and last elements.
+List<T> _frozen<T extends Object>(List<T> list, Expando<List<T>> cache) {
+  final kept = cache[list];
+  if (kept != null && kept.length == list.length && _same(kept, list)) {
+    return kept;
+  }
+  return cache[list] = List<T>.unmodifiable(list);
+}
+
+bool _same<T extends Object>(List<T> kept, List<T> list) {
+  if (list.isEmpty) return true;
+  if (list.length > 8) {
+    return identical(kept.first, list.first) && identical(kept.last, list.last);
+  }
+  for (var i = 0; i < list.length; i++) {
+    if (!identical(kept[i], list[i])) return false;
+  }
+  return true;
 }
 
 /// [snapshot] as seen by [playerId]: own hand, card counts for the others.

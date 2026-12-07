@@ -176,12 +176,12 @@ class HandShape {
     out[offset + 0] = singles / 14.0;
     out[offset + 1] = pairs / 7.0;
     out[offset + 2] = triplets / 4.0;
-    out[offset + 3] = (bombs / 2.0).clamp(0.0, 1.0);
+    out[offset + 3] = bombs >= 2 ? 1.0 : bombs / 2.0;
     out[offset + 4] = longestRun / 14.0;
     out[offset + 5] = longestPairRun / 7.0;
     out[offset + 6] = hasStraight ? 1.0 : 0.0;
     out[offset + 7] = estPlays / 14.0;
-    out[offset + 8] = (controls / 6.0).clamp(0.0, 1.0);
+    out[offset + 8] = controls >= 6 ? 1.0 : controls / 6.0;
     out[offset + 9] = lowSingles / 14.0;
   }
 }

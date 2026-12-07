@@ -181,13 +181,10 @@ class FeatureEncoder {
         break;
     }
 
-    out[offset + 9] = (play.value / 25.0).clamp(-1.0, 1.0);
+    out[offset + 9] = _signedUnit(play.value / 25.0);
     out[offset + 10] = play.cards.length / 14.0;
     if (!lead) {
-      out[offset + 11] = ((play.value - deck.turn.value) / 25.0).clamp(
-        -1.0,
-        1.0,
-      );
+      out[offset + 11] = _signedUnit((play.value - deck.turn.value) / 25.0);
     }
 
     var maxRank = 0.0;
@@ -237,7 +234,7 @@ class FeatureEncoder {
     }
     out[offset + 15] = maxRank / 15.0;
     out[offset + 16] = (minRank.isFinite ? minRank : 0.0) / 15.0;
-    out[offset + 17] = (pointsForCards(play.cards) / 25.0).clamp(-1.0, 1.0);
+    out[offset + 17] = _signedUnit(pointsForCards(play.cards) / 25.0);
 
     if (!lead && deck.currentWinner.isNotEmpty) {
       out[offset + 18] = _relativeSeat(deck.currentWinner) == 2 ? 1.0 : 0.0;
@@ -285,13 +282,10 @@ class FeatureEncoder {
     final beaters = _k.beaterCount(play);
     if (beaters > 0) {
       final o = offset + actionBeatOffset;
-      out[o] = (beaters / (play.type == TurnType.single ? 16.0 : 13.0)).clamp(
-        0.0,
-        1.0,
-      );
+      out[o] = _unit(beaters / (play.type == TurnType.single ? 16.0 : 13.0));
       if (play.type == TurnType.single) {
         final total = _k.unseenTotal;
-        if (total > 0) out[o + 1] = (beaters / total).clamp(0.0, 1.0);
+        if (total > 0) out[o + 1] = _unit(beaters / total);
       }
       if (_leftCount >= play.cards.length) out[o + 2] = 1.0;
       if (_rightCount >= play.cards.length) out[o + 3] = 1.0;
@@ -323,6 +317,10 @@ class FeatureEncoder {
     return null;
   }
 }
+
+/// [x] clamped to 0..1 / -1..1 (as `clamp`, without the call).
+double _unit(double x) => x < 0.0 ? 0.0 : (x > 1.0 ? 1.0 : x);
+double _signedUnit(double x) => x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x);
 
 bool _isLead(DeckState deck) =>
     deck.turn.type == TurnType.empty ||

@@ -74,6 +74,11 @@ class _HeadlessConfig {
   /// The native play-net kernel (`native_kernel/build.sh`) to score with
   /// instead of the Dart scorers; null = Dart.
   final String? nativeKernelPath;
+
+  /// Runs the transformer's matrices in bf16 on the AMX units
+  /// (`--native-bf16`, with [nativeKernelPath]): faster on large batches,
+  /// with bf16 rounding in the products.
+  final bool nativeBf16;
   final double schupfRolloutRate;
   final int schupfCandidates;
   final int pimcWorlds;
@@ -138,6 +143,7 @@ class _HeadlessConfig {
     required this.shadowVariants,
     required this.simd,
     required this.nativeKernelPath,
+    required this.nativeBf16,
     required this.schupfRolloutRate,
     required this.schupfCandidates,
     required this.pimcWorlds,
@@ -201,6 +207,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var shadowVariants = const <HeuristicOptions>[];
   var simd = true;
   String? nativeKernelPath;
+  var nativeBf16 = false;
   var schupfRolloutRate = 0.0;
   var schupfCandidates = 16;
   var pimcWorlds = 0;
@@ -573,6 +580,10 @@ _HeadlessConfig _parseArgs(List<String> args) {
       nativeKernelPath = arg.substring('--native-kernel='.length);
       continue;
     }
+    if (arg == '--native-bf16') {
+      nativeBf16 = true;
+      continue;
+    }
     if (arg == '--no-simd') {
       simd = false;
       continue;
@@ -746,6 +757,9 @@ _HeadlessConfig _parseArgs(List<String> args) {
   if (ai == null && playRowsPath != null) {
     reject('--play-rows needs --ai');
   }
+  if (nativeBf16 && nativeKernelPath == null) {
+    reject('--native-bf16 needs --native-kernel');
+  }
   if (ai != null &&
       (nnPolicyPath != null ||
           opponentPolicyPath != null ||
@@ -872,6 +886,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
     shadowVariants: shadowVariants,
     simd: simd,
     nativeKernelPath: nativeKernelPath,
+    nativeBf16: nativeBf16,
     schupfRolloutRate: schupfRolloutRate,
     schupfCandidates: schupfCandidates,
     pimcWorlds: pimcWorlds,
@@ -926,6 +941,7 @@ void _printUsage() {
   stdout.writeln('       [--label-seats=policy|opponent|all] [--describe]');
   stdout.writeln('       [--shadow-heuristics=spec|spec|...] [--no-simd]');
   stdout.writeln('       [--native-kernel=build/bin/libmlp_kernel.so]');
+  stdout.writeln('       [--native-bf16]  (transformer matrices on AMX)');
   stdout.writeln('       [--schupf-rollout-rate=p] [--schupf-candidates=N]');
   stdout.writeln('       [--endgame-search] [--opponent-endgame-search]');
   stdout.writeln('       [--endgame-worlds=8] [--endgame-max-cards=5]');

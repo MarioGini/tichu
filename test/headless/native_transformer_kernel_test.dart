@@ -16,20 +16,19 @@ import 'package:tichu/headless/native_transformer_kernel.dart';
 /// of `rl/value_export.py` and `rl/play_fixtures.py`) and what the Dart
 /// layers do, up to float32 rounding.
 void main() {
-  late Directory dir;
-  late NativeTransformerKernel kernel;
-
-  setUpAll(() {
-    dir = Directory.systemTemp.createTempSync('transformer_kernel_');
-    final lib = '${dir.path}/libmlp_kernel.so';
-    final build = Process.runSync(
-      'native_kernel/build.sh',
-      const [],
-      environment: {'OUT': lib},
-    );
-    expect(build.exitCode, 0, reason: '${build.stdout}\n${build.stderr}');
-    kernel = NativeTransformerKernel.open(lib);
-  });
+  // Built while the tests are declared: the bf16 tests skip CPUs without
+  // AMX.
+  final dir = Directory.systemTemp.createTempSync('transformer_kernel_');
+  final lib = '${dir.path}/libmlp_kernel.so';
+  final build = Process.runSync(
+    'native_kernel/build.sh',
+    const [],
+    environment: {'OUT': lib},
+  );
+  if (build.exitCode != 0) {
+    throw StateError('native_kernel/build.sh: ${build.stdout}${build.stderr}');
+  }
+  final kernel = NativeTransformerKernel.open(lib);
 
   tearDownAll(() => dir.deleteSync(recursive: true));
 
@@ -99,8 +98,8 @@ void main() {
     }
   });
 
-  test('a full-size net: native and Dart layers agree', () {
-    // dim 128, 4 heads, 4 layers like the trained nets: random weights.
+  // dim 128, 4 heads, 4 layers like the trained nets: random weights.
+  Safetensors fullSize() {
     final rng = Random(3);
     const dim = 128;
     final tensors = <String, (List<int>, Float64List)>{};
@@ -129,26 +128,79 @@ void main() {
       add('$at.linear2.weight', [dim, 2 * dim]);
       add('$at.linear2.bias', [dim]);
     }
-    final file = Safetensors.parse(_encode(tensors));
-    final native = kernel.encoder(file, '', dim: dim, heads: 4, layers: 4);
-    final dart = dartTokenEncoder(file, '', dim: dim, heads: 4, layers: 4);
-    for (final allTokens in [false, true]) {
-      final x = [
-        for (var t = 0; t < 19; t++)
-          Float64List.fromList([
-            for (var d = 0; d < dim; d++) rng.nextDouble() * 2 - 1,
-          ]),
-      ];
-      final y = [for (final t in x) Float64List.fromList(t)];
-      native.encode(x, allTokens: allTokens);
-      dart.encode(y, allTokens: allTokens);
+    return Safetensors.parse(_encode(tensors));
+  }
+
+  List<List<Float64List>> positions(int count, int seed) {
+    final rng = Random(seed);
+    return [
+      for (var n = 0; n < count; n++)
+        [
+          for (var t = 0; t < 19; t++)
+            Float64List.fromList([
+              for (var d = 0; d < 128; d++) rng.nextDouble() * 2 - 1,
+            ]),
+        ],
+    ];
+  }
+
+  List<List<Float64List>> copy(List<List<Float64List>> x) => [
+    for (final p in x) [for (final t in p) Float64List.fromList(t)],
+  ];
+
+  /// The largest difference of [x] and [y] over the tokens they encode.
+  double gap(
+    List<List<Float64List>> x,
+    List<List<Float64List>> y, {
+    required bool allTokens,
+  }) {
+    var most = 0.0;
+    for (final (n, p) in x.indexed) {
       for (var t = 0; t < (allTokens ? 19 : 1); t++) {
-        for (var d = 0; d < dim; d++) {
-          expect(x[t][d], closeTo(y[t][d], 1e-4), reason: 'token $t, $d');
+        for (var d = 0; d < 128; d++) {
+          most = max(most, (p[t][d] - y[n][t][d]).abs());
         }
       }
     }
+    return most;
+  }
+
+  test('a full-size net: native and Dart layers agree', () {
+    final file = fullSize();
+    final native = kernel.encoder(file, '', dim: 128, heads: 4, layers: 4);
+    final dart = dartTokenEncoder(file, '', dim: 128, heads: 4, layers: 4);
+    for (final allTokens in [false, true]) {
+      final x = positions(1, allTokens ? 1 : 2);
+      final y = copy(x);
+      native.encode(x.single, allTokens: allTokens);
+      dart.encode(y.single, allTokens: allTokens);
+      expect(gap(x, y, allTokens: allTokens), lessThan(1e-4));
+    }
   });
+
+  for (final precision in TransformerPrecision.values) {
+    final supported = kernel.supports(precision);
+    test(
+      '$precision: a full-size batch encodes each position as on its own',
+      () {
+        final encoder = NativeTransformerKernel.open(
+          lib,
+          precision: precision,
+        ).encoder(fullSize(), '', dim: 128, heads: 4, layers: 4);
+        for (final allTokens in [false, true]) {
+          // 7 x 19 rows: blocks of 4 and 16 rows with remainders.
+          final x = positions(7, allTokens ? 3 : 4);
+          final y = copy(x);
+          encoder.encodeAll(x, allTokens: allTokens);
+          for (final p in y) {
+            encoder.encode(p, allTokens: allTokens);
+          }
+          expect(gap(x, y, allTokens: allTokens), 0);
+        }
+      },
+      skip: supported ? false : 'no $precision on this machine',
+    );
+  }
 }
 
 /// A float32 safetensors file of [tensors].

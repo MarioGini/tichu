@@ -4,15 +4,27 @@ import 'dart:typed_data';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 
+/// How the native encoder multiplies its matrices (transformer_kernel.c
+/// `tf_set_mode`; the index is its mode).
+enum TransformerPrecision {
+  /// Float32 with fused multiply-adds, on AVX-512 where the CPU has it.
+  fp32,
+
+  /// Matrices and their inputs rounded to bf16, products on the AMX tiles
+  /// with float32 sums (Intel Sapphire Rapids and later, Linux).
+  bf16,
+}
+
 /// The transformer's encoder layers in native code
 /// (`native_kernel/transformer_kernel.c`, in the library
 /// `native_kernel/build.sh` builds) for the headless runner: float32 on the
-/// CPU's widest vectors, several times the Dart layers' speed. The value
-/// and play nets take [encoder] as their [TokenEncoderFactory].
+/// CPU's widest vectors (or bf16 on its AMX tiles, [precision]), several
+/// times the Dart layers' speed. The value and play nets take [encoder] as
+/// their [TokenEncoderFactory].
 ///
 /// Each encoder owns its native scratch buffers, so it serves one isolate.
 class NativeTransformerKernel {
-  NativeTransformerKernel._(DynamicLibrary lib)
+  NativeTransformerKernel._(DynamicLibrary lib, this.precision)
     : _new = lib
           .lookupFunction<
             Pointer<Void> Function(Int32, Int32, Int32),
@@ -28,6 +40,15 @@ class NativeTransformerKernel {
             Void Function(Pointer<Void>, Int32, Int32, Pointer<Double>, Int32),
             void Function(Pointer<Void>, int, int, Pointer<Double>, int)
           >('tf_encode', isLeaf: true),
+      _supports = lib.lookupFunction<Int32 Function(Int32), int Function(int)>(
+        'tf_supports',
+        isLeaf: true,
+      ),
+      _setMode = lib
+          .lookupFunction<
+            Int32 Function(Pointer<Void>, Int32),
+            int Function(Pointer<Void>, int)
+          >('tf_set_mode', isLeaf: true),
       _alloc = lib
           .lookupFunction<
             Pointer<Void> Function(Int32),
@@ -35,17 +56,28 @@ class NativeTransformerKernel {
           >('tk_alloc', isLeaf: true);
 
   /// Loads the kernel library at [path].
-  factory NativeTransformerKernel.open(String path) =>
-      NativeTransformerKernel._(DynamicLibrary.open(path));
+  factory NativeTransformerKernel.open(
+    String path, {
+    TransformerPrecision precision = TransformerPrecision.fp32,
+  }) => NativeTransformerKernel._(DynamicLibrary.open(path), precision);
+
+  /// The arithmetic of every [encoder].
+  final TransformerPrecision precision;
 
   final Pointer<Void> Function(int, int, int) _new;
   final Pointer<Float> Function(Pointer<Void>, int, int) _param;
   final void Function(Pointer<Void>, int, int, Pointer<Double>, int) _encode;
+  final int Function(int) _supports;
+  final int Function(Pointer<Void>, int) _setMode;
+
+  /// Whether this CPU, OS and library build can run [precision].
+  bool supports(TransformerPrecision precision) =>
+      _supports(precision.index) == 1;
   final Pointer<Void> Function(int) _alloc;
 
   /// The encoder layers in [file] on this kernel (a [TokenEncoderFactory]).
   /// Their weights are copied into native memory, which lives as long as
-  /// the process.
+  /// the process. [precision] must be [supports]ed.
   TokenEncoder encoder(
     Safetensors file,
     String prefix, {
@@ -88,6 +120,9 @@ class NativeTransformerKernel {
       vector(l, _upB, '$at.linear1.bias', 2 * dim);
       matrix(l, _downW, '$at.linear2.weight', dim, 2 * dim);
       vector(l, _downB, '$at.linear2.bias', dim);
+    }
+    if (_setMode(handle, precision.index) != 1) {
+      throw StateError('tf_set_mode($precision) failed (dim $dim)');
     }
     return _NativeEncoder(this, handle, dim);
   }

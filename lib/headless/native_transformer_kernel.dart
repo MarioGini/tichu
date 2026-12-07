@@ -117,19 +117,43 @@ class _NativeEncoder implements TokenEncoder {
   _NativeEncoder(this._kernel, this._handle, this._dim);
 
   @override
-  void encode(List<Float64List> x, {required bool allTokens}) {
-    final length = x.length * _dim;
+  void encode(List<Float64List> x, {required bool allTokens}) =>
+      encodeAll([x], allTokens: allTokens);
+
+  @override
+  void encodeAll(List<List<Float64List>> positions, {required bool allTokens}) {
+    if (positions.isEmpty) return;
+    final tokens = positions.first.length;
+    final length = positions.length * tokens * _dim;
     if (_view.length < length) {
-      // Never freed, like the kernel's other buffers: one per encoder.
+      // Grown to the largest batch; the old buffer is never freed, like
+      // the kernel's other buffers (they stop growing after a few calls).
       _tokens = _kernel._alloc(length * 8).cast();
       _view = _tokens.asTypedList(length);
     }
-    for (var t = 0; t < x.length; t++) {
-      _view.setAll(t * _dim, x[t]);
+    var at = 0;
+    for (final x in positions) {
+      if (x.length != tokens) {
+        throw ArgumentError('positions of ${x.length} and $tokens tokens');
+      }
+      for (final token in x) {
+        _view.setAll(at, token);
+        at += _dim;
+      }
     }
-    _kernel._encode(_handle, 1, x.length, _tokens, allTokens ? 1 : 0);
-    for (var t = 0; t < x.length; t++) {
-      x[t].setAll(0, Float64List.sublistView(_view, t * _dim, (t + 1) * _dim));
+    _kernel._encode(
+      _handle,
+      positions.length,
+      tokens,
+      _tokens,
+      allTokens ? 1 : 0,
+    );
+    at = 0;
+    for (final x in positions) {
+      for (final token in x) {
+        token.setAll(0, Float64List.sublistView(_view, at, at + _dim));
+        at += _dim;
+      }
     }
   }
 }

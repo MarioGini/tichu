@@ -681,34 +681,13 @@ class EndgameSearcher implements DecisionSearch {
         .toDouble();
     final themTotal = (team == 0 ? score.teamTwoTotal : score.teamOneTotal)
         .toDouble();
-    (double, double) leaf(GameEngineState s, String id) {
-      final (us, them) = value!.roundPoints(
-        simulationEngine.buildSnapshot(s),
-        id,
-      );
-      final seat = s.players.firstWhere((p) => p.id == id).seat;
-      return seat.isEven ? (us, them) : (them, us);
-    }
-
     // Full rollouts scored in points: the same as the grid search, so they
     // go to the workers (the app's isolates / web workers) when there are
     // any. Truncated or match-utility rollouts run here.
     final plain = leafAfter == null && !config.matchUtility;
 
-    Future<double?> playOne(GameEngineState world, int k) async {
-      final fork = world.copy();
-      final agents = {
-        for (final p in fork.players) p.id: rolloutAgent(p.id, p.seat),
-      };
-      simulationEngine.applyAction(fork, _copyAction(actions[k]));
-      final points = await playOutRoundPoints(
-        fork,
-        agents,
-        leafAfter: leafAfter ?? 0,
-        leaf: leafAfter == null ? null : leaf,
-      );
-      if (yieldBetweenRollouts) await Future<void>.delayed(Duration.zero);
-      if (points == null) return null;
+    /// The value of round points (team one, team two) for this team.
+    double valueOf((double, double) points) {
       final (us, them) = team == 0 ? points : (points.$2, points.$1);
       return config.matchUtility
           ? matchModel.pointsEquivalent(
@@ -744,11 +723,47 @@ class EndgameSearcher implements DecisionSearch {
           for (final row in values) [for (final k in which) row[k]],
         ];
       }
-      final rows = <List<double?>>[];
-      for (final w in worlds) {
+      // Every rollout of the round to its end or its leaf, then the leaves
+      // in one batch for the value net.
+      final rows = [
+        for (final _ in worlds) List<double?>.filled(which.length, null),
+      ];
+      final leaves = <(int, int, GameEngineState, String)>[];
+      for (final (row, w) in worlds.indexed) {
         final world = state.copy();
         deals[w].forEach((id, hand) => world.hands[id] = hand);
-        rows.add([for (final k in which) await playOne(world, k)]);
+        for (final (column, k) in which.indexed) {
+          final fork = world.copy();
+          final agents = {
+            for (final p in fork.players) p.id: rolloutAgent(p.id, p.seat),
+          };
+          simulationEngine.applyAction(fork, _copyAction(actions[k]));
+          final playout = await playOutToLeaf(
+            fork,
+            agents,
+            leafAfter: leafAfter,
+          );
+          if (yieldBetweenRollouts) await Future<void>.delayed(Duration.zero);
+          switch (playout) {
+            case null:
+              break;
+            case PlayoutEnd(:final teamOne, :final teamTwo):
+              rows[row][column] = valueOf((teamOne, teamTwo));
+            case PlayoutLeaf(:final playerId):
+              leaves.add((row, column, fork, playerId));
+          }
+        }
+      }
+      if (leaves.isNotEmpty) {
+        final points = value!.roundPointsAll([
+          for (final (_, _, fork, id) in leaves)
+            (simulationEngine.buildSnapshot(fork), id),
+        ]);
+        for (final (i, (row, column, fork, id)) in leaves.indexed) {
+          final (us, them) = points[i];
+          final seat = fork.players.firstWhere((p) => p.id == id).seat;
+          rows[row][column] = valueOf(seat.isEven ? (us, them) : (them, us));
+        }
       }
       return rows;
     }

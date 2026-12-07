@@ -18,6 +18,11 @@ abstract interface class LeafEvaluator {
   /// Expected round points, calls included, of [playerId]'s team and of the
   /// other team.
   (double, double) roundPoints(GameSnapshot snapshot, String playerId);
+
+  /// [roundPoints] of every (snapshot, player) of [leaves], in order: one
+  /// batch for a net that runs batches faster (a search's rollouts end in
+  /// many leaves at once).
+  List<(double, double)> roundPointsAll(List<(GameSnapshot, String)> leaves);
 }
 
 /// The MLP value net: it predicts both teams' round points directly.
@@ -31,6 +36,10 @@ class MlpLeafEvaluator implements LeafEvaluator {
     final estimate = model.estimate(snapshot, playerId);
     return (estimate.us, estimate.them);
   }
+
+  @override
+  List<(double, double)> roundPointsAll(List<(GameSnapshot, String)> leaves) =>
+      [for (final (snapshot, id) in leaves) roundPoints(snapshot, id)];
 }
 
 /// The value transformer: it predicts how the round ends (who goes out
@@ -42,8 +51,24 @@ class TransformerLeafEvaluator implements LeafEvaluator {
   const TransformerLeafEvaluator(this.net);
 
   @override
-  (double, double) roundPoints(GameSnapshot snapshot, String playerId) {
-    final outcome = net.estimate(snapshot, playerId);
+  (double, double) roundPoints(GameSnapshot snapshot, String playerId) =>
+      _points(net.estimate(snapshot, playerId), snapshot, playerId);
+
+  @override
+  List<(double, double)> roundPointsAll(List<(GameSnapshot, String)> leaves) {
+    final outcomes = net.estimateAll(leaves);
+    return [
+      for (final (i, (snapshot, id)) in leaves.indexed)
+        _points(outcomes[i], snapshot, id),
+    ];
+  }
+
+  /// The round points of [outcome] with the calls in [snapshot].
+  static (double, double) _points(
+    RoundOutcome outcome,
+    GameSnapshot snapshot,
+    String playerId,
+  ) {
     final table = TableRelationships(snapshot, playerId);
     final seats = [
       playerId,

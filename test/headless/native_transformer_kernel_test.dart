@@ -83,6 +83,22 @@ void main() {
     }
   });
 
+  test('a batch encodes each position as on its own', () {
+    final net = ValueTransformer.fromSafetensorsBytes(
+      File('test/fixtures/value_transformer_test_net.safetensors')
+          .readAsBytesSync(),
+      encoder: kernel.encoder,
+    );
+    final inputs = [
+      for (final row in rows('test/fixtures/value_transformer_test_net.json'))
+        (floats(row['s']).toList(), (row['h'] as List).cast<int>()),
+    ];
+    final batch = net.outputsAll(inputs);
+    for (final (i, (s, h)) in inputs.indexed) {
+      expect(batch[i], net.outputs(s, h), reason: 'row $i');
+    }
+  });
+
   test('a full-size net: native and Dart layers agree', () {
     // dim 128, 4 heads, 4 layers like the trained nets: random weights.
     final rng = Random(3);

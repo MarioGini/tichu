@@ -44,15 +44,60 @@ Future<(double, double)?> playOutRoundPoints(
   int leafAfter = 0,
   LeafValue? leaf,
 }) async {
+  final playout = await playOutToLeaf(
+    fork,
+    agents,
+    leafAfter: leaf == null ? null : leafAfter,
+  );
+  return switch (playout) {
+    null => null,
+    PlayoutEnd(:final teamOne, :final teamTwo) => (teamOne, teamTwo),
+    PlayoutLeaf(:final playerId) => leaf!(fork, playerId),
+  };
+}
+
+/// How [playOutToLeaf] ended.
+sealed class Playout {
+  const Playout();
+}
+
+/// The round is over: team one's and team two's round points.
+class PlayoutEnd extends Playout {
+  final double teamOne;
+  final double teamTwo;
+
+  const PlayoutEnd(this.teamOne, this.teamTwo);
+}
+
+/// Stopped at a turn of [playerId] (the fork holds the position), for a
+/// value net to estimate; a search gathers these and scores them in one
+/// batch (`LeafEvaluator.roundPointsAll`).
+class PlayoutLeaf extends Playout {
+  final String playerId;
+
+  const PlayoutLeaf(this.playerId);
+}
+
+/// Play [fork] on [simulationEngine] with [agents] until the round ends or,
+/// with [leafAfter], until the first turn of the play phase after that many
+/// actions; null when the playout got stuck.
+Future<Playout?> playOutToLeaf(
+  GameEngineState fork,
+  Map<String, PlayerAgent> agents, {
+  int? leafAfter,
+}) async {
   for (var steps = 0; steps < 5000; steps++) {
     final score = fork.scoreTracker.state;
     if (score.roundComplete) {
-      return (score.teamOneRound.toDouble(), score.teamTwoRound.toDouble());
+      return PlayoutEnd(
+        score.teamOneRound.toDouble(),
+        score.teamTwoRound.toDouble(),
+      );
     }
     final request = AgentDecisions.next(simulationEngine, fork);
     if (request == null) return null;
-    if (leaf != null && steps >= leafAfter && request is TurnRequest) {
-      return leaf(fork, request.playerId);
+    if (leafAfter != null && steps >= leafAfter && request is TurnRequest) {
+      return PlayoutLeaf(request.playerId);
     }
     final snap = simulationEngine.buildSnapshot(fork);
     final action = await AgentDecisions.resolve(

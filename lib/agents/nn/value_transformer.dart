@@ -121,13 +121,32 @@ class ValueTransformer {
 
   /// The round's outcome for [playerId] in [snapshot], whose hands are all
   /// known (a world of the search).
-  RoundOutcome estimate(GameSnapshot snapshot, String playerId) {
-    final (s, h) = encodeTransformerInputs(snapshot, playerId);
-    return outcome(outputs(s, h));
-  }
+  RoundOutcome estimate(GameSnapshot snapshot, String playerId) =>
+      estimateAll([(snapshot, playerId)]).single;
+
+  /// [estimate] of every (snapshot, player) of [positions], with the
+  /// encoder run on them as one batch.
+  List<RoundOutcome> estimateAll(List<(GameSnapshot, String)> positions) => [
+    for (final out in outputsAll([
+      for (final (snapshot, id) in positions)
+        encodeTransformerInputs(snapshot, id),
+    ]))
+      outcome(out),
+  ];
 
   /// The head's raw outputs for state features [s] and holders [h].
-  Float64List outputs(List<double> s, List<int> h) {
+  Float64List outputs(List<double> s, List<int> h) =>
+      outputsAll([(s, h)]).single;
+
+  /// [outputs] of every (s, h) of [inputs], the encoder run as one batch.
+  List<Float64List> outputsAll(List<(List<double>, List<int>)> inputs) {
+    final tokens = [for (final (s, h) in inputs) _valueTokens(s, h)];
+    _encoder.encodeAll(tokens, allTokens: false);
+    return [for (final x in tokens) head(_norm.applied(x[0], dim))];
+  }
+
+  /// The embedded tokens of state features [s] and holders [h].
+  List<Float64List> _valueTokens(List<double> s, List<int> h) {
     final hands = transformerHands(s, h);
     final where = Float64List(_cards * _locations);
     for (var c = 0; c < _cards; c++) {
@@ -137,13 +156,9 @@ class ValueTransformer {
       }
       where[c * _locations + loc] = 1;
     }
-    final x = tokenStates(
-      publicInputs(s, hands),
-      [for (final hand in hands) handStructure(hand)],
-      where,
-      allTokens: false,
-    );
-    return head(x[0]);
+    return _embed(publicInputs(s, hands), [
+      for (final hand in hands) handStructure(hand),
+    ], where);
   }
 
   /// The public token's inputs: trick, seats, self, the settlement of
@@ -169,6 +184,20 @@ class ValueTransformer {
     Float64List where, {
     required bool allTokens,
   }) {
+    final x = _embed(publicInputs, structures, where);
+    _encoder.encode(x, allTokens: allTokens);
+    return [
+      for (var t = 0; t < (allTokens ? _tokens : 1); t++)
+        _norm.applied(x[t], dim),
+    ];
+  }
+
+  /// The tokens before the encoder (see [tokenStates]).
+  List<Float64List> _embed(
+    List<double> publicInputs,
+    List<List<double>> structures,
+    Float64List where,
+  ) {
     final x = List<Float64List>.generate(_tokens, (_) => Float64List(dim));
     _public.apply(publicInputs, x[0]);
     for (var k = 0; k < 4; k++) {
@@ -191,11 +220,7 @@ class ValueTransformer {
         token[d] += _rank[r * dim + d];
       }
     }
-    _encoder.encode(x, allTokens: allTokens);
-    return [
-      for (var t = 0; t < (allTokens ? _tokens : 1); t++)
-        _norm.applied(x[t], dim),
-    ];
+    return x;
   }
 
   /// The value head's raw outputs for the public token's state [y0].
@@ -611,6 +636,10 @@ abstract interface class TokenEncoder {
   /// Updates the tokens [x] in place; unless [allTokens], the last layer
   /// updates token 0 only (all the value head reads).
   void encode(List<Float64List> x, {required bool allTokens});
+
+  /// [encode] of every position of [positions] (each its tokens), as one
+  /// batch where the backend gains from it.
+  void encodeAll(List<List<Float64List>> positions, {required bool allTokens});
 }
 
 /// Builds the [TokenEncoder] of the encoder layers in [file] (tensors
@@ -673,6 +702,13 @@ class _DartEncoder implements TokenEncoder {
   void encode(List<Float64List> x, {required bool allTokens}) {
     for (var i = 0; i < layers.length; i++) {
       layers[i].apply(x, heads, last: !allTokens && i == layers.length - 1);
+    }
+  }
+
+  @override
+  void encodeAll(List<List<Float64List>> positions, {required bool allTokens}) {
+    for (final x in positions) {
+      encode(x, allTokens: allTokens);
     }
   }
 }

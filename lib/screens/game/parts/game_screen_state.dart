@@ -32,7 +32,6 @@ abstract class _GameScreenStateBase extends State<GameScreen>
   CardFace? _defaultWishFaceFromSchupf;
   int _defaultWishRoundNumber = 0;
   String? _lastAutoConfirmKey;
-  String? _lastAutoPassKey;
   late double _opponentDelaySeconds;
   AutoPassMode _autoPassMode = AutoPassMode.limited;
   bool _soundEnabled = SoundEffects.enabled;
@@ -44,6 +43,7 @@ abstract class _GameScreenStateBase extends State<GameScreen>
   List<Card> _schupfSentCards = <Card>[];
   Timer? _autoConfirmTimer;
   Timer? _autoPassTimer;
+  bool _ownActionInFlight = false;
   final math.Random _autoPassRandom = math.Random();
   bool _schupfAckPending = false;
 

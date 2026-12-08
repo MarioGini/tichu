@@ -35,6 +35,8 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
           setState(() {
             _autoPassMode = value;
           });
+          final snapshot = _snapshot;
+          if (snapshot != null) _maybeAutoPass(snapshot);
         },
         onSoundChanged: (value) {
           setState(() {

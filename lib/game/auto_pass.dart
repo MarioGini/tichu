@@ -29,7 +29,13 @@ enum AutoPassMode {
 bool holdsTooFewCards(TichuTurn trick, int handSize) => switch (trick.type) {
   // A lead: there is nothing to beat.
   TurnType.none || TurnType.empty || TurnType.dog => false,
-  _ => handSize < 4 && handSize < trick.cards.length,
+  TurnType.single ||
+  TurnType.pair ||
+  TurnType.pairStraight ||
+  TurnType.triplet ||
+  TurnType.fullHouse ||
+  TurnType.straight ||
+  TurnType.bomb => handSize < 4 && handSize < trick.cards.length,
 };
 
 /// How long to wait before an automatic pass: 0.8 to 1.4 s, more often near

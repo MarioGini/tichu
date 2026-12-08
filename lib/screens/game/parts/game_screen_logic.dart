@@ -41,20 +41,16 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
 
   @override
   void _maybeAutoPass(PlayerSnapshot snapshot) {
-    if (!_shouldAutoPass(snapshot)) return;
+    if (!_shouldAutoPass(snapshot)) {
+      _autoPassTimer?.cancel();
+      _autoPassTimer = null;
+      return;
+    }
+    // Already counting down for this turn.
+    if (_autoPassTimer?.isActive ?? false) return;
 
-    final key = [
-      snapshot.gameId,
-      snapshot.currentPlayerId,
-      snapshot.deck.turn.type.name,
-      snapshot.deck.turn.value.toString(),
-      _hand.length.toString(),
-    ].join('|');
-    if (_lastAutoPassKey == key) return;
-    _lastAutoPassKey = key;
-
-    _autoPassTimer?.cancel();
     _autoPassTimer = Timer(autoPassDelay(_autoPassRandom), () {
+      _autoPassTimer = null;
       if (!mounted) return;
       final current = _snapshot;
       if (current == null || !_shouldAutoPass(current)) return;
@@ -69,6 +65,8 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     if (snapshot.scoreState.roundComplete) return false;
     if (snapshot.currentPlayerId != _humanId) return false;
     if (snapshot.pendingDragonGiveBy == _humanId) return false;
+    // The player's own action is still on its way.
+    if (_ownActionInFlight) return false;
     if (_canPlayAny(snapshot)) return false;
     return _autoPassMode == AutoPassMode.on ||
         holdsTooFewCards(snapshot.deck.turn, _hand.length);

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
+import 'package:tichu/agents/nn/linear.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -32,13 +33,13 @@ class ValueTransformer {
 
   final TokenEncoder _encoder;
   final Float64List _rank;
-  final _Linear _holders;
+  final Linear _holders;
   final Float64List _seat;
-  final _Linear _structure;
-  final _Linear _public;
+  final Linear _structure;
+  final Linear _public;
   final _Norm _norm;
-  final _Linear _head0;
-  final _Linear _head2;
+  final Linear _head0;
+  final Linear _head2;
 
   ValueTransformer._(
     this.dim,
@@ -58,25 +59,29 @@ class ValueTransformer {
   );
 
   /// The value net in [bytes]; [encoder] runs its encoder layers (null:
-  /// the Dart layers).
+  /// the Dart layers). [simd]: its Dart layers in float32 SIMD or float64
+  /// (default: by platform, float64 on the web; see [Linear]). It is not
+  /// `BotConfig.simdInference`, the play net's choice.
   factory ValueTransformer.fromSafetensorsBytes(
     Uint8List bytes, {
     TokenEncoderFactory? encoder,
+    bool simd = simdByDefault,
   }) {
     final file = Safetensors.parse(bytes);
     if (file.meta('kind') != 'value_transformer') {
       throw const FormatException('not a value transformer');
     }
-    return ValueTransformer.read(file, encoder: encoder);
+    return ValueTransformer.read(file, encoder: encoder, simd: simd);
   }
 
   /// The trunk and value head in [file], their tensors named with [prefix]
   /// (a play net's trunk: `trunk.`); [encoder] runs the encoder layers
-  /// (null: the Dart layers).
+  /// (null: the Dart layers); [simd] as in [ValueTransformer.fromSafetensorsBytes].
   factory ValueTransformer.read(
     Safetensors file, {
     String prefix = '',
     TokenEncoderFactory? encoder,
+    bool simd = simdByDefault,
   }) {
     if (file.meta('tokens') != 'rank') {
       throw const FormatException('not a rank-token transformer');
@@ -86,10 +91,11 @@ class ValueTransformer {
     final layers = int.parse(file.meta('layers'));
     final context = file.meta('context') == 'true';
     final factored = file.meta('head') == 'factored';
-    _Linear linear(String name, int outputs, int inputs) => _Linear(
+    Linear linear(String name, int outputs, int inputs) => Linear(
       file.tensor('$prefix$name.weight', [outputs, inputs]),
       file.tensor('$prefix$name.bias', [outputs]),
       inputs,
+      simd: simd,
     );
     _Norm norm(String name) => _Norm(
       file.tensor('$prefix$name.weight', [dim]),
@@ -101,13 +107,16 @@ class ValueTransformer {
       context,
       factored,
       double.parse(file.meta('scale')),
-      (encoder ?? dartTokenEncoder)(
-        file,
-        prefix,
-        dim: dim,
-        heads: heads,
-        layers: layers,
-      ),
+      encoder == null
+          ? dartTokenEncoder(
+              file,
+              prefix,
+              dim: dim,
+              heads: heads,
+              layers: layers,
+              simd: simd,
+            )
+          : encoder(file, prefix, dim: dim, heads: heads, layers: layers),
       file.tensor('${prefix}rank.weight', [_ranks + 1, dim]),
       linear('holders', dim, _suits * _locations),
       file.tensor('${prefix}seat.weight', [4, dim]),
@@ -547,200 +556,6 @@ List<double> endgameContext(List<double> s) {
   ];
 }
 
-/// `out = weight * x + bias`.
-///
-/// Natively in float32 lanes of 4 ([_SimdLinear]); where Float32x4 is
-/// emulated (dart2js: an object per operation, ~2x slower than plain
-/// doubles even before the 4-token blocking) in float64 ([_Float64Linear]).
-abstract class _Linear {
-  factory _Linear(
-    Float64List weight,
-    Float64List bias,
-    int inputs, {
-    bool simd = _simdByDefault,
-  }) => simd
-      ? _SimdLinear(weight, bias, inputs)
-      : _Float64Linear(weight, bias, inputs);
-
-  int get outputs;
-
-  void apply(List<double> x, Float64List out);
-
-  /// [apply] of the first [n] of [xs] into [outs], bit for bit the same.
-  void applyAll(List<Float64List> xs, List<Float64List> outs, int n);
-}
-
-/// Whether [_Linear]s default to Float32x4: not on the web, where it is
-/// emulated (as Flutter's `kIsWeb`).
-const bool _simdByDefault = !bool.fromEnvironment('dart.library.js_interop');
-
-/// [_Linear] in float32 lanes of 4 (Float32x4: SSE / NEON natively), about
-/// 4x the float64 loop; the inputs are padded to a multiple of 4 with zero
-/// weights.
-class _SimdLinear implements _Linear {
-  final Float32x4List _weight;
-  final Float64List bias;
-  final int inputs;
-  final int _lanes;
-  final Float32List _x;
-  final Float32x4List _x4;
-
-  factory _SimdLinear(Float64List weight, Float64List bias, int inputs) {
-    final lanes = (inputs + 3) ~/ 4;
-    final padded = Float32List(bias.length * lanes * 4);
-    for (var o = 0; o < bias.length; o++) {
-      for (var i = 0; i < inputs; i++) {
-        padded[o * lanes * 4 + i] = weight[o * inputs + i];
-      }
-    }
-    return _SimdLinear._(
-      Float32x4List.view(padded.buffer),
-      bias,
-      inputs,
-      lanes,
-      Float32List(lanes * 4),
-    );
-  }
-
-  _SimdLinear._(this._weight, this.bias, this.inputs, this._lanes, this._x)
-    : _x4 = Float32x4List.view(_x.buffer),
-      _xs = Float32List(4 * _lanes * 4);
-
-  /// Four inputs side by side for [applyAll].
-  final Float32List _xs;
-
-  @override
-  int get outputs => bias.length;
-
-  @override
-  void apply(List<double> x, Float64List out) {
-    for (var i = 0; i < inputs; i++) {
-      _x[i] = x[i];
-    }
-    final x4 = _x4;
-    final w = _weight;
-    final lanes = _lanes;
-    for (var o = 0; o < bias.length; o++) {
-      var acc = Float32x4.zero();
-      final row = o * lanes;
-      for (var i = 0; i < lanes; i++) {
-        acc += w[row + i] * x4[i];
-      }
-      out[o] = bias[o] + acc.x + acc.y + acc.z + acc.w;
-    }
-  }
-
-  /// [apply] of the first [n] of [xs] into [outs], four at a time: each
-  /// weight vector is loaded once for the four. Every sum runs in the same
-  /// order as in [apply], so the outputs are bit for bit the same.
-  @override
-  void applyAll(List<Float64List> xs, List<Float64List> outs, int n) {
-    final lanes = _lanes;
-    final x4 = Float32x4List.view(_xs.buffer);
-    final w = _weight;
-    var t = 0;
-    for (; t + 4 <= n; t += 4) {
-      for (var k = 0; k < 4; k++) {
-        final x = xs[t + k];
-        final base = k * lanes * 4;
-        for (var i = 0; i < inputs; i++) {
-          _xs[base + i] = x[i];
-        }
-      }
-      final o0 = outs[t];
-      final o1 = outs[t + 1];
-      final o2 = outs[t + 2];
-      final o3 = outs[t + 3];
-      for (var o = 0; o < bias.length; o++) {
-        var a0 = Float32x4.zero();
-        var a1 = Float32x4.zero();
-        var a2 = Float32x4.zero();
-        var a3 = Float32x4.zero();
-        final row = o * lanes;
-        for (var i = 0; i < lanes; i++) {
-          final wv = w[row + i];
-          a0 += wv * x4[i];
-          a1 += wv * x4[lanes + i];
-          a2 += wv * x4[2 * lanes + i];
-          a3 += wv * x4[3 * lanes + i];
-        }
-        final b = bias[o];
-        o0[o] = b + a0.x + a0.y + a0.z + a0.w;
-        o1[o] = b + a1.x + a1.y + a1.z + a1.w;
-        o2[o] = b + a2.x + a2.y + a2.z + a2.w;
-        o3[o] = b + a3.x + a3.y + a3.z + a3.w;
-      }
-    }
-    for (; t < n; t++) {
-      apply(xs[t], outs[t]);
-    }
-  }
-}
-
-/// [_Linear] in float64, for the web: the same four-input blocking as
-/// [_SimdLinear], each sum in the order of [apply].
-class _Float64Linear implements _Linear {
-  final Float64List _weight;
-  final Float64List bias;
-  final int inputs;
-
-  _Float64Linear(this._weight, this.bias, this.inputs);
-
-  @override
-  int get outputs => bias.length;
-
-  @override
-  void apply(List<double> x, Float64List out) {
-    final w = _weight;
-    for (var o = 0; o < bias.length; o++) {
-      final row = o * inputs;
-      var acc = 0.0;
-      for (var i = 0; i < inputs; i++) {
-        acc += w[row + i] * x[i];
-      }
-      out[o] = bias[o] + acc;
-    }
-  }
-
-  @override
-  void applyAll(List<Float64List> xs, List<Float64List> outs, int n) {
-    final w = _weight;
-    var t = 0;
-    for (; t + 4 <= n; t += 4) {
-      final x0 = xs[t];
-      final x1 = xs[t + 1];
-      final x2 = xs[t + 2];
-      final x3 = xs[t + 3];
-      final o0 = outs[t];
-      final o1 = outs[t + 1];
-      final o2 = outs[t + 2];
-      final o3 = outs[t + 3];
-      for (var o = 0; o < bias.length; o++) {
-        final row = o * inputs;
-        var a0 = 0.0;
-        var a1 = 0.0;
-        var a2 = 0.0;
-        var a3 = 0.0;
-        for (var i = 0; i < inputs; i++) {
-          final wv = w[row + i];
-          a0 += wv * x0[i];
-          a1 += wv * x1[i];
-          a2 += wv * x2[i];
-          a3 += wv * x3[i];
-        }
-        final b = bias[o];
-        o0[o] = b + a0;
-        o1[o] = b + a1;
-        o2[o] = b + a2;
-        o3[o] = b + a3;
-      }
-    }
-    for (; t < n; t++) {
-      apply(xs[t], outs[t]);
-    }
-  }
-}
-
 class _Norm {
   final Float64List weight;
   final Float64List bias;
@@ -804,9 +619,9 @@ TokenEncoder dartTokenEncoder(
   required int dim,
   required int heads,
   required int layers,
-  bool simd = _simdByDefault,
+  bool simd = simdByDefault,
 }) {
-  _Linear linear(String name, int outputs, int inputs) => _Linear(
+  Linear linear(String name, int outputs, int inputs) => Linear(
     file.tensor('$prefix$name.weight', [outputs, inputs]),
     file.tensor('$prefix$name.bias', [outputs]),
     inputs,
@@ -820,7 +635,7 @@ TokenEncoder dartTokenEncoder(
     for (var i = 0; i < layers; i++)
       _Layer(
         norm1: norm('encoder.layers.$i.norm1'),
-        qkv: _Linear(
+        qkv: Linear(
           file.tensor('${prefix}encoder.layers.$i.self_attn.in_proj_weight', [
             3 * dim,
             dim,
@@ -864,11 +679,11 @@ class _DartEncoder implements TokenEncoder {
 /// its input.
 class _Layer {
   final _Norm norm1;
-  final _Linear qkv;
-  final _Linear out;
+  final Linear qkv;
+  final Linear out;
   final _Norm norm2;
-  final _Linear up;
-  final _Linear down;
+  final Linear up;
+  final Linear down;
 
   _Layer({
     required this.norm1,
@@ -879,22 +694,41 @@ class _Layer {
     required this.down,
   });
 
+  // Scratch rows, kept between calls (every one is written before it is
+  // read; the encoder runs one position at a time).
+  final _normed = <Float64List>[];
+  final _projected = <Float64List>[];
+  final _attended = <Float64List>[];
+  final _deltas = <Float64List>[];
+  final _updated = <Float64List>[];
+  final _hiddens = <Float64List>[];
+  Float64List _weights = Float64List(0);
+
+  /// [pool] grown to [n] rows of [width].
+  static List<Float64List> _rows(List<Float64List> pool, int n, int width) {
+    while (pool.length < n) {
+      pool.add(Float64List(width));
+    }
+    return pool;
+  }
+
   /// Update the tokens [x] in place; with [last] only token 0.
   void apply(List<Float64List> x, int heads, {required bool last}) {
     final n = x.length;
     final dim = x[0].length;
     final width = dim ~/ heads;
-    final normedAll = [for (var t = 0; t < n; t++) Float64List(dim)];
-    final projected = [for (var t = 0; t < n; t++) Float64List(3 * dim)];
+    final normedAll = _rows(_normed, n, dim);
+    final projected = _rows(_projected, n, 3 * dim);
     for (var t = 0; t < n; t++) {
       norm1.apply(x[t], normedAll[t]);
     }
     qkv.applyAll(normedAll, projected, n);
     final queries = last ? 1 : n;
-    final weights = Float64List(n);
+    if (_weights.length < n) _weights = Float64List(n);
+    final weights = _weights;
     final scaling = 1 / sqrt(width);
-    final updated = <Float64List>[];
-    final attendedAll = [for (var t = 0; t < queries; t++) Float64List(dim)];
+    final updated = _rows(_updated, queries, dim);
+    final attendedAll = _rows(_attended, queries, dim);
     for (var t = 0; t < queries; t++) {
       final attended = attendedAll[t];
       final q = projected[t];
@@ -923,21 +757,20 @@ class _Layer {
         }
       }
     }
-    final deltas = [for (var t = 0; t < queries; t++) Float64List(dim)];
+    final deltas = _rows(_deltas, queries, dim);
     out.applyAll(attendedAll, deltas, queries);
     for (var t = 0; t < queries; t++) {
-      final y = Float64List(dim);
+      final y = updated[t];
       for (var d = 0; d < dim; d++) {
         y[d] = x[t][d] + deltas[t][d];
       }
-      updated.add(y);
       norm2.apply(y, normedAll[t]);
     }
-    final hiddens = [for (var t = 0; t < queries; t++) Float64List(2 * dim)];
+    final hiddens = _rows(_hiddens, queries, 2 * dim);
     up.applyAll(normedAll, hiddens, queries);
     for (var t = 0; t < queries; t++) {
       final hidden = hiddens[t];
-      for (var i = 0; i < hidden.length; i++) {
+      for (var i = 0; i < 2 * dim; i++) {
         hidden[i] = max(0, hidden[i]);
       }
     }

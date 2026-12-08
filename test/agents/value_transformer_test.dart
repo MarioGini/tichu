@@ -48,19 +48,10 @@ void main() {
     }
   });
 
-  test('the float64 layers (the web) match PyTorch too', () {
+  test('in float64 (the web) it matches PyTorch too', () {
     final web = ValueTransformer.fromSafetensorsBytes(
       File(_net).readAsBytesSync(),
-      encoder:
-          (file, prefix, {required dim, required heads, required layers}) =>
-              dartTokenEncoder(
-                file,
-                prefix,
-                dim: dim,
-                heads: heads,
-                layers: layers,
-                simd: false,
-              ),
+      simd: false,
     );
     for (final (i, row) in rows.indexed) {
       final s = (row['s'] as List).cast<num>().map((x) => x.toDouble());

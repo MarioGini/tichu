@@ -9,7 +9,7 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
       builder: (context) => OptionsDialog(
         aiSuggestionEnabled: _aiSuggestionEnabled,
         opponentDelay: _opponentDelaySeconds,
-        autoPassEnabled: _autoPassEnabled,
+        autoPassMode: _autoPassMode,
         soundEnabled: _soundEnabled,
         gameId: _gameId,
         onAiSuggestionChanged: (value) {
@@ -33,8 +33,10 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
         },
         onAutoPassChanged: (value) {
           setState(() {
-            _autoPassEnabled = value;
+            _autoPassMode = value;
           });
+          final snapshot = _snapshot;
+          if (snapshot != null) _maybeAutoPass(snapshot);
         },
         onSoundChanged: (value) {
           setState(() {

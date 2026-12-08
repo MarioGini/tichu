@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
+import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_play_controller.dart';

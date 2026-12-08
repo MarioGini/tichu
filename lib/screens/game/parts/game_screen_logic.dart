@@ -41,34 +41,35 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
 
   @override
   void _maybeAutoPass(PlayerSnapshot snapshot) {
-    if (!_autoPassEnabled) return;
-    if (snapshot.phase != GamePhase.play) return;
-    // A double victory ends the round while others still hold cards.
-    if (snapshot.scoreState.roundComplete) return;
-    if (snapshot.currentPlayerId != _humanId) return;
-    if (snapshot.pendingDragonGiveBy == _humanId) return;
-    if (_canPlayAny(snapshot)) return;
+    if (!_shouldAutoPass(snapshot)) {
+      _autoPassTimer?.cancel();
+      _autoPassTimer = null;
+      return;
+    }
+    // Already counting down for this turn.
+    if (_autoPassTimer?.isActive ?? false) return;
 
-    final key = [
-      snapshot.gameId,
-      snapshot.currentPlayerId,
-      snapshot.deck.turn.type.name,
-      snapshot.deck.turn.value.toString(),
-      _hand.length.toString(),
-    ].join('|');
-    if (_lastAutoPassKey == key) return;
-    _lastAutoPassKey = key;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    _autoPassTimer = Timer(autoPassDelay(_autoPassRandom), () {
+      _autoPassTimer = null;
       if (!mounted) return;
       final current = _snapshot;
-      if (current == null) return;
-      if (current.phase != GamePhase.play) return;
-      if (current.scoreState.roundComplete) return;
-      if (current.currentPlayerId != _humanId) return;
-      if (_canPlayAny(current)) return;
+      if (current == null || !_shouldAutoPass(current)) return;
       unawaited(_pass());
     });
+  }
+
+  bool _shouldAutoPass(PlayerSnapshot snapshot) {
+    if (_autoPassMode == AutoPassMode.off) return false;
+    if (snapshot.phase != GamePhase.play) return false;
+    // A double victory ends the round while others still hold cards.
+    if (snapshot.scoreState.roundComplete) return false;
+    if (snapshot.currentPlayerId != _humanId) return false;
+    if (snapshot.pendingDragonGiveBy == _humanId) return false;
+    // The player's own action is still on its way.
+    if (_ownActionInFlight) return false;
+    if (_canPlayAny(snapshot)) return false;
+    return _autoPassMode == AutoPassMode.on ||
+        holdsTooFewCards(snapshot.deck.turn, _hand.length);
   }
 
   @override

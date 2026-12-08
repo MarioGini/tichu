@@ -36,9 +36,8 @@ abstract class _GameScreenStateBase extends State<GameScreen>
   CardFace? _defaultWishFaceFromSchupf;
   int _defaultWishRoundNumber = 0;
   String? _lastAutoConfirmKey;
-  String? _lastAutoPassKey;
   late double _opponentDelaySeconds;
-  bool _autoPassEnabled = true;
+  AutoPassMode _autoPassMode = AutoPassMode.limited;
   bool _soundEnabled = SoundEffects.enabled;
   bool _aiSuggestionEnabled = true;
   bool _aiSuggestionSelectionOwned = false;
@@ -47,6 +46,9 @@ abstract class _GameScreenStateBase extends State<GameScreen>
   Card? _schupfToRight;
   List<Card> _schupfSentCards = <Card>[];
   Timer? _autoConfirmTimer;
+  Timer? _autoPassTimer;
+  bool _ownActionInFlight = false;
+  final math.Random _autoPassRandom = math.Random();
   bool _schupfAckPending = false;
 
   bool _grandTichuSelectNo = true;
@@ -68,6 +70,7 @@ abstract class _GameScreenStateBase extends State<GameScreen>
       );
     }
     _autoConfirmTimer?.cancel();
+    _autoPassTimer?.cancel();
     _bombController.dispose();
     _schupfFocusNode.dispose();
     super.dispose();

@@ -121,15 +121,23 @@ mixin _GameScreenSync on _GameScreenStateBase {
     if (gameId == null) {
       throw StateError('Game is not ready.');
     }
-    await matchService.submitAction(
-      gameId,
-      GameActionSubmission(
-        clientActionId: _nextClientActionId(),
-        action: action,
-        expectedRevision: _matchRevision,
-      ),
-      accessToken: _sessionHandle.accessToken,
-    );
+    // Whatever the player does replaces a pending auto-pass.
+    _autoPassTimer?.cancel();
+    _autoPassTimer = null;
+    _ownActionInFlight = true;
+    try {
+      await matchService.submitAction(
+        gameId,
+        GameActionSubmission(
+          clientActionId: _nextClientActionId(),
+          action: action,
+          expectedRevision: _matchRevision,
+        ),
+        accessToken: _sessionHandle.accessToken,
+      );
+    } finally {
+      _ownActionInFlight = false;
+    }
   }
 
   @override

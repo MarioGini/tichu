@@ -42,7 +42,7 @@ GameSnapshot buildGameSnapshot(
 
   return GameSnapshot(
     gameId: state.gameId,
-    players: List<GamePlayer>.from(state.players),
+    players: _frozen(state.players, _frozenPlayers),
     hands: snapshotHands,
     deck: snapshotDeck,
     trickPoints: pointsForCards(state.currentTrickCards),
@@ -73,16 +73,40 @@ GameSnapshot buildGameSnapshot(
         player.id:
             hasBombByPlayer[player.id]! && _canPlayerBombNow(state, player.id),
     },
-    grandTichuDecisions: Map<String, bool>.from(state.grandTichuDecisions),
+    grandTichuDecisions: Map<String, bool>.of(state.grandTichuDecisions),
     schupfCompletedPlayers: List<String>.from(state.schupfSelections.keys),
-    schupfSelections: Map<String, SchupfAction>.from(
+    schupfSelections: Map<String, SchupfAction>.of(
       state.schupfSelections.isNotEmpty
           ? state.schupfSelections
           : state.completedSchupfSelections,
     ),
-    schupfReceipts: Map<String, List<SchupfReceipt>>.from(state.schupfReceipts),
-    roundLog: List<RoundLogEntry>.unmodifiable(state.roundLog),
+    schupfReceipts: Map<String, List<SchupfReceipt>>.of(state.schupfReceipts),
+    roundLog: _frozen(state.roundLog, _frozenLogs),
   );
+}
+
+/// Unmodifiable copies of the state's player list and round log, kept per
+/// list: snapshots share one until the list changes (the log grows by a
+/// trick at a time, so most snapshots in a row see the same one).
+final Expando<List<GamePlayer>> _frozenPlayers = Expando();
+final Expando<List<RoundLogEntry>> _frozenLogs = Expando();
+
+/// An unmodifiable copy of [list] (kept in [cache]), reused while [list]
+/// holds the identical elements (compared one by one: far cheaper than
+/// the copy, and safe whatever changes the list).
+List<T> _frozen<T extends Object>(List<T> list, Expando<List<T>> cache) {
+  final kept = cache[list];
+  if (kept != null && kept.length == list.length && _same(kept, list)) {
+    return kept;
+  }
+  return cache[list] = List<T>.unmodifiable(list);
+}
+
+bool _same<T extends Object>(List<T> kept, List<T> list) {
+  for (var i = 0; i < list.length; i++) {
+    if (!identical(kept[i], list[i])) return false;
+  }
+  return true;
 }
 
 /// [snapshot] as seen by [playerId]: own hand, card counts for the others.

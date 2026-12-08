@@ -181,13 +181,10 @@ class FeatureEncoder {
         break;
     }
 
-    out[offset + 9] = (play.value / 25.0).clamp(-1.0, 1.0);
+    out[offset + 9] = _signedUnit(play.value / 25.0);
     out[offset + 10] = play.cards.length / 14.0;
     if (!lead) {
-      out[offset + 11] = ((play.value - deck.turn.value) / 25.0).clamp(
-        -1.0,
-        1.0,
-      );
+      out[offset + 11] = _signedUnit((play.value - deck.turn.value) / 25.0);
     }
 
     var maxRank = 0.0;
@@ -196,7 +193,9 @@ class FeatureEncoder {
     // 32-bit for bitwise operations on the web (dart2js).
     var playedLo = 0;
     var playedHi = 0;
-    for (final card in play.cards) {
+    final cards = play.cards;
+    for (var i = 0; i < cards.length; i++) {
+      final card = cards[i];
       final slot = cardSlot(card);
       if (slot >= 32) {
         playedHi |= 1 << (slot - 32);
@@ -237,14 +236,19 @@ class FeatureEncoder {
     }
     out[offset + 15] = maxRank / 15.0;
     out[offset + 16] = (minRank.isFinite ? minRank : 0.0) / 15.0;
-    out[offset + 17] = (pointsForCards(play.cards) / 25.0).clamp(-1.0, 1.0);
+    out[offset + 17] = _signedUnit(pointsForCards(play.cards) / 25.0);
 
     if (!lead && deck.currentWinner.isNotEmpty) {
       out[offset + 18] = _relativeSeat(deck.currentWinner) == 2 ? 1.0 : 0.0;
     }
     final wish = snapshot.activeWish;
-    if (wish != CardFace.none && play.cards.any((c) => c.face == wish)) {
-      out[offset + 19] = 1.0;
+    if (wish != CardFace.none) {
+      for (final c in play.cards) {
+        if (c.face == wish) {
+          out[offset + 19] = 1.0;
+          break;
+        }
+      }
     }
 
     final remaining = <int>[
@@ -280,23 +284,26 @@ class FeatureEncoder {
     final beaters = _k.beaterCount(play);
     if (beaters > 0) {
       final o = offset + actionBeatOffset;
-      out[o] = (beaters / (play.type == TurnType.single ? 16.0 : 13.0)).clamp(
-        0.0,
-        1.0,
-      );
+      out[o] = _unit(beaters / (play.type == TurnType.single ? 16.0 : 13.0));
       if (play.type == TurnType.single) {
         final total = _k.unseenTotal;
-        if (total > 0) out[o + 1] = (beaters / total).clamp(0.0, 1.0);
+        if (total > 0) out[o + 1] = _unit(beaters / total);
       }
-      for (final (rel, idx) in [(1, 2), (3, 3)]) {
-        final p = _playerAtSeat((_mySeat + rel) % 4);
-        final count = p == null ? 0 : (snapshot.hands[p.id]?.length ?? 0);
-        if (count >= play.cards.length) out[o + idx] = 1.0;
-      }
+      if (_leftCount >= play.cards.length) out[o + 2] = 1.0;
+      if (_rightCount >= play.cards.length) out[o + 3] = 1.0;
     }
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────
+
+  /// Cards held by the opponent to the left / right (0 if no such seat).
+  late final int _leftCount = _handCountAtSeat((_mySeat + 1) % 4);
+  late final int _rightCount = _handCountAtSeat((_mySeat + 3) % 4);
+
+  int _handCountAtSeat(int seat) {
+    final p = _playerAtSeat(seat);
+    return p == null ? 0 : (snapshot.hands[p.id]?.length ?? 0);
+  }
 
   int _relativeSeat(String otherId) {
     for (final p in snapshot.players) {
@@ -313,6 +320,10 @@ class FeatureEncoder {
   }
 }
 
+/// [x] clamped to 0..1 / -1..1 (as `clamp`, without the call).
+double _unit(double x) => x < 0.0 ? 0.0 : (x > 1.0 ? 1.0 : x);
+double _signedUnit(double x) => x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x);
+
 bool _isLead(DeckState deck) =>
     deck.turn.type == TurnType.empty ||
     deck.turn.type == TurnType.none ||
@@ -325,10 +336,14 @@ int _seatOf(GameSnapshot snapshot, String playerId) {
   return 0;
 }
 
-List<int> _slotsOf(List<Card> cards) => [
-  for (final c in cards)
-    if (cardSlot(c) >= 0) cardSlot(c),
-];
+List<int> _slotsOf(List<Card> cards) {
+  final slots = <int>[];
+  for (var i = 0; i < cards.length; i++) {
+    final slot = cardSlot(cards[i]);
+    if (slot >= 0) slots.add(slot);
+  }
+  return slots;
+}
 
 /// Rank used for highest/lowest-rank features. A played phoenix takes its
 /// assigned value; dragon = 15, mahjong = 1, dog = 0.

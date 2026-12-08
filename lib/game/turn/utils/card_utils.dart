@@ -13,11 +13,34 @@ int occurrences(CardFace face, List<Card> cards) {
 
 // Returns map containing occurrence information of all cards.
 Map<CardFace, int> getOccurrenceCount(List<Card> cards) {
-  final occurrenceCount = <CardFace, int>{};
-  for (final card in cards) {
-    occurrenceCount.update(card.face, (value) => value + 1, ifAbsent: () => 1);
+  // Counted in a list, then one map entry per face in the order of its
+  // first card (the map's key order).
+  final counts = List<int>.filled(CardFace.values.length, 0);
+  final order = <CardFace>[];
+  for (var i = 0; i < cards.length; i++) {
+    final face = cards[i].face;
+    if (counts[face.index]++ == 0) order.add(face);
   }
-  return occurrenceCount;
+  return {for (final face in order) face: counts[face.index]};
+}
+
+/// [cards] grouped by face, the groups in the order of each face's first
+/// card and each group in the order of [cards]: the entries of
+/// [getOccurrenceCount] with their cards, without a map.
+List<List<Card>> groupByFace(List<Card> cards) {
+  final byFace = List<List<Card>?>.filled(CardFace.values.length, null);
+  final groups = <List<Card>>[];
+  for (final card in cards) {
+    final group = byFace[card.face.index];
+    if (group == null) {
+      final created = [card];
+      byFace[card.face.index] = created;
+      groups.add(created);
+    } else {
+      group.add(card);
+    }
+  }
+  return groups;
 }
 
 // Returns true when all cards in the list have the same color.

@@ -310,8 +310,12 @@ after the bot has chosen its move.
   deviate from the net's move only if another move is no worse in every
   world and better by a margin (`halvingBudget` 0).
 - **Solver.** `OneOnOneSolver` (`lib/agents/endgame_solver.dart`) plays
-  one-on-one endgames exactly by minimax, up to 10 cards and a position
-  budget, and also decides the Dragon gift.
+  one-on-one endgames exactly (alpha-beta with a table of bounds), up to
+  12 cards and a budget of 20000 positions, and also decides the Dragon
+  gift. Among equal-point lines it takes the fewest plays of its own.
+  Per decision (native, one core): about 20 ms at 10 cards, 70 ms at 12
+  (worst seen 0.25 s); at 12 cards about 1 position in 6 exceeds the
+  budget and falls back to the search.
 
 Headless flags for search:
 

@@ -39,7 +39,8 @@ class EndgameSearch {
   final bool solveOneOnOne;
   final int solveBudget;
 
-  /// Solve only when the two hands hold at most this many cards together.
+  /// Solve only when the two hands hold at most this many cards together
+  /// (12: about 1 position in 6 then exceeds the default budget).
   final int solveMaxCards;
 
   /// Re-deal the worlds with the searcher's card-location model
@@ -108,7 +109,7 @@ class EndgameSearch {
     this.maxActions = 7,
     this.solveOneOnOne = false,
     this.solveBudget = 20000,
-    this.solveMaxCards = 10,
+    this.solveMaxCards = 12,
     this.beliefWorlds = false,
     this.minBetterWorlds = 1,
     this.bombStrata = false,

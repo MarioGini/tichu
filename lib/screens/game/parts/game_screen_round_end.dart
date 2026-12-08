@@ -10,7 +10,6 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
 
     _lastDialogRoundNumber = scoreState.roundNumber;
     _roundCompleteAcknowledged = false;
-    final tichuSuccess = _buildTichuSuccessMessage(snapshot);
     final matchSuccess = _buildMatchSuccessMessage(
       scoreState,
       localTeam: _localTeam(snapshot),
@@ -24,15 +23,6 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
           message: matchSuccess.message,
           label: 'MATCH',
           isPositive: matchSuccess.isPositive,
-        );
-        if (!mounted) return;
-      }
-
-      if (tichuSuccess != null) {
-        await _showCelebrationBeforeSummary(
-          message: tichuSuccess.message,
-          label: 'TICHU',
-          isPositive: tichuSuccess.isPositive,
         );
         if (!mounted) return;
       }
@@ -103,40 +93,30 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     return 0;
   }
 
-  ({String message, bool isPositive})? _buildTichuSuccessMessage(
-    PlayerSnapshot snapshot,
-  ) {
+  /// Called when the first player went out: celebrate (or announce) a
+  /// successful Tichu right away instead of waiting for the round end.
+  @override
+  void _maybeShowTichuOut(PlayerSnapshot snapshot) {
     final finishOrder = snapshot.scoreState.finishOrder;
-    if (finishOrder.isEmpty) return null;
+    if (finishOrder.isEmpty) return;
+    final outId = finishOrder.first;
+    final call = snapshot.scoreState.tichuCalls[outId];
+    if (call == null || call == TichuCall.none) return;
 
-    final winningPlayerId = finishOrder.first;
-    final winningTichuCall = snapshot.scoreState.tichuCalls[winningPlayerId];
-    if (winningTichuCall == null || winningTichuCall == TichuCall.none) {
-      return null;
-    }
-
-    var winningPlayerName = 'Unknown';
-    for (final player in snapshot.players) {
-      if (player.id == winningPlayerId) {
-        winningPlayerName = player.name;
-        break;
-      }
-    }
-
-    final callLabel = winningTichuCall == TichuCall.grandTichu
-        ? 'Grand Tichu'
-        : 'Tichu';
-    final isPositive = _isOurTeamPlayer(snapshot, winningPlayerId);
-    if (isPositive) {
-      return (
-        message: '$winningPlayerName successfully called $callLabel!',
-        isPositive: true,
-      );
-    }
-    return (
-      message: '$winningPlayerName made $callLabel against your team.',
-      isPositive: false,
-    );
+    final name = snapshot.players
+        .firstWhere((player) => player.id == outId)
+        .name;
+    final label = call == TichuCall.grandTichu ? 'GRAND TICHU' : 'TICHU';
+    final isPositive = _isOurTeamPlayer(snapshot, outId);
+    final message = outId == _humanId
+        ? 'You made it!'
+        : isPositive
+        ? '$name made it!'
+        : '$name made it against your team.';
+    setState(() {
+      _tichuOutEventId++;
+      _tichuOutEvent = (label: label, message: message, isPositive: isPositive);
+    });
   }
 
   bool _isOurTeamPlayer(PlayerSnapshot snapshot, String playerId) {

@@ -37,6 +37,7 @@ class PlayerSnapshotDto {
   final Map<String, bool> grandTichuDecisions;
   final List<String> schupfCompletedPlayers;
   final List<SchupfReceiptDto> schupfReceipts;
+  final List<CardDto>? playedCards;
 
   const PlayerSnapshotDto({
     required this.gameId,
@@ -66,49 +67,53 @@ class PlayerSnapshotDto {
     required this.grandTichuDecisions,
     required this.schupfCompletedPlayers,
     required this.schupfReceipts,
+    this.playedCards,
   });
 
-  factory PlayerSnapshotDto.fromDomain(PlayerSnapshot snapshot) =>
-      PlayerSnapshotDto(
-        gameId: snapshot.gameId,
-        players: [
-          for (final player in snapshot.players)
-            GamePlayerDto.fromDomain(player),
-        ],
-        hand: [for (final card in snapshot.hand) CardDto.fromDomain(card)],
-        opponentCardCounts: snapshot.opponentCardCounts,
-        deck: DeckStateDto.fromDomain(snapshot.deck),
-        trickPoints: snapshot.trickPoints,
-        activeWish: snapshot.activeWish.name,
-        currentPlayerId: snapshot.currentPlayerId,
-        consecutivePasses: snapshot.consecutivePasses,
-        lastPlayedBy: snapshot.lastPlayedBy,
-        lastPlayedTurn: snapshot.lastPlayedTurn == null
-            ? null
-            : TichuTurnDto.fromDomain(snapshot.lastPlayedTurn!),
-        lastDragonGiveBy: snapshot.lastDragonGiveBy,
-        lastDragonGiveTo: snapshot.lastDragonGiveTo,
-        pendingDragonGiveBy: snapshot.pendingDragonGiveBy,
-        pendingDragonGiveTargets: snapshot.pendingDragonGiveTargets,
-        pendingOpponentPlayerId: snapshot.pendingOpponentPlayerId,
-        pendingOpponentCards: [
-          for (final card in snapshot.pendingOpponentCards)
-            CardDto.fromDomain(card),
-        ],
-        pendingOpponentPass: snapshot.pendingOpponentPass,
-        scoreState: ScoreStateDto.fromDomain(snapshot.scoreState),
-        opponentAwaitingConfirmation: snapshot.opponentAwaitingConfirmation,
-        phase: snapshot.phase.name,
-        canCallTichu: snapshot.canCallTichu,
-        hasBombInHand: snapshot.hasBombInHand,
-        canBomb: snapshot.canBomb,
-        grandTichuDecisions: snapshot.grandTichuDecisions,
-        schupfCompletedPlayers: snapshot.schupfCompletedPlayers,
-        schupfReceipts: [
-          for (final receipt in snapshot.schupfReceipts)
-            SchupfReceiptDto.fromDomain(receipt),
-        ],
-      );
+  factory PlayerSnapshotDto.fromDomain(
+    PlayerSnapshot snapshot,
+  ) => PlayerSnapshotDto(
+    gameId: snapshot.gameId,
+    players: [
+      for (final player in snapshot.players) GamePlayerDto.fromDomain(player),
+    ],
+    hand: [for (final card in snapshot.hand) CardDto.fromDomain(card)],
+    opponentCardCounts: snapshot.opponentCardCounts,
+    deck: DeckStateDto.fromDomain(snapshot.deck),
+    trickPoints: snapshot.trickPoints,
+    activeWish: snapshot.activeWish.name,
+    currentPlayerId: snapshot.currentPlayerId,
+    consecutivePasses: snapshot.consecutivePasses,
+    lastPlayedBy: snapshot.lastPlayedBy,
+    lastPlayedTurn: snapshot.lastPlayedTurn == null
+        ? null
+        : TichuTurnDto.fromDomain(snapshot.lastPlayedTurn!),
+    lastDragonGiveBy: snapshot.lastDragonGiveBy,
+    lastDragonGiveTo: snapshot.lastDragonGiveTo,
+    pendingDragonGiveBy: snapshot.pendingDragonGiveBy,
+    pendingDragonGiveTargets: snapshot.pendingDragonGiveTargets,
+    pendingOpponentPlayerId: snapshot.pendingOpponentPlayerId,
+    pendingOpponentCards: [
+      for (final card in snapshot.pendingOpponentCards)
+        CardDto.fromDomain(card),
+    ],
+    pendingOpponentPass: snapshot.pendingOpponentPass,
+    scoreState: ScoreStateDto.fromDomain(snapshot.scoreState),
+    opponentAwaitingConfirmation: snapshot.opponentAwaitingConfirmation,
+    phase: snapshot.phase.name,
+    canCallTichu: snapshot.canCallTichu,
+    hasBombInHand: snapshot.hasBombInHand,
+    canBomb: snapshot.canBomb,
+    grandTichuDecisions: snapshot.grandTichuDecisions,
+    schupfCompletedPlayers: snapshot.schupfCompletedPlayers,
+    schupfReceipts: [
+      for (final receipt in snapshot.schupfReceipts)
+        SchupfReceiptDto.fromDomain(receipt),
+    ],
+    playedCards: snapshot.playedCards == null
+        ? null
+        : [for (final card in snapshot.playedCards!) CardDto.fromDomain(card)],
+  );
 
   factory PlayerSnapshotDto.fromJson(
     Map<String, dynamic> json,
@@ -154,6 +159,9 @@ class PlayerSnapshotDto {
     schupfReceipts: decodeMapList(json['schupfReceipts'])
         .map(SchupfReceiptDto.fromJson)
         .toList(),
+    playedCards: json['playedCards'] == null
+        ? null
+        : decodeMapList(json['playedCards']).map(CardDto.fromJson).toList(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -186,6 +194,7 @@ class PlayerSnapshotDto {
     'grandTichuDecisions': grandTichuDecisions,
     'schupfCompletedPlayers': schupfCompletedPlayers,
     'schupfReceipts': [for (final receipt in schupfReceipts) receipt.toJson()],
+    'playedCards': ?playedCards?.map((card) => card.toJson()).toList(),
   };
 
   PlayerSnapshot toDomain() => PlayerSnapshot(
@@ -218,5 +227,6 @@ class PlayerSnapshotDto {
     grandTichuDecisions: grandTichuDecisions,
     schupfCompletedPlayers: schupfCompletedPlayers,
     schupfReceipts: [for (final receipt in schupfReceipts) receipt.toDomain()],
+    playedCards: playedCards?.map((card) => card.toDomain()).toList(),
   );
 }

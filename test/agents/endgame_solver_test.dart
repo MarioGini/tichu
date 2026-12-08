@@ -1,11 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/endgame_solver.dart';
+import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
+import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 const _players = [
@@ -52,6 +55,47 @@ Future<List<GameEngineState>> _oneOnOne(
   return out;
 }
 
+/// Plain minimax over the round points of [team] (no memo, no pruning, no
+/// tie-break): the reference for the solver's values.
+int _minimax(GameEngineState s, int team) {
+  final score = s.scoreTracker.state;
+  if (score.roundComplete) {
+    final diff = score.teamOneRound - score.teamTwoRound;
+    return team == 0 ? diff : -diff;
+  }
+  final request = AgentDecisions.next(simulationEngine, s)!;
+  final id = request.playerId;
+  final List<GameAction> options;
+  if (request is DragonGiveRequest) {
+    options = [
+      for (final o in request.opponentIds)
+        GiveDragonAction(playerId: id, targetPlayerId: o),
+    ];
+  } else {
+    final hand = List<Card>.from(s.hands[id]!);
+    final snap = simulationEngine.buildSnapshot(s);
+    options = [
+      for (final t in LegalPlayGuard.filterMoveGeneratorTurns(
+        deck: s.deck,
+        hand: hand,
+        moveGeneratorTurns: generateLegalTurns(s.deck, hand),
+      ))
+        SmartAiAgent(id).playActionFor(snap, t),
+      if (LegalPlayGuard.canPass(deck: s.deck, hand: hand))
+        PassAction(playerId: id),
+    ];
+  }
+  final maximise = s.players.firstWhere((p) => p.id == id).seat % 2 == team;
+  int? best;
+  for (final a in options) {
+    final child = s.copy();
+    simulationEngine.applyAction(child, a);
+    final v = _minimax(child, team);
+    if (best == null || (maximise ? v > best : v < best)) best = v;
+  }
+  return best!;
+}
+
 void main() {
   final engine = GameEngineImpl();
   SmartAiAgent bot(String id, int _) => SmartAiAgent(id);
@@ -77,6 +121,16 @@ void main() {
         (a, b) => a > b ? a : b,
       );
       expect(solved!.value, best);
+    }
+  });
+
+  test('the pruned search has the plain minimax values', () async {
+    final states = await _oneOnOne(engine, 30, maxCards: 6);
+    expect(states, isNotEmpty);
+    for (final s in states) {
+      final me = s.players[s.currentPlayerIndex];
+      final solved = await OneOnOneSolver(agentFor: bot).solve(s, me.id);
+      expect(solved!.value, _minimax(s, me.seat % 2));
     }
   });
 

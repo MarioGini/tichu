@@ -6,6 +6,7 @@ import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
+import 'package:tichu/game/turn/tichu_data.dart';
 
 const _players = [
   GamePlayer(id: 'p1', name: 'P1', seat: 0, type: PlayerType.automated),
@@ -92,6 +93,29 @@ void main() {
       ).solve(s, me);
       expect(a?.value, b?.value);
     }
+  });
+
+  test('takes the fastest of equally good lines', () async {
+    // A lead in a one-on-one endgame: K K 3 against a lone 9. The pair, the
+    // single King and the 3 then the pair all win the same points (the 3
+    // first loses), but leading the pair finishes in the fewest moves.
+    final s = (await _oneOnOne(engine, 40, maxCards: 28)).firstWhere(
+      (s) => s.deck.turn.type == TurnType.empty,
+    );
+    final me = s.players[s.currentPlayerIndex];
+    final opp = s.players.firstWhere(
+      (p) => p.seat % 2 != me.seat % 2 && s.hands[p.id]!.isNotEmpty,
+    );
+    s.hands[me.id] = [
+      Card(CardFace.king, CardColor.black),
+      Card(CardFace.king, CardColor.red),
+      Card(CardFace.three, CardColor.green),
+    ];
+    s.hands[opp.id] = [Card(CardFace.nine, CardColor.blue)];
+    final solved = await OneOnOneSolver(agentFor: bot).solve(s, me.id);
+    expect(solved, isNotNull);
+    final action = solved!.action as PlayTurnAction;
+    expect(action.cards.map((c) => c.face), [CardFace.king, CardFace.king]);
   });
 
   test('applies only to one-on-one positions of the player to move', () async {

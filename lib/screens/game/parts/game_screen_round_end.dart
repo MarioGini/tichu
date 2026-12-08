@@ -32,9 +32,8 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
       if (doubleWin != null) {
         await _showCelebrationBeforeSummary(
           message: doubleWin.message,
-          label: 'MATCH',
+          label: null,
           isPositive: doubleWin.isPositive,
-          icon: Icons.celebration,
           showPenguinFirework: true,
         );
         if (!mounted) return;
@@ -74,9 +73,8 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
 
   Future<void> _showCelebrationBeforeSummary({
     required String message,
-    required String label,
+    required String? label,
     required bool isPositive,
-    IconData? icon,
     bool showPenguinFirework = false,
   }) async {
     if (!mounted) return;
@@ -91,7 +89,6 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
               message: message,
               label: label,
               isPositive: isPositive,
-              icon: icon,
               showPenguinFirework: showPenguinFirework,
             ),
       ),

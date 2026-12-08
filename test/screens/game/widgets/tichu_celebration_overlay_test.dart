@@ -2,13 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/screens/game/widgets/penguin_firework.dart';
 import 'package:tichu/screens/game/widgets/tichu_celebration_overlay.dart';
+import 'package:tichu/screens/game/widgets/trick_event_overlay.dart';
 
 void main() {
   Widget overlay({required bool firework}) => MaterialApp(
     home: TichuCelebrationOverlay(
       message: 'A and B went out first and second!',
-      label: 'MATCH',
-      icon: Icons.celebration,
+      label: firework ? null : 'TICHU',
       showPenguinFirework: firework,
     ),
   );
@@ -18,8 +18,8 @@ void main() {
   ) async {
     await tester.pumpWidget(overlay(firework: true));
     expect(find.byType(PenguinFirework), findsOneWidget);
-    expect(find.text('MATCH'), findsOneWidget);
-    expect(find.byIcon(Icons.celebration), findsOneWidget);
+    expect(find.byType(EventSlamOverlay), findsNothing);
+    expect(find.text('A and B went out first and second!'), findsOneWidget);
     // The firework plays a fixed number of cycles, then stops.
     await tester.pumpAndSettle();
   });
@@ -27,5 +27,6 @@ void main() {
   testWidgets('Tichu celebration has no firework', (tester) async {
     await tester.pumpWidget(overlay(firework: false));
     expect(find.byType(PenguinFirework), findsNothing);
+    expect(find.byType(EventSlamOverlay), findsOneWidget);
   });
 }

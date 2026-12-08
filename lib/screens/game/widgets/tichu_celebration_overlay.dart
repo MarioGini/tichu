@@ -4,23 +4,22 @@ import 'package:tichu/screens/game/widgets/penguin_firework.dart';
 import 'package:tichu/screens/game/widgets/trick_event_overlay.dart';
 
 /// Full-screen celebration overlay shown at round end (a Tichu call that
-/// succeeded, a match, the game result), before the round summary.
+/// succeeded, the game result, or a match with a penguin firework instead of
+/// the badge), before the round summary.
 class TichuCelebrationOverlay extends StatefulWidget {
   const TichuCelebrationOverlay({
     super.key,
     required this.message,
-    this.label = 'TICHU',
+    required this.label,
     this.isPositive = true,
-    this.icon,
     this.showPenguinFirework = false,
   });
 
   final String message;
-  final String label;
-  final bool isPositive;
 
-  /// Badge icon; defaults to a trophy, or a warning when not [isPositive].
-  final IconData? icon;
+  /// Text of the slam badge; no badge when null.
+  final String? label;
+  final bool isPositive;
 
   /// Fires a penguin-shaped firework behind the badge.
   final bool showPenguinFirework;
@@ -81,36 +80,36 @@ class _TichuCelebrationOverlayState extends State<TichuCelebrationOverlay>
       children: [
         if (widget.showPenguinFirework)
           const Positioned.fill(child: IgnorePointer(child: PenguinFirework())),
-        _buildContent(context),
+        _buildContent(context, widget.label),
       ],
     ),
   );
 
-  Widget _buildContent(BuildContext context) => SafeArea(
+  Widget _buildContent(BuildContext context, String? label) => SafeArea(
     child: Center(
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            EventSlamOverlay(
-              slide: _slide,
-              scale: _scale,
-              icon:
-                  widget.icon ??
-                  (widget.isPositive
-                      ? Icons.emoji_events
-                      : Icons.warning_amber),
-              label: widget.label,
-              gradientColors: widget.isPositive
-                  ? [
-                      Colors.orangeAccent,
-                      Colors.deepOrange.shade700,
-                      Colors.black87,
-                    ]
-                  : [Colors.pinkAccent, Colors.red.shade800, Colors.black87],
-            ),
-            const SizedBox(height: 10),
+            if (label != null) ...[
+              EventSlamOverlay(
+                slide: _slide,
+                scale: _scale,
+                icon: widget.isPositive
+                    ? Icons.emoji_events
+                    : Icons.warning_amber,
+                label: label,
+                gradientColors: widget.isPositive
+                    ? [
+                        Colors.orangeAccent,
+                        Colors.deepOrange.shade700,
+                        Colors.black87,
+                      ]
+                    : [Colors.pinkAccent, Colors.red.shade800, Colors.black87],
+              ),
+              const SizedBox(height: 10),
+            ],
             Text(
               widget.message,
               style: Theme.of(context).textTheme.titleMedium?.copyWith(

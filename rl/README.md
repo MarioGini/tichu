@@ -75,6 +75,30 @@ and 9285).
 | | Play net | Schupf | Search |
 |---|---|---|---|
 | shipped (app) | `tichu_q_v10` (431 inputs, schema v9) | `tichu_schupf_v5`, extended candidates | halving search ≤ 12 cards (56 rollouts, net prior, `minZ` 1) with belief worlds (`tichu_belief_v1`), 1-on-1 solver |
+| v11 (headless `--ai=v11`) | `tichu_q_v10` | `tichu_schupf_v5`, extended candidates | the same search over the whole round, rollouts cut after 8 actions and finished by the value net `tichu_value_v1` |
+
+v11 beats v10 with its search **60.5 % ± 1.8** (+139 per match) and, on new
+deals, 62.0 % ± 1.9 (+155), 200 deals x 2 each. Its value net
+(`tichu_value_v1`, the rank-token transformer `rk_td`: dim 128, 4 layers,
+factored head, 0.57 M parameters) was trained on the rollout results of
+`outputs/value_all` (rk_all, held-out RMSE 76.2 points), then refined for
+one epoch on TD(λ = 0.8) targets that the net recomputes itself (76.1):
+
+```bash
+cd rl
+.venv/bin/python value_train.py --data='outputs/value_all/*.npz' \
+    --output=outputs/value_td_nets/rk_td.safetensors --arch=transformer \
+    --rank-tokens --hands-only --context --head=factored --dim=128 --layers=4 \
+    --epochs=1 --lr=0.0002 --batch=1024 --val-files=20 \
+    --init=outputs/value_td_nets/rk_all.pt --td-lambda=0.8 --relabels=1
+.venv/bin/python value_export.py --net=outputs/value_td_nets/rk_td.pt \
+    --output=outputs/value_td_nets/rk_td.safetensors
+.venv/bin/python duel.py --a="--ai=v11" --deals=200
+```
+
+With the native kernels (above) a v11 match costs about as much as a v10
+one; in plain Dart, as the app runs, about 2.7× (its transformer leaves),
+so the app keeps v10 until those get cheaper.
 
 `lib/agents/bot_config.dart` (`BotConfig`) builds every bot, in both the
 app and the headless runner. The play net scores every legal play plus pass
@@ -86,7 +110,7 @@ to the solver when it applies; otherwise the heuristic picks.
 The shipped nets live in `assets/bots/`: play net 431-256-128-64-1, schupf
 net 232 inputs, belief net 373-512-256-168 (who holds each unseen card).
 Only nets of the current feature layout run, so that folder holds just the
-shipped nets; duels and the training loop use them as the baseline. Earlier
+shipped nets (and v11's value net); duels and the training loop use them as the baseline. Earlier
 nets are in Supabase Storage (see "Data") and in git history.
 
 The app's search is sequential halving with the play net's prior (56

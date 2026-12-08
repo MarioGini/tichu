@@ -114,6 +114,10 @@ class PlayerSnapshot {
   final List<String> schupfCompletedPlayers;
   final List<SchupfReceipt> schupfReceipts;
 
+  /// Cards played so far this round, which every player has seen. Filled
+  /// in the play phase, empty before it.
+  final List<Card> playedCards;
+
   const PlayerSnapshot({
     required this.gameId,
     required this.players,
@@ -142,5 +146,6 @@ class PlayerSnapshot {
     required this.grandTichuDecisions,
     required this.schupfCompletedPlayers,
     required this.schupfReceipts,
+    this.playedCards = const [],
   });
 }

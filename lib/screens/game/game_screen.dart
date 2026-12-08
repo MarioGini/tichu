@@ -22,6 +22,7 @@ import 'package:tichu/screens/game/widgets/player_hand_area.dart';
 import 'package:tichu/screens/game/widgets/schupf_layout.dart';
 import 'package:tichu/screens/game/widgets/score_bar.dart';
 import 'package:tichu/screens/game/widgets/tichu_celebration_overlay.dart';
+import 'package:tichu/screens/game/widgets/tichu_out_overlay.dart';
 import 'package:tichu/screens/game/widgets/top_bar_button.dart';
 import 'package:tichu/screens/game/widgets/trick_event_overlay.dart';
 import 'package:tichu/screens/game/widgets/wish_dialog.dart';

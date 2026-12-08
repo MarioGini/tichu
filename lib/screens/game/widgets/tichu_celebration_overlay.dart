@@ -2,16 +2,16 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-/// Overlay shown at round end, before navigating to the round summary.
+/// Overlay shown when the match ends, before navigating to the round summary.
 ///
-/// When the local team achieved the event ([isPositive]) it is a celebration:
+/// When the local team won ([isPositive]) it is a celebration:
 /// a golden badge pops in while confetti bursts behind it. Otherwise it is a
 /// plain notification card that informs without alarm.
 class TichuCelebrationOverlay extends StatelessWidget {
   const TichuCelebrationOverlay({
     super.key,
     required this.message,
-    this.label = 'TICHU',
+    this.label = 'MATCH',
     this.isPositive = true,
   });
 

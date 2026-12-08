@@ -32,6 +32,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
 
   void _handleSnapshot(PlayerSnapshot snapshot) {
     final previousTurn = _snapshot?.lastPlayedTurn;
+    final previousFinishOrder = _snapshot?.scoreState.finishOrder;
     final wasShowingGrandTichuDecision =
         _snapshot != null && _shouldShowGrandTichuDecision(_snapshot!);
     if (!mounted) return;
@@ -97,6 +98,9 @@ mixin _GameScreenSync on _GameScreenStateBase {
     });
 
     _handleTurnEffects(previousTurn, snapshot.lastPlayedTurn);
+    if (previousFinishOrder != null && previousFinishOrder.isEmpty) {
+      _maybeShowTichuOut(snapshot);
+    }
     _maybeShowDragonGiveDialog(snapshot);
     _maybeShowRoundCompleteDialog(snapshot);
     _maybeAutoConfirmOpponentTurn(snapshot);

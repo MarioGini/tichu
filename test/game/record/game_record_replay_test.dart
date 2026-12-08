@@ -3,6 +3,7 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/game_record_replay.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/round_log.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/screens/observe/observe_controller.dart';
 
@@ -85,4 +86,36 @@ void main() {
       controller.dispose();
     }
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('a last round stored before its full deal replays its calls', () {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123';
+    final partial = '${alphabet.substring(0, 32)}^2';
+    final players = [
+      for (var seat = 0; seat < 4; seat++)
+        GamePlayer(
+          id: 'p$seat',
+          name: 'p$seat',
+          seat: seat,
+          type: PlayerType.automated,
+        ),
+    ];
+    final state = replayGameRecord(
+      engine: simulationEngine,
+      players: players,
+      rounds: [partial],
+    );
+    expect(state.phase, GamePhase.grandTichu);
+    expect(state.scoreTracker.state.tichuCalls['p2'], TichuCall.grandTichu);
+    for (final p in players) {
+      expect(state.hands[p.id], hasLength(8));
+    }
+    expect(
+      () => replayGameRecord(
+        engine: simulationEngine,
+        players: players,
+        rounds: [partial, partial],
+      ),
+      throwsFormatException,
+    );
+  });
 }

@@ -21,6 +21,10 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   String? _gameId;
   int _lastDialogRoundNumber = 0;
   bool _roundCompleteAcknowledged = true;
+
+  /// The Tichu caller who just went out first; shown until its overlay ends.
+  ({String label, String message, bool isPositive})? _tichuOutEvent;
+  int _tichuOutEventId = 0;
   bool _dragonGiveDialogOpen = false;
   bool _grandTichuDialogOpen = false;
   bool _wishDialogOpen = false;
@@ -87,6 +91,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   void _maybeAutoSelectFinisher(PlayerSnapshot snapshot);
   void _maybeShowDragonGiveDialog(PlayerSnapshot snapshot);
   void _maybeShowRoundCompleteDialog(PlayerSnapshot snapshot);
+  void _maybeShowTichuOut(PlayerSnapshot snapshot);
   Future<void> _pass();
   Future<void> _playBomb();
   Future<void> _playSelected();

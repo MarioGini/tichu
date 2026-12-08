@@ -21,7 +21,12 @@ final Map<int, Card> _cardsByIndex = {
 /// whole record is replayed; a [before] past its end throws [RangeError].
 ///
 /// Grand Tichu decisions of players that did not call, and schupf
-/// receipts, are not in the log; they are answered here. Throws
+/// receipts, are not in the log; they are answered here. A last round
+/// stored before its full deal (see [cardsDealtPerSeat]) is replayed up to
+/// its Grand Tichu decisions: the logged calls are made, the seats deciding
+/// before a caller decline, the rest stay pending. Its last six cards are
+/// unknown (none are reserved), so that state is for looking at, not for
+/// playing on. Throws
 /// [IllegalActionException] when the log does not fit the engine's rules
 /// and [FormatException] when it is malformed.
 GameEngineState replayGameRecord({
@@ -50,6 +55,17 @@ GameEngineState replayGameRecord({
       state.reservedHands[bySeat[seat].id] = cards.sublist(8);
     }
     final steps = replayRoundLog(rounds[r], names);
+    if (dealt.first.length < 14) {
+      if (r != rounds.length - 1) {
+        throw FormatException('round ${r + 1} is not fully dealt');
+      }
+      // Nothing past the Grand Tichu calls was stored.
+      for (final step in steps) {
+        if (++seq == before) return state;
+        _callGrandTichu(engine, state, bySeat[step.seat].id, step.text);
+      }
+      break;
+    }
     final grand = {
       for (final s in steps)
         if (s.kind == RoundLogKind.grandTichu) bySeat[s.seat].id,
@@ -71,6 +87,32 @@ GameEngineState replayGameRecord({
     throw RangeError.range(before, 1, seq, 'before', 'no such action');
   }
   return state;
+}
+
+/// Makes [caller]'s logged Grand Tichu call in a round stored before its
+/// full deal. The decisions go in turn order, so the seats before
+/// [caller] did not call (a call would be logged).
+void _callGrandTichu(
+  GameEngine engine,
+  GameEngineState state,
+  String caller,
+  String text,
+) {
+  while (true) {
+    final request = AgentDecisions.next(engine, state);
+    if (request is! GrandTichuRequest) {
+      throw FormatException('no Grand Tichu decision left for: $text');
+    }
+    if (request.playerId == caller) break;
+    engine.applyAction(
+      state,
+      GrandTichuDecisionAction(playerId: request.playerId, call: false),
+    );
+  }
+  engine.applyAction(
+    state,
+    GrandTichuDecisionAction(playerId: caller, call: true),
+  );
 }
 
 /// Answers the pending decisions the log does not hold: Grand Tichu

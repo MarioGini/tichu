@@ -87,66 +87,80 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
           onLeft: _handleShortcutLeft,
           onRight: _handleShortcutRight,
         ),
-        child: SafeArea(
-          child: GameBoard(
-            expandHand:
-                snapshot?.phase == GamePhase.schupf || flags.pendingReceipts,
-            topBarLeading: TopBarButton(
-              tooltip: 'Leave table',
-              icon: Icons.arrow_back_rounded,
-              onPressed: () => Navigator.of(context).maybePop(),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            SafeArea(
+              child: GameBoard(
+                expandHand:
+                    snapshot?.phase == GamePhase.schupf ||
+                    flags.pendingReceipts,
+                topBarLeading: TopBarButton(
+                  tooltip: 'Leave table',
+                  icon: Icons.arrow_back_rounded,
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+                topBarCenter: scoreState == null
+                    ? const SizedBox.shrink()
+                    : ScoreBar(
+                        scoreState: scoreState,
+                        isTeamOne: (_resolveSelfSeat(snapshot) ?? 0).isEven,
+                      ),
+                topBarTrailing: TopBarButton(
+                  tooltip: 'Options',
+                  icon: Icons.settings,
+                  onPressed: _showOptionsDialog,
+                ),
+                reserveTopPendingSlot: showPending,
+                reserveSidePendingSlots: showPending,
+                topOpponent: _buildOpponent(
+                  flags,
+                  player: partnerPlayer,
+                  fallbackName: 'Partner',
+                  icon: Icons.psychology_alt,
+                  pill: landscape,
+                ),
+                topPendingSlot: _buildPendingSlot(
+                  playerId: partnerPlayer?.id,
+                  showPending: showPending,
+                  label: landscape ? partnerPlayer?.name : null,
+                ),
+                leftOpponent: _buildOpponent(
+                  flags,
+                  player: leftPlayer,
+                  fallbackName: 'Left Opponent',
+                  icon: Icons.memory,
+                  pill: landscape,
+                ),
+                leftPendingSlot: _buildPendingSlot(
+                  playerId: leftPlayer?.id,
+                  showPending: showPending,
+                ),
+                rightPendingSlot: _buildPendingSlot(
+                  playerId: rightPlayer?.id,
+                  showPending: showPending,
+                ),
+                rightOpponent: _buildOpponent(
+                  flags,
+                  player: rightPlayer,
+                  fallbackName: 'Right Opponent',
+                  icon: Icons.smart_toy_outlined,
+                  pill: landscape,
+                ),
+                trickArea: _buildTrickArea(flags),
+                handArea: _buildHandArea(context, flags),
+                actionBar: _buildActionBar(flags),
+              ),
             ),
-            topBarCenter: scoreState == null
-                ? const SizedBox.shrink()
-                : ScoreBar(
-                    scoreState: scoreState,
-                    isTeamOne: (_resolveSelfSeat(snapshot) ?? 0).isEven,
-                  ),
-            topBarTrailing: TopBarButton(
-              tooltip: 'Options',
-              icon: Icons.settings,
-              onPressed: _showOptionsDialog,
-            ),
-            reserveTopPendingSlot: showPending,
-            reserveSidePendingSlots: showPending,
-            topOpponent: _buildOpponent(
-              flags,
-              player: partnerPlayer,
-              fallbackName: 'Partner',
-              icon: Icons.psychology_alt,
-              pill: landscape,
-            ),
-            topPendingSlot: _buildPendingSlot(
-              playerId: partnerPlayer?.id,
-              showPending: showPending,
-              label: landscape ? partnerPlayer?.name : null,
-            ),
-            leftOpponent: _buildOpponent(
-              flags,
-              player: leftPlayer,
-              fallbackName: 'Left Opponent',
-              icon: Icons.memory,
-              pill: landscape,
-            ),
-            leftPendingSlot: _buildPendingSlot(
-              playerId: leftPlayer?.id,
-              showPending: showPending,
-            ),
-            rightPendingSlot: _buildPendingSlot(
-              playerId: rightPlayer?.id,
-              showPending: showPending,
-            ),
-            rightOpponent: _buildOpponent(
-              flags,
-              player: rightPlayer,
-              fallbackName: 'Right Opponent',
-              icon: Icons.smart_toy_outlined,
-              pill: landscape,
-            ),
-            trickArea: _buildTrickArea(flags),
-            handArea: _buildHandArea(context, flags),
-            actionBar: _buildActionBar(flags),
-          ),
+            if (_tichuOutEvent case final event?)
+              TichuOutOverlay(
+                key: ValueKey(_tichuOutEventId),
+                label: event.label,
+                message: event.message,
+                isPositive: event.isPositive,
+                onDone: () => setState(() => _tichuOutEvent = null),
+              ),
+          ],
         ),
       ),
     );

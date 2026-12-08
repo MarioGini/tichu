@@ -1,3 +1,4 @@
+import 'package:tichu/game/card_identifiers.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
@@ -61,44 +62,63 @@ PlayerSnapshot buildPlayerSnapshot({
   GamePhase phase = GamePhase.play,
   List<String>? schupfCompletedPlayers,
   List<SchupfReceipt>? schupfReceipts,
-}) => PlayerSnapshot(
-  gameId: 'test-game',
-  players: players ?? testPlayers,
-  hand:
+  List<Card>? playedCards,
+}) {
+  final myHand =
       hand ??
       [
         Card(CardFace.two, CardColor.red),
         Card(CardFace.three, CardColor.blue),
         Card(CardFace.four, CardColor.green),
-      ],
-  opponentCardCounts:
+      ];
+  final counts =
       opponentCardCounts ??
       const {
         testOpponentLeftId: 14,
         testOpponentPartnerId: 14,
         testOpponentRightId: 14,
-      },
-  deck: deck ?? DeckState(TichuTurn(TurnType.empty, const []), CardFace.none),
-  trickPoints: trickPoints,
-  activeWish: activeWish,
-  currentPlayerId: currentPlayerId ?? testOpponentLeftId,
-  consecutivePasses: consecutivePasses,
-  lastPlayedBy: lastPlayedBy,
-  lastPlayedTurn: lastPlayedTurn,
-  lastDragonGiveBy: lastDragonGiveBy,
-  lastDragonGiveTo: lastDragonGiveTo,
-  pendingDragonGiveBy: pendingDragonGiveBy,
-  pendingDragonGiveTargets: pendingDragonGiveTargets ?? const [],
-  pendingOpponentPlayerId: pendingOpponentPlayerId,
-  pendingOpponentCards: pendingOpponentCards ?? const [],
-  pendingOpponentPass: pendingOpponentPass,
-  scoreState: scoreState ?? ScoreState.initial(),
-  opponentAwaitingConfirmation: opponentAwaitingConfirmation,
-  phase: phase,
-  canCallTichu: canCallTichu,
-  hasBombInHand: hasBombInHand,
-  canBomb: canBomb,
-  grandTichuDecisions: const {},
-  schupfCompletedPlayers: schupfCompletedPlayers ?? const [],
-  schupfReceipts: schupfReceipts ?? const [],
-);
+      };
+  return PlayerSnapshot(
+    gameId: 'test-game',
+    players: players ?? testPlayers,
+    hand: myHand,
+    opponentCardCounts: counts,
+    deck: deck ?? DeckState(TichuTurn(TurnType.empty, const []), CardFace.none),
+    trickPoints: trickPoints,
+    activeWish: activeWish,
+    currentPlayerId: currentPlayerId ?? testOpponentLeftId,
+    consecutivePasses: consecutivePasses,
+    lastPlayedBy: lastPlayedBy,
+    lastPlayedTurn: lastPlayedTurn,
+    lastDragonGiveBy: lastDragonGiveBy,
+    lastDragonGiveTo: lastDragonGiveTo,
+    pendingDragonGiveBy: pendingDragonGiveBy,
+    pendingDragonGiveTargets: pendingDragonGiveTargets ?? const [],
+    pendingOpponentPlayerId: pendingOpponentPlayerId,
+    pendingOpponentCards: pendingOpponentCards ?? const [],
+    pendingOpponentPass: pendingOpponentPass,
+    scoreState: scoreState ?? ScoreState.initial(),
+    opponentAwaitingConfirmation: opponentAwaitingConfirmation,
+    phase: phase,
+    canCallTichu: canCallTichu,
+    hasBombInHand: hasBombInHand,
+    canBomb: canBomb,
+    grandTichuDecisions: const {},
+    schupfCompletedPlayers: schupfCompletedPlayers ?? const [],
+    schupfReceipts: schupfReceipts ?? const [],
+    playedCards:
+        playedCards ??
+        (phase == GamePhase.play ? _leftOverCards(myHand, counts) : const []),
+  );
+}
+
+/// In the play phase every card is in a hand or played: the cards [hand]
+/// and [counts] leave over count as played.
+List<Card> _leftOverCards(List<Card> hand, Map<String, int> counts) {
+  final mine = {for (final c in hand) (c.face, c.color)};
+  final held = counts.values.fold<int>(hand.length, (a, b) => a + b);
+  return [
+    for (final c in cardIdentifiers.values)
+      if (!mine.contains((c.face, c.color))) c,
+  ].take(56 - held).toList();
+}

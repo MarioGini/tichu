@@ -3,9 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tichu/screens/game/widgets/penguin_firework.dart';
 import 'package:tichu/screens/game/widgets/trick_event_overlay.dart';
 
-/// Full-screen celebration overlay shown at round end (a Tichu call that
-/// succeeded, the game result, or a match with a penguin firework instead of
-/// the badge), before the round summary.
+/// Full-screen celebration overlay shown at round end, before the round
+/// summary: the game result with a slam badge, or a match (double win) with
+/// a penguin firework and no badge.
 class TichuCelebrationOverlay extends StatefulWidget {
   const TichuCelebrationOverlay({
     super.key,

@@ -8,7 +8,10 @@ mixin _GameScreenSuggestion on _GameScreenStateBase {
       _clearAiSuggestionSelection();
       return;
     }
+    // Without the played cards (an older server) the bot cannot tell which
+    // cards are still out: no hint.
     if (snapshot.phase != GamePhase.play ||
+        snapshot.playedCards == null ||
         snapshot.scoreState.roundComplete ||
         snapshot.currentPlayerId != _humanId) {
       _clearAiSuggestionSelection();
@@ -84,56 +87,42 @@ mixin _GameScreenSuggestion on _GameScreenStateBase {
     });
   }
 
-  GameSnapshot _buildAiSuggestionSnapshot(PlayerSnapshot snapshot) {
-    final hands = <String, List<Card>>{};
-    for (final player in snapshot.players) {
-      if (player.id == _humanId) {
-        hands[player.id] = List<Card>.from(_hand);
-        continue;
-      }
-      final count = snapshot.opponentCardCounts[player.id] ?? 0;
-      hands[player.id] = List<Card>.generate(
-        count,
-        (_) => Card(CardFace.none, CardColor.special),
+  GameSnapshot _buildAiSuggestionSnapshot(PlayerSnapshot snapshot) =>
+      GameSnapshot(
+        gameId: snapshot.gameId,
+        players: snapshot.players,
+        hands: handsFromPlayerView(snapshot, _humanId, _hand),
+        deck: snapshot.deck,
+        trickPoints: snapshot.trickPoints,
+        activeWish: snapshot.activeWish,
+        currentPlayerId: snapshot.currentPlayerId,
+        consecutivePasses: snapshot.consecutivePasses,
+        lastPlayedBy: snapshot.lastPlayedBy,
+        lastPlayedTurn: snapshot.lastPlayedTurn,
+        lastDragonGiveBy: snapshot.lastDragonGiveBy,
+        lastDragonGiveTo: snapshot.lastDragonGiveTo,
+        pendingDragonGiveBy: snapshot.pendingDragonGiveBy,
+        pendingDragonGiveTargets: snapshot.pendingDragonGiveTargets,
+        pendingOpponentPlayerId: snapshot.pendingOpponentPlayerId,
+        pendingOpponentCards: snapshot.pendingOpponentCards,
+        pendingOpponentPass: snapshot.pendingOpponentPass,
+        scoreState: snapshot.scoreState,
+        opponentAwaitingConfirmation: snapshot.opponentAwaitingConfirmation,
+        phase: snapshot.phase,
+        canCallTichuByPlayer: {
+          for (final player in snapshot.players)
+            player.id: player.id == _humanId && snapshot.canCallTichu,
+        },
+        hasBombByPlayer: {
+          for (final player in snapshot.players)
+            player.id: player.id == _humanId && snapshot.hasBombInHand,
+        },
+        canBombByPlayer: {
+          for (final player in snapshot.players)
+            player.id: player.id == _humanId && snapshot.canBomb,
+        },
+        grandTichuDecisions: snapshot.grandTichuDecisions,
+        schupfCompletedPlayers: snapshot.schupfCompletedPlayers,
+        schupfReceipts: {_humanId: snapshot.schupfReceipts},
       );
-    }
-
-    return GameSnapshot(
-      gameId: snapshot.gameId,
-      players: snapshot.players,
-      hands: hands,
-      deck: snapshot.deck,
-      trickPoints: snapshot.trickPoints,
-      activeWish: snapshot.activeWish,
-      currentPlayerId: snapshot.currentPlayerId,
-      consecutivePasses: snapshot.consecutivePasses,
-      lastPlayedBy: snapshot.lastPlayedBy,
-      lastPlayedTurn: snapshot.lastPlayedTurn,
-      lastDragonGiveBy: snapshot.lastDragonGiveBy,
-      lastDragonGiveTo: snapshot.lastDragonGiveTo,
-      pendingDragonGiveBy: snapshot.pendingDragonGiveBy,
-      pendingDragonGiveTargets: snapshot.pendingDragonGiveTargets,
-      pendingOpponentPlayerId: snapshot.pendingOpponentPlayerId,
-      pendingOpponentCards: snapshot.pendingOpponentCards,
-      pendingOpponentPass: snapshot.pendingOpponentPass,
-      scoreState: snapshot.scoreState,
-      opponentAwaitingConfirmation: snapshot.opponentAwaitingConfirmation,
-      phase: snapshot.phase,
-      canCallTichuByPlayer: {
-        for (final player in snapshot.players)
-          player.id: player.id == _humanId && snapshot.canCallTichu,
-      },
-      hasBombByPlayer: {
-        for (final player in snapshot.players)
-          player.id: player.id == _humanId && snapshot.hasBombInHand,
-      },
-      canBombByPlayer: {
-        for (final player in snapshot.players)
-          player.id: player.id == _humanId && snapshot.canBomb,
-      },
-      grandTichuDecisions: snapshot.grandTichuDecisions,
-      schupfCompletedPlayers: snapshot.schupfCompletedPlayers,
-      schupfReceipts: {_humanId: snapshot.schupfReceipts},
-    );
-  }
 }

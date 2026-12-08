@@ -1,3 +1,4 @@
+import 'package:tichu/game/card_identifiers.dart';
 import 'package:tichu/game/engine_state.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -150,7 +151,22 @@ PlayerSnapshot buildPlayerView(GameSnapshot snapshot, String playerId) {
     schupfReceipts: List<SchupfReceipt>.from(
       snapshot.schupfReceipts[playerId] ?? const <SchupfReceipt>[],
     ),
+    playedCards: snapshot.phase == GamePhase.play
+        ? _playedCards(snapshot)
+        : const <Card>[],
   );
+}
+
+/// The cards no player holds: in the play phase, those played this round.
+List<Card> _playedCards(GameSnapshot snapshot) {
+  final held = {
+    for (final hand in snapshot.hands.values)
+      for (final card in hand) (card.face, card.color),
+  };
+  return [
+    for (final card in cardIdentifiers.values)
+      if (!held.contains((card.face, card.color))) card,
+  ];
 }
 
 /// Tichu is callable until the player has played their first card.

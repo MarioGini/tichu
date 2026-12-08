@@ -13,7 +13,9 @@ import 'package:tichu/game/turn/tichu_data.dart';
 ///   `2` Phoenix, `3` Dragon. A Phoenix played inside a combination is
 ///   written `~` plus the rank it stands for (`~T` = as a ten).
 /// * **Deal**: seats 0-3, 14 cards each, the 8 seen before the Grand Tichu
-///   decision first.
+///   decision first. A round stored before the last six cards are dealt
+///   holds only those 8 per seat (32 card chars) and at most the Grand
+///   Tichu calls after them.
 /// * **Calls** before the schupf: `^s` Grand Tichu, `*s` Tichu by seat `s`.
 /// * **Schupf**: seats 0-3, three cards each: to the left, partner, right.
 /// * **Moves** in order; the seat is implied by the turn order (replayed by
@@ -227,13 +229,29 @@ String cardIndexLabel(int i) => switch (i) {
 String _rankLabel(CardFace face) =>
     face == CardFace.ten ? '10' : _rankChars[face]!;
 
-/// The 14 dealt cards (indices) of each seat in a stored round.
+/// The dealt cards (indices) of each seat in a stored round: 14 each, or
+/// the first 8 when the round was stored before the rest were dealt.
 List<List<int>> dealtHands(String log) {
   final r = _Reader(log);
+  final perSeat = cardsDealtPerSeat(log);
   return [
     for (var seat = 0; seat < 4; seat++)
-      [for (var i = 0; i < 14; i++) r.card()],
+      [for (var i = 0; i < perSeat; i++) r.card()],
   ];
+}
+
+/// Cards per seat in the deal of a stored round: 14, or 8 when it was
+/// stored before the last six cards were dealt (see [RoundLog]).
+int cardsDealtPerSeat(String log) {
+  var n = 0;
+  while (n < log.length && n < 56 && _cardAlphabet.contains(log[n])) {
+    n++;
+  }
+  return switch (n) {
+    56 => 14,
+    32 => 8,
+    _ => throw FormatException('a deal of $n cards'),
+  };
 }
 
 /// What a [RoundLogStep] does.
@@ -276,9 +294,10 @@ class RoundLogStep {
 /// a malformed log, e.g. a card the seat does not hold.
 List<RoundLogStep> replayRoundLog(String log, List<String> names) {
   final r = _Reader(log);
+  final perSeat = cardsDealtPerSeat(log);
   final hands = List.generate(4, (_) => <int>[]);
   for (var seat = 0; seat < 4; seat++) {
-    for (var i = 0; i < 14; i++) {
+    for (var i = 0; i < perSeat; i++) {
       hands[seat].add(r.card());
     }
   }
@@ -314,8 +333,8 @@ List<RoundLogStep> replayRoundLog(String log, List<String> names) {
     }
   }
 
-  // Calls before the schupf.
-  while (!r.done && (r.peek == '^' || r.peek == '*')) {
+  // Calls before the schupf (only Grand Tichu before the full deal).
+  while (!r.done && (r.peek == '^' || (r.peek == '*' && perSeat == 14))) {
     final grand = r.next() == '^';
     final seat = r.seat();
     step(
@@ -325,6 +344,9 @@ List<RoundLogStep> replayRoundLog(String log, List<String> names) {
     );
   }
   if (r.done) return steps;
+  if (perSeat < 14) {
+    throw FormatException('unexpected "${r.peek}" before the full deal');
+  }
 
   // Schupf.
   final passed = [

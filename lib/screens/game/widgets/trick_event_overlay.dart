@@ -1,33 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:tichu/widgets/trick_display.dart';
-
-extension BombOverlayExtension on TrickDisplay {
-  Widget withBombOverlay({
-    required bool showOverlay,
-    required Animation<Offset> slide,
-    required Animation<double> scale,
-  }) => Stack(
-    fit: StackFit.expand,
-    alignment: Alignment.center,
-    children: [
-      this,
-      IgnorePointer(
-        child: AnimatedOpacity(
-          opacity: showOverlay ? 1 : 0,
-          duration: const Duration(milliseconds: 140),
-          child: EventSlamOverlay(
-            slide: slide,
-            scale: scale,
-            icon: Icons.local_fire_department,
-            label: 'BOOM',
-          ),
-        ),
-      ),
-    ],
-  );
-}
-
+/// Round badge with an icon and a label that slams in from above.
 class EventSlamOverlay extends StatelessWidget {
   const EventSlamOverlay({
     super.key,

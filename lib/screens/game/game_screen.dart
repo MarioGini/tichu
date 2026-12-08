@@ -24,7 +24,6 @@ import 'package:tichu/screens/game/widgets/schupf_layout.dart';
 import 'package:tichu/screens/game/widgets/score_bar.dart';
 import 'package:tichu/screens/game/widgets/tichu_celebration_overlay.dart';
 import 'package:tichu/screens/game/widgets/top_bar_button.dart';
-import 'package:tichu/screens/game/widgets/trick_event_overlay.dart';
 import 'package:tichu/screens/game/widgets/wish_dialog.dart';
 import 'package:tichu/screens/shared/keyboard_shortcuts.dart';
 import 'package:tichu/screens/shared/table_seats.dart';
@@ -79,27 +78,6 @@ class _GameScreenState extends _GameScreenStateBase
     _sessionHandle = widget._sessionHandle;
     _humanId = _sessionHandle.playerId;
     _selfSeat = _sessionHandle.seat;
-    _bombController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 650),
-    );
-    _bombSlide = Tween<Offset>(begin: const Offset(0, -1.6), end: Offset.zero)
-        .animate(
-          CurvedAnimation(parent: _bombController, curve: Curves.easeInCubic),
-        );
-    _bombScale = Tween<double>(begin: 0.85, end: 1).animate(
-      CurvedAnimation(parent: _bombController, curve: Curves.easeOutBack),
-    );
-    _bombController.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        Future.delayed(const Duration(milliseconds: 280), () {
-          if (!mounted) return;
-          setState(() {
-            _showBombOverlay = false;
-          });
-        });
-      }
-    });
     // Move hints come from the same bot the app plays against.
     _suggestionAgent = AppBots.current.build(_humanId) as SmartAiAgent;
     _opponentDelaySeconds = widget._initialOpponentDelaySeconds;

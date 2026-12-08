@@ -181,10 +181,6 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
       activeWish: snapshot?.activeWish ?? CardFace.none,
       trickPoints: snapshot?.trickPoints ?? 0,
       showTrickPoints: flags.showPlayInfo,
-    ).withBombOverlay(
-      showOverlay: _showBombOverlay,
-      slide: _bombSlide,
-      scale: _bombScale,
     );
   }
 

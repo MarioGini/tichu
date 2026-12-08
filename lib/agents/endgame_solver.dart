@@ -21,13 +21,14 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// first player out). The decider's team maximises its round points minus
 /// the opponents'.
 ///
-/// Among lines worth the same points the decider's team takes the one that
-/// ends the round in the fewest plays and passes (the opponents the
-/// longest): a King pair then a 3 against a lone 9 leads the pair, not the
-/// Kings one by one. Internally a position's score is
-/// `points * _plyScale - plies left`, so the tie-break is part of the
-/// minimax and memoised positions stay exact; [solve] and [values] report
-/// the points only.
+/// Among lines worth the same points the decider's team takes the one with
+/// the fewest plays of its own (passes and the opponent's moves do not
+/// count; the opponent is assumed to make it play the most): a King pair
+/// then a 3 against a lone 9 leads the pair, not the Kings one by one, and
+/// straights and full houses are not broken up for nothing. Internally a
+/// position's score is `points * _playScale - own plays left`, so the
+/// tie-break is part of the minimax and memoised positions stay exact;
+/// [solve] and [values] report the points only.
 ///
 /// The rollouts of the endgame search play these positions with the nets,
 /// which can misplay even with all cards known; the solver plays them
@@ -109,15 +110,13 @@ class OneOnOneSolver {
       for (final action in options) {
         final child = state.copy();
         simulationEngine.applyAction(child, _copy(action));
-        final v = await _value(child) - (dragon ? 0 : 1);
+        final v = await _value(child) - (action is PlayTurnAction ? 1 : 0);
         if (v > bestValue) {
           bestValue = v;
           best = action;
         }
       }
-      return best == null
-          ? null
-          : (action: best, value: _points(bestValue));
+      return best == null ? null : (action: best, value: _points(bestValue));
     } on _BudgetExceeded {
       return null;
     }
@@ -149,7 +148,7 @@ class OneOnOneSolver {
     final score = state.scoreTracker.state;
     if (score.roundComplete) {
       final diff = score.teamOneRound - score.teamTwoRound;
-      return (_team == 0 ? diff : -diff) * _plyScale;
+      return (_team == 0 ? diff : -diff) * _playScale;
     }
     final key = memoize ? _key(state) : '';
     final hit = memoize ? _memo[key] : null;
@@ -187,12 +186,12 @@ class OneOnOneSolver {
     if (options.isEmpty) throw _BudgetExceeded();
     final mover = state.players.firstWhere((p) => p.id == request.playerId);
     final maximise = mover.seat % 2 == _team;
-    final ply = request is TurnRequest ? 1 : 0;
     var best = maximise ? _minusInfinity : _plusInfinity;
     for (final action in options) {
       final child = state.copy();
       simulationEngine.applyAction(child, _copy(action));
-      final v = await _value(child) - ply;
+      final v =
+          await _value(child) - (maximise && action is PlayTurnAction ? 1 : 0);
       if (maximise ? v > best : v < best) best = v;
     }
     if (memoize) _memo[key] = best;
@@ -271,12 +270,12 @@ class OneOnOneSolver {
 
 class _BudgetExceeded implements Exception {}
 
-/// Points scale of the internal score: plies left in a round stay far
-/// below it (two hands of at most 28 cards).
-const int _plyScale = 1024;
+/// Points scale of the internal score: the decider's plays left (at most
+/// one per card, 14) stay far below it.
+const int _playScale = 1024;
 
-/// The points of an internal score `points * _plyScale - plies`.
-int _points(int score) => (score / _plyScale).round();
+/// The points of an internal score `points * _playScale - plays`.
+int _points(int score) => (score / _playScale).round();
 
 /// Bounds of the minimax values. Literals, not `-1 << 30`: dart2js makes
 /// shift results unsigned 32-bit, so `-1 << 30` was +3221225472 on the web

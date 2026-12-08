@@ -95,27 +95,63 @@ void main() {
     }
   });
 
-  test('takes the fastest of equally good lines', () async {
-    // A lead in a one-on-one endgame: K K 3 against a lone 9. The pair, the
-    // single King and the 3 then the pair all win the same points (the 3
-    // first loses), but leading the pair finishes in the fewest moves.
-    final s = (await _oneOnOne(engine, 40, maxCards: 28)).firstWhere(
-      (s) => s.deck.turn.type == TurnType.empty,
-    );
+  /// A lead in a one-on-one endgame from a heuristic game, with the two
+  /// hands replaced by [mine] and [theirs].
+  Future<({GameEngineState state, String me})> lead(
+    List<Card> mine,
+    List<Card> theirs,
+  ) async {
+    final s = (await _oneOnOne(
+      engine,
+      40,
+      maxCards: 28,
+    )).firstWhere((s) => s.deck.turn.type == TurnType.empty);
     final me = s.players[s.currentPlayerIndex];
     final opp = s.players.firstWhere(
       (p) => p.seat % 2 != me.seat % 2 && s.hands[p.id]!.isNotEmpty,
     );
-    s.hands[me.id] = [
-      Card(CardFace.king, CardColor.black),
-      Card(CardFace.king, CardColor.red),
-      Card(CardFace.three, CardColor.green),
-    ];
-    s.hands[opp.id] = [Card(CardFace.nine, CardColor.blue)];
-    final solved = await OneOnOneSolver(agentFor: bot).solve(s, me.id);
-    expect(solved, isNotNull);
+    s.hands[me.id] = mine;
+    s.hands[opp.id] = theirs;
+    return (state: s, me: me.id);
+  }
+
+  test('plays a pair together when that is as good', () async {
+    // K K 3 against a lone 9: the pair, the single Kings and the 3 last all
+    // win the same points (the 3 first loses); the pair takes two plays.
+    final p = await lead(
+      [
+        Card(CardFace.king, CardColor.black),
+        Card(CardFace.king, CardColor.red),
+        Card(CardFace.three, CardColor.green),
+      ],
+      [Card(CardFace.nine, CardColor.blue)],
+    );
+    final solved = await OneOnOneSolver(agentFor: bot).solve(p.state, p.me);
     final action = solved!.action as PlayTurnAction;
     expect(action.cards.map((c) => c.face), [CardFace.king, CardFace.king]);
+  });
+
+  test('does not break up a straight when that is as good', () async {
+    // 3-7 straight and a King against a lone 2: every line wins, the
+    // straight and the King take two plays, any single of the straight more.
+    final p = await lead(
+      [
+        Card(CardFace.three, CardColor.black),
+        Card(CardFace.four, CardColor.green),
+        Card(CardFace.five, CardColor.red),
+        Card(CardFace.six, CardColor.blue),
+        Card(CardFace.seven, CardColor.black),
+        Card(CardFace.king, CardColor.red),
+      ],
+      [Card(CardFace.two, CardColor.blue)],
+    );
+    final solved = await OneOnOneSolver(agentFor: bot).solve(p.state, p.me);
+    final cards = (solved!.action as PlayTurnAction).cards;
+    expect(
+      cards.length == 5 || cards.single.face == CardFace.king,
+      isTrue,
+      reason: 'led $cards',
+    );
   });
 
   test('applies only to one-on-one positions of the player to move', () async {

@@ -99,4 +99,21 @@ void main() {
     expect([for (final s in steps) s.seat].skip(4), [3, 1, 2]);
     expect(steps[5].text, 'b plays 7g 7b 7k 7r');
   });
+
+  test('a round stored before the full deal replays its first 8 cards', () {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123';
+    final deal = alphabet.substring(0, 32);
+    expect(dealtHands(deal), [
+      for (var seat = 0; seat < 4; seat++)
+        [for (var i = 0; i < 8; i++) seat * 8 + i],
+    ]);
+    expect(replayRoundLog(deal, ['a', 'b', 'c', 'd']), isEmpty);
+    final steps = replayRoundLog('$deal^2', ['a', 'b', 'c', 'd']);
+    expect(steps.single.kind, RoundLogKind.grandTichu);
+    expect(steps.single.hands.first, hasLength(8));
+    expect(
+      () => replayRoundLog(alphabet.substring(0, 40), ['a', 'b', 'c', 'd']),
+      throwsFormatException,
+    );
+  });
 }

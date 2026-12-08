@@ -21,7 +21,9 @@ final Map<int, Card> _cardsByIndex = {
 /// whole record is replayed; a [before] past its end throws [RangeError].
 ///
 /// Grand Tichu decisions of players that did not call, and schupf
-/// receipts, are not in the log; they are answered here. Throws
+/// receipts, are not in the log; they are answered here. A last round
+/// stored before its full deal (see [cardsDealtPerSeat]) is replayed up to
+/// its Grand Tichu decisions, which stay pending. Throws
 /// [IllegalActionException] when the log does not fit the engine's rules
 /// and [FormatException] when it is malformed.
 GameEngineState replayGameRecord({
@@ -50,6 +52,16 @@ GameEngineState replayGameRecord({
       state.reservedHands[bySeat[seat].id] = cards.sublist(8);
     }
     final steps = replayRoundLog(rounds[r], names);
+    if (dealt.first.length < 14) {
+      if (r != rounds.length - 1) {
+        throw FormatException('round ${r + 1} is not fully dealt');
+      }
+      // Nothing past the Grand Tichu calls was stored.
+      for (final _ in steps) {
+        if (++seq == before) return state;
+      }
+      break;
+    }
     final grand = {
       for (final s in steps)
         if (s.kind == RoundLogKind.grandTichu) bySeat[s.seat].id,

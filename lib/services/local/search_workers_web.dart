@@ -4,6 +4,7 @@ import 'dart:js_interop';
 
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/engine_state_codec.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -36,8 +37,9 @@ extension type _ErrorEvent(JSObject _) implements JSObject {
 
 Future<RolloutWorkers?> startSearchWorkers(
   BotConfig config,
-  SearchWorkerAssets assets,
-) async {
+  SearchWorkerAssets assets, {
+  LeafEvaluator? value,
+}) async {
   // One per core, at most 4 (8 worlds: two each); the page only waits.
   final size = (_cores ?? 1).clamp(1, 4);
   if (size < 2) return null;
@@ -52,7 +54,8 @@ Future<RolloutWorkers?> startSearchWorkers(
 }
 
 /// Web workers running [EndgameSearcher.rollOutWorlds] with the bots of
-/// the page's config (play net + wasm kernel, sent once); worlds and
+/// the page's config (play net + wasm kernel, value net + its kernel,
+/// sent once); worlds and
 /// actions go as JSON (`engine_state_codec.dart`): the state once per
 /// request, then only each deal's hands.
 class WebRolloutWorkers implements RolloutWorkers {
@@ -64,18 +67,18 @@ class WebRolloutWorkers implements RolloutWorkers {
   int get size => _workers.length;
 
   @override
-  Future<List<List<double?>>> rollOut(
+  Future<List<List<(double, double)?>>> rollOut(
     GameEngineState base,
     List<Deal> deals,
     Map<int, GameAction> actions,
-    int count,
-    int team,
-  ) {
+    int count, {
+    int? leafAfter,
+  }) {
     var worker = _workers.first;
     for (final w in _workers) {
       if (w.busy < worker.busy) worker = w;
     }
-    return worker.rollOut(base, deals, actions, count, team);
+    return worker.rollOut(base, deals, actions, count, leafAfter);
   }
 }
 
@@ -86,13 +89,19 @@ class _PoolWorker {
       ..onmessage = _onMessage.toJS
       ..onerror = _onError.toJS
       ..postMessage(
-        <JSAny?>['init'.toJS, assets.playNet.toJS, assets.kernel?.toJS].toJS,
+        <JSAny?>[
+          'init'.toJS,
+          assets.playNet.toJS,
+          assets.kernel?.toJS,
+          assets.valueNet?.toJS,
+          assets.transformerKernel?.toJS,
+        ].toJS,
       );
   }
 
   final _Worker _worker;
   final Completer<bool> _ready = Completer();
-  final Map<int, Completer<List<List<double?>>>> _pending = {};
+  final Map<int, Completer<List<List<(double, double)?>>>> _pending = {};
   var _nextId = 0;
 
   /// Requests sent and not yet answered.
@@ -103,12 +112,12 @@ class _PoolWorker {
 
   void terminate() => _worker.terminate();
 
-  Future<List<List<double?>>> rollOut(
+  Future<List<List<(double, double)?>>> rollOut(
     GameEngineState base,
     List<Deal> deals,
     Map<int, GameAction> actions,
     int count,
-    int team,
+    int? leafAfter,
   ) {
     final id = _nextId++;
     final done = _pending[id] = Completer();
@@ -122,7 +131,7 @@ class _PoolWorker {
           for (final e in actions.entries) [e.key, encodeSearchAction(e.value)],
         ],
         'count': count,
-        'team': team,
+        'leafAfter': leafAfter,
       }).toJS,
     );
     return done.future;
@@ -136,8 +145,8 @@ class _PoolWorker {
     }
     final reply = jsonDecode(data) as Map<String, Object?>;
     _pending.remove(reply['id']! as int)!.complete([
-      for (final row in reply['values']! as List)
-        [for (final v in row as List) (v as num?)?.toDouble()],
+      for (final row in reply['points']! as List)
+        [for (final p in row as List) decodeRoundPoints(p)],
     ]);
   }
 

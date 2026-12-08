@@ -1,6 +1,8 @@
 // Encoder layers of the rank-token value / play transformer
 // (lib/agents/nn/value_transformer.dart, rl/value_transformer.py) for the
-// headless runner, in float32: a batch of positions per call.
+// headless runner, in float32: a batch of positions per call. The web app
+// runs it as wasm (web_kernel/build.sh: the portable paths, auto-vectorized
+// to SIMD128, with web_kernel/libc.c as its C library).
 //
 // Pre-norm layers: x += out(attention(norm1(x))); x += down(relu(up(norm2(x)))).
 // Weights are stored transposed (inputs x outputs). The products run on

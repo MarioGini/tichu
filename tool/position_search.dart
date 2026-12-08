@@ -166,26 +166,30 @@ Future<void> main(List<String> args) async {
     for (var w = 0; w < worlds; w++)
       dealUnseen(state, me.id, random, holders: holders),
   ];
-  final values = await EndgameSearcher.rollOutWorlds(
-    state,
-    deals,
-    actions,
-    actions.length,
+  final values = EndgameSearcher.teamLeads(
+    await EndgameSearcher.rollOutWorlds(
+      state,
+      deals,
+      actions,
+      actions.length,
+      rollout,
+    ),
     team,
-    rollout,
   );
   final realHands = <String, List<Card>>{
     for (final p in state.players)
       if (p.id != me.id) p.id: [...state.hands[p.id]!],
   };
-  final real = (await EndgameSearcher.rollOutWorlds(
-    state,
-    [realHands],
-    actions,
-    actions.length,
+  final real = EndgameSearcher.teamLeads(
+    await EndgameSearcher.rollOutWorlds(
+      state,
+      [realHands],
+      actions,
+      actions.length,
+      rollout,
+    ),
     team,
-    rollout,
-  )).single;
+  ).single;
 
   stdout.writeln(
     "\nPolicy: ${_label(policy)}. Round result for ${me.name}'s team, "

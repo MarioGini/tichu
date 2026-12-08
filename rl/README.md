@@ -74,8 +74,8 @@ and 9285).
 
 | | Play net | Schupf | Search |
 |---|---|---|---|
-| shipped (app) | `tichu_q_v10` (431 inputs, schema v9) | `tichu_schupf_v5`, extended candidates | halving search ≤ 12 cards (56 rollouts, net prior, `minZ` 1) with belief worlds (`tichu_belief_v1`), 1-on-1 solver |
-| v11 (headless `--ai=v11`) | `tichu_q_v10` | `tichu_schupf_v5`, extended candidates | the same search over the whole round, rollouts cut after 8 actions and finished by the value net `tichu_value_v1` |
+| v10 (headless `--ai=v10`) | `tichu_q_v10` (431 inputs, schema v9) | `tichu_schupf_v5`, extended candidates | halving search ≤ 12 cards (56 rollouts, net prior, `minZ` 1) with belief worlds (`tichu_belief_v1`), 1-on-1 solver |
+| v11, shipped (app; headless `--ai=v11`) | `tichu_q_v10` | `tichu_schupf_v5`, extended candidates | the same search over the whole round, rollouts cut after 8 actions and finished by the value net `tichu_value_v1` |
 
 v11 beats v10 with its search **60.5 % ± 1.8** (+139 per match) and, on new
 deals, 62.0 % ± 1.9 (+155), 200 deals x 2 each. Its value net
@@ -98,8 +98,12 @@ cd rl
 ```
 
 With the native kernels (above) a v11 match costs about as much as a v10
-one; in plain Dart, as the app runs, about 2.7× (its transformer leaves),
-so the app keeps v10 until those get cheaper.
+one. The app runs its search on the search workers (isolates natively, web
+workers on the web), which hold the value net; on the web the net's encoder
+runs on `native_kernel/transformer_kernel.c` built to wasm SIMD
+(`web/transformer_kernel.wasm`, `web_kernel/build.sh`). In Chromium on 4
+cores a v11 bot turn then takes 61 ms on average (v10: 39 ms), against
+1.0 s with the encoder in dart2js on the page's thread.
 
 `lib/agents/bot_config.dart` (`BotConfig`) builds every bot, in both the
 app and the headless runner. The play net scores every legal play plus pass
@@ -238,7 +242,7 @@ rl/.venv/bin/python rl/duel.py --a="--nn-policy=A.safetensors --endgame-search" 
 
 Whole AIs (`lib/agents/tichu_ai.dart`, named in `lib/headless/ai_specs.dart`)
 carry their own nets and search, so AIs on entirely different models play
-each other. Side B then defaults to `--opponent-ai=v10`, the app's bot with
+each other. Side B then defaults to `--opponent-ai=v10`, the previous app bot with
 its search:
 
 ```bash

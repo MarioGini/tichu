@@ -221,3 +221,14 @@ Map<String, SchupfAction> _decodeSchupfs(Object? json) => {
       toRight: _decodeCard((e.value! as List)[2]),
     ),
 };
+
+/// A rollout's round points (team one, team two), null when it got stuck
+/// (`EndgameSearcher.rollOutWorlds`). Doubles survive JSON exactly.
+Object? encodeRoundPoints((double, double)? points) =>
+    points == null ? null : [points.$1, points.$2];
+
+(double, double)? decodeRoundPoints(Object? json) {
+  if (json == null) return null;
+  final [one, two] = json as List;
+  return ((one! as num).toDouble(), (two! as num).toDouble());
+}

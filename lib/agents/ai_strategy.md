@@ -10,7 +10,7 @@ The app's bots ([shipped_bots.dart](shipped_bots.dart),
 
 | Decision | Shipped bot | Heuristic |
 |---|---|---|
-| Play (lead / follow / bomb) | trained play net + endgame search / one-on-one solver | R1-R4, R10, R12 |
+| Play (lead / follow / bomb) | trained play net + search over the round, rollouts finished by the value net / one-on-one solver | R1-R4, R10, R12 |
 | Schupf | trained schupf net over candidate passes | R8 |
 | Tichu / Grand Tichu calls | heuristic (R7) | R7 |
 | Mahjong wish | heuristic (R6) | R6 |

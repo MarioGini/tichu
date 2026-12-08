@@ -409,21 +409,22 @@ bool Function(Deal deal)? conventionAccept(
   );
 }
 
-/// Plays worlds out somewhere else (the app: worker isolates that hold the
-/// rollout bots). [rollOut] returns what [EndgameSearcher.rollOutWorlds]
-/// returns for the same arguments.
+/// Plays worlds out somewhere else (the app: worker isolates or web
+/// workers that hold the rollout bots and the value net). [rollOut]
+/// returns what [EndgameSearcher.rollOutWorlds] returns for the same
+/// arguments with those bots and that value net.
 abstract interface class RolloutWorkers {
   /// Number of workers: a search splits its deals in up to this many
   /// batches; the pool hands each to its least busy worker.
   int get size;
 
-  Future<List<List<double?>>> rollOut(
+  Future<List<List<(double, double)?>>> rollOut(
     GameEngineState base,
     List<Deal> deals,
     Map<int, GameAction> actions,
-    int count,
-    int team,
-  );
+    int count, {
+    int? leafAfter,
+  });
 }
 
 /// Decision-time endgame search, run by a driver that owns the game state
@@ -613,7 +614,10 @@ class EndgameSearcher implements DecisionSearch {
               ],
               null,
             );
-      final values = await _rollOutWorlds(state, deals, actions, count, team);
+      final values = teamLeads(
+        await _rollOutWorlds(state, deals, actions, count),
+        team,
+      );
       rollouts += deals.length * actions.length;
       final pick = pickEndgameAction(
         values,
@@ -682,10 +686,6 @@ class EndgameSearcher implements DecisionSearch {
         .toDouble();
     final themTotal = (team == 0 ? score.teamTwoTotal : score.teamOneTotal)
         .toDouble();
-    // Full rollouts scored in points: the same as the grid search, so they
-    // go to the workers (the app's isolates / web workers) when there are
-    // any. Truncated or match-utility rollouts run here.
-    final plain = leafAfter == null && !config.matchUtility;
 
     /// The value of round points (team one, team two) for this team.
     double valueOf((double, double) points) {
@@ -712,61 +712,20 @@ class EndgameSearcher implements DecisionSearch {
         );
       }
       rollouts += worlds.length * which.length;
-      if (plain) {
-        final values = await _rollOutWorlds(
-          state,
-          [for (final w in worlds) deals[w]],
-          {for (final k in which) k: actions[k]},
-          actions.length,
-          team,
-        );
-        return [
-          for (final row in values) [for (final k in which) row[k]],
-        ];
-      }
-      // Every rollout of the round to its end or its leaf, then the leaves
-      // in one batch for the value net.
-      final rows = [
-        for (final _ in worlds) List<double?>.filled(which.length, null),
+      final points = await _rollOutWorlds(
+        state,
+        [for (final w in worlds) deals[w]],
+        {for (final k in which) k: actions[k]},
+        actions.length,
+        leafAfter: leafAfter,
+      );
+      return [
+        for (final row in points)
+          [
+            for (final k in which)
+              if (row[k] case final p?) valueOf(p) else null,
+          ],
       ];
-      final leaves = <(int, int, GameEngineState, String)>[];
-      for (final (row, w) in worlds.indexed) {
-        final world = state.copy();
-        deals[w].forEach((id, hand) => world.hands[id] = hand);
-        for (final (column, k) in which.indexed) {
-          final fork = world.copy();
-          final agents = {
-            for (final p in fork.players) p.id: rolloutAgent(p.id, p.seat),
-          };
-          simulationEngine.applyAction(fork, _copyAction(actions[k]));
-          final playout = await playOutToLeaf(
-            fork,
-            agents,
-            leafAfter: leafAfter,
-          );
-          if (yieldBetweenRollouts) await Future<void>.delayed(Duration.zero);
-          switch (playout) {
-            case null:
-              break;
-            case PlayoutEnd(:final teamOne, :final teamTwo):
-              rows[row][column] = valueOf((teamOne, teamTwo));
-            case PlayoutLeaf(:final playerId):
-              leaves.add((row, column, fork, playerId));
-          }
-        }
-      }
-      if (leaves.isNotEmpty) {
-        final points = value!.roundPointsAll([
-          for (final (_, _, fork, id) in leaves)
-            (simulationEngine.buildSnapshot(fork), id),
-        ]);
-        for (final (i, (row, column, fork, id)) in leaves.indexed) {
-          final (us, them) = points[i];
-          final seat = fork.players.firstWhere((p) => p.id == id).seat;
-          rows[row][column] = valueOf(seat.isEven ? (us, them) : (them, us));
-        }
-      }
-      return rows;
     }
 
     final result = await sequentialHalving(
@@ -796,16 +755,14 @@ class EndgameSearcher implements DecisionSearch {
     return actions[result.pick];
   }
 
-  /// `values[world][action]`: the round result for [team] after each of
-  /// [actions] (by action index; others null) in [base] with each of
-  /// [deals].
-  Future<List<List<double?>>> _rollOutWorlds(
+  /// [rollOutWorlds] here or, with [workers], split over them.
+  Future<List<List<(double, double)?>>> _rollOutWorlds(
     GameEngineState base,
     List<Deal> deals,
     Map<int, GameAction> actions,
-    int count,
-    int team,
-  ) async {
+    int count, {
+    int? leafAfter,
+  }) async {
     final pool = workers;
     if (pool == null || pool.size < 2 || deals.length < 2) {
       return rollOutWorlds(
@@ -813,8 +770,9 @@ class EndgameSearcher implements DecisionSearch {
         deals,
         actions,
         count,
-        team,
         rolloutAgent,
+        leafAfter: leafAfter,
+        value: value,
         yieldBetweenRollouts: yieldBetweenRollouts,
       );
     }
@@ -828,7 +786,7 @@ class EndgameSearcher implements DecisionSearch {
           [for (var w = b; w < deals.length; w += batches) deals[w]],
           actions,
           count,
-          team,
+          leafAfter: leafAfter,
         ),
     ]);
     return [
@@ -836,37 +794,75 @@ class EndgameSearcher implements DecisionSearch {
     ];
   }
 
-  /// Plays each of [actions] out in [base] with each of [deals] (the
-  /// other players' hands) with fresh bots from [agentFor]:
-  /// `values[world][action]`, the round result for [team] (null where not
-  /// rolled out or stuck).
-  static Future<List<List<double?>>> rollOutWorlds(
+  /// [rollOutWorlds]' round points as [team]'s lead (its points minus
+  /// the other team's).
+  static List<List<double?>> teamLeads(
+    List<List<(double, double)?>> points,
+    int team,
+  ) => [
+    for (final row in points)
+      [
+        for (final p in row)
+          if (p == null) null else if (team == 0) p.$1 - p.$2 else p.$2 - p.$1,
+      ],
+  ];
+
+  /// Plays each of [actions] (by action index) out in [base] with each of
+  /// [deals] (the other players' hands) with fresh bots from [agentFor]:
+  /// `points[world][action]`, the round points (team one, team two), null
+  /// where not rolled out or stuck. With [leafAfter], a rollout stops at
+  /// the first turn after that many actions and [value] estimates the
+  /// round from there (all leaves in one batch).
+  static Future<List<List<(double, double)?>>> rollOutWorlds(
     GameEngineState base,
     List<Deal> deals,
     Map<int, GameAction> actions,
     int count,
-    int team,
     PlayerAgent Function(String playerId, int seat) agentFor, {
+    int? leafAfter,
+    LeafEvaluator? value,
     bool yieldBetweenRollouts = false,
   }) async {
-    final values = <List<double?>>[];
-    for (final deal in deals) {
+    if (leafAfter != null && value == null) {
+      throw ArgumentError.value(value, 'value', 'leafAfter needs a value net');
+    }
+    final points = [
+      for (final _ in deals) List<(double, double)?>.filled(count, null),
+    ];
+    final leaves = <(int, int, GameEngineState, String)>[];
+    for (final (w, deal) in deals.indexed) {
       final world = base.copy();
       deal.forEach((id, hand) => world.hands[id] = hand);
-      final row = List<double?>.filled(count, null);
-      for (final MapEntry(key: i, value: action) in actions.entries) {
+      for (final MapEntry(key: k, value: action) in actions.entries) {
         final fork = world.copy();
         final agents = {
           for (final p in fork.players) p.id: agentFor(p.id, p.seat),
         };
         simulationEngine.applyAction(fork, _copyAction(action));
-        final diff = await playOutRound(fork, agents);
-        if (diff != null) row[i] = (team == 0 ? diff : -diff).toDouble();
+        final playout = await playOutToLeaf(fork, agents, leafAfter: leafAfter);
         if (yieldBetweenRollouts) await Future<void>.delayed(Duration.zero);
+        switch (playout) {
+          case null:
+            break;
+          case PlayoutEnd(:final teamOne, :final teamTwo):
+            points[w][k] = (teamOne, teamTwo);
+          case PlayoutLeaf(:final playerId):
+            leaves.add((w, k, fork, playerId));
+        }
       }
-      values.add(row);
     }
-    return values;
+    if (leaves.isNotEmpty) {
+      final estimates = value!.roundPointsAll([
+        for (final (_, _, fork, id) in leaves)
+          (simulationEngine.buildSnapshot(fork), id),
+      ]);
+      for (final (i, (w, k, fork, id)) in leaves.indexed) {
+        final (us, them) = estimates[i];
+        final seat = fork.players.firstWhere((p) => p.id == id).seat;
+        points[w][k] = seat.isEven ? (us, them) : (them, us);
+      }
+    }
+    return points;
   }
 
   /// Deals in two strata, with and without a bomb in another player's

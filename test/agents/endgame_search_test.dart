@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
@@ -347,6 +348,61 @@ void main() {
       }
       expect(parallel.rollouts, serial.rollouts);
       expect(serial.rollouts, lessThanOrEqualTo(4 * 24));
+    });
+
+    test('truncated rollouts with the value transformer: workers give the '
+        'same moves', () async {
+      final config = BotConfig(
+        play: LoadedNet.fromBytes(
+          File('assets/bots/tichu_q_v10.safetensors').readAsBytesSync(),
+        ),
+        simdInference: true,
+      );
+      final searching = config.withEndgameSearch(
+        _search.copyWith(
+          halvingBudget: 24,
+          priorWeight: 1,
+          minZ: 1,
+          leafAfter: 4,
+        ),
+      );
+      final value = loadLeafEvaluator(
+        File('test/fixtures/value_transformer_test_net.safetensors')
+            .readAsBytesSync(),
+      );
+      final serial = EndgameSearcher(
+        rolloutAgent: _rolloutFactory(config),
+        value: value,
+      );
+      final workers = IsolateRolloutWorkers(
+        _rolloutFactory(config),
+        3,
+        value: value,
+      );
+      addTearDown(workers.close);
+      final parallel = EndgameSearcher(
+        rolloutAgent: _rolloutFactory(config),
+        value: value,
+        workers: workers,
+      );
+      for (final state in states.take(4)) {
+        final id = state.players[state.currentPlayerIndex].id;
+        final agent = searching.build(id);
+        final chosen = await agent.selectTurn(engine.buildSnapshot(state));
+        final a = await serial.refine(
+          state: state.copy(),
+          agent: agent,
+          chosen: chosen,
+        );
+        final b = await parallel.refine(
+          state: state.copy(),
+          agent: agent,
+          chosen: chosen,
+        );
+        expect(_key(b), _key(a));
+      }
+      expect(parallel.rollouts, serial.rollouts);
+      expect(serial.rollouts, greaterThan(0));
     });
 
     test('the seed depends only on what the decider knows', () {

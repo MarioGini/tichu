@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/nn/safetensors.dart';
+import 'package:tichu/agents/nn/transformer_kernel_params.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 
 /// How the native encoder multiplies its matrices (transformer_kernel.c
@@ -98,58 +99,20 @@ class NativeTransformerKernel {
     if (handle == nullptr) {
       throw StateError('tf_new($dim, $heads, $layers) failed');
     }
-    void matrix(int layer, int which, String name, int outputs, int inputs) {
-      final w = file.tensor(name, [outputs, inputs]);
-      // Transposed: inputs x outputs.
-      final out = _param(handle, layer, which).asTypedList(outputs * inputs);
-      for (var o = 0; o < outputs; o++) {
-        for (var i = 0; i < inputs; i++) {
-          out[i * outputs + o] = w[o * inputs + i];
-        }
-      }
-    }
-
-    void vector(int layer, int which, String name, int length) => _param(
-      handle,
-      layer,
-      which,
-    ).asTypedList(length).setAll(0, file.tensor(name, [length]));
-
-    for (var l = 0; l < layers; l++) {
-      final at = '${prefix}encoder.layers.$l';
-      vector(l, _norm1W, '$at.norm1.weight', dim);
-      vector(l, _norm1B, '$at.norm1.bias', dim);
-      matrix(l, _qkvW, '$at.self_attn.in_proj_weight', 3 * dim, dim);
-      vector(l, _qkvB, '$at.self_attn.in_proj_bias', 3 * dim);
-      matrix(l, _outW, '$at.self_attn.out_proj.weight', dim, dim);
-      vector(l, _outB, '$at.self_attn.out_proj.bias', dim);
-      vector(l, _norm2W, '$at.norm2.weight', dim);
-      vector(l, _norm2B, '$at.norm2.bias', dim);
-      matrix(l, _upW, '$at.linear1.weight', 2 * dim, dim);
-      vector(l, _upB, '$at.linear1.bias', 2 * dim);
-      matrix(l, _downW, '$at.linear2.weight', dim, 2 * dim);
-      vector(l, _downB, '$at.linear2.bias', dim);
-    }
+    fillTransformerKernelParams(
+      file,
+      prefix,
+      dim: dim,
+      layers: layers,
+      param: (layer, which, length) =>
+          _param(handle, layer, which).asTypedList(length),
+    );
     if (_setMode(handle, precision.index) != 1) {
       throw StateError('tf_set_mode($precision) failed (dim $dim)');
     }
     return _NativeEncoder(this, handle, dim);
   }
 }
-
-// tf_param's `which` (transformer_kernel.c PARAMS).
-const _norm1W = 0;
-const _norm1B = 1;
-const _qkvW = 2;
-const _qkvB = 3;
-const _outW = 4;
-const _outB = 5;
-const _norm2W = 6;
-const _norm2B = 7;
-const _upW = 8;
-const _upB = 9;
-const _downW = 10;
-const _downB = 11;
 
 class _NativeEncoder implements TokenEncoder {
   final NativeTransformerKernel _kernel;

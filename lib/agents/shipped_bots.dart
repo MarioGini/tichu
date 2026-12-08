@@ -1,7 +1,9 @@
 import 'package:tichu/agents/endgame_search.dart';
 
 /// The shipped bots: the assets and settings the app plays with
-/// (`AppBots`). Plain Dart, so tools can build the same bots.
+/// (`AppBots`), and v11 ([valueAsset], [valueSearch]), which only the
+/// headless runner plays so far (its asset is not bundled in the app).
+/// Plain Dart, so tools can build the same bots.
 abstract final class ShippedBots {
   /// Trained play policy (rl/README.md): v10, schema v9 inputs.
   /// With [schupfAsset] and the belief search it beats the previous bot
@@ -45,6 +47,10 @@ abstract final class ShippedBots {
   /// each). Not the app's bot yet: without the native kernel its leaves
   /// cost several times v10's search.
   static const valueAsset = 'assets/bots/tichu_value_v1.safetensors';
+
+  /// Actions a v11 rollout plays before the value net finishes it.
+  static const valueLeafAfter = 8;
+
   static const valueSearch = EndgameSearch(
     maxCards: 14,
     solveOneOnOne: true,
@@ -52,6 +58,6 @@ abstract final class ShippedBots {
     halvingBudget: 56,
     priorWeight: 1,
     minZ: 1,
-    leafAfter: 8,
+    leafAfter: valueLeafAfter,
   );
 }

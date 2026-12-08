@@ -18,11 +18,11 @@ import 'package:tichu/agents/tichu_ai.dart';
 ///   `maxCards` (12) cards with full rollouts.
 /// - `v11`: the v10 nets with the value search of [ShippedBots.valueSearch]
 ///   and the value net [ShippedBots.valueAsset].
-/// - `value-search:value=PATH[,leaf=N][,cards=N][,budget=N]`: the v10 nets
-///   with the search over the whole round (`cards`, default 14), its
-///   rollouts cut after `leaf` actions (default 8) and finished by the
-///   value net at PATH (a value transformer or an MLP value net),
-///   `budget` rollouts per decision (default 56). With `play=PATH` the
+/// - `value-search:value=PATH[,leaf=N][,cards=N][,budget=N]`: v11 with
+///   the value net at PATH (a value transformer or an MLP value net) and,
+///   where given, other settings: the search over the last `cards` cards,
+///   its rollouts cut after `leaf` actions, `budget` rollouts per decision
+///   (defaults: v11's, [ShippedBots.valueSearch]). With `play=PATH` the
 ///   transformer play net at PATH (`rl/play_train.py`) chooses the plays
 ///   and is the search's prior; the rollouts keep v10's play net.
 ///
@@ -54,8 +54,13 @@ TichuAi loadAi(
     endgameSearch: search,
   );
   BeliefModel belief() => BeliefModel(_net(ShippedBots.beliefAsset).network);
-  int option(String key, int fallback) =>
-      int.tryParse(options[key] ?? '') ?? fallback;
+  int option(String key, int fallback) {
+    final text = options[key];
+    if (text == null) return fallback;
+    return int.tryParse(text) ??
+        (throw FormatException('$spec: $key=$text is not a number'));
+  }
+
   switch (name) {
     case 'heuristic':
       _expectOptions(spec, options, const {});
@@ -101,7 +106,7 @@ TichuAi loadAi(
             halvingBudget: option('budget', v11.halvingBudget),
             priorWeight: v11.priorWeight,
             minZ: v11.minZ,
-            leafAfter: option('leaf', v11.leafAfter!),
+            leafAfter: option('leaf', ShippedBots.valueLeafAfter),
           ),
         ),
         valuePath: value,

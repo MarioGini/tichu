@@ -87,12 +87,13 @@ one epoch on TD(λ = 0.8) targets that the net recomputes itself (76.1):
 ```bash
 cd rl
 .venv/bin/python value_train.py --data='outputs/value_all/*.npz' \
-    --output=outputs/value_td_nets/rk_td.safetensors --arch=transformer \
+    --output=outputs/value_td_nets/rk_td.pt --arch=transformer \
     --rank-tokens --hands-only --context --head=factored --dim=128 --layers=4 \
     --epochs=1 --lr=0.0002 --batch=1024 --val-files=20 \
     --init=outputs/value_td_nets/rk_all.pt --td-lambda=0.8 --relabels=1
+# the shipped asset that --ai=v11 loads
 .venv/bin/python value_export.py --net=outputs/value_td_nets/rk_td.pt \
-    --output=outputs/value_td_nets/rk_td.safetensors
+    --output=../assets/bots/tichu_value_v1.safetensors
 .venv/bin/python duel.py --a="--ai=v11" --deals=200
 ```
 

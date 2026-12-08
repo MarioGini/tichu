@@ -35,14 +35,14 @@ class LocalMatchRuntime {
          agentFactory ?? AppBots.current.build,
          automatedAgents,
          // The workers hold AppBots' bots: only for those.
-         agentFactory == null ? AppBots.searchWorkers : null,
+         agentFactory == null ? () => AppBots.searchWorkers : null,
        );
 
   LocalMatchRuntime._(
     this._engine,
     AgentFactory agentFactory,
     Map<String, PlayerAgent>? automatedAgents,
-    RolloutWorkers? searchWorkers,
+    RolloutWorkers? Function()? searchWorkers,
   ) : _aiRunner = AiTurnRunner(
         engine: _engine,
         agentFactory: agentFactory,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -25,6 +27,9 @@ abstract final class AppBots {
 
   /// Workers that roll out the search's worlds with [current]'s bots
   /// (isolates natively, web workers in the browser); null = inline.
+  /// They start after [load], in the background: null until they are
+  /// ready, and searches run inline until then (matches look them up at
+  /// every search).
   static RolloutWorkers? searchWorkers;
 
   /// Short description of the current bots, stored in game records.
@@ -75,18 +80,23 @@ abstract final class AppBots {
         playScorer: playScorer,
         endgameSearch: search ? ShippedBots.valueSearch : null,
       );
-      searchWorkers = search
-          ? await startSearchWorkers(
-              current,
-              SearchWorkerAssets(
-                playNet: play.buffer.asUint8List(),
-                kernel: playScorer == null ? null : kernelBytes,
-                valueNet: valueBytes,
-                transformerKernel: transformerKernel,
-              ),
-              value: value,
-            )
-          : null;
+      // Not awaited: the app must not wait for the workers. A browser may
+      // kill a web worker before it reports ready (phones, for memory),
+      // which kept the loading screen up for good.
+      if (search) {
+        unawaited(
+          startSearchWorkers(
+            current,
+            SearchWorkerAssets(
+              playNet: play.buffer.asUint8List(),
+              kernel: playScorer == null ? null : kernelBytes,
+              valueNet: valueBytes,
+              transformerKernel: transformerKernel,
+            ),
+            value: value,
+          ).then((workers) => searchWorkers = workers),
+        );
+      }
       // Loading must never stop the app from starting.
     } on Object {
       belief = null;

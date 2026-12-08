@@ -13,6 +13,7 @@ import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/account/player_account.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/multiplayer/solo_match.dart';
+import 'package:tichu/widgets/card_widget.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this._multiplayerBackend, this.accountService});
@@ -58,6 +59,12 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     unawaited(_loadAccount());
     unawaited(_refreshGames());
+    // The cards load while the player is on home, so the first deal (a
+    // game or Watch AI) shows them at once. precacheImage reads
+    // MediaQuery, which initState may not use yet.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(CardWidget.precacheCardAssets(context));
+    });
     // Only while home is on top, not under a running lobby or game.
     _refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (ModalRoute.of(context)?.isCurrent ?? true) unawaited(_refreshGames());

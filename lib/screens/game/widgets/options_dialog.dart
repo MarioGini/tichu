@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/game/auto_pass.dart';
 
 /// In-game options dialog for adjusting opponent delay, auto-pass, and sound.
 class OptionsDialog extends StatefulWidget {
@@ -7,7 +8,7 @@ class OptionsDialog extends StatefulWidget {
     super.key,
     required this.aiSuggestionEnabled,
     required this.opponentDelay,
-    required this.autoPassEnabled,
+    required this.autoPassMode,
     required this.soundEnabled,
     required this.onAiSuggestionChanged,
     required this.onOpponentDelayChanged,
@@ -21,11 +22,11 @@ class OptionsDialog extends StatefulWidget {
 
   final bool aiSuggestionEnabled;
   final double opponentDelay;
-  final bool autoPassEnabled;
+  final AutoPassMode autoPassMode;
   final bool soundEnabled;
   final ValueChanged<bool> onAiSuggestionChanged;
   final ValueChanged<double> onOpponentDelayChanged;
-  final ValueChanged<bool> onAutoPassChanged;
+  final ValueChanged<AutoPassMode> onAutoPassChanged;
   final ValueChanged<bool> onSoundChanged;
 
   @override
@@ -35,7 +36,7 @@ class OptionsDialog extends StatefulWidget {
 class _OptionsDialogState extends State<OptionsDialog> {
   late bool _aiSuggestionEnabled;
   late double _opponentDelay;
-  late bool _autoPassEnabled;
+  late AutoPassMode _autoPassMode;
   late bool _soundEnabled;
 
   @override
@@ -43,7 +44,7 @@ class _OptionsDialogState extends State<OptionsDialog> {
     super.initState();
     _aiSuggestionEnabled = widget.aiSuggestionEnabled;
     _opponentDelay = widget.opponentDelay;
-    _autoPassEnabled = widget.autoPassEnabled;
+    _autoPassMode = widget.autoPassMode;
     _soundEnabled = widget.soundEnabled;
   }
 
@@ -88,17 +89,35 @@ class _OptionsDialogState extends State<OptionsDialog> {
             widget.onOpponentDelayChanged(value);
           },
         ),
-        SwitchListTile(
-          value: _autoPassEnabled,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Auto-pass',
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+        ),
+        RadioGroup<AutoPassMode>(
+          groupValue: _autoPassMode,
           onChanged: (value) {
+            if (value == null) return;
             setState(() {
-              _autoPassEnabled = value;
+              _autoPassMode = value;
             });
             widget.onAutoPassChanged(value);
           },
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Auto-pass when no legal move'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final mode in AutoPassMode.values)
+                RadioListTile<AutoPassMode>(
+                  value: mode,
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(mode.label),
+                  subtitle: Text(mode.description),
+                ),
+            ],
+          ),
         ),
         SwitchListTile(
           value: _soundEnabled,

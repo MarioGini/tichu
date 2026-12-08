@@ -154,6 +154,43 @@ void main() {
     );
   });
 
+  test('keeps the Phoenix and goes out last when that scores more', () async {
+    // One-on-one: Q (whose partner went out first) holds only the Phoenix,
+    // P leads a 2 and keeps a 3. Q passing goes out last: the Phoenix (-25)
+    // goes to P's team. Q playing the Phoenix goes out: Q's team takes the
+    // trick (-25) and P's tricks (p points, P is then last). Passing is
+    // worth 50 - 2p more, so it is right while P holds under 25 points.
+    final states = await _oneOnOne(engine, 400, maxCards: 28);
+    final s = states.firstWhere((s) {
+      if (s.deck.turn.type != TurnType.empty) return false;
+      final pl = s.players[s.currentPlayerIndex];
+      final first = s.scoreTracker.state.finishOrder.first;
+      final firstSeat = s.players.firstWhere((x) => x.id == first).seat;
+      return firstSeat % 2 != pl.seat % 2 &&
+          (s.scoreTracker.state.playerRoundPoints[pl.id] ?? 0) < 25;
+    });
+    final pl = s.players[s.currentPlayerIndex];
+    final q = s.players.firstWhere(
+      (x) => x.seat % 2 != pl.seat % 2 && s.hands[x.id]!.isNotEmpty,
+    );
+    final points = s.scoreTracker.state.playerRoundPoints[pl.id] ?? 0;
+    final two = Card(CardFace.two, CardColor.black);
+    s.hands[pl.id] = [two, Card(CardFace.three, CardColor.green)];
+    s.hands[q.id] = [Card(CardFace.phoenix, CardColor.special)];
+    s.deck = DeckState(TichuTurn(TurnType.empty, const []), CardFace.none);
+    engine.applyAction(s, PlayTurnAction(playerId: pl.id, cards: [two]));
+
+    final phoenix = PlayTurnAction(
+      playerId: q.id,
+      cards: [Card(CardFace.phoenix, CardColor.special)],
+    );
+    final values = await OneOnOneSolver(agentFor: bot)
+        .values(s, q.id, [PassAction(playerId: q.id), phoenix]);
+    expect(values[0]! - values[1]!, 50 - 2 * points);
+    final solved = await OneOnOneSolver(agentFor: bot).solve(s, q.id);
+    expect(solved!.action, isA<PassAction>());
+  });
+
   test('applies only to one-on-one positions of the player to move', () async {
     final state = engine.createGame(gameId: 'solver_start', players: _players);
     engine.startGame(state);

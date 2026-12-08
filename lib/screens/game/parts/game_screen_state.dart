@@ -34,7 +34,7 @@ abstract class _GameScreenStateBase extends State<GameScreen>
   String? _lastAutoConfirmKey;
   String? _lastAutoPassKey;
   late double _opponentDelaySeconds;
-  bool _autoPassEnabled = true;
+  AutoPassMode _autoPassMode = AutoPassMode.impossible;
   bool _soundEnabled = SoundEffects.enabled;
   bool _aiSuggestionEnabled = true;
   bool _aiSuggestionSelectionOwned = false;

@@ -41,13 +41,17 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
 
   @override
   void _maybeAutoPass(PlayerSnapshot snapshot) {
-    if (!_autoPassEnabled) return;
+    if (_autoPassMode == AutoPassMode.off) return;
     if (snapshot.phase != GamePhase.play) return;
     // A double victory ends the round while others still hold cards.
     if (snapshot.scoreState.roundComplete) return;
     if (snapshot.currentPlayerId != _humanId) return;
     if (snapshot.pendingDragonGiveBy == _humanId) return;
     if (_canPlayAny(snapshot)) return;
+    if (_autoPassMode == AutoPassMode.impossible &&
+        !noHandCanBeat(snapshot.deck.turn, _hand.length)) {
+      return;
+    }
 
     final key = [
       snapshot.gameId,

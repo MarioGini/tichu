@@ -35,6 +35,10 @@ extension type _ErrorEvent(JSObject _) implements JSObject {
   external String? get message;
 }
 
+/// How long the workers may take to load their bots (~1 s on a desktop,
+/// ~6 s at a sixth of its speed).
+const _readyTimeout = Duration(seconds: 15);
+
 Future<RolloutWorkers?> startSearchWorkers(
   BotConfig config,
   SearchWorkerAssets assets, {
@@ -44,9 +48,14 @@ Future<RolloutWorkers?> startSearchWorkers(
   final size = (_cores ?? 1).clamp(1, 4);
   if (size < 2) return null;
   final workers = [for (var i = 0; i < size; i++) _PoolWorker(assets)];
-  final ready = await Future.wait([for (final w in workers) w.ready]);
+  // The app starts only after this: a worker that never answers (the
+  // browser killed it, or its loading failed without an error event)
+  // must not keep the loading screen up.
+  final ready = await Future.wait([for (final w in workers) w.ready])
+      .timeout(_readyTimeout, onTimeout: () => const [false]);
   if (ready.every((ok) => ok)) return WebRolloutWorkers._(workers);
-  // The script did not load (e.g. a dev build without it): search inline.
+  // The script did not load (e.g. a dev build without it) or a worker did
+  // not get ready in time: search inline.
   for (final w in workers) {
     w.terminate();
   }

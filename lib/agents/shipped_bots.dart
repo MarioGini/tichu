@@ -1,9 +1,9 @@
 import 'package:tichu/agents/endgame_search.dart';
 
 /// The shipped bots: the assets and settings the app plays with
-/// (`AppBots`), and v11 ([valueAsset], [valueSearch]), which only the
-/// headless runner plays so far (its asset is not bundled in the app).
-/// Plain Dart, so tools can build the same bots.
+/// (`AppBots`): v11 ([valueAsset], [valueSearch]) with
+/// [appValueSearch], else v10 ([endgameSearch]). Plain Dart, so tools can
+/// build the same bots.
 abstract final class ShippedBots {
   /// Trained play policy (rl/README.md): v10, schema v9 inputs.
   /// With [schupfAsset] and the belief search it beats the previous bot
@@ -44,9 +44,14 @@ abstract final class ShippedBots {
   /// "Value net"), trained on the rollout results and refined with
   /// TD(lambda = 0.8) targets. Beats v10 (with its search) 60.5 % ± 1.8,
   /// +139 per match, and 62.0 % ± 1.9, +155, on new deals (200 deals x 2
-  /// each). Not the app's bot yet: without the native kernel its leaves
-  /// cost several times v10's search.
+  /// each).
   static const valueAsset = 'assets/bots/tichu_value_v1.safetensors';
+
+  /// The app plays v11 (with [useEndgameSearch]): its search runs on
+  /// the search workers, which hold the value net, and on the web the
+  /// value net's encoder runs on its wasm SIMD kernel
+  /// (`web/transformer_kernel.wasm`). False = v10.
+  static const appValueSearch = true;
 
   /// Actions a v11 rollout plays before the value net finishes it.
   static const valueLeafAfter = 8;

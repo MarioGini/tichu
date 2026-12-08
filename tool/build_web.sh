@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds what the web app serves next to it (git-ignored, in web/): the
-# play-net wasm kernel (web_kernel/build.sh, needs clang) and the
+# wasm kernels of the play net and of the value net's transformer
+# (web_kernel/build.sh, needs clang) and the
 # endgame-search worker (web/search_worker.js). Run it before
 # `flutter build web` / `flutter run -d chrome`; without them the web bots
 # score in Dart and search on the page's thread (several times slower).

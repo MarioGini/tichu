@@ -47,6 +47,7 @@ class LocalMatchRuntime {
         engine: _engine,
         agentFactory: agentFactory,
         belief: AppBots.belief,
+        value: AppBots.value,
         searchWorkers: searchWorkers,
       ) {
     if (automatedAgents != null) {

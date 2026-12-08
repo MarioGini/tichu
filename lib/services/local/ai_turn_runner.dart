@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
@@ -28,6 +29,7 @@ class AiTurnRunner {
     required this._engine,
     required this._agentFactory,
     this._belief,
+    this._value,
     this._searchWorkers,
   });
 
@@ -35,6 +37,9 @@ class AiTurnRunner {
   final GameEngine _engine;
   final AgentFactory _agentFactory;
   final BeliefModel? _belief;
+
+  /// Values the search's truncated rollouts (`AppBots.value`).
+  final LeafEvaluator? _value;
 
   /// Workers that roll out the search's worlds with the same bots as
   /// [_agentFactory] (`AppBots.searchWorkers`); null = on this isolate.
@@ -46,6 +51,7 @@ class AiTurnRunner {
     rolloutAgent: (playerId, _) => _agentFactory(playerId),
     yieldBetweenRollouts: true,
     belief: _belief,
+    value: _value,
     workers: _searchWorkers,
   );
 

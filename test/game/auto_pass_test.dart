@@ -1,95 +1,70 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-Card _c(CardFace face, [CardColor color = CardColor.black]) =>
-    Card(face, color);
-
 TichuTurn _same(TurnType type, CardFace face, int count) => TichuTurn(type, [
-  for (var i = 0; i < count; i++) _c(face, CardColor.values[i]),
+  for (var i = 0; i < count; i++) Card(face, CardColor.values[i]),
+]);
+
+final _straight = TichuTurn(TurnType.straight, [
+  for (final face in [
+    CardFace.two,
+    CardFace.three,
+    CardFace.four,
+    CardFace.five,
+    CardFace.six,
+  ])
+    Card(face, CardColor.black),
 ]);
 
 void main() {
-  group('noHandCanBeat', () {
+  group('holdsTooFewCards', () {
     test('a lead is never auto-passed', () {
-      expect(noHandCanBeat(TichuTurn.invalid(), 1), isFalse);
-      expect(noHandCanBeat(TichuTurn(TurnType.empty, const []), 1), isFalse);
-      expect(noHandCanBeat(TichuTurn(TurnType.dog, const []), 1), isFalse);
+      expect(holdsTooFewCards(TichuTurn.invalid(), 1), isFalse);
+      expect(holdsTooFewCards(TichuTurn(TurnType.empty, const []), 1), isFalse);
+      expect(holdsTooFewCards(TichuTurn(TurnType.dog, const []), 1), isFalse);
     });
 
-    test('too few cards for the combination and for a bomb', () {
-      final straight = TichuTurn(TurnType.straight, [
-        _c(CardFace.two),
-        _c(CardFace.three),
-        _c(CardFace.four),
-        _c(CardFace.five),
-        _c(CardFace.six),
-      ]);
-      expect(noHandCanBeat(straight, 3), isTrue);
-      expect(noHandCanBeat(_same(TurnType.pair, CardFace.two, 2), 1), isTrue);
+    test('fewer cards than the trick and than a bomb', () {
+      expect(holdsTooFewCards(_straight, 3), isTrue);
       expect(
-        noHandCanBeat(_same(TurnType.triplet, CardFace.two, 3), 2),
+        holdsTooFewCards(_same(TurnType.pair, CardFace.two, 2), 1),
+        isTrue,
+      );
+      expect(
+        holdsTooFewCards(_same(TurnType.bomb, CardFace.two, 4), 3),
         isTrue,
       );
     });
 
-    test('a hand of four or more could hold a bomb', () {
-      final straight = TichuTurn(TurnType.straight, [
-        _c(CardFace.two),
-        _c(CardFace.three),
-        _c(CardFace.four),
-        _c(CardFace.five),
-        _c(CardFace.six),
-      ]);
-      expect(noHandCanBeat(straight, 4), isFalse);
+    test('four cards could hold a bomb', () {
+      expect(holdsTooFewCards(_straight, 4), isFalse);
+    });
+
+    test('as many cards as the trick could beat it', () {
       expect(
-        noHandCanBeat(
-          TichuTurn(TurnType.single, [_c(CardFace.dragon, CardColor.special)]),
-          4,
+        holdsTooFewCards(_same(TurnType.pair, CardFace.ace, 2), 2),
+        isFalse,
+      );
+      expect(
+        holdsTooFewCards(
+          TichuTurn(TurnType.single, [
+            Card(CardFace.dragon, CardColor.special),
+          ]),
+          1,
         ),
         isFalse,
       );
     });
+  });
 
-    test('a beatable combination in reach is not auto-passed', () {
-      expect(
-        noHandCanBeat(_same(TurnType.single, CardFace.ace, 1), 1),
-        isFalse,
-      );
-      expect(noHandCanBeat(_same(TurnType.pair, CardFace.king, 2), 3), isFalse);
-    });
-
-    test('the top single, pair or triplet cannot be beaten without a bomb', () {
-      final dragon = TichuTurn(TurnType.single, [
-        _c(CardFace.dragon, CardColor.special),
-      ]);
-      expect(noHandCanBeat(dragon, 3), isTrue);
-      expect(noHandCanBeat(_same(TurnType.pair, CardFace.ace, 2), 3), isTrue);
-      expect(
-        noHandCanBeat(_same(TurnType.triplet, CardFace.ace, 3), 3),
-        isTrue,
-      );
-    });
-
-    test('bombs fall only to longer or higher bombs', () {
-      final kings = _same(TurnType.bomb, CardFace.king, 4);
-      final aces = _same(TurnType.bomb, CardFace.ace, 4);
-      expect(noHandCanBeat(kings, 3), isTrue);
-      expect(noHandCanBeat(kings, 4), isFalse);
-      expect(noHandCanBeat(aces, 4), isTrue);
-      expect(noHandCanBeat(aces, 5), isFalse);
-      final flush = TichuTurn(TurnType.bomb, [
-        for (final face in [
-          CardFace.ten,
-          CardFace.jack,
-          CardFace.queen,
-          CardFace.king,
-          CardFace.ace,
-        ])
-          _c(face, CardColor.red),
-      ]);
-      expect(noHandCanBeat(flush, 5), isTrue);
-      expect(noHandCanBeat(flush, 6), isFalse);
-    });
+  test('autoPassDelay stays between 0.8 and 1.4 seconds', () {
+    final random = Random(1);
+    for (var i = 0; i < 200; i++) {
+      final ms = autoPassDelay(random).inMilliseconds;
+      expect(ms, inInclusiveRange(800, 1400));
+    }
   });
 }

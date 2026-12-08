@@ -41,17 +41,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
 
   @override
   void _maybeAutoPass(PlayerSnapshot snapshot) {
-    if (_autoPassMode == AutoPassMode.off) return;
-    if (snapshot.phase != GamePhase.play) return;
-    // A double victory ends the round while others still hold cards.
-    if (snapshot.scoreState.roundComplete) return;
-    if (snapshot.currentPlayerId != _humanId) return;
-    if (snapshot.pendingDragonGiveBy == _humanId) return;
-    if (_canPlayAny(snapshot)) return;
-    if (_autoPassMode == AutoPassMode.impossible &&
-        !noHandCanBeat(snapshot.deck.turn, _hand.length)) {
-      return;
-    }
+    if (!_shouldAutoPass(snapshot)) return;
 
     final key = [
       snapshot.gameId,
@@ -63,16 +53,25 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     if (_lastAutoPassKey == key) return;
     _lastAutoPassKey = key;
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    _autoPassTimer?.cancel();
+    _autoPassTimer = Timer(autoPassDelay(_autoPassRandom), () {
       if (!mounted) return;
       final current = _snapshot;
-      if (current == null) return;
-      if (current.phase != GamePhase.play) return;
-      if (current.scoreState.roundComplete) return;
-      if (current.currentPlayerId != _humanId) return;
-      if (_canPlayAny(current)) return;
+      if (current == null || !_shouldAutoPass(current)) return;
       unawaited(_pass());
     });
+  }
+
+  bool _shouldAutoPass(PlayerSnapshot snapshot) {
+    if (_autoPassMode == AutoPassMode.off) return false;
+    if (snapshot.phase != GamePhase.play) return false;
+    // A double victory ends the round while others still hold cards.
+    if (snapshot.scoreState.roundComplete) return false;
+    if (snapshot.currentPlayerId != _humanId) return false;
+    if (snapshot.pendingDragonGiveBy == _humanId) return false;
+    if (_canPlayAny(snapshot)) return false;
+    return _autoPassMode == AutoPassMode.on ||
+        holdsTooFewCards(snapshot.deck.turn, _hand.length);
   }
 
   @override

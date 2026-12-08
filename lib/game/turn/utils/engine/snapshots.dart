@@ -92,9 +92,8 @@ final Expando<List<GamePlayer>> _frozenPlayers = Expando();
 final Expando<List<RoundLogEntry>> _frozenLogs = Expando();
 
 /// An unmodifiable copy of [list] (kept in [cache]), reused while [list]
-/// is unchanged: short lists (the players) compare every element; longer
-/// ones (the log, which the engine only appends to between clears, each
-/// entry a new object) the length and the first and last elements.
+/// holds the identical elements (compared one by one: far cheaper than
+/// the copy, and safe whatever changes the list).
 List<T> _frozen<T extends Object>(List<T> list, Expando<List<T>> cache) {
   final kept = cache[list];
   if (kept != null && kept.length == list.length && _same(kept, list)) {
@@ -104,10 +103,6 @@ List<T> _frozen<T extends Object>(List<T> list, Expando<List<T>> cache) {
 }
 
 bool _same<T extends Object>(List<T> kept, List<T> list) {
-  if (list.isEmpty) return true;
-  if (list.length > 8) {
-    return identical(kept.first, list.first) && identical(kept.last, list.last);
-  }
   for (var i = 0; i < list.length; i++) {
     if (!identical(kept[i], list[i])) return false;
   }

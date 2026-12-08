@@ -27,12 +27,10 @@ int pointsForCards(Iterable<Card> cards) {
   return total;
 }
 
-/// [cardPoints] as a switch (a map lookup per card is a hot spot of the
+/// [cardPoints] by face index (a map lookup per card is a hot spot of the
 /// simulations).
-int _facePoints(CardFace face) => switch (face) {
-  CardFace.five => 5,
-  CardFace.ten || CardFace.king => 10,
-  CardFace.dragon => 25,
-  CardFace.phoenix => -25,
-  _ => 0,
-};
+int _facePoints(CardFace face) => _pointsByFace[face.index];
+
+final List<int> _pointsByFace = [
+  for (final face in CardFace.values) cardPoints[face] ?? 0,
+];

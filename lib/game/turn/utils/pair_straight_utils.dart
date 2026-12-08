@@ -130,8 +130,6 @@ List<TichuTurn> allPairStraightCandidates(List<Card> input) {
   return allPairStraights;
 }
 
-/// Whether [cards] hold two cards of one face that can be in a pair
-/// straight (not the Dragon, Dog or Mah Jong).
 /// Whether [cards] may hold a pair straight: two adjacent ranks held twice
 /// each, or with the Phoenix one of them held once (every pair straight
 /// contains such two ranks).

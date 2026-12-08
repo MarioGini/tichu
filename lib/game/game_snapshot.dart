@@ -7,6 +7,8 @@ import 'package:tichu/game/turn/tichu_data.dart';
 
 class GameSnapshot {
   final String gameId;
+
+  /// Unmodifiable: snapshots share it (copy before sorting).
   final List<GamePlayer> players;
   final Map<String, List<Card>> hands;
   final DeckState deck;
@@ -45,7 +47,8 @@ class GameSnapshot {
   final Map<String, SchupfAction> schupfSelections;
 
   /// Every play and pass of the current round, in order (public record).
-  /// Backends that do not track it leave it empty.
+  /// Backends that do not track it leave it empty. Unmodifiable: snapshots
+  /// share it.
   final List<RoundLogEntry> roundLog;
 
   const GameSnapshot({

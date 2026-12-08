@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
@@ -93,7 +94,7 @@ void main() {
           body: OptionsDialog(
             aiSuggestionEnabled: true,
             opponentDelay: 2,
-            autoPassEnabled: false,
+            autoPassMode: AutoPassMode.off,
             soundEnabled: true,
             onAiSuggestionChanged: (_) {},
             onOpponentDelayChanged: (_) {},

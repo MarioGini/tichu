@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart' hide Card;
 
 import 'package:tichu/game/game_types.dart';
@@ -6,6 +8,7 @@ import 'package:tichu/screens/game/widgets/match_end_banner.dart';
 import 'package:tichu/screens/game/widgets/schupf_layout.dart';
 import 'package:tichu/screens/game/widgets/schupf_panel.dart';
 import 'package:tichu/widgets/hand_display.dart';
+import 'package:tichu/widgets/opponent_display.dart';
 
 /// Builds the human player's hand area: header + hand display (or schupf panel
 /// / receipt panel), optionally overlaid with match-end banner.
@@ -74,6 +77,10 @@ class PlayerHandArea extends StatelessWidget {
   final int? winningTeam;
   final VoidCallback? onMatchContinue;
 
+  /// Side of the square tile shown once the hand is played out, matching
+  /// the opponents' seat tiles.
+  static const double outTileSize = 112;
+
   Widget? _buildHeader(BuildContext context) => FittedBox(
     fit: BoxFit.scaleDown,
     child: Row(
@@ -134,15 +141,38 @@ class PlayerHandArea extends StatelessWidget {
       final showHeader = maxHeight == null || maxHeight >= 100;
       final headerWidget = showHeader ? _buildHeader(context) : null;
 
-      final handDisplay = HandDisplay(
-        cards: hand,
-        selectedIndexes: selectedIndexes,
-        onCardTap: onCardTap,
-        isActive: isActive,
-        isFinished: isFinished,
-        finishPosition: finishPosition,
-        header: headerWidget,
-      );
+      // Played out: a square seat tile like the opponents' instead of a
+      // wide, flat bar across the bottom of the screen.
+      final playedOut = hand.isEmpty && (isFinished || finishPosition != null);
+      final tileSize = math.min(maxHeight ?? outTileSize, outTileSize);
+      final handDisplay = playedOut
+          ? Align(
+              heightFactor: 1,
+              child: SizedBox.square(
+                dimension: tileSize,
+                child: OpponentDisplay(
+                  name: 'You',
+                  cardCount: 0,
+                  isActive: isActive,
+                  isFinished: isFinished,
+                  tichuDeclared: humanTichu,
+                  grandTichuDeclared: humanGrandTichu,
+                  finishPosition: finishPosition,
+                  icon: Icons.person,
+                  teamScore: humanScore,
+                  showPoints: showPoints,
+                ),
+              ),
+            )
+          : HandDisplay(
+              cards: hand,
+              selectedIndexes: selectedIndexes,
+              onCardTap: onCardTap,
+              isActive: isActive,
+              isFinished: isFinished,
+              finishPosition: finishPosition,
+              header: headerWidget,
+            );
 
       final hasPendingSchupfReceiptTransition =
           !isSchupfActive &&

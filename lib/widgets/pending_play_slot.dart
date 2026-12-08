@@ -60,7 +60,8 @@ class PendingPlaySlot extends StatelessWidget {
             : CardWidget.normalWidth;
 
         final pendingCount = cards.length;
-        const desiredMinVisible = 18.0;
+        // Share of a card's width left visible when the cards overlap.
+        const visibleFraction = 0.3;
 
         final scopedScale = PlayedCardSizeScope.maybeOf(context);
         final scaleByHeight =
@@ -69,8 +70,8 @@ class PendingPlaySlot extends StatelessWidget {
               1.0,
             );
         final widthDenominator =
-            CardWidget.normalWidth +
-            math.max(0, pendingCount - 1) * desiredMinVisible;
+            CardWidget.normalWidth *
+            (1 + math.max(0, pendingCount - 1) * visibleFraction);
         final scaleByWidth = (maxWidth / widthDenominator).clamp(0.25, 1.0);
         final preferredScale = scopedScale ?? scaleByHeight;
         final scale = math.min(
@@ -80,7 +81,7 @@ class PendingPlaySlot extends StatelessWidget {
         final cardW = CardWidget.normalWidth * scale;
         final cardH = CardWidget.normalHeight * scale;
         final spacing = 6 * scale;
-        final minVisible = (desiredMinVisible * scale).clamp(6.0, 24.0);
+        final minVisible = cardW * visibleFraction;
         final rowHeight = math.min(maxHeight, cardH);
 
         return SizedBox.expand(

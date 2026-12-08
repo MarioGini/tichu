@@ -33,4 +33,36 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('rows that cannot keep minVisible shrink to fit the width', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 120,
+              height: 100,
+              child: OverlappingCardRow(
+                itemCount: 10,
+                cardWidth: 56,
+                cardHeight: 80,
+                minVisible: 20,
+                itemBuilder: (context, index) =>
+                    SizedBox(key: ValueKey(index), width: 56, height: 80),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    for (var i = 0; i < 10; i++) {
+      final rect = tester.getRect(find.byKey(ValueKey(i)));
+      expect(rect.right, lessThanOrEqualTo(120), reason: 'card $i');
+    }
+  });
 }

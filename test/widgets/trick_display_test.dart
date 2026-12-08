@@ -58,4 +58,52 @@ void main() {
     expect(find.byType(CardValueChip), findsOneWidget);
     expect(find.text('9'), findsOneWidget);
   });
+
+  testWidgets('a 14-card straight fits the trick box width', (tester) async {
+    final straight = [
+      Card(CardFace.mahJong, CardColor.special),
+      for (final face in CardFace.values.where(
+        (f) => f.index >= CardFace.two.index && f.index <= CardFace.ace.index,
+      ))
+        Card(face, CardColor.red),
+    ];
+    expect(straight, hasLength(14));
+    await tester.pumpWidget(
+      buildWidget(
+        TrickDisplay(
+          cards: straight,
+          currentWinnerLabel: 'You',
+          activeWish: CardFace.none,
+        ),
+      ),
+    );
+    // A short, narrow trick box (phone portrait).
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 260,
+              height: 200,
+              child: TrickDisplay(
+                cards: straight,
+                currentWinnerLabel: 'You',
+                activeWish: CardFace.none,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final box = tester.getRect(find.byType(TrickDisplay));
+    final cards = find.byType(CardWidget);
+    expect(cards, findsNWidgets(14));
+    for (var i = 0; i < 14; i++) {
+      final rect = tester.getRect(cards.at(i));
+      expect(rect.left, greaterThanOrEqualTo(box.left), reason: 'card $i');
+      expect(rect.right, lessThanOrEqualTo(box.right), reason: 'card $i');
+    }
+  });
 }

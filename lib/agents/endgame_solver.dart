@@ -62,7 +62,7 @@ class OneOnOneSolver {
     required this.agentFor,
     this.nodeBudget = 20000,
     this.memoize = true,
-    this.maxMemo = 500000,
+    this.maxMemo = 100000,
   });
 
   /// Whether [state] is a one-on-one endgame with [playerId] to move and at
@@ -217,7 +217,7 @@ class OneOnOneSolver {
     final order = [for (var i = 0; i < options.length; i++) i];
     order.sort((a, b) => _rank(state, options[a]) - _rank(state, options[b]));
     final hint = entry?.best ?? -1;
-    if (hint > 0 && hint < options.length) {
+    if (hint >= 0 && hint < options.length) {
       order
         ..remove(hint)
         ..insert(0, hint);

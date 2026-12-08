@@ -60,7 +60,7 @@ class ClaimSolver {
   /// Highest value of an unseen combination per kind (see [_kSingle] etc.):
   /// a combination of value v is unbeatable iff v >= threshold. 0 = nothing
   /// unseen of that kind, 15 = everything of that kind can be beaten.
-  final List<int> _threshold;
+  final Int32List _threshold;
 
   /// Memo of the capped search (the features) and, on demand, of the
   /// exact one ([ofSlots]).
@@ -90,7 +90,9 @@ class ClaimSolver {
   /// one; the thresholds are only recomputed when the unseen cards change).
   factory ClaimSolver.of(CardKnowledge k) {
     if (!k.isTracking) {
-      return _untracked ??= ClaimSolver._(List<int>.filled(_kinds, 15));
+      return _untracked ??= ClaimSolver._(
+        Int32List(_kinds)..fillRange(0, _kinds, 15),
+      );
     }
     final u = k.unseenRankCounts;
     // Mixed-radix key of the unseen counts (< 2^36; plain arithmetic).
@@ -128,7 +130,7 @@ class ClaimSolver {
 
   /// Rank counts of the hand being analysed (index 1 = Mah Jong, 2..14);
   /// scratch space, the solver is not re-entrant.
-  static final List<int> _counts = List<int>.filled(15, 0);
+  static final Int32List _counts = Int32List(15);
 
   /// `64 * minBeatable - unbeatable` of the hand [slots] (see
   /// [ClaimResult.fromScore]); allocation-free unless the hand holds a
@@ -153,8 +155,8 @@ class ClaimSolver {
     if (!hand._flush) {
       var key = hand._key;
       var extra = hand._extra;
-      for (final card in played) {
-        final slot = cardSlot(card);
+      for (var i = 0; i < played.length; i++) {
+        final slot = cardSlot(played[i]);
         if (slot < 0) {
           continue;
         } else if (slot < 52) {
@@ -251,52 +253,85 @@ class ClaimSolver {
     );
   }
 
-  static final List<int> _runDown = List<int>.filled(16, 0);
-  static final List<int> _runUp = List<int>.filled(16, 0);
-
   /// Lower bound on the beatable combinations of a hand without straight
   /// flushes: ranks held once that no unbeatable combination can contain
   /// (the single is beatable, no Phoenix pair / full house with it is
   /// unbeatable, and no straight through it is possible even with the
   /// Phoenix, generously). Each needs a beatable combination of its own:
   /// two such cards never fit in one full house, pair straight or straight.
-  static int _unsafeSingletons(List<int> c, int ph, List<int> t) {
-    final down = _runDown;
-    final up = _runUp;
+  ///
+  /// Callers only compare the bound with [ClaimResult.cap] - 1 and above, so
+  /// below that it may return any value under cap - 1: when fewer ranks
+  /// are held once under the single threshold, it returns their count.
+  static int _unsafeSingletons(Int32List c, int ph, Int32List t) {
+    // Rank bit masks (bit r = rank r, 1..14): held, held once, held >= 2.
+    var held = 0;
+    var once = 0;
+    var multi = 0;
+    var triple = 0;
     for (var r = 1; r <= 14; r++) {
-      down[r] = c[r] > 0 ? down[r - 1] + 1 : 0;
+      final cr = c[r];
+      if (cr == 0) continue;
+      final bit = 1 << r;
+      held |= bit;
+      if (cr == 1) {
+        once |= bit;
+      } else {
+        multi |= bit;
+        if (cr >= 3) triple |= bit;
+      }
     }
-    for (var r = 14; r >= 1; r--) {
-      up[r] = c[r] > 0 ? up[r + 1] + 1 : 0;
-    }
-    var fullHouse = false;
+    var candidates = once & ((1 << t[ClaimSolver._kSingle]) - 1);
+    final count = _bitCount(candidates);
+    if (count < ClaimResult.cap - 1) return count;
     if (ph == 1) {
-      for (var r = 2; r <= 14; r++) {
-        if (c[r] >= 3 && r >= t[ClaimSolver._kFullHouse]) fullHouse = true;
-      }
+      // Ranks 2..14 that a Phoenix pair, full house or pair straight saves.
+      const fromTwo = 0x7ffc;
+      final atLeast = fromTwo & ~((1 << t[ClaimSolver._kFullHouse]) - 1);
+      final saved = triple & atLeast != 0
+          ? fromTwo
+          : fromTwo &
+                (~((1 << t[ClaimSolver._kPair]) - 1) |
+                    (multi << 1) |
+                    (multi >> 1));
+      candidates &= ~saved;
     }
-    final single = t[ClaimSolver._kSingle];
-    final pair = t[ClaimSolver._kPair];
+    // Ranks not held, with the sentinels 0 and 15.
+    final free = 0xffff ^ held;
     var n = 0;
-    for (var r = 1; r <= 14; r++) {
-      if (c[r] != 1 || r >= single) continue;
-      if (ph == 1 &&
-          r >= 2 &&
-          (r >= pair ||
-              fullHouse ||
-              c[r - 1] >= 2 ||
-              (r < 14 && c[r + 1] >= 2))) {
-        continue; // Phoenix pair, full house or pair straight
-      }
-      final len = down[r] + up[r] - 1;
+    while (candidates != 0) {
+      final low = candidates & -candidates;
+      candidates ^= low;
+      final r = low.bitLength - 1;
+      final below = _freeAtOrBelow(free, r); // missing rank under the run
+      final above = _freeAtOrAbove(free, r); // missing rank over the run
+      final len = above - below - 1;
       if (len >= 5) continue;
       if (ph == 1) {
-        final below = r - down[r]; // missing rank under the run (>= 0)
-        final above = r + up[r]; // missing rank over the run (<= 15)
-        final l2 = below >= 1 ? down[below - 1] : 0;
-        final r2 = above <= 14 ? up[above + 1] : 0;
+        final l2 = below >= 1 ? below - 1 - _freeAtOrBelow(free, below - 1) : 0;
+        final r2 = above <= 14
+            ? _freeAtOrAbove(free, above + 1) - above - 1
+            : 0;
         if (len + 1 + l2 + r2 >= 5) continue;
       }
+      n++;
+    }
+    return n;
+  }
+
+  /// Highest set bit of [free] at or below [r] (bit 0 is always set).
+  static int _freeAtOrBelow(int free, int r) =>
+      (free & ((2 << r) - 1)).bitLength - 1;
+
+  /// Lowest set bit of [free] at or above [r] (bit 15 is always set).
+  static int _freeAtOrAbove(int free, int r) {
+    final m = free & ~((1 << r) - 1);
+    return (m & -m).bitLength - 1;
+  }
+
+  static int _bitCount(int m) {
+    var n = 0;
+    for (var x = m; x != 0; x &= x - 1) {
       n++;
     }
     return n;
@@ -329,7 +364,7 @@ class ClaimSolver {
     List<(int, int, int)> flushes,
     int from,
     int key,
-    List<int> counts,
+    Int32List counts,
     int ph, [
     List<(int, int, int)> used = const [],
   ]) {
@@ -363,8 +398,8 @@ class ClaimSolver {
   /// Unbeatability thresholds, mirroring [CardKnowledge.canBeBeaten]: the
   /// highest value of each kind the unseen cards can form, searched from
   /// the top with prefix sums (O(1) per straight window).
-  static List<int> _thresholds(List<int> u, bool phx, bool dragon) {
-    final t = List<int>.filled(_kinds, 0);
+  static Int32List _thresholds(List<int> u, bool phx, bool dragon) {
+    final t = Int32List(_kinds);
     // Singles: the Dragon or the Phoenix beat every other single.
     if (dragon || phx) {
       t[_kSingle] = 15;
@@ -587,7 +622,7 @@ class _ClaimMemo {
 
   /// Score of the hand (state [key], rank counts [c], [ph] Phoenix) under
   /// thresholds [t]; see [solve].
-  int score(int key, List<int> c, int ph, List<int> t) {
+  int score(int key, Int32List c, int ph, Int32List t) {
     if (_keys == null ||
         _generation != _currentGeneration ||
         _count >= _size >> 1) {
@@ -632,7 +667,7 @@ class _ClaimMemo {
   /// Minimum of `64 * beatable - unbeatable` over the partitions of the
   /// rank multiset [c] (index 1..14) plus [ph] Phoenix, with key [key].
   /// [c] is modified during the search and restored.
-  int solve(int key, List<int> c, int ph, List<int> t) {
+  int solve(int key, Int32List c, int ph, Int32List t) {
     if (key == 0) return 0;
     final keys = _keys!;
     final full = (_id * _idStride + key).toDouble();
@@ -788,7 +823,7 @@ class _ClaimMemo {
     return best;
   }
 
-  static bool _runToAce(List<int> c, int a) {
+  static bool _runToAce(Int32List c, int a) {
     for (var r = a; r <= 14; r++) {
       if (c[r] == 0) return false;
     }
@@ -808,6 +843,6 @@ class _ClaimMemo {
     _count++;
   }
 
-  static int _cost(List<int> t, int kind, int value) =>
+  static int _cost(Int32List t, int kind, int value) =>
       value >= t[kind] ? -1 : 64;
 }

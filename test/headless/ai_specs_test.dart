@@ -26,6 +26,17 @@ void main() {
     );
   });
 
+  test('v11: the shipped value net and value search', () {
+    final ai = loadAi('v11') as BotAi;
+    expect(ai.search!.value, isA<TransformerLeafEvaluator>());
+    expect(ai.bot.endgameSearch.toString(), ShippedBots.valueSearch.toString());
+    final search = ai.bot.endgameSearch!;
+    expect(search.maxCards, 14);
+    expect(search.leafAfter, 8);
+    expect(search.halvingBudget, 56);
+    expect(() => loadAi('v11:leaf=3'), throwsFormatException);
+  });
+
   test('value-search: the whole round, value-net leaves', () {
     final ai = loadAi('value-search:value=$_testNet,leaf=3,budget=20') as BotAi;
     expect(ai.search!.value, isA<TransformerLeafEvaluator>());
@@ -48,5 +59,9 @@ void main() {
     expect(() => loadAi('v10:leaf=3'), throwsFormatException);
     expect(() => loadAi('value-search'), throwsFormatException);
     expect(() => loadAi('value-search:$_testNet'), throwsFormatException);
+    expect(
+      () => loadAi('value-search:value=$_testNet,leaf=1O'),
+      throwsFormatException,
+    );
   });
 }

@@ -35,22 +35,65 @@ List<TichuTurn> straightsOfLength(
   int desiredLength,
 ) {
   // Pure and Phoenix straights and their permutations repeat each other.
-  final seen = <String>{};
+  final seen = <(int, int)>{};
   return [
     for (final s in candidates)
       if (s.cards.length == desiredLength && seen.add(_rankKey(s.cards))) s,
   ];
 }
 
-/// The ranks of a straight, the Phoenix marked as such.
-String _rankKey(List<Card> cards) => [
-  for (final c in cards)
-    if (c.face == CardFace.phoenix) 'P${c.value}' else '${c.value}',
-].join(',');
+/// The ranks of a straight in order, the Phoenix marked as such: one code
+/// of 7 bits per card (twice the value, the Phoenix flag, never 0), seven
+/// cards per int. Equal keys for equal rank lists only.
+(int, int) _rankKey(List<Card> cards) {
+  var low = 0;
+  var high = 0;
+  for (var i = 0; i < cards.length; i++) {
+    final c = cards[i];
+    final code =
+        1 +
+        (c.face == CardFace.phoenix ? 1 : 0) +
+        2 * (2 * c.value).round().clamp(0, 62);
+    if (i < 7) {
+      low = low * 128 + code;
+    } else {
+      high = high * 128 + code;
+    }
+  }
+  return (low, high);
+}
+
+/// Whether [hand] may hold a straight: some five consecutive ranks with all
+/// five held, or four with the Phoenix (which fills at most one). A cheap
+/// necessary condition before [allStraightCandidates] builds them.
+bool _mayHoldStraight(List<Card> hand) {
+  if (hand.length < 5) return false;
+  var ranks = 0;
+  var phoenix = false;
+  for (final card in hand) {
+    switch (card.face) {
+      case CardFace.phoenix:
+        phoenix = true;
+      case CardFace.dragon || CardFace.dog || CardFace.none:
+        break;
+      case _:
+        ranks |= 1 << card.value.toInt();
+    }
+  }
+  for (var low = 1; low <= 10; low++) {
+    var held = 0;
+    for (var r = low; r < low + 5; r++) {
+      if (ranks & (1 << r) != 0) held++;
+    }
+    if (held == 5 || (phoenix && held == 4)) return true;
+  }
+  return false;
+}
 
 /// Every straight in [input] of any length, before the per-length filter
 /// of [getStraights] (may hold several straights of the same value).
 List<TichuTurn> allStraightCandidates(List<Card> input) {
+  if (!_mayHoldStraight(input)) return <TichuTurn>[];
   // Work on a copy: callers pass live hands.
   final cards = List<Card>.of(input);
   final straights = <TichuTurn>[];

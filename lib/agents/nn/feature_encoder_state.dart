@@ -113,41 +113,58 @@ extension _StateEncoding on FeatureEncoder {
     final teamOf = <String, int>{
       for (final p in snapshot.players) p.id: p.seat % 2,
     };
+    // The other three seats (index rel - 1), read in one pass over the log;
+    // each seat's sums still accumulate in log order.
+    final ids = List<String?>.filled(3, null);
+    final teams = List<int>.filled(3, 0);
     for (var rel = 1; rel <= 3; rel++) {
       final player = _playerAtSeat((_mySeat + rel) % 4);
       if (player == null) continue;
-      final team = player.seat % 2;
-      final o = historyOffset + (rel - 1) * 22;
-      var minSingle = double.infinity;
-      var minPair = double.infinity;
-      var passes = 0;
-      for (final e in log) {
-        if (e.playerId != player.id) continue;
-        if (!e.isPass) {
-          for (final card in e.cards) {
-            final h = _histIndex(card);
-            if (h >= 0) f[o + h] += h < 13 ? 0.25 : 1.0;
-          }
-          continue;
+      ids[rel - 1] = player.id;
+      teams[rel - 1] = player.seat % 2;
+    }
+    final minSingle = List<double>.filled(3, double.infinity);
+    final minPair = List<double>.filled(3, double.infinity);
+    final passes = List<int>.filled(3, 0);
+    for (final e in log) {
+      final id = e.playerId;
+      final i = id == ids[0]
+          ? 0
+          : id == ids[1]
+          ? 1
+          : id == ids[2]
+          ? 2
+          : -1;
+      if (i < 0) continue;
+      if (!e.isPass) {
+        final o = historyOffset + i * 22;
+        for (final card in e.cards) {
+          final h = _histIndex(card);
+          if (h >= 0) f[o + h] += h < 13 ? 0.25 : 1.0;
         }
-        final winnerTeam = teamOf[e.trickWinner];
-        if (winnerTeam == null || winnerTeam == team) continue;
-        passes++;
-        if (e.trickType == TurnType.single && e.trickValue < minSingle) {
-          minSingle = e.trickValue;
-        } else if (e.trickType == TurnType.pair && e.trickValue < minPair) {
-          minPair = e.trickValue;
-        }
+        continue;
       }
-      if (minSingle.isFinite) {
+      final winnerTeam = teamOf[e.trickWinner];
+      if (winnerTeam == null || winnerTeam == teams[i]) continue;
+      passes[i]++;
+      if (e.trickType == TurnType.single && e.trickValue < minSingle[i]) {
+        minSingle[i] = e.trickValue;
+      } else if (e.trickType == TurnType.pair && e.trickValue < minPair[i]) {
+        minPair[i] = e.trickValue;
+      }
+    }
+    for (var i = 0; i < 3; i++) {
+      if (ids[i] == null) continue;
+      final o = historyOffset + i * 22;
+      if (minSingle[i].isFinite) {
         f[o + 17] = 1.0;
-        f[o + 18] = (minSingle / 15.0).clamp(0.0, 1.0);
+        f[o + 18] = (minSingle[i] / 15.0).clamp(0.0, 1.0);
       }
-      if (minPair.isFinite) {
+      if (minPair[i].isFinite) {
         f[o + 19] = 1.0;
-        f[o + 20] = (minPair / 15.0).clamp(0.0, 1.0);
+        f[o + 20] = (minPair[i] / 15.0).clamp(0.0, 1.0);
       }
-      f[o + 21] = (passes / 5.0).clamp(0.0, 1.0);
+      f[o + 21] = (passes[i] / 5.0).clamp(0.0, 1.0);
     }
   }
 

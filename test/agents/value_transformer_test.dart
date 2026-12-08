@@ -48,6 +48,34 @@ void main() {
     }
   });
 
+  test('in float64 (the web) it matches PyTorch too', () {
+    final web = ValueTransformer.fromSafetensorsBytes(
+      File(_net).readAsBytesSync(),
+      simd: false,
+    );
+    for (final (i, row) in rows.indexed) {
+      final s = (row['s'] as List).cast<num>().map((x) => x.toDouble());
+      final h = (row['h'] as List).cast<int>();
+      final out = web.outputs(s.toList(), h);
+      final want = (row['outputs'] as List).cast<num>();
+      for (var k = 0; k < want.length; k++) {
+        expect(out[k], closeTo(want[k], 1e-4), reason: 'row $i output $k');
+      }
+    }
+    // A batch: every position as on its own.
+    final inputs = [
+      for (final row in rows)
+        (
+          (row['s'] as List).cast<num>().map((x) => x.toDouble()).toList(),
+          (row['h'] as List).cast<int>(),
+        ),
+    ];
+    final batch = web.outputsAll(inputs);
+    for (final (i, (s, h)) in inputs.indexed) {
+      expect(batch[i], web.outputs(s, h), reason: 'row $i');
+    }
+  });
+
   test('outcome: class probabilities sum to 1, double victories fixed', () {
     final row = rows.first;
     final outcome = net.outcome(

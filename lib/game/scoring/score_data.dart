@@ -9,12 +9,28 @@ const Map<CardFace, int> cardPoints = {
   CardFace.phoenix: -25,
 };
 
-int pointsForCard(Card card) => cardPoints[card.face] ?? 0;
+int pointsForCard(Card card) => _facePoints(card.face);
 
 int pointsForCards(Iterable<Card> cards) {
   var total = 0;
+  if (cards is List<Card>) {
+    // Indexed: a for-in over a list of unknown class goes through an
+    // iterator object.
+    for (var i = 0; i < cards.length; i++) {
+      total += _facePoints(cards[i].face);
+    }
+    return total;
+  }
   for (final c in cards) {
-    total += cardPoints[c.face] ?? 0;
+    total += _facePoints(c.face);
   }
   return total;
 }
+
+/// [cardPoints] by face index (a map lookup per card is a hot spot of the
+/// simulations).
+int _facePoints(CardFace face) => _pointsByFace[face.index];
+
+final List<int> _pointsByFace = [
+  for (final face in CardFace.values) cardPoints[face] ?? 0,
+];

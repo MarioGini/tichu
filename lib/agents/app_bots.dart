@@ -19,8 +19,8 @@ abstract final class AppBots {
   /// The searcher's card-location model; null until [load] (uniform worlds).
   static BeliefModel? belief;
 
-  /// Values the search's truncated rollouts (v11, [ShippedBots.appValueSearch]);
-  /// null until [load] or without the value search.
+  /// Values the search's truncated rollouts ([ShippedBots.valueAsset]);
+  /// null until [load] or without the search.
   static LeafEvaluator? value;
 
   /// Workers that roll out the search's worlds with [current]'s bots
@@ -40,13 +40,12 @@ abstract final class AppBots {
       final play = await rootBundle.load(ShippedBots.playPolicyAsset);
       final schupf = await rootBundle.load(ShippedBots.schupfAsset);
       final beliefBytes = await rootBundle.load(ShippedBots.beliefAsset);
-      const valueSearch =
-          ShippedBots.useEndgameSearch && ShippedBots.appValueSearch;
-      final valueBytes = valueSearch
+      const search = ShippedBots.useEndgameSearch;
+      final valueBytes = search
           ? (await rootBundle.load(ShippedBots.valueAsset)).buffer.asUint8List()
           : null;
       // The web: the value net's encoder on its wasm SIMD kernel.
-      final transformerKernel = kIsWeb && valueSearch
+      final transformerKernel = kIsWeb && search
           ? await fetchWasmTransformerKernel()
           : null;
       final encoder = transformerKernel == null
@@ -74,13 +73,9 @@ abstract final class AppBots {
         // The web: float32 x4 in the wasm kernel (dart2js emulates
         // Float32x4); float64 in Dart where the browser lacks wasm SIMD.
         playScorer: playScorer,
-        endgameSearch: !ShippedBots.useEndgameSearch
-            ? null
-            : valueSearch
-            ? ShippedBots.valueSearch
-            : ShippedBots.endgameSearch,
+        endgameSearch: search ? ShippedBots.valueSearch : null,
       );
-      searchWorkers = ShippedBots.useEndgameSearch
+      searchWorkers = search
           ? await startSearchWorkers(
               current,
               SearchWorkerAssets(

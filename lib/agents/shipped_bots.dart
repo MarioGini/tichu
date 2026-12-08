@@ -1,9 +1,9 @@
 import 'package:tichu/agents/endgame_search.dart';
 
 /// The shipped bots: the assets and settings the app plays with
-/// (`AppBots`): v11 ([valueAsset], [valueSearch]) with
-/// [appValueSearch], else v10 ([endgameSearch]). Plain Dart, so tools can
-/// build the same bots.
+/// (`AppBots`): v11, the play and schupf nets with [valueSearch] and the
+/// value net [valueAsset]. [endgameSearch] is v10's search (headless
+/// `--ai=v10`). Plain Dart, so tools can build the same bots.
 abstract final class ShippedBots {
   /// Trained play policy (rl/README.md): v10, schema v9 inputs.
   /// With [schupfAsset] and the belief search it beats the previous bot
@@ -19,16 +19,19 @@ abstract final class ShippedBots {
   /// its worlds with it instead of uniformly.
   static const beliefAsset = 'assets/bots/tichu_belief_v1.safetensors';
 
-  /// Decision-time endgame search and one-on-one solver for the app bots
-  /// (rl/README.md, "Search at decision time"). Flip to switch it off.
+  /// The app bots search at decision time ([valueSearch], with the value
+  /// net and the one-on-one solver). Flip to switch it off.
+  static const useEndgameSearch = true;
+
+  /// v10's decision-time endgame search and one-on-one solver
+  /// (rl/README.md, "Search at decision time").
   ///
   /// Sequential halving with the net's prior (rl/THEORY.md): the same 56
   /// rollouts as the former 8 worlds x 7 actions, spent on the moves still
   /// in contention, a challenger only when it beats the net's move by a
   /// standard error. Beats the former search (same nets) 56.0 % ± 1.1,
   /// +86 per match (600 deals x 2). ~95 ms per searched decision on one
-  /// native core; the app spreads each halving round over its workers.
-  static const useEndgameSearch = true;
+  /// native core.
   static const endgameSearch = EndgameSearch(
     maxCards: 12,
     solveOneOnOne: true,
@@ -46,12 +49,6 @@ abstract final class ShippedBots {
   /// +139 per match, and 62.0 % ± 1.9, +155, on new deals (200 deals x 2
   /// each).
   static const valueAsset = 'assets/bots/tichu_value_v1.safetensors';
-
-  /// The app plays v11 (with [useEndgameSearch]): its search runs on
-  /// the search workers, which hold the value net, and on the web the
-  /// value net's encoder runs on its wasm SIMD kernel
-  /// (`web/transformer_kernel.wasm`). False = v10.
-  static const appValueSearch = true;
 
   /// Actions a v11 rollout plays before the value net finishes it.
   static const valueLeafAfter = 8;

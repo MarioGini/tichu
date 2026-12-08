@@ -104,7 +104,6 @@ runs on `native_kernel/transformer_kernel.c` built to wasm SIMD
 (`web/transformer_kernel.wasm`, `web_kernel/build.sh`). In Chromium on 4
 cores a v11 bot turn then takes 61 ms on average (v10: 39 ms), against
 1.0 s with the encoder in dart2js on the page's thread.
-`ShippedBots.appValueSearch` switches the app back to v10.
 
 `lib/agents/bot_config.dart` (`BotConfig`) builds every bot, in both the
 app and the headless runner. The play net scores every legal play plus pass

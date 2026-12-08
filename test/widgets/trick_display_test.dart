@@ -68,15 +68,6 @@ void main() {
         Card(face, CardColor.red),
     ];
     expect(straight, hasLength(14));
-    await tester.pumpWidget(
-      buildWidget(
-        TrickDisplay(
-          cards: straight,
-          currentWinnerLabel: 'You',
-          activeWish: CardFace.none,
-        ),
-      ),
-    );
     // A short, narrow trick box (phone portrait).
     await tester.pumpWidget(
       MaterialApp(

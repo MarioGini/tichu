@@ -4,6 +4,7 @@ import 'package:tichu/game/player_view_hands.dart';
 import 'package:tichu/game/record/game_record_replay.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/services/transport/dto/snapshot_dto.dart';
 
 void main() {
   test('opponents get exactly the cards the player has not seen', () {
@@ -31,6 +32,18 @@ void main() {
     final full = simulationEngine.buildSnapshot(state);
     final view = simulationEngine.buildPlayerSnapshot(full, 'p0');
     expect(view.playedCards, hasLength(2));
+    // Sent over the network; an older server leaves the field out.
+    final json = PlayerSnapshotDto.fromDomain(view).toJson();
+    expect(
+      PlayerSnapshotDto.fromJson(json).toDomain().playedCards,
+      hasLength(2),
+    );
+    expect(
+      PlayerSnapshotDto.fromJson({...json}..remove('playedCards'))
+          .toDomain()
+          .playedCards,
+      isNull,
+    );
 
     final hands = handsFromPlayerView(view, 'p0', view.hand);
     Set<(CardFace, CardColor)> held(Map<String, List<Card>> byPlayer) => {

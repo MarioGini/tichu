@@ -8,7 +8,10 @@ mixin _GameScreenSuggestion on _GameScreenStateBase {
       _clearAiSuggestionSelection();
       return;
     }
+    // Without the played cards (an older server) the bot cannot tell which
+    // cards are still out: no hint.
     if (snapshot.phase != GamePhase.play ||
+        snapshot.playedCards == null ||
         snapshot.scoreState.roundComplete ||
         snapshot.currentPlayerId != _humanId) {
       _clearAiSuggestionSelection();

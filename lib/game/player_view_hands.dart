@@ -8,6 +8,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// (neither in [hand] nor played), as many as each holds. Who holds which
 /// of them is arbitrary; a bot reads only which cards are still out.
 ///
+/// [view] must carry its played cards ([PlayerSnapshot.playedCards]).
 /// Throws [StateError] when the unseen cards do not match the opponents'
 /// card counts.
 Map<String, List<Card>> handsFromPlayerView(
@@ -20,7 +21,7 @@ Map<String, List<Card>> handsFromPlayerView(
       if (p.id != playerId) p.id,
   ];
   final seen = {
-    for (final card in [...hand, ...view.playedCards]) (card.face, card.color),
+    for (final card in [...hand, ...view.playedCards!]) (card.face, card.color),
   };
   final unseen = [
     for (final card in cardIdentifiers.values)

@@ -21,7 +21,7 @@ class TichuCelebrationOverlay extends StatefulWidget {
   final String? label;
   final bool isPositive;
 
-  /// Fires a penguin-shaped firework behind the badge.
+  /// Fires a penguin-shaped firework behind the content.
   final bool showPenguinFirework;
 
   @override

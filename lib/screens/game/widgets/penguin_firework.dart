@@ -217,8 +217,11 @@ class _FireworkPainter extends CustomPainter {
     );
   }
 
-  /// Cycle time shifted back by [delay], or -1 before it starts.
-  double _shifted(double t, double delay) => t < delay ? -1 : t - delay;
+  /// Time of a burst that starts [delay] into the cycle, rescaled so it
+  /// still runs to its end (fade-out included) by the end of the cycle;
+  /// -1 before it starts.
+  double _shifted(double t, double delay) =>
+      t < delay ? -1 : (t - delay) / (1 - delay);
 
   void _paintBurst(
     Canvas canvas,
@@ -233,6 +236,7 @@ class _FireworkPainter extends CustomPainter {
     final glow = Paint()
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
     final core = Paint();
+    final streak = Paint()..strokeCap = StrokeCap.round;
 
     if (t < _launchEnd) {
       // Rocket rising with a fading trail.
@@ -282,10 +286,9 @@ class _FireworkPainter extends CustomPainter {
         canvas.drawLine(
           behind,
           p,
-          Paint()
+          streak
             ..color = color.withValues(alpha: 0.45)
-            ..strokeWidth = radius * 0.9
-            ..strokeCap = StrokeCap.round,
+            ..strokeWidth = radius * 0.9,
         );
       }
       glow.color = color.withValues(alpha: alpha * 0.55);

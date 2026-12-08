@@ -20,15 +20,6 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
 
-      if (gameResult != null) {
-        await _showCelebrationBeforeSummary(
-          message: gameResult.message,
-          label: 'MATCH',
-          isPositive: gameResult.isPositive,
-        );
-        if (!mounted) return;
-      }
-
       if (doubleWin != null) {
         await _showCelebrationBeforeSummary(
           message: doubleWin.message,
@@ -44,6 +35,16 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
           message: tichuSuccess.message,
           label: 'TICHU',
           isPositive: tichuSuccess.isPositive,
+        );
+        if (!mounted) return;
+      }
+
+      // The game result last: it follows from this round's events.
+      if (gameResult != null) {
+        await _showCelebrationBeforeSummary(
+          message: gameResult.message,
+          label: 'MATCH',
+          isPositive: gameResult.isPositive,
         );
         if (!mounted) return;
       }

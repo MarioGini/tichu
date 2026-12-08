@@ -33,8 +33,9 @@ class SearchWorkerAssets {
 
 /// Starts the workers of the app's endgame search for the bots of
 /// [config] and the leaf [value] net (natively; web workers load theirs
-/// from [SearchWorkerAssets.valueNet]): isolates natively (one per core, at most 4), web workers in
-/// the browser (`web/search_worker.js`, built by `tool/build_web.sh`).
+/// from [SearchWorkerAssets.valueNet]): isolates natively (one per core,
+/// at most 4), web workers in the browser (`web/search_worker.js`, built
+/// by `tool/build_web.sh`).
 /// Null when there is nothing to gain (one core) or the worker script
 /// does not load; the search then runs on the UI isolate.
 Future<RolloutWorkers?> startSearchWorkers(

@@ -33,9 +33,9 @@ PlayerAgent Function(String, int) _rolloutBots(BotConfig config) =>
 
 /// [size] long-lived isolates, each holding its own copy of the rollout
 /// bots and the [value] net (sent once, when the first search starts
-/// them): a search sends them only its worlds and actions. Spawning an isolate per search
-/// (`Isolate.run`) copied the nets every time and was slower than one
-/// isolate.
+/// them): a search sends them only its worlds and actions. Spawning an
+/// isolate per search (`Isolate.run`) copied the nets every time and was
+/// slower than one isolate.
 class IsolateRolloutWorkers implements RolloutWorkers {
   IsolateRolloutWorkers(this._agentFor, this.size, {this.value});
 

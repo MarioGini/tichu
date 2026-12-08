@@ -23,7 +23,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
       if (gameResult != null) {
         await _showCelebrationBeforeSummary(
           message: gameResult.message,
-          label: 'GAME',
+          label: 'MATCH',
           isPositive: gameResult.isPositive,
         );
         if (!mounted) return;

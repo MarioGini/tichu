@@ -2,8 +2,7 @@ part of '../game_screen.dart';
 
 /// All mutable state of the game screen. The part-file mixins below build on
 /// this class; members they share with each other are declared here.
-abstract class _GameScreenStateBase extends State<GameScreen>
-    with TickerProviderStateMixin {
+abstract class _GameScreenStateBase extends State<GameScreen> {
   late final String _humanId;
   late final GameMatchService _matchService;
   late final GameSessionHandle _sessionHandle;
@@ -22,14 +21,10 @@ abstract class _GameScreenStateBase extends State<GameScreen>
   String? _gameId;
   int _lastDialogRoundNumber = 0;
   bool _roundCompleteAcknowledged = true;
-  bool _showBombOverlay = false;
 
   /// The Tichu caller who just went out first; shown until its overlay ends.
   ({String label, String message, bool isPositive})? _tichuOutEvent;
   int _tichuOutEventId = 0;
-  late final AnimationController _bombController;
-  late final Animation<Offset> _bombSlide;
-  late final Animation<double> _bombScale;
   bool _dragonGiveDialogOpen = false;
   bool _grandTichuDialogOpen = false;
   bool _wishDialogOpen = false;
@@ -71,7 +66,6 @@ abstract class _GameScreenStateBase extends State<GameScreen>
     }
     _autoConfirmTimer?.cancel();
     _autoPassTimer?.cancel();
-    _bombController.dispose();
     _schupfFocusNode.dispose();
     super.dispose();
   }

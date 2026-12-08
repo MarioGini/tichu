@@ -8,7 +8,6 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
       unawaited(SoundEffects.playDog());
     } else if (current.type == TurnType.bomb) {
       unawaited(SoundEffects.playBomb());
-      _triggerBombAnimation();
     }
   }
 
@@ -91,13 +90,6 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
         ..clear()
         ..addAll(List<int>.generate(_hand.length, (index) => index));
     });
-  }
-
-  void _triggerBombAnimation() {
-    setState(() {
-      _showBombOverlay = true;
-    });
-    _bombController.forward(from: 0);
   }
 
   List<Card> _selectedCards() {

@@ -10,7 +10,8 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
 
     _lastDialogRoundNumber = scoreState.roundNumber;
     _roundCompleteAcknowledged = false;
-    final matchSuccess = _buildMatchSuccessMessage(
+    final doubleWin = _buildDoubleWinMessage(snapshot);
+    final gameResult = _buildGameResultMessage(
       scoreState,
       localTeam: _localTeam(snapshot),
     );
@@ -18,11 +19,22 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
 
-      if (matchSuccess != null) {
+      if (doubleWin != null) {
         await _showCelebrationBeforeSummary(
-          message: matchSuccess.message,
+          message: doubleWin.message,
+          label: null,
+          isPositive: doubleWin.isPositive,
+          showPenguinFirework: true,
+        );
+        if (!mounted) return;
+      }
+
+      // The game result last: it follows from this round's events.
+      if (gameResult != null) {
+        await _showCelebrationBeforeSummary(
+          message: gameResult.message,
           label: 'MATCH',
-          isPositive: matchSuccess.isPositive,
+          isPositive: gameResult.isPositive,
         );
         if (!mounted) return;
       }
@@ -52,8 +64,9 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
 
   Future<void> _showCelebrationBeforeSummary({
     required String message,
-    required String label,
+    required String? label,
     required bool isPositive,
+    bool showPenguinFirework = false,
   }) async {
     if (!mounted) return;
     await Navigator.of(context).push(
@@ -67,12 +80,13 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
               message: message,
               label: label,
               isPositive: isPositive,
+              showPenguinFirework: showPenguinFirework,
             ),
       ),
     );
   }
 
-  ({String message, bool isPositive})? _buildMatchSuccessMessage(
+  ({String message, bool isPositive})? _buildGameResultMessage(
     ScoreState scoreState, {
     required int localTeam,
   }) {
@@ -84,6 +98,28 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     return winningTeam == localTeam
         ? (message: 'Your team wins the match!', isPositive: true)
         : (message: 'Other team wins the match!', isPositive: false);
+  }
+
+  /// A match (double win): the first player out's partner went out second.
+  ({String message, bool isPositive})? _buildDoubleWinMessage(
+    PlayerSnapshot snapshot,
+  ) {
+    final scoreState = snapshot.scoreState;
+    if (scoreState.rounds.isEmpty) return null;
+    final round = scoreState.rounds.last;
+    if (round.roundNumber != scoreState.roundNumber || !round.isMatch) {
+      return null;
+    }
+    String nameOf(String playerId) =>
+        snapshot.players.firstWhere((player) => player.id == playerId).name;
+    final first = round.finishOrder[0];
+    final names = '${nameOf(first)} and ${nameOf(round.finishOrder[1])}';
+    return _isOurTeamPlayer(snapshot, first)
+        ? (message: '$names went out first and second!', isPositive: true)
+        : (
+            message: '$names went out first and second against your team.',
+            isPositive: false,
+          );
   }
 
   int _localTeam(PlayerSnapshot snapshot) {

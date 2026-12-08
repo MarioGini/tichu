@@ -576,7 +576,11 @@ class _Linear {
   }
 
   _Linear._(this._weight, this.bias, this.inputs, this._lanes, this._x)
-    : _x4 = Float32x4List.view(_x.buffer);
+    : _x4 = Float32x4List.view(_x.buffer),
+      _xs = Float32List(4 * _lanes * 4);
+
+  /// Four inputs side by side for [applyAll].
+  final Float32List _xs;
 
   int get outputs => bias.length;
 
@@ -594,6 +598,51 @@ class _Linear {
         acc += w[row + i] * x4[i];
       }
       out[o] = bias[o] + acc.x + acc.y + acc.z + acc.w;
+    }
+  }
+
+  /// [apply] of the first [n] of [xs] into [outs], four at a time: each
+  /// weight vector is loaded once for the four. Every sum runs in the same
+  /// order as in [apply], so the outputs are bit for bit the same.
+  void applyAll(List<Float64List> xs, List<Float64List> outs, int n) {
+    final lanes = _lanes;
+    final x4 = Float32x4List.view(_xs.buffer);
+    final w = _weight;
+    var t = 0;
+    for (; t + 4 <= n; t += 4) {
+      for (var k = 0; k < 4; k++) {
+        final x = xs[t + k];
+        final base = k * lanes * 4;
+        for (var i = 0; i < inputs; i++) {
+          _xs[base + i] = x[i];
+        }
+      }
+      final o0 = outs[t];
+      final o1 = outs[t + 1];
+      final o2 = outs[t + 2];
+      final o3 = outs[t + 3];
+      for (var o = 0; o < bias.length; o++) {
+        var a0 = Float32x4.zero();
+        var a1 = Float32x4.zero();
+        var a2 = Float32x4.zero();
+        var a3 = Float32x4.zero();
+        final row = o * lanes;
+        for (var i = 0; i < lanes; i++) {
+          final wv = w[row + i];
+          a0 += wv * x4[i];
+          a1 += wv * x4[lanes + i];
+          a2 += wv * x4[2 * lanes + i];
+          a3 += wv * x4[3 * lanes + i];
+        }
+        final b = bias[o];
+        o0[o] = b + a0.x + a0.y + a0.z + a0.w;
+        o1[o] = b + a1.x + a1.y + a1.z + a1.w;
+        o2[o] = b + a2.x + a2.y + a2.z + a2.w;
+        o3[o] = b + a3.x + a3.y + a3.z + a3.w;
+      }
+    }
+    for (; t < n; t++) {
+      apply(xs[t], outs[t]);
     }
   }
 }
@@ -737,20 +786,19 @@ class _Layer {
     final n = x.length;
     final dim = x[0].length;
     final width = dim ~/ heads;
-    final normed = Float64List(dim);
+    final normedAll = [for (var t = 0; t < n; t++) Float64List(dim)];
     final projected = [for (var t = 0; t < n; t++) Float64List(3 * dim)];
     for (var t = 0; t < n; t++) {
-      norm1.apply(x[t], normed);
-      qkv.apply(normed, projected[t]);
+      norm1.apply(x[t], normedAll[t]);
     }
+    qkv.applyAll(normedAll, projected, n);
     final queries = last ? 1 : n;
     final weights = Float64List(n);
-    final attended = Float64List(dim);
-    final delta = Float64List(dim);
-    final hidden = Float64List(2 * dim);
     final scaling = 1 / sqrt(width);
     final updated = <Float64List>[];
+    final attendedAll = [for (var t = 0; t < queries; t++) Float64List(dim)];
     for (var t = 0; t < queries; t++) {
+      final attended = attendedAll[t];
       final q = projected[t];
       for (var head = 0; head < heads; head++) {
         final from = head * width;
@@ -776,23 +824,30 @@ class _Layer {
           attended[from + d] = v / z;
         }
       }
-      out.apply(attended, delta);
+    }
+    final deltas = [for (var t = 0; t < queries; t++) Float64List(dim)];
+    out.applyAll(attendedAll, deltas, queries);
+    for (var t = 0; t < queries; t++) {
       final y = Float64List(dim);
       for (var d = 0; d < dim; d++) {
-        y[d] = x[t][d] + delta[d];
+        y[d] = x[t][d] + deltas[t][d];
       }
       updated.add(y);
+      norm2.apply(y, normedAll[t]);
     }
+    final hiddens = [for (var t = 0; t < queries; t++) Float64List(2 * dim)];
+    up.applyAll(normedAll, hiddens, queries);
     for (var t = 0; t < queries; t++) {
-      final y = updated[t];
-      norm2.apply(y, normed);
-      up.apply(normed, hidden);
+      final hidden = hiddens[t];
       for (var i = 0; i < hidden.length; i++) {
         hidden[i] = max(0, hidden[i]);
       }
-      down.apply(hidden, delta);
+    }
+    down.applyAll(hiddens, deltas, queries);
+    for (var t = 0; t < queries; t++) {
+      final y = updated[t];
       for (var d = 0; d < dim; d++) {
-        x[t][d] = y[d] + delta[d];
+        x[t][d] = y[d] + deltas[t][d];
       }
     }
   }

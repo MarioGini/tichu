@@ -333,8 +333,8 @@ List<RoundLogStep> replayRoundLog(String log, List<String> names) {
     }
   }
 
-  // Calls before the schupf.
-  while (!r.done && (r.peek == '^' || r.peek == '*')) {
+  // Calls before the schupf (only Grand Tichu before the full deal).
+  while (!r.done && (r.peek == '^' || (r.peek == '*' && perSeat == 14))) {
     final grand = r.next() == '^';
     final seat = r.seat();
     step(

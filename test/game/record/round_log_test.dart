@@ -111,9 +111,16 @@ void main() {
     final steps = replayRoundLog('$deal^2', ['a', 'b', 'c', 'd']);
     expect(steps.single.kind, RoundLogKind.grandTichu);
     expect(steps.single.hands.first, hasLength(8));
-    expect(
-      () => replayRoundLog(alphabet.substring(0, 40), ['a', 'b', 'c', 'd']),
-      throwsFormatException,
-    );
+    for (final bad in [
+      alphabet.substring(0, 40), // neither 8 nor 14 cards a seat
+      '$deal^2A', // a schupf card before the full deal
+      '$deal*2', // a Tichu call with 8 cards
+    ]) {
+      expect(
+        () => replayRoundLog(bad, ['a', 'b', 'c', 'd']),
+        throwsFormatException,
+        reason: bad,
+      );
+    }
   });
 }

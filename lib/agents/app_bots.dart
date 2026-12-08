@@ -28,7 +28,8 @@ abstract final class AppBots {
   /// Workers that roll out the search's worlds with [current]'s bots
   /// (isolates natively, web workers in the browser); null = inline.
   /// They start after [load], in the background: null until they are
-  /// ready, so a match started earlier searches inline.
+  /// ready, and searches run inline until then (matches look them up at
+  /// every search).
   static RolloutWorkers? searchWorkers;
 
   /// Short description of the current bots, stored in game records.

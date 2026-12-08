@@ -46,6 +46,10 @@ class _ObserveScreenState extends State<ObserveScreen> {
   void initState() {
     super.initState();
     _controller.addListener(_onChanged);
+    // Normally done on home already (then a no-op).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(CardWidget.precacheCardAssets(context));
+    });
     if (_controller.gameId == null) unawaited(_controller.start());
   }
 

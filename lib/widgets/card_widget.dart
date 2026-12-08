@@ -78,9 +78,10 @@ class CardWidget extends StatelessWidget {
       'assets/cards/special_dog.png',
     ];
 
-    for (final path in assetPaths) {
-      await precacheImage(AssetImage(path), context);
-    }
+    // All at once: one after another, the first deal shows them popping in.
+    await Future.wait([
+      for (final path in assetPaths) precacheImage(AssetImage(path), context),
+    ]);
   }
 
   final Card card;

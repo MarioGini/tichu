@@ -41,19 +41,32 @@ class AiTurnRunner {
   /// Values the search's truncated rollouts (`AppBots.value`).
   final LeafEvaluator? _value;
 
-  /// Workers that roll out the search's worlds with the same bots as
-  /// [_agentFactory] (`AppBots.searchWorkers`); null = on this isolate.
-  final RolloutWorkers? _searchWorkers;
+  /// The workers that roll out the search's worlds with the same bots as
+  /// [_agentFactory] (`AppBots.searchWorkers`), looked up at every search:
+  /// they may get ready after the match started. Null (or returning null)
+  /// = on this isolate.
+  final RolloutWorkers? Function()? _searchWorkers;
+
+  EndgameSearcher? _searcher;
 
   /// Endgame search of bots configured with one (see `AppBots`). Rollouts
   /// use fresh bots from the factory for every seat (humans included).
-  late final EndgameSearcher _endgameSearcher = EndgameSearcher(
-    rolloutAgent: (playerId, _) => _agentFactory(playerId),
-    yieldBetweenRollouts: true,
-    belief: _belief,
-    value: _value,
-    workers: _searchWorkers,
-  );
+  /// Rebuilt when the workers change (once, when they get ready: its
+  /// one-on-one solvers start over).
+  EndgameSearcher get _endgameSearcher {
+    final workers = _searchWorkers?.call();
+    final searcher = _searcher;
+    if (searcher != null && identical(searcher.workers, workers)) {
+      return searcher;
+    }
+    return _searcher = EndgameSearcher(
+      rolloutAgent: (playerId, _) => _agentFactory(playerId),
+      yieldBetweenRollouts: true,
+      belief: _belief,
+      value: _value,
+      workers: workers,
+    );
+  }
 
   final Map<String, PlayerAgent> _automatedAgents = {};
   final Set<String> _automatedTurnsInFlight = {};

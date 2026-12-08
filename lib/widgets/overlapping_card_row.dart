@@ -80,14 +80,9 @@ class OverlappingCardRow extends StatelessWidget {
           );
         }
 
-        final step = math.max(
-          minVisible,
-          (availWidth - cardWidth) / math.max(1, itemCount - 1),
-        );
-
-        return SizedBox(
+        Widget stack(double step, double width) => SizedBox(
           height: contentHeight,
-          width: availWidth,
+          width: width,
           child: Stack(
             children: [
               for (int i = 0; i < itemCount; i++)
@@ -97,6 +92,21 @@ class OverlappingCardRow extends StatelessWidget {
                   child: itemBuilder(context, i),
                 ),
             ],
+          ),
+        );
+
+        final fitStep = (availWidth - cardWidth) / (itemCount - 1);
+        if (fitStep >= minVisible) return stack(fitStep, availWidth);
+
+        // Even overlapped down to [minVisible] the cards are wider than the
+        // space: shrink the whole row so that every card stays on screen.
+        final minWidth = cardWidth + (itemCount - 1) * minVisible;
+        return SizedBox(
+          height: contentHeight,
+          width: availWidth,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: stack(minVisible, minWidth),
           ),
         );
       },

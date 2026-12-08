@@ -18,6 +18,10 @@ class TrickDisplay extends StatelessWidget {
     this.showTrickPoints = true,
   });
 
+  /// Share of a card's width left visible when played cards overlap: enough
+  /// for the rank corner.
+  static const double _visibleFraction = 0.35;
+
   final List<Card> cards;
   final String currentWinnerLabel;
   final String dragonGiveLabel;
@@ -79,8 +83,11 @@ class TrickDisplay extends StatelessWidget {
           0.25,
           1.0,
         );
+        // Overlapped cards show [_visibleFraction] of their width, so the
+        // row needs room for one full card plus that share of every other.
         final widthDenominator =
-            CardWidget.normalWidth + math.max(0, cards.length - 1) * 18;
+            CardWidget.normalWidth *
+            (1 + math.max(0, cards.length - 1) * _visibleFraction);
         final widthScale = (constraints.maxWidth / widthDenominator).clamp(
           0.25,
           1.0,
@@ -139,7 +146,7 @@ class TrickDisplay extends StatelessWidget {
                     cardWidth: cardW,
                     cardHeight: cardH,
                     spacing: 6 * scale,
-                    minVisible: cardW * 0.35,
+                    minVisible: cardW * _visibleFraction,
                     height: cardH + 8,
                     itemBuilder: (context, index) {
                       final card = cards[index];

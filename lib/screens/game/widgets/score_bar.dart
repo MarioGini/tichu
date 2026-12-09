@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:tichu/game/scoring/score_tracker.dart';
-import 'package:tichu/screens/scoreboard/scoreboard_colors.dart';
+
+/// The teams' score colours: ours mint, theirs amber.
+const List<Color> _teamColors = [Color(0xFF67D99A), Color(0xFFFFB74D)];
 
 /// Compact team score shown in the game's app bar: our score (mint) and
 /// theirs (amber) either side of a hairline, with the round number and
@@ -71,14 +73,14 @@ class ScoreBar extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                score(us, them, scoreboardTeamColors[0], TextAlign.right),
+                score(us, them, _teamColors[0], TextAlign.right),
                 Container(
                   width: 1,
                   height: 20,
                   margin: const EdgeInsets.symmetric(horizontal: 12),
                   color: Colors.white24,
                 ),
-                score(them, us, scoreboardTeamColors[1], TextAlign.left),
+                score(them, us, _teamColors[1], TextAlign.left),
               ],
             ),
             const SizedBox(height: 1),

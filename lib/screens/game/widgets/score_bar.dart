@@ -42,65 +42,58 @@ class ScoreBar extends StatelessWidget {
           ),
         );
 
-    return Semantics(
-      label:
-          'Score: us $us, them $them. '
-          'Round ${scoreState.roundNumber}, playing to '
-          '${scoreState.targetScore}',
-      excludeSemantics: true,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 5),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.black.withValues(alpha: 0.38),
-                Colors.black.withValues(alpha: 0.22),
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 5),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.black.withValues(alpha: 0.38),
+              Colors.black.withValues(alpha: 0.22),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.25),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                score(us, them, scoreboardTeamColors[0], TextAlign.right),
+                Container(
+                  width: 1,
+                  height: 20,
+                  margin: const EdgeInsets.symmetric(horizontal: 12),
+                  color: Colors.white24,
+                ),
+                score(them, us, scoreboardTeamColors[1], TextAlign.left),
               ],
             ),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.25),
-                blurRadius: 10,
-                offset: const Offset(0, 2),
+            const SizedBox(height: 1),
+            Text(
+              'ROUND ${scoreState.roundNumber}  ·  TO '
+              '${scoreState.targetScore}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: Colors.white54,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.1,
+                height: 1.1,
               ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  score(us, them, scoreboardTeamColors[0], TextAlign.right),
-                  Container(
-                    width: 1,
-                    height: 20,
-                    margin: const EdgeInsets.symmetric(horizontal: 12),
-                    color: Colors.white24,
-                  ),
-                  score(them, us, scoreboardTeamColors[1], TextAlign.left),
-                ],
-              ),
-              const SizedBox(height: 1),
-              Text(
-                'ROUND ${scoreState.roundNumber}  ·  TO '
-                '${scoreState.targetScore}',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: Colors.white54,
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.1,
-                  height: 1.1,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

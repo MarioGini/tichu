@@ -8,8 +8,8 @@ ARG BUILD_IMAGE=debian:trixie-slim
 # on a distroless image: no shell, no package manager, runs as nonroot.
 # Deployment: deploy/authority/README.md.
 #
-#   docker build -t tichu-authority .
-#   docker buildx build --platform linux/arm64 -t tichu-authority .
+#   docker build -t tichu-authority .                                  # this machine
+#   docker buildx build --platform linux/arm64 -t tichu-authority .   # the VM
 
 # Runs on the build machine's platform and cross-compiles for the target:
 # `dart compile exe` targets arm64 from x64 without emulation.

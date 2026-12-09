@@ -12,10 +12,10 @@ Supabase Edge Function ──HTTPS──► Caddy :443 ──► authority :8081
 
 ## Image
 
-`.github/workflows/authority-image.yml` builds it for amd64 and arm64 on
-every pull request that touches the server's code, and on develop pushes
-it to `ghcr.io/mariogini/tichu-authority` with the tags `develop` and
-`sha-<short commit>`.
+CI (`.github/workflows/main.yml`, job *Publish authority image*) builds it
+for arm64 on every push to develop, after analyze and tests pass, and
+pushes it to `ghcr.io/mariogini/tichu-authority` with the tags `develop`
+and `sha-<short commit>`. Pull requests don't build it.
 
 Build it locally:
 
@@ -31,8 +31,8 @@ The image sets `TICHU_SUPABASE_AUTHORITY_HOST=0.0.0.0`, port 8081 and
 
 ## One-time VM setup
 
-Any shape works: the Always Free Ampere A1 (arm64) or E2.1.Micro (amd64).
-Ubuntu 24.04 is assumed below.
+An Ampere A1 shape (arm64, Always Free): CI publishes only arm64. Ubuntu
+24.04 is assumed below.
 
 1. **Open ports 80 and 443.** In the VCN's security list (or the
    instance's network security group) add ingress rules for TCP 80, TCP 443

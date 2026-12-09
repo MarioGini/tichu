@@ -71,10 +71,19 @@ Future<void> main(List<String> args) async {
     'http://${server.address.address}:${server.port}',
   );
 
-  await Future.any(<Future<Object?>>[
-    ProcessSignal.sigint.watch().first,
-    ProcessSignal.sigterm.watch().first,
-  ]);
+  // Both subscriptions are cancelled again: one left listening keeps the
+  // process alive after shutdown (`docker stop` sends SIGTERM).
+  final stop = Completer<void>();
+  final signals = [
+    for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm])
+      signal.watch().listen((_) {
+        if (!stop.isCompleted) stop.complete();
+      }),
+  ];
+  await stop.future;
+  for (final subscription in signals) {
+    await subscription.cancel();
+  }
 
   stdout.writeln('Shutting down authority server.');
   tableService.dispose();

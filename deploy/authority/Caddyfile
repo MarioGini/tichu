@@ -1,0 +1,5 @@
+# HTTPS for the authority; Caddy gets and renews the certificate.
+{$TICHU_AUTHORITY_DOMAIN} {
+	encode gzip
+	reverse_proxy authority:8081
+}

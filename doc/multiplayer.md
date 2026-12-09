@@ -180,7 +180,10 @@ The authority server needs a persistent host reachable by the Edge Function.
 `tool/supabase_authority.dart` is a standalone Dart HTTP server. Deploy it wherever you can run a long-lived Dart process:
 
 - **Cloud Run / Fly.io / Railway**: build with `dart compile exe tool/supabase_authority.dart -o authority` and deploy the binary.
-- **Docker**: use the official `dart:stable` image.
+- **Docker**: the repository's `Dockerfile` builds a distroless image; it is
+  published to `ghcr.io/mariogini/tichu-authority`. An Oracle Cloud VM setup
+  (Caddy for HTTPS, compose) is in
+  [deploy/authority/README.md](../deploy/authority/README.md).
 - **VPS**: run directly with `dart run`.
 
 Environment variables for the authority:

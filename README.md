@@ -85,6 +85,9 @@ Run the local authority process:
 dart run tool/supabase_authority.dart --host 127.0.0.1 --port 8081
 ```
 
+Deploy it as a container (distroless image, Oracle Cloud VM):
+[deploy/authority/README.md](deploy/authority/README.md).
+
 Required Supabase Function environment:
 
 - `TICHU_AUTHORITY_URL`, for example `http://127.0.0.1:8081`

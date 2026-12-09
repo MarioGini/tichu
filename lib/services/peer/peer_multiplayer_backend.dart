@@ -7,7 +7,6 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
-import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/peer/joined_games_store.dart';
@@ -45,7 +44,7 @@ class PeerMultiplayerBackend implements MultiplayerBackend {
              authority ??
              TableAuthority(
                heartbeatConfig: const HeartbeatConfig(enabled: true),
-               runtimeFactory: () => LocalMatchRuntime(
+               runtimeFactory: () => AppBots.matchRuntime(
                  engine: RecordingGameEngine(
                    GameEngineImpl(),
                    store: recordStore ?? createDefaultGameRecordStore(),

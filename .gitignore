@@ -125,3 +125,6 @@ tool/ui_preview/out/
 /web/transformer_kernel.wasm
 /web/search_worker.js
 /web/search_worker.js.*
+
+# Secrets of the authority deployment (deploy/authority/.env.example)
+deploy/authority/.env

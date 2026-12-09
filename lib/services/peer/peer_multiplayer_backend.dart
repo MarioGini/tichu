@@ -180,10 +180,11 @@ final class _PeerTables
       throw RequestRejectedException('No open game has the code $code.');
     }
     if (host == online.network.selfId) {
-      // Published by an earlier run of this app (e.g. before a page
-      // reload), whose game ended with it; the entry expires shortly.
+      // Hosted by this account, but not by this run of the app: by one
+      // before a page reload (that game ended with it), or by another tab.
       throw RequestRejectedException(
-        'Game $code was hosted by this app before it restarted and is gone.',
+        'Game $code is hosted by this account elsewhere (another tab, or '
+        'this app before it restarted); it cannot be joined from here.',
       );
     }
     final result = await online.client.request(host, 'join-lobby', {

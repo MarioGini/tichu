@@ -154,7 +154,7 @@ void main() {
           isA<RequestRejectedException>().having(
             (e) => e.message,
             'message',
-            contains('before it restarted'),
+            contains('hosted by this account elsewhere'),
           ),
         ),
       );

@@ -1,0 +1,6 @@
+# The image needs only the Dart sources of the authority (see Dockerfile).
+*
+!pubspec.yaml
+!pubspec.lock
+!lib/
+!tool/supabase_authority.dart

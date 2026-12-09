@@ -50,7 +50,7 @@ class ObserveController extends ChangeNotifier {
     botDescription: AppBots.describe(),
     onSaved: (_, _) => _notify(),
   );
-  late final LocalMatchRuntime _runtime = LocalMatchRuntime(
+  late final LocalMatchRuntime _runtime = AppBots.matchRuntime(
     engine: _engine,
     agentFactory: _agentFactory,
   );

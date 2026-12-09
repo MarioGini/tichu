@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:tichu/agents/app_bots.dart';
+import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/leaf_evaluator.dart';
+import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
@@ -25,29 +27,38 @@ class LocalMatchRuntime {
   final AiTurnRunner _aiRunner;
   final Map<String, LocalGameState> _games = {};
 
+  /// Bots come from [agentFactory], the heuristic by default (the app
+  /// plays with its loaded bots: `AppBots.matchRuntime`). [belief], [value]
+  /// and [searchWorkers] serve their endgame search.
   LocalMatchRuntime({
     GameEngine? engine,
     Random? random,
     AgentFactory? agentFactory,
+    BeliefModel? belief,
+    LeafEvaluator? value,
+    RolloutWorkers? Function()? searchWorkers,
     Map<String, PlayerAgent>? automatedAgents,
   }) : this._(
          engine ?? GameEngineImpl(random: random),
-         agentFactory ?? AppBots.current.build,
+         agentFactory ?? BotConfig.heuristic.build,
+         belief,
+         value,
+         searchWorkers,
          automatedAgents,
-         // The workers hold AppBots' bots: only for those.
-         agentFactory == null ? () => AppBots.searchWorkers : null,
        );
 
   LocalMatchRuntime._(
     this._engine,
     AgentFactory agentFactory,
-    Map<String, PlayerAgent>? automatedAgents,
+    BeliefModel? belief,
+    LeafEvaluator? value,
     RolloutWorkers? Function()? searchWorkers,
+    Map<String, PlayerAgent>? automatedAgents,
   ) : _aiRunner = AiTurnRunner(
         engine: _engine,
         agentFactory: agentFactory,
-        belief: AppBots.belief,
-        value: AppBots.value,
+        belief: belief,
+        value: value,
         searchWorkers: searchWorkers,
       ) {
     if (automatedAgents != null) {

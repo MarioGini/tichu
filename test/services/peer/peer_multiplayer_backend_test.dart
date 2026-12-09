@@ -126,6 +126,41 @@ void main() {
     );
   });
 
+  test(
+    'a game left listed by an earlier run of the app is hidden and refused',
+    () async {
+      final handle = await createGame();
+      final code = await joinCodeOf(handle);
+      await _eventually(
+        host.sessionService.listGames,
+        (games) => games.isNotEmpty,
+      );
+      expect(
+        (await host.sessionService.listGames()).single.lobbyId,
+        code,
+        reason: 'its own live game is listed for the host',
+      );
+
+      // A page reload: the game ends with the app, its entry stays listed.
+      await host.dispose();
+      host = _device(hub, 'host-device');
+
+      expect(await host.sessionService.listGames(), isEmpty);
+      await expectLater(
+        host.sessionService.joinLobby(
+          JoinGameLobbyRequest(joinCode: code, displayName: 'Host'),
+        ),
+        throwsA(
+          isA<RequestRejectedException>().having(
+            (e) => e.message,
+            'message',
+            contains('before it restarted'),
+          ),
+        ),
+      );
+    },
+  );
+
   test('a guest plays a match hosted on another device', () async {
     final handle = await createGame();
     final code = await joinCodeOf(handle);

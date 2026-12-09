@@ -38,9 +38,13 @@ abstract interface class GameDirectory {
   /// The device hosting [joinCode], or null when no live game has it.
   Future<String?> findHost(String joinCode);
 
-  /// The listed games; each entry's `lobbyId` is the game's join code.
-  Future<List<GameLobbyListEntry>> listedGames();
+  /// The listed games and their hosts; each game's `lobbyId` is its join
+  /// code.
+  Future<List<ListedGame>> listedGames();
 }
+
+/// A game of the [GameDirectory] list and the device hosting it.
+typedef ListedGame = ({String hostId, GameLobbyListEntry game});
 
 /// The host of a game did not answer: it closed the app or lost its
 /// connection.

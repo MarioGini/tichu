@@ -176,8 +176,15 @@ final class _PeerTables
     }
     final online = await _goOnline();
     final host = await online.directory.findHost(code);
-    if (host == null || host == online.network.selfId) {
+    if (host == null) {
       throw RequestRejectedException('No open game has the code $code.');
+    }
+    if (host == online.network.selfId) {
+      // Published by an earlier run of this app (e.g. before a page
+      // reload), whose game ended with it; the entry expires shortly.
+      throw RequestRejectedException(
+        'Game $code was hosted by this app before it restarted and is gone.',
+      );
     }
     final result = await online.client.request(host, 'join-lobby', {
       'request': session_dto.JoinGameLobbyRequestDto.fromDomain(
@@ -195,9 +202,19 @@ final class _PeerTables
     return handle;
   }
 
+  /// The listed games, without those this user's account still has listed
+  /// from an earlier run of this app (e.g. before a page reload): their
+  /// game ended with that run, and its own code cannot be joined from here.
   @override
-  Future<List<GameLobbyListEntry>> listGames() async =>
-      (await _goOnline()).directory.listedGames();
+  Future<List<GameLobbyListEntry>> listGames() async {
+    final online = await _goOnline();
+    return [
+      for (final (:hostId, :game) in await online.directory.listedGames())
+        if (hostId != online.network.selfId ||
+            _authority.hasJoinCode(game.lobbyId))
+          game,
+    ];
+  }
 
   @override
   Stream<GameLobbySnapshot> watchLobby(

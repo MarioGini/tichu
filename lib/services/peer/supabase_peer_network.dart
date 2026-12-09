@@ -141,20 +141,23 @@ class SupabaseGameDirectory implements GameDirectory {
   );
 
   @override
-  Future<List<GameLobbyListEntry>> listedGames() async {
+  Future<List<ListedGame>> listedGames() async {
     // Row-level security returns only the live public games.
     final rows = await _client
         .from('tichu_hosted_games')
-        .select('join_code, listing')
+        .select('join_code, host_user_id, listing')
         .order('updated_at', ascending: false)
         .limit(50);
     return [
       for (final row in rows)
-        _withJoinCode(
-          session_dto.GameLobbyListEntryDto.fromJson(
-            Map<String, dynamic>.from(row['listing'] as Map),
-          ).toDomain(),
-          row['join_code'] as String,
+        (
+          hostId: row['host_user_id'] as String,
+          game: _withJoinCode(
+            session_dto.GameLobbyListEntryDto.fromJson(
+              Map<String, dynamic>.from(row['listing'] as Map),
+            ).toDomain(),
+            row['join_code'] as String,
+          ),
         ),
     ];
   }

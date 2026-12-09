@@ -106,16 +106,19 @@ class _InMemoryDirectory implements GameDirectory {
   Future<String?> findHost(String joinCode) async => _hub._rows[joinCode]?.host;
 
   @override
-  Future<List<GameLobbyListEntry>> listedGames() async => [
+  Future<List<ListedGame>> listedGames() async => [
     for (final MapEntry(key: code, value: row) in _hub._rows.entries)
       if (row.listed)
-        GameLobbyListEntry(
-          lobbyId: code,
-          gameName: row.listing.gameName,
-          hostDisplayName: row.listing.hostDisplayName,
-          targetScore: row.listing.targetScore,
-          visibility: row.listing.visibility,
-          occupiedSeats: row.listing.occupiedSeats,
+        (
+          hostId: row.host,
+          game: GameLobbyListEntry(
+            lobbyId: code,
+            gameName: row.listing.gameName,
+            hostDisplayName: row.listing.hostDisplayName,
+            targetScore: row.listing.targetScore,
+            visibility: row.listing.visibility,
+            occupiedSeats: row.listing.occupiedSeats,
+          ),
         ),
   ];
 }

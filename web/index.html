@@ -18,11 +18,7 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png" />
 
-  <!-- Start the startup downloads before flutter_bootstrap.js asks for
-       them: the engine (CanvasKit) and the Roboto font come from Google's
-       CDNs, main.dart.js from here. -->
-  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- Start the app's download before flutter_bootstrap.js asks for it. -->
   <link rel="preload" href="main.dart.js" as="script">
 
   <title>Tichu</title>

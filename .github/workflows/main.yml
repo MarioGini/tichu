@@ -99,9 +99,13 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || 'sb_publishable__pP-bB_x1sOf_wwsr0m-Qw_GJA9freO' }}
         # --no-wasm-dry-run: the default extra wasm compile only prints
         # compatibility warnings (~12 s of a ~55 s build).
+        # --no-web-resources-cdn: the engine (CanvasKit) and the Roboto
+        # font come from this site, not from Google's CDNs: no further
+        # hosts to connect to on a phone, and no visitor IPs sent to Google
+        # Fonts. The build ships canvaskit/ either way.
         run: >-
           flutter build web --base-href "/${{ github.event.repository.name }}/"
-          --no-wasm-dry-run
+          --no-wasm-dry-run --no-web-resources-cdn
           --dart-define=SUPABASE_URL="$SUPABASE_URL"
           --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
       - if: matrix.target == 'web'

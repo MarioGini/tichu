@@ -1,8 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "mcp__Supabase__execute_sql",
-      "mcp__Supabase__list_tables",
+      "mcp__Supabase__*",
       "Bash(dart run:*)",
       "Bash(flutter analyze:*)",
       "Bash(flutter test:*)",

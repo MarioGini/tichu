@@ -8,6 +8,11 @@ import 'ai_test_fixtures.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('loads once: every caller awaits the same load', () {
+    // main starts the load and the home screen awaits it before a game.
+    expect(identical(AppBots.load(), AppBots.load()), isTrue);
+  });
+
   test('loads the bundled play policy and makes legal moves', () async {
     await AppBots.load();
     expect(AppBots.current.play, isNotNull);

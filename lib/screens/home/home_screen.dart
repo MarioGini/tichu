@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/home/widgets/home_dialogs.dart';
@@ -194,6 +195,15 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  Future<void> _observe() async {
+    if (_isBusy) return;
+    await _runBusyAction(() async {
+      if (!mounted) return;
+      await Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const ObserveScreen()));
+    });
+  }
+
   Future<void> _openLobby(GameSessionHandle sessionHandle) async {
     if (!mounted) return;
     await Navigator.of(context).push(
@@ -207,11 +217,14 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(_refreshGames());
   }
 
+  /// Runs [action], which may start a game, so first waits for the bots
+  /// ([AppBots.load] started at startup; usually done by now).
   Future<void> _runBusyAction(Future<void> Function() action) async {
     setState(() {
       _isBusy = true;
     });
     try {
+      await AppBots.load();
       await action();
     } on Object catch (error) {
       if (!mounted) return;
@@ -253,9 +266,7 @@ class _HomeScreenState extends State<HomeScreen> {
               canAct: _canAct,
               isBusy: _isBusy,
               onPlaySolo: () => unawaited(_playSolo()),
-              onObserve: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ObserveScreen()),
-              ),
+              onObserve: () => unawaited(_observe()),
               onScoreboard: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => const ScoreboardScreen(),

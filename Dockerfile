@@ -36,14 +36,15 @@ COPY lib lib
 COPY tool/supabase_authority.dart tool/
 
 ARG TARGETARCH
+# /out first: `dart compile exe` does not create the output's directory.
 RUN case "$TARGETARCH" in \
       amd64) arch=x64 ;; \
       arm64) arch=arm64 ;; \
       *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac \
+ && mkdir -p /out/data/game_records \
  && dart compile exe --target-os linux --target-arch "$arch" \
-      tool/supabase_authority.dart -o /out/authority \
- && mkdir -p /out/data/game_records
+      tool/supabase_authority.dart -o /out/authority
 
 # glibc and CA certificates (TLS to Supabase and Postgres), nothing else.
 FROM gcr.io/distroless/base-debian13:nonroot

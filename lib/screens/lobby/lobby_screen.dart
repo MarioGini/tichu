@@ -157,8 +157,16 @@ class _LobbyScreenState extends State<LobbyScreen> {
   }
 
   /// Back keeps the seat: the screen returns the lobby, which home lists
-  /// among the player's games to come back to.
-  void _goBack() => Navigator.of(context).pop(_lobby);
+  /// among the player's games to come back to. Before the lobby has loaded
+  /// there is nothing to list, so Back then gives up the seat.
+  void _goBack() {
+    final lobby = _lobby;
+    if (lobby == null) {
+      unawaited(_leaveLobby());
+    } else {
+      Navigator.of(context).pop(lobby);
+    }
+  }
 
   /// Gives up the seat. Leaves the screen even when the server refuses
   /// (e.g. the lobby is gone after a restart) or another lobby action is

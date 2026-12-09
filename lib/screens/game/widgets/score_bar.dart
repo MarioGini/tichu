@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:tichu/game/scoring/score_tracker.dart';
 
-/// Our team's score colour (mint) and theirs (amber).
+/// The teams' score colours: ours mint, theirs amber.
 const List<Color> _teamColors = [Color(0xFF67D99A), Color(0xFFFFB74D)];
 
 /// Compact team score shown in the game's app bar: our score (mint) and

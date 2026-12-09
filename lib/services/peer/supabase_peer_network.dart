@@ -13,6 +13,15 @@ const _messageEvent = 'msg';
 /// `tichu_hosted_games` migration let only its owner receive.
 class SupabasePeerNetwork implements PeerNetwork {
   SupabasePeerNetwork._(this._client) : selfId = _client.auth.currentUser!.id {
+    _subscribe();
+  }
+
+  /// How long to wait before joining the inbox again after a refused join,
+  /// which Realtime does not retry by itself (it does retry timeouts and
+  /// dropped connections).
+  static const _resubscribeDelay = Duration(seconds: 5);
+
+  void _subscribe() {
     _inboxChannel = _client
         .channel(
           '$_inboxPrefix$selfId',
@@ -27,11 +36,30 @@ class SupabasePeerNetwork implements PeerNetwork {
           },
         )
         .subscribe((status, _) {
-          if (status == RealtimeSubscribeStatus.subscribed &&
-              !_ready.isCompleted) {
-            _ready.complete();
+          switch (status) {
+            case RealtimeSubscribeStatus.subscribed:
+              _resubscribe?.cancel();
+              _resubscribe = null;
+              if (!_ready.isCompleted) _ready.complete();
+            case RealtimeSubscribeStatus.channelError:
+              _resubscribe ??= Timer(
+                _resubscribeDelay,
+                () => unawaited(_joinAgain()),
+              );
+            case RealtimeSubscribeStatus.timedOut:
+            case RealtimeSubscribeStatus.closed:
+              break;
           }
         });
+  }
+
+  Future<void> _joinAgain() async {
+    _resubscribe = null;
+    if (_disposed) return;
+    await _client.removeChannel(_inboxChannel);
+    // E.g. refused for an expired token: join with the current one.
+    await _client.realtime.setAuth(_client.auth.currentSession?.accessToken);
+    if (!_disposed) _subscribe();
   }
 
   /// Opens the inbox of the signed-in user of [client].
@@ -43,7 +71,9 @@ class SupabasePeerNetwork implements PeerNetwork {
   }
 
   final SupabaseClient _client;
-  late final RealtimeChannel _inboxChannel;
+  late RealtimeChannel _inboxChannel;
+  Timer? _resubscribe;
+  bool _disposed = false;
   final StreamController<Map<String, dynamic>> _inbox =
       StreamController<Map<String, dynamic>>.broadcast();
   final Completer<void> _ready = Completer<void>();
@@ -66,6 +96,8 @@ class SupabasePeerNetwork implements PeerNetwork {
       )).httpSend(event: _messageEvent, payload: message);
 
   Future<void> dispose() async {
+    _disposed = true;
+    _resubscribe?.cancel();
     await _client.removeChannel(_inboxChannel);
     for (final outbox in _outboxes.values) {
       await _client.removeChannel(outbox);

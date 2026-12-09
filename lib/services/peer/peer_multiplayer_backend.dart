@@ -96,26 +96,35 @@ final class _PeerTables
   final Duration _requestTimeout;
   Future<_Online>? _online;
 
+  /// Games created here and not yet handed to the host, because this device
+  /// was not online yet; retried until it is.
+  final Set<String> _unhostedLobbyIds = {};
+  Timer? _hostRetry;
+  static const _hostRetryInterval = Duration(seconds: 15);
+
   /// Host device of each lobby and match this device joined elsewhere.
   final Map<String, String> _hostByLobby = {};
   final Map<String, String> _hostByMatch = {};
 
   /// Connects on first use; a failure is retried on the next call.
   Future<_Online> _goOnline() => _online ??= _connect()
-      .then(
-        (connection) => _Online(
+      .then((connection) {
+        final online = _Online(
           connection,
           _authority,
           publishDelay: _publishDelay,
           requestTimeout: _requestTimeout,
-        ),
-      )
+        );
+        _hostAll(online);
+        return online;
+      })
       .catchError((Object error, StackTrace stackTrace) {
         _online = null;
         Error.throwWithStackTrace(error, stackTrace);
       });
 
   Future<void> dispose() async {
+    _hostRetry?.cancel();
     final online = _online;
     _online = null;
     if (online != null) await (await online).dispose();
@@ -132,26 +141,40 @@ final class _PeerTables
     );
     // Published in the background: a solo game must not wait for (or
     // fail without) the network.
-    unawaited(
-      _goOnline().then(
-        (online) => online.host.host(handle.lobbyId),
-        onError: (Object _) {},
-      ),
-    );
+    _unhostedLobbyIds.add(handle.lobbyId);
+    unawaited(_hostUnhosted());
     return handle;
+  }
+
+  void _hostAll(_Online online) {
+    _hostRetry?.cancel();
+    _unhostedLobbyIds
+      ..forEach(online.host.host)
+      ..clear();
+  }
+
+  /// Hands the games created here to the host once this device is online,
+  /// retrying while it is not.
+  Future<void> _hostUnhosted() async {
+    _hostRetry?.cancel();
+    try {
+      _hostAll(await _goOnline());
+    } on Exception {
+      _hostRetry = Timer(_hostRetryInterval, () => unawaited(_hostUnhosted()));
+    }
   }
 
   @override
   Future<GameSessionHandle> joinLobby(JoinGameLobbyRequest request) async {
-    final online = await _goOnline();
     final code = request.joinCode.trim();
     if (_authority.hasJoinCode(code)) {
-      // A game of this device: back into one's own seat.
+      // A game of this device, also offline: back into one's own seat.
       return _authority.joinLobbyForAuthUser(
         request,
         authUserId: PeerHost.localAuthUserId,
       );
     }
+    final online = await _goOnline();
     final host = await online.directory.findHost(code);
     if (host == null || host == online.network.selfId) {
       throw RequestRejectedException('No open game has the code $code.');

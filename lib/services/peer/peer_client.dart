@@ -74,8 +74,9 @@ class PeerClient {
     }
   }
 
-  /// The values of the watch [key] on [host], started and renewed with
-  /// [action] and [body]. A host that stops answering is reported once
+  /// The values of a watch on [host] named after [key], started and renewed
+  /// with [action] and [body]. Each watch gets its own id, so ending one
+  /// never ends another of the same seat (Back, then Rejoin). A host that stops answering is reported once
   /// (as [HostUnreachableException]) while renewing goes on; a refusal or
   /// a closed game ends the stream with a [RequestRejectedException].
   Stream<Map<String, dynamic>> watch(
@@ -84,28 +85,30 @@ class PeerClient {
     required String action,
     required Map<String, dynamic> body,
   }) {
+    final watchId = generateUuidV4();
+    final watchKey = '$key:$watchId';
+    final watchBody = {...body, 'watchId': watchId};
     late final _Watch watch;
     final controller = StreamController<Map<String, dynamic>>(
       onListen: () {
-        _watches[key] = watch;
+        _watches[watchKey] = watch;
         unawaited(watch.renew());
       },
       onCancel: () async {
-        if (identical(_watches[key], watch)) _watches.remove(key);
+        _watches.remove(watchKey);
         await watch.close();
         // Best effort: the host also ends it once it is not renewed.
         unawaited(
-          request(host, 'unwatch', {
-            ...body,
-            'key': key,
-          }).then<void>((_) {}, onError: (Object _) {}),
+          request(host, 'unwatch', {...watchBody, 'key': watchKey})
+              .then<void>((_) {})
+              .catchError((Object _) {}, test: (e) => e is Exception),
         );
       },
     );
     watch = _Watch(
       controller: controller,
       renewInterval: renewInterval,
-      renewOnce: () => request(host, action, body),
+      renewOnce: () => request(host, action, watchBody),
     );
     return controller.stream;
   }

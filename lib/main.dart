@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,7 +16,10 @@ Future<void> main() async {
   if (const bool.fromEnvironment('TICHU_SEMANTICS')) {
     SemanticsBinding.instance.ensureSemantics();
   }
-  await AppBots.load();
+  // In the background: the home screen shows at once, and what plays with
+  // the bots awaits them (HomeScreen). Awaited here, the nets' download
+  // kept a phone on the loading screen for seconds.
+  unawaited(AppBots.load());
 
   try {
     final multiplayerBackend = await createConfiguredMultiplayerBackend();

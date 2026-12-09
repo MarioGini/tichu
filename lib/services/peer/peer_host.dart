@@ -148,11 +148,23 @@ class PeerHost {
     }
     switch (action) {
       case 'watch-lobby':
-        return _watchLobby(from, accessToken, _string(body, 'lobbyId'));
+        return _watchLobby(
+          from,
+          accessToken,
+          _string(body, 'lobbyId'),
+          _string(body, 'watchId'),
+        );
       case 'watch-match':
-        return _watchMatch(from, accessToken, _string(body, 'matchId'));
+        return _watchMatch(
+          from,
+          accessToken,
+          _string(body, 'matchId'),
+          _string(body, 'watchId'),
+        );
       case 'unwatch':
-        await _endForward(_string(body, 'key'));
+        final key = _string(body, 'key');
+        // Only watches of this seat.
+        if (key.contains(':$accessToken:')) await _endForward(key);
         return const {};
       case 'claim-seat':
         final typeName = body['type'] ?? PlayerType.human.name;
@@ -238,11 +250,12 @@ class PeerHost {
     String from,
     String accessToken,
     String lobbyId,
+    String watchId,
   ) async {
     await _authority.sendHeartbeat(lobbyId, accessToken: accessToken);
     return _renew(
       from,
-      'lobby:$lobbyId:$accessToken',
+      'lobby:$lobbyId:$accessToken:$watchId',
       () => _authority
           .watchLobby(lobbyId, accessToken: accessToken)
           .map(
@@ -256,11 +269,12 @@ class PeerHost {
     String from,
     String accessToken,
     String matchId,
+    String watchId,
   ) async {
     await _authority.sendMatchHeartbeat(matchId, accessToken: accessToken);
     return _renew(
       from,
-      'match:$matchId:$accessToken',
+      'match:$matchId:$accessToken:$watchId',
       () => _authority
           .watchMatch(matchId, accessToken: accessToken)
           .map((view) => match_dto.GameMatchViewDto.fromDomain(view).toJson()),
@@ -319,7 +333,7 @@ class PeerHost {
   /// Ends the watches of [accessToken], which left.
   Future<void> _forget(String accessToken) async {
     for (final key in _forwards.keys.toList()) {
-      if (key.endsWith(':$accessToken')) await _endForward(key);
+      if (key.contains(':$accessToken:')) await _endForward(key);
     }
   }
 

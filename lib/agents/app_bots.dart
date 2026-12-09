@@ -12,9 +12,10 @@ import 'package:tichu/agents/nn/wasm_transformer_kernel.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/services/local/search_workers.dart';
 
-/// The bots the app plays with ([ShippedBots]). [load] is called once at
-/// startup; until then (and in tests, or if loading fails) bots use the
-/// heuristic.
+/// The bots the app plays with ([ShippedBots]). [load] starts at startup,
+/// in the background (the home screen does not wait for it), and
+/// everything that plays with the bots awaits it first; until then (and in
+/// tests, or if loading fails) bots use the heuristic.
 abstract final class AppBots {
   static BotConfig current = BotConfig.heuristic;
 
@@ -40,27 +41,45 @@ abstract final class AppBots {
             'calls, dragon: heuristic'
       : 'heuristic';
 
-  static Future<void> load() async {
+  static Future<void>? _loading;
+
+  /// Loads the bots, once: later calls return the same future, which
+  /// completes when they are ready (it never fails: see [_load]).
+  static Future<void> load() => _loading ??= _load();
+
+  static Future<void> _load() async {
     try {
-      final play = await rootBundle.load(ShippedBots.playPolicyAsset);
-      final schupf = await rootBundle.load(ShippedBots.schupfAsset);
-      final beliefBytes = await rootBundle.load(ShippedBots.beliefAsset);
       const search = ShippedBots.useEndgameSearch;
-      final valueBytes = search
-          ? (await rootBundle.load(ShippedBots.valueAsset)).buffer.asUint8List()
-          : null;
-      // The web: the value net's encoder on its wasm SIMD kernel.
-      final transformerKernel = kIsWeb && search
-          ? await fetchWasmTransformerKernel()
-          : null;
+      // All at once: one after the other, the round trips added up to
+      // seconds on a phone.
+      final (
+        play,
+        schupf,
+        beliefBytes,
+        valueData,
+        transformerKernel,
+        kernelBytes,
+      ) = await (
+        rootBundle.load(ShippedBots.playPolicyAsset),
+        rootBundle.load(ShippedBots.schupfAsset),
+        rootBundle.load(ShippedBots.beliefAsset),
+        search
+            ? rootBundle.load(ShippedBots.valueAsset)
+            : Future<ByteData?>.value(),
+        // The web: the value net's encoder on its wasm SIMD kernel.
+        kIsWeb && search
+            ? fetchWasmTransformerKernel()
+            : Future<Uint8List?>.value(),
+        // The web: the play net's wasm SIMD kernel (`web_kernel/`).
+        kIsWeb ? fetchWasmKernel() : Future<Uint8List?>.value(),
+      ).wait;
+      final valueBytes = valueData?.buffer.asUint8List();
       final encoder = transformerKernel == null
           ? null
           : await loadWasmTransformerEncoder(transformerKernel);
       value = valueBytes == null
           ? null
           : loadLeafEvaluator(valueBytes, encoder: encoder);
-      // The web: the play net's wasm SIMD kernel (`web_kernel/`).
-      final kernelBytes = kIsWeb ? await fetchWasmKernel() : null;
       final playScorer = kernelBytes == null
           ? null
           : await loadWasmScorer(kernelBytes);

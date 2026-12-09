@@ -292,6 +292,101 @@ void main() {
     );
   });
 
+  test(
+    'a game created offline is published once the device is online',
+    () async {
+      var online = false;
+      final flaky = PeerMultiplayerBackend(
+        connect: () async {
+          if (!online) throw Exception('offline');
+          return hub.connect('flaky-device');
+        },
+        authority: TableAuthority(
+          runtimeFactory: () =>
+              LocalMatchRuntime(engine: StaticMultiplayerEngine()),
+        ),
+        publishDelay: Duration.zero,
+        requestTimeout: const Duration(seconds: 1),
+      );
+      addTearDown(flaky.dispose);
+      final handle = await flaky.sessionService.createLobby(
+        const CreateGameLobbyRequest(
+          displayName: 'Host',
+          visibility: GameLobbyVisibility.private,
+        ),
+      );
+      final code =
+          (await flaky.sessionService
+                  .watchLobby(handle.lobbyId, accessToken: handle.accessToken)
+                  .first)
+              .joinCode!;
+
+      online = true;
+      await flaky.sessionService.listGames();
+
+      Future<GameSessionHandle?> tryJoin() async {
+        try {
+          return await guest.sessionService.joinLobby(
+            JoinGameLobbyRequest(joinCode: code, displayName: 'G'),
+          );
+        } on RequestRejectedException {
+          return null;
+        }
+      }
+
+      final joined = await _eventually(tryJoin, (handle) => handle != null);
+      expect(joined!.lobbyId, handle.lobbyId);
+    },
+  );
+
+  test('the host joins its own game by code while offline', () async {
+    final handle = await createGame();
+    final code = await joinCodeOf(handle);
+    hub.offline.add('host-device');
+
+    final again = await host.sessionService.joinLobby(
+      JoinGameLobbyRequest(joinCode: code, displayName: 'Host'),
+    );
+    expect(again.lobbyId, handle.lobbyId);
+  });
+
+  test('a guest who goes back and rejoins keeps getting updates', () async {
+    final handle = await createGame();
+    final code = await joinCodeOf(handle);
+    await _eventually(
+      guest.sessionService.listGames,
+      (games) => games.isNotEmpty,
+    );
+    final guestHandle = await guest.sessionService.joinLobby(
+      JoinGameLobbyRequest(joinCode: code, displayName: 'Guest'),
+    );
+    Stream<GameLobbySnapshot> watchAsGuest() => guest.sessionService.watchLobby(
+      guestHandle.lobbyId,
+      accessToken: guestHandle.accessToken,
+    );
+
+    // Back, then Rejoin at once: two lobby screens watch for a moment.
+    final first = watchAsGuest().listen((_) {});
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final second = watchAsGuest();
+    final updated = _firstWhere(
+      second,
+      (lobby) =>
+          lobby.seats.any((seat) => seat.displayName == 'Host' && seat.isReady),
+    );
+    // The old screen closes only after the new one started watching.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await first.cancel();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    await host.sessionService.setReadyState(
+      handle.lobbyId,
+      accessToken: handle.accessToken,
+      isReady: true,
+    );
+    await updated;
+  });
+
   test('solo games stay on the device and need no network', () async {
     final offline = PeerMultiplayerBackend(
       connect: () => Future<PeerConnection>.error(Exception('offline')),

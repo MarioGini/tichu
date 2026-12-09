@@ -14,7 +14,7 @@ class HomeStartPanel extends StatelessWidget {
     required this.isBusy,
     required this.onPlaySolo,
     required this.onObserve,
-    required this.onScoreboard,
+    required this.onProfile,
     required this.onCreate,
     required this.onJoinWithCode,
   });
@@ -31,8 +31,8 @@ class HomeStartPanel extends StatelessWidget {
   final VoidCallback onPlaySolo;
   final VoidCallback onObserve;
 
-  /// Opens the score sheet for games played with real cards.
-  final VoidCallback onScoreboard;
+  /// Opens the profile with the stats of past games.
+  final VoidCallback onProfile;
   final VoidCallback onCreate;
   final VoidCallback onJoinWithCode;
 
@@ -144,10 +144,10 @@ class HomeStartPanel extends StatelessWidget {
             ],
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: isBusy ? null : onScoreboard,
+                onPressed: isBusy ? null : onProfile,
                 style: _secondaryButtonStyle,
-                icon: const Icon(Icons.scoreboard_outlined),
-                label: const Text('Scoreboard'),
+                icon: const Icon(Icons.bar_chart_rounded),
+                label: const Text('Profile & stats'),
               ),
             ),
           ],

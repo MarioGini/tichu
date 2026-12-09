@@ -8,7 +8,7 @@ import 'package:tichu/screens/home/widgets/home_start_panel.dart';
 import 'package:tichu/screens/home/widgets/open_games_panel.dart';
 import 'package:tichu/screens/lobby/lobby_screen.dart';
 import 'package:tichu/screens/observe/observe_screen.dart';
-import 'package:tichu/screens/scoreboard/scoreboard_screen.dart';
+import 'package:tichu/screens/profile/profile_screen.dart';
 import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/account/player_account.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
@@ -256,9 +256,9 @@ class _HomeScreenState extends State<HomeScreen> {
               onObserve: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const ObserveScreen()),
               ),
-              onScoreboard: () => Navigator.of(context).push(
+              onProfile: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const ScoreboardScreen(),
+                  builder: (_) => ProfileScreen(account: _account),
                 ),
               ),
               onCreate: () => unawaited(_showCreateGameDialog()),

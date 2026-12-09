@@ -16,6 +16,8 @@ import 'package:tichu/game/player_view_hands.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
+import 'package:tichu/profile/game_history.dart';
+import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
 import 'package:tichu/screens/game/widgets/game_board.dart';
 import 'package:tichu/screens/game/widgets/grand_tichu_banner.dart';
@@ -53,10 +55,15 @@ class GameScreen extends StatefulWidget {
     required this._matchService,
     required this._sessionHandle,
     this._initialOpponentDelaySeconds = 1.0,
+    this.historyStore,
   });
   final GameMatchService _matchService;
   final GameSessionHandle _sessionHandle;
   final double _initialOpponentDelaySeconds;
+
+  /// Where finished rounds go for the profile's stats; defaults to
+  /// [SharedPreferencesGameHistoryStore].
+  final GameHistoryStore? historyStore;
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -83,6 +90,7 @@ class _GameScreenState extends _GameScreenStateBase
     // Move hints come from the same bot the app plays against.
     _suggestionAgent = AppBots.current.build(_humanId) as SmartAiAgent;
     _opponentDelaySeconds = widget._initialOpponentDelaySeconds;
+    _historyStore = widget.historyStore ?? SharedPreferencesGameHistoryStore();
     unawaited(_initializeMatch());
   }
 

@@ -10,6 +10,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
 
     _lastDialogRoundNumber = scoreState.roundNumber;
     _roundCompleteAcknowledged = false;
+    unawaited(_recordRoundInHistory(snapshot));
     final doubleWin = _buildDoubleWinMessage(snapshot);
     final gameResult = _buildGameResultMessage(
       scoreState,
@@ -60,6 +61,25 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
         ),
       );
     });
+  }
+
+  /// Adds the finished round (and the result, at the match end) to this
+  /// device's game history, shown on the profile.
+  Future<void> _recordRoundInHistory(PlayerSnapshot snapshot) async {
+    try {
+      final entry = GameHistoryEntry.atRoundEnd(
+        gameId: snapshot.gameId,
+        players: snapshot.players,
+        score: snapshot.scoreState,
+        selfId: _humanId,
+        previous: await _historyStore.find(snapshot.gameId),
+      );
+      if (entry != null) await _historyStore.save(entry);
+    } on Exception catch (error) {
+      // No local storage (e.g. a private browser window): the game goes
+      // on, only the profile misses it.
+      debugPrint('Game history not saved: $error');
+    }
   }
 
   Future<void> _showCelebrationBeforeSummary({

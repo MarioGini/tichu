@@ -7,6 +7,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   late final GameMatchService _matchService;
   late final GameSessionHandle _sessionHandle;
   late final GamePlayController _playController = GamePlayController();
+  late final GameHistoryStore _historyStore;
   StreamSubscription<GameMatchView>? _matchSubscription;
   PlayerSnapshot? _snapshot;
   int? _selfSeat;

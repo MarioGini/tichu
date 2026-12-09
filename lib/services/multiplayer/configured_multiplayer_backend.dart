@@ -1,4 +1,5 @@
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
+import 'package:tichu/services/peer/joined_games_store.dart';
 import 'package:tichu/services/peer/peer_multiplayer_backend.dart';
 import 'package:tichu/services/peer/supabase_peer_network.dart';
 import 'package:tichu/services/supabase/supabase_app_client.dart';
@@ -18,6 +19,7 @@ Future<MultiplayerBackend> createConfiguredMultiplayerBackend() async {
       return LocalMultiplayerBackend();
     case 'peer':
       return PeerMultiplayerBackend(
+        joinedGames: const SharedPreferencesJoinedGamesStore(),
         connect: () async {
           final client = await appSupabaseClient();
           return PeerConnection(

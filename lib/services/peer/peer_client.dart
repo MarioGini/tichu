@@ -53,7 +53,6 @@ class PeerClient {
       await _network.send(host, {
         'kind': 'request',
         'id': id,
-        'from': _network.selfId,
         'action': action,
         'body': body,
       });

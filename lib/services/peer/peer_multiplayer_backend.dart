@@ -9,6 +9,7 @@ import 'package:tichu/game/record/recording_game_engine.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
+import 'package:tichu/services/peer/joined_games_store.dart';
 import 'package:tichu/services/peer/peer_client.dart';
 import 'package:tichu/services/peer/peer_host.dart';
 import 'package:tichu/services/peer/peer_network.dart';
@@ -33,6 +34,7 @@ class PeerMultiplayerBackend implements MultiplayerBackend {
     required Future<PeerConnection> Function() connect,
     TableAuthority? authority,
     GameRecordStore? recordStore,
+    JoinedGamesStore? joinedGames,
     Duration heartbeatInterval = const Duration(seconds: 10),
     Duration publishDelay = const Duration(seconds: 2),
     Duration requestTimeout = const Duration(seconds: 10),
@@ -50,6 +52,7 @@ class PeerMultiplayerBackend implements MultiplayerBackend {
                  ),
                ),
              ),
+         joinedGames: joinedGames ?? InMemoryJoinedGamesStore(),
          heartbeatInterval: heartbeatInterval,
          publishDelay: publishDelay,
          requestTimeout: requestTimeout,
@@ -83,6 +86,7 @@ final class _PeerTables
   _PeerTables({
     required this._connect,
     required this._authority,
+    required this._joinedGames,
     required this._heartbeatInterval,
     required this._publishDelay,
     required this._requestTimeout,
@@ -90,6 +94,7 @@ final class _PeerTables
 
   final Future<PeerConnection> Function() _connect;
   final TableAuthority _authority;
+  final JoinedGamesStore _joinedGames;
   final Duration _heartbeatInterval;
   final Duration _publishDelay;
   final Duration _requestTimeout;
@@ -104,6 +109,12 @@ final class _PeerTables
   /// Host device of each lobby and match this device joined elsewhere.
   final Map<String, String> _hostByLobby = {};
   final Map<String, String> _hostByMatch = {};
+
+  /// Join code of each lobby this device joined elsewhere.
+  final Map<String, String> _codeByLobby = {};
+
+  /// At most this many joined games are remembered, the newest first.
+  static const _maxJoinedGames = 5;
 
   /// Connects on first use; a failure is retried on the next call.
   Future<_Online> _goOnline() => _online ??= _connect()
@@ -175,28 +186,119 @@ final class _PeerTables
     }
     final online = await _goOnline();
     final host = await online.directory.findHost(code);
-    if (host == null || host == online.network.selfId) {
+    if (host == null) {
+      await _forgetJoined(code);
       throw RequestRejectedException('No open game has the code $code.');
     }
-    final result = await online.client.request(host, 'join-lobby', {
-      'request': session_dto.JoinGameLobbyRequestDto.fromDomain(
-        JoinGameLobbyRequest(
-          joinCode: code,
-          displayName: request.displayName,
-          preferredTeam: request.preferredTeam,
-        ),
-      ).toJson(),
-    });
+    if (host == online.network.selfId) {
+      // Hosted by this account, but not by this run of the app: by one
+      // before a page reload (that game ended with it), or by another tab.
+      throw RequestRejectedException(
+        'Game $code is hosted by this account elsewhere (another tab, or '
+        'this app before it restarted); it cannot be joined from here.',
+      );
+    }
+    final Map<String, dynamic> result;
+    try {
+      result = await online.client.request(host, 'join-lobby', {
+        'request': session_dto.JoinGameLobbyRequestDto.fromDomain(
+          JoinGameLobbyRequest(
+            joinCode: code,
+            displayName: request.displayName,
+            preferredTeam: request.preferredTeam,
+          ),
+        ).toJson(),
+      });
+    } on RequestRejectedException {
+      // E.g. the match started without this seat: nothing to go back to.
+      await _forgetJoined(code);
+      rethrow;
+    }
     final handle = session_dto.GameSessionHandleDto.fromJson(result).toDomain();
     _hostByLobby[handle.lobbyId] = host;
+    _codeByLobby[handle.lobbyId] = code;
     final matchId = handle.matchId;
     if (matchId != null) _hostByMatch[matchId] = host;
     return handle;
   }
 
+  /// The listed games, without those this user's account still has listed
+  /// from an earlier run of this app (e.g. before a page reload): their
+  /// game ended with that run, and its own code cannot be joined from here.
+  /// The games this device joined elsewhere and has not left come first,
+  /// also once they started, so the player can go back into them.
   @override
-  Future<List<GameLobbyListEntry>> listGames() async =>
-      (await _goOnline()).directory.listedGames();
+  Future<List<GameLobbyListEntry>> listGames() async {
+    final online = await _goOnline();
+    final listed = [
+      for (final (:hostId, :game) in await online.directory.listedGames())
+        if (hostId != online.network.selfId ||
+            _authority.hasJoinCode(game.lobbyId))
+          game,
+    ];
+    final joined = <GameLobbyListEntry>[];
+    for (final game in await _joinedGames.load()) {
+      final host = await online.directory.findHost(game.lobbyId);
+      if (host == null || host == online.network.selfId) {
+        await _forgetJoined(game.lobbyId);
+      } else {
+        joined.add(
+          listed.where((g) => g.lobbyId == game.lobbyId).firstOrNull ?? game,
+        );
+      }
+    }
+    return [
+      ...joined,
+      for (final game in listed)
+        if (!joined.any((g) => g.lobbyId == game.lobbyId)) game,
+    ];
+  }
+
+  /// Remembers the game of [snapshot], joined elsewhere with [code].
+  Future<void> _rememberJoined(String code, GameLobbySnapshot snapshot) async {
+    final host = snapshot.seats
+        .where((seat) => seat.playerId == snapshot.hostPlayerId)
+        .firstOrNull;
+    final entry = GameLobbyListEntry(
+      lobbyId: code,
+      gameName: snapshot.gameName,
+      hostDisplayName: host?.displayName ?? '',
+      targetScore: snapshot.targetScore,
+      visibility: snapshot.visibility,
+      occupiedSeats: snapshot.seats
+          .where((seat) => seat.state != GameLobbySeatState.open)
+          .length,
+      totalSeats: snapshot.seats.length,
+    );
+    final games = await _joinedGames.load();
+    if (games.firstOrNull case final first? when _sameListing(first, entry)) {
+      return;
+    }
+    await _joinedGames.save(
+      [
+        entry,
+        ...games.where((g) => g.lobbyId != code),
+      ].take(_maxJoinedGames).toList(),
+    );
+  }
+
+  Future<void> _forgetJoined(String code) async {
+    final games = await _joinedGames.load();
+    if (!games.any((g) => g.lobbyId == code)) return;
+    await _joinedGames.save([
+      for (final game in games)
+        if (game.lobbyId != code) game,
+    ]);
+  }
+
+  static bool _sameListing(GameLobbyListEntry a, GameLobbyListEntry b) =>
+      a.lobbyId == b.lobbyId &&
+      a.gameName == b.gameName &&
+      a.hostDisplayName == b.hostDisplayName &&
+      a.targetScore == b.targetScore &&
+      a.visibility == b.visibility &&
+      a.occupiedSeats == b.occupiedSeats &&
+      a.totalSeats == b.totalSeats;
 
   @override
   Stream<GameLobbySnapshot> watchLobby(
@@ -220,6 +322,8 @@ final class _PeerTables
           .toDomain();
       final matchId = snapshot.matchId;
       if (matchId != null) _hostByMatch[matchId] = host;
+      final code = _codeByLobby[lobbyId];
+      if (code != null) unawaited(_rememberJoined(code, snapshot));
       return snapshot;
     });
   }
@@ -288,6 +392,14 @@ final class _PeerTables
   Future<void> leaveLobby(String lobbyId, {required String accessToken}) async {
     final host = _hostByLobby[lobbyId];
     if (host == null) {
+      final state = _authority.hostedLobbyInfo(lobbyId)?.state;
+      if (state == GameLobbyState.assembling ||
+          state == GameLobbyState.readyCheck) {
+        // The game runs on this device, so it ends when its player leaves
+        // before the start: handing it to a guest would leave it hanging
+        // on a device nobody plays on.
+        return _authority.closeLobby(lobbyId);
+      }
       return _authority.leaveLobby(lobbyId, accessToken: accessToken);
     }
     await _remote(host, 'leave-lobby', {
@@ -295,6 +407,8 @@ final class _PeerTables
       'accessToken': accessToken,
     });
     _hostByLobby.remove(lobbyId);
+    final code = _codeByLobby.remove(lobbyId);
+    if (code != null) await _forgetJoined(code);
   }
 
   @override

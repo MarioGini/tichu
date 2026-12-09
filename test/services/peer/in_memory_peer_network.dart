@@ -14,6 +14,9 @@ class PeerHub {
   /// Devices whose messages are dropped (offline, or a closed app).
   final Set<String> offline = {};
 
+  /// Drops the messages it holds for, as a lossy network does.
+  bool Function(String from, String to, Map<String, dynamic> message)? lose;
+
   Future<void> close() async {
     for (final device in _devices.values) {
       await device.close();
@@ -36,9 +39,12 @@ class PeerHub {
   }
 
   void _deliver(String from, String to, Map<String, dynamic> message) {
-    final copy = jsonDecode(jsonEncode(message)) as Map<String, dynamic>;
+    final copy = jsonDecode(
+      jsonEncode({...message, 'from': from}),
+    ) as Map<String, dynamic>;
     sent.add((from: from, to: to, message: copy));
     if (offline.contains(from) || offline.contains(to)) return;
+    if (lose?.call(from, to, copy) ?? false) return;
     final target = _devices[to];
     if (target == null) return;
     scheduleMicrotask(() {
@@ -106,16 +112,19 @@ class _InMemoryDirectory implements GameDirectory {
   Future<String?> findHost(String joinCode) async => _hub._rows[joinCode]?.host;
 
   @override
-  Future<List<GameLobbyListEntry>> listedGames() async => [
+  Future<List<ListedGame>> listedGames() async => [
     for (final MapEntry(key: code, value: row) in _hub._rows.entries)
       if (row.listed)
-        GameLobbyListEntry(
-          lobbyId: code,
-          gameName: row.listing.gameName,
-          hostDisplayName: row.listing.hostDisplayName,
-          targetScore: row.listing.targetScore,
-          visibility: row.listing.visibility,
-          occupiedSeats: row.listing.occupiedSeats,
+        (
+          hostId: row.host,
+          game: GameLobbyListEntry(
+            lobbyId: code,
+            gameName: row.listing.gameName,
+            hostDisplayName: row.listing.hostDisplayName,
+            targetScore: row.listing.targetScore,
+            visibility: row.listing.visibility,
+            occupiedSeats: row.listing.occupiedSeats,
+          ),
         ),
   ];
 }

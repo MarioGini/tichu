@@ -10,7 +10,9 @@ const _messageEvent = 'msg';
 
 /// [PeerNetwork] over Supabase Realtime: the inbox is the private broadcast
 /// topic `tichu-inbox:<auth user id>`, which the realtime policies of the
-/// `tichu_hosted_games` migration let only its owner receive.
+/// `tichu_hosted_games` migration let only its owner receive. Messages are
+/// sent through the `tichu_send` function, which sets their `from` to the
+/// sender's user id (`tichu_send` migration).
 class SupabasePeerNetwork implements PeerNetwork {
   SupabasePeerNetwork._(this._client) : selfId = _client.auth.currentUser!.id {
     _subscribe();
@@ -77,7 +79,6 @@ class SupabasePeerNetwork implements PeerNetwork {
   final StreamController<Map<String, dynamic>> _inbox =
       StreamController<Map<String, dynamic>>.broadcast();
   final Completer<void> _ready = Completer<void>();
-  final Map<String, RealtimeChannel> _outboxes = {};
 
   @override
   final String selfId;
@@ -89,19 +90,13 @@ class SupabasePeerNetwork implements PeerNetwork {
   Future<void> get ready => _ready.future;
 
   @override
-  Future<void> send(String peerId, Map<String, dynamic> message) =>
-      (_outboxes[peerId] ??= _client.channel(
-        '$_inboxPrefix$peerId',
-        opts: const RealtimeChannelConfig(private: true),
-      )).httpSend(event: _messageEvent, payload: message);
+  Future<void> send(String peerId, Map<String, dynamic> message) => _client
+      .rpc<void>('tichu_send', params: {'p_to': peerId, 'p_message': message});
 
   Future<void> dispose() async {
     _disposed = true;
     _resubscribe?.cancel();
     await _client.removeChannel(_inboxChannel);
-    for (final outbox in _outboxes.values) {
-      await _client.removeChannel(outbox);
-    }
     await _inbox.close();
   }
 }
@@ -141,20 +136,23 @@ class SupabaseGameDirectory implements GameDirectory {
   );
 
   @override
-  Future<List<GameLobbyListEntry>> listedGames() async {
+  Future<List<ListedGame>> listedGames() async {
     // Row-level security returns only the live public games.
     final rows = await _client
         .from('tichu_hosted_games')
-        .select('join_code, listing')
+        .select('join_code, host_user_id, listing')
         .order('updated_at', ascending: false)
         .limit(50);
     return [
       for (final row in rows)
-        _withJoinCode(
-          session_dto.GameLobbyListEntryDto.fromJson(
-            Map<String, dynamic>.from(row['listing'] as Map),
-          ).toDomain(),
-          row['join_code'] as String,
+        (
+          hostId: row['host_user_id'] as String,
+          game: _withJoinCode(
+            session_dto.GameLobbyListEntryDto.fromJson(
+              Map<String, dynamic>.from(row['listing'] as Map),
+            ).toDomain(),
+            row['join_code'] as String,
+          ),
         ),
     ];
   }

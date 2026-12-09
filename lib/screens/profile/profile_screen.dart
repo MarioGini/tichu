@@ -61,7 +61,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     if (clear != true) return;
-    await _store.clear();
+    try {
+      await _store.clear();
+    } on Exception catch (error) {
+      if (mounted) setState(() => _loadError = '$error');
+      return;
+    }
     await _load();
   }
 

@@ -18,7 +18,8 @@ extension _LobbyHelpers on _LocalTableBase {
     return _LocalParticipant(
       playerId: playerId,
       authUserId: authUserId ?? playerId,
-      accessToken: 'local-token-${_nextAccessTokenId++}',
+      // A bearer credential: remote players send it with every request.
+      accessToken: generateUuidV4(),
       displayName: displayName,
     );
   }

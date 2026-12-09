@@ -5,26 +5,26 @@ import 'package:tichu/screens/lobby/lobby_screen.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 
-void main() {
-  testWidgets('back leaves the lobby and frees the seat', (tester) async {
-    final tableService = TableAuthority();
-    final backend = LocalMultiplayerBackend(tableService: tableService);
-    final host = await tableService.createLobby(
-      const CreateGameLobbyRequest(displayName: 'Host', gameName: 'Table'),
-    );
-    final guest = await tableService.joinLobby(
-      JoinGameLobbyRequest(joinCode: host.lobbyId, displayName: 'Guest'),
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
+/// Opens the lobby of [handle] from a button and records what it pops with.
+Future<List<GameLobbySnapshot?>> _openLobby(
+  WidgetTester tester,
+  MultiplayerBackend backend,
+  GameSessionHandle handle, {
+  bool staysOpen = true,
+}) async {
+  final results = <GameLobbySnapshot?>[];
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: Builder(
           builder: (context) => TextButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => LobbyScreen(
-                  multiplayerBackend: backend,
-                  sessionHandle: guest,
+            onPressed: () async => results.add(
+              await Navigator.of(context).push(
+                MaterialPageRoute<GameLobbySnapshot>(
+                  builder: (_) => LobbyScreen(
+                    multiplayerBackend: backend,
+                    sessionHandle: handle,
+                  ),
                 ),
               ),
             ),
@@ -32,50 +32,75 @@ void main() {
           ),
         ),
       ),
+    ),
+  );
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+  if (staysOpen) expect(find.byType(LobbyScreen), findsOneWidget);
+  return results;
+}
+
+void main() {
+  late TableAuthority tableService;
+  late LocalMultiplayerBackend backend;
+  late GameSessionHandle host;
+  late GameSessionHandle guest;
+
+  setUp(() async {
+    tableService = TableAuthority();
+    backend = LocalMultiplayerBackend(tableService: tableService);
+    host = await tableService.createLobby(
+      const CreateGameLobbyRequest(displayName: 'Host', gameName: 'Table'),
     );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(find.byType(LobbyScreen), findsOneWidget);
+    guest = await tableService.joinLobby(
+      JoinGameLobbyRequest(joinCode: host.lobbyId, displayName: 'Guest'),
+    );
+  });
+
+  testWidgets('back keeps the seat and returns the lobby', (tester) async {
+    final results = await _openLobby(tester, backend, guest);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
 
     expect(find.byType(LobbyScreen), findsNothing);
+    expect(results.single?.lobbyId, host.lobbyId);
+    final games = await tableService.listGames();
+    expect(games.single.occupiedSeats, 2);
+  });
+
+  testWidgets('leave frees the seat', (tester) async {
+    final results = await _openLobby(tester, backend, guest);
+
+    await tester.tap(find.text('Leave'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LobbyScreen), findsNothing);
+    expect(results.single, isNull);
     final games = await tableService.listGames();
     expect(games.single.occupiedSeats, 1);
   });
 
-  testWidgets('back leaves the screen even when leaving fails', (tester) async {
-    final tableService = TableAuthority();
-    final backend = LocalMultiplayerBackend(tableService: tableService);
-    final host = await tableService.createLobby(
-      const CreateGameLobbyRequest(displayName: 'Host', gameName: 'Table'),
-    );
+  testWidgets('leave leaves the screen even when leaving fails', (
+    tester,
+  ) async {
+    await _openLobby(tester, backend, guest);
+    // The seat is gone (e.g. a server restart): leaving it fails.
+    await tableService.leaveLobby(host.lobbyId, accessToken: guest.accessToken);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => LobbyScreen(
-                  multiplayerBackend: backend,
-                  sessionHandle: host,
-                ),
-              ),
-            ),
-            child: const Text('open'),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    // The lobby is gone (e.g. a server restart): leaving it fails.
-    await tableService.leaveLobby(host.lobbyId, accessToken: host.accessToken);
-
-    await tester.pageBack();
+    await tester.tap(find.text('Leave'));
     await tester.pumpAndSettle();
     expect(find.byType(LobbyScreen), findsNothing);
+  });
+
+  testWidgets('a lobby that is gone takes the player back', (tester) async {
+    await tableService.leaveLobby(host.lobbyId, accessToken: guest.accessToken);
+    await tableService.leaveLobby(host.lobbyId, accessToken: host.accessToken);
+
+    final results = await _openLobby(tester, backend, guest, staysOpen: false);
+
+    expect(find.byType(LobbyScreen), findsNothing);
+    expect(results, [null], reason: 'home drops the game');
+    expect(find.textContaining('Unknown lobbyId'), findsOneWidget);
   });
 }

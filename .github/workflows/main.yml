@@ -74,7 +74,8 @@ jobs:
         run: flutter build linux
       # The web build doubles as the GitHub Pages bundle, so it is built with
       # the Pages base href and uploaded for the deploy job.
-      # The Supabase project (accounts, game records). The URL and the
+      # The Supabase project (accounts, game records, and multiplayer: with
+      # it the app defaults to TICHU_BACKEND=peer). The URL and the
       # publishable key are public by design (they ship in the web bundle;
       # row-level security guards the data), so they are set here; the
       # SUPABASE_URL / SUPABASE_ANON_KEY repository secrets override them.

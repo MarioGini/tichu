@@ -58,7 +58,13 @@ Run on Web (local web server):
 flutter run -d web-server --web-port 8080
 ```
 
-Use the Supabase backend instead of the local in-process table service:
+With `SUPABASE_URL` and `SUPABASE_ANON_KEY` set, multiplayer is
+peer-hosted: the player who creates a game runs it on their device and the
+others reach it through Supabase Realtime (see
+[doc/multiplayer.md](doc/multiplayer.md)). The project needs the migrations
+in `supabase/migrations` and anonymous sign-ins.
+
+Use the authority-server backend instead (a Dart process runs every game):
 
 ```
 flutter run -d chrome \

@@ -8,17 +8,19 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
       if (lobby.visibility == GameLobbyVisibility.public &&
           (lobby.state == GameLobbyState.assembling ||
               lobby.state == GameLobbyState.readyCheck))
-        GameLobbyListEntry(
-          lobbyId: lobby.lobbyId,
-          gameName: lobby.gameName,
-          hostDisplayName: _hostDisplayName(lobby),
-          targetScore: lobby.targetScore,
-          visibility: lobby.visibility,
-          occupiedSeats: lobby.seats
-              .where((s) => s.state == GameLobbySeatState.occupied)
-              .length,
-        ),
+        _listEntry(lobby),
   ];
+
+  GameLobbyListEntry _listEntry(_LocalLobbyState lobby) => GameLobbyListEntry(
+    lobbyId: lobby.lobbyId,
+    gameName: lobby.gameName,
+    hostDisplayName: _hostDisplayName(lobby),
+    targetScore: lobby.targetScore,
+    visibility: lobby.visibility,
+    occupiedSeats: lobby.seats
+        .where((s) => s.state == GameLobbySeatState.occupied)
+        .length,
+  );
 
   String _hostDisplayName(_LocalLobbyState lobby) {
     final host = lobby.participantsByPlayerId[lobby.hostPlayerId];

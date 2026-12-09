@@ -1,17 +1,38 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_session.dart';
 
-/// The list of public games, with refresh and join buttons.
+/// A game the player stepped out of, keeping their seat.
+@immutable
+class YourGame {
+  const YourGame({required this.handle, required this.lobby});
+
+  final GameSessionHandle handle;
+
+  /// The lobby as the player last saw it.
+  final GameLobbySnapshot lobby;
+
+  /// Whether [entry] of the open games list is this game (listed by its
+  /// lobby id, or by its join code where games are joined by code).
+  bool lists(GameLobbyListEntry entry) =>
+      entry.lobbyId == lobby.lobbyId || entry.lobbyId == lobby.joinCode;
+}
+
+/// The player's own games (to go back into) and the public games, with
+/// refresh and join buttons.
 class OpenGamesPanel extends StatelessWidget {
   const OpenGamesPanel({
     super.key,
     required this.publicGames,
+    this.yourGames = const <YourGame>[],
+    this.onRejoin,
     required this.canJoin,
     required this.onRefresh,
     required this.onJoin,
   });
 
   final List<GameLobbyListEntry> publicGames;
+  final List<YourGame> yourGames;
+  final ValueChanged<YourGame>? onRejoin;
   final bool canJoin;
   final VoidCallback onRefresh;
   final ValueChanged<GameLobbyListEntry> onJoin;
@@ -45,7 +66,7 @@ class OpenGamesPanel extends StatelessWidget {
           ),
           const Divider(height: 1, color: Colors.white12),
           Expanded(
-            child: publicGames.isEmpty
+            child: publicGames.isEmpty && yourGames.isEmpty
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
@@ -63,14 +84,39 @@ class OpenGamesPanel extends StatelessWidget {
                       horizontal: 12,
                       vertical: 6,
                     ),
-                    itemCount: publicGames.length,
+                    itemCount: yourGames.length + publicGames.length,
                     separatorBuilder: (_, _) =>
                         const Divider(height: 1, color: Colors.white12),
-                    itemBuilder: (context, index) =>
-                        _buildGameTile(publicGames[index]),
+                    itemBuilder: (context, index) => index < yourGames.length
+                        ? _buildYourGameTile(yourGames[index])
+                        : _buildGameTile(publicGames[index - yourGames.length]),
                   ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildYourGameTile(YourGame game) {
+    final lobby = game.lobby;
+    final seated = lobby.seats
+        .where((seat) => seat.state == GameLobbySeatState.occupied)
+        .length;
+    final code = lobby.joinCode;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      leading: const CircleAvatar(child: Icon(Icons.event_seat)),
+      title: Text(lobby.gameName.isNotEmpty ? lobby.gameName : 'Your game'),
+      subtitle: Text(
+        [
+          'Your seat is kept',
+          '$seated/${lobby.seats.length} seated',
+          if (code != null) 'Code $code',
+        ].join(' • '),
+      ),
+      trailing: FilledButton.tonal(
+        onPressed: onRejoin == null ? null : () => onRejoin!(game),
+        child: const Text('Rejoin'),
       ),
     );
   }

@@ -44,6 +44,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey _startPanelKey = GlobalKey();
   bool _isBusy = false;
   List<GameLobbyListEntry> _games = const <GameLobbyListEntry>[];
+
+  /// Games the player stepped out of with Back, newest first; they keep
+  /// their seat and can go back in.
+  final List<YourGame> _yourGames = <YourGame>[];
   Timer? _refreshTimer;
 
   /// The name as games and the account use it (normalised), or empty.
@@ -196,15 +200,27 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _openLobby(GameSessionHandle sessionHandle) async {
     if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+    final lobby = await Navigator.of(context).push(
+      MaterialPageRoute<GameLobbySnapshot>(
         builder: (_) => LobbyScreen(
           multiplayerBackend: _multiplayerBackend,
           sessionHandle: sessionHandle,
         ),
       ),
     );
+    if (!mounted) return;
+    setState(() {
+      _yourGames.removeWhere((g) => g.handle.lobbyId == sessionHandle.lobbyId);
+      if (lobby != null) {
+        _yourGames.insert(0, YourGame(handle: sessionHandle, lobby: lobby));
+      }
+    });
     unawaited(_refreshGames());
+  }
+
+  Future<void> _rejoin(YourGame game) async {
+    if (_isBusy) return;
+    await _openLobby(game.handle);
   }
 
   Future<void> _runBusyAction(Future<void> Function() action) async {
@@ -265,7 +281,12 @@ class _HomeScreenState extends State<HomeScreen> {
               onJoinWithCode: () => unawaited(_showJoinPrivateDialog()),
             );
             final games = OpenGamesPanel(
-              publicGames: _games,
+              publicGames: [
+                for (final game in _games)
+                  if (!_yourGames.any((own) => own.lists(game))) game,
+              ],
+              yourGames: _yourGames,
+              onRejoin: (game) => unawaited(_rejoin(game)),
               canJoin: _canAct,
               onRefresh: () => unawaited(_refreshGames()),
               onJoin: (entry) => unawaited(_joinGame(entry)),

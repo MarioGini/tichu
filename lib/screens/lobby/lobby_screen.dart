@@ -8,7 +8,11 @@ import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/lobby/lobby_seats.dart';
 import 'package:tichu/screens/lobby/lobby_widgets.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
+import 'package:tichu/services/request_rejected_exception.dart';
 
+/// A game's lobby. Pops with the latest [GameLobbySnapshot] when the player
+/// steps out with Back (keeping their seat), and with null once they left
+/// the game or it started.
 class LobbyScreen extends StatefulWidget {
   const LobbyScreen({
     super.key,
@@ -64,6 +68,9 @@ class _LobbyScreenState extends State<LobbyScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text('$error')));
+    // The lobby is gone for this player (closed, or the seat was lost):
+    // back home, where it is no longer among their games.
+    if (error is RequestRejectedException) Navigator.of(context).pop();
   }
 
   Future<void> _openMatch(GameLobbySnapshot lobby) async {
@@ -149,8 +156,13 @@ class _LobbyScreenState extends State<LobbyScreen> {
     });
   }
 
-  /// Leaves the screen even when the server refuses (e.g. the lobby is
-  /// gone after a restart) or another lobby action is still running.
+  /// Back keeps the seat: the screen returns the lobby, which home lists
+  /// among the player's games to come back to.
+  void _goBack() => Navigator.of(context).pop(_lobby);
+
+  /// Gives up the seat. Leaves the screen even when the server refuses
+  /// (e.g. the lobby is gone after a restart) or another lobby action is
+  /// still running.
   Future<void> _leaveLobby() async {
     try {
       await _sessionService.leaveLobby(
@@ -202,11 +214,12 @@ class _LobbyScreenState extends State<LobbyScreen> {
     final size = MediaQuery.sizeOf(context);
     final shortScreen = size.height < 500;
 
-    // Back leaves the lobby, so the seat does not stay taken.
-    return PopScope(
+    // Back returns the lobby to home (a plain pop would return null, which
+    // home reads as "left").
+    return PopScope<GameLobbySnapshot>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) unawaited(_leaveLobby());
+        if (!didPop) _goBack();
       },
       child: Scaffold(
         appBar: AppBar(

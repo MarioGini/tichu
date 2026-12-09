@@ -17,7 +17,9 @@ abstract interface class PeerNetwork {
   /// after it is not missed.
   Future<void> get ready;
 
-  /// Sends [message] to the inbox of [peerId].
+  /// Sends [message] to the inbox of [peerId]. The network sets its
+  /// `from` to [selfId], so the receiver knows who sent it: a sender
+  /// cannot pass itself off as another device.
   Future<void> send(String peerId, Map<String, dynamic> message);
 }
 

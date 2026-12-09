@@ -25,6 +25,7 @@ abstract class _LocalTableBase {
   final GameTableProjectionStore _projectionStore;
   final HeartbeatConfig _heartbeatConfig;
   Timer? _heartbeatSweepTimer;
+  DateTime? _lastSweepAt;
   final Random _random = Random();
   final Map<String, _LocalLobbyState> _lobbies = {};
   final Map<String, String> _lobbyIdByJoinCode = {};

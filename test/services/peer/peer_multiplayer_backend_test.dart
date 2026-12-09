@@ -7,6 +7,7 @@ import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/table_authority.dart';
+import 'package:tichu/services/peer/joined_games_store.dart';
 import 'package:tichu/services/peer/peer_multiplayer_backend.dart';
 import 'package:tichu/services/peer/peer_network.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
@@ -14,16 +15,19 @@ import 'package:tichu/services/request_rejected_exception.dart';
 import '../local/local_table_fixtures.dart';
 import 'in_memory_peer_network.dart';
 
-PeerMultiplayerBackend _device(PeerHub hub, String id) =>
-    PeerMultiplayerBackend(
-      connect: () async => hub.connect(id),
-      authority: TableAuthority(
-        runtimeFactory: () =>
-            LocalMatchRuntime(engine: StaticMultiplayerEngine()),
-      ),
-      publishDelay: Duration.zero,
-      requestTimeout: const Duration(seconds: 1),
-    );
+PeerMultiplayerBackend _device(
+  PeerHub hub,
+  String id, {
+  JoinedGamesStore? joinedGames,
+}) => PeerMultiplayerBackend(
+  connect: () async => hub.connect(id),
+  joinedGames: joinedGames,
+  authority: TableAuthority(
+    runtimeFactory: () => LocalMatchRuntime(engine: StaticMultiplayerEngine()),
+  ),
+  publishDelay: Duration.zero,
+  requestTimeout: const Duration(seconds: 1),
+);
 
 /// Polls [read] until [done] holds (timers run in real time here).
 Future<T> _eventually<T>(
@@ -267,6 +271,184 @@ void main() {
       (view) => view.snapshot.hand.isEmpty,
     );
     expect(afterGuest.snapshot.lastPlayedBy, guestHandle.playerId);
+  });
+
+  test('a host with the app open in two tabs serves its guests', () async {
+    // Both tabs are one account, so both read the same inbox.
+    final otherTab = _device(hub, 'host-device');
+    addTearDown(otherTab.dispose);
+    await otherTab.sessionService.listGames();
+
+    final handle = await createGame();
+    final code = await joinCodeOf(handle);
+    await _eventually(
+      guest.sessionService.listGames,
+      (games) => games.isNotEmpty,
+    );
+    final guestHandle = await guest.sessionService.joinLobby(
+      JoinGameLobbyRequest(joinCode: code, displayName: 'Guest'),
+    );
+    await guest.sessionService.setReadyState(
+      guestHandle.lobbyId,
+      accessToken: guestHandle.accessToken,
+      isReady: true,
+    );
+    final lobby = await _firstWhere(
+      guest.sessionService.watchLobby(
+        guestHandle.lobbyId,
+        accessToken: guestHandle.accessToken,
+      ),
+      (lobby) => lobby.seats.any((s) => s.displayName == 'Guest' && s.isReady),
+    );
+    expect(lobby.lobbyId, handle.lobbyId);
+    final refusals = [
+      for (final m in hub.sent)
+        if (m.to == 'guest-device' && m.message['error'] != null) m.message,
+    ];
+    expect(refusals, isEmpty, reason: 'the other tab stays out of it');
+  });
+
+  test('a lost update reaches the guest before its next renewal', () async {
+    final handle = await createGame();
+    final code = await joinCodeOf(handle);
+    await _eventually(
+      guest.sessionService.listGames,
+      (games) => games.isNotEmpty,
+    );
+    final guestHandle = await guest.sessionService.joinLobby(
+      JoinGameLobbyRequest(joinCode: code, displayName: 'Guest'),
+    );
+    final guestLobby = guest.sessionService
+        .watchLobby(guestHandle.lobbyId, accessToken: guestHandle.accessToken)
+        .asBroadcastStream();
+    await guestLobby.first;
+
+    // The first push to the guest is lost; the renewal is 10 s away.
+    var lost = false;
+    hub.lose = (from, to, message) {
+      if (lost || to != 'guest-device' || message['kind'] != 'push') {
+        return false;
+      }
+      return lost = true;
+    };
+    final started = DateTime.now();
+    await host.sessionService.setReadyState(
+      handle.lobbyId,
+      accessToken: handle.accessToken,
+      isReady: true,
+    );
+    await _firstWhere(
+      guestLobby,
+      (lobby) => lobby.seats.any((s) => s.displayName == 'Host' && s.isReady),
+    );
+    expect(lost, isTrue);
+    expect(
+      DateTime.now().difference(started),
+      lessThan(const Duration(seconds: 5)),
+    );
+  });
+
+  test('the network, not the sender, says who sent a message', () async {
+    final handle = await createGame();
+    final code = await joinCodeOf(handle);
+    await _eventually(
+      guest.sessionService.listGames,
+      (games) => games.isNotEmpty,
+    );
+
+    // Joins in the guest's name, to seat the guest's account unasked.
+    final intruder = hub.connect('intruder');
+    await intruder.network.send('host-device', {
+      'kind': 'request',
+      'id': 'r1',
+      'from': 'guest-device',
+      'action': 'join-lobby',
+      'body': {
+        'request': {'joinCode': code, 'displayName': 'Guest'},
+      },
+    });
+    await _eventually(
+      () async => hub.sent.where((m) => m.message['id'] == 'r1').length,
+      (answers) => answers >= 2,
+    );
+    final answer = hub.sent.lastWhere((m) => m.message['id'] == 'r1');
+    expect(answer.to, 'intruder', reason: "the seat is the intruder's");
+  });
+
+  test('a host leaving its lobby closes it for the guests', () async {
+    final handle = await createGame();
+    final code = await joinCodeOf(handle);
+    await _eventually(
+      guest.sessionService.listGames,
+      (games) => games.isNotEmpty,
+    );
+    final guestHandle = await guest.sessionService.joinLobby(
+      JoinGameLobbyRequest(joinCode: code, displayName: 'Guest'),
+    );
+    final guestLobby = guest.sessionService
+        .watchLobby(guestHandle.lobbyId, accessToken: guestHandle.accessToken)
+        .asBroadcastStream();
+    await guestLobby.first;
+
+    await host.sessionService.leaveLobby(
+      handle.lobbyId,
+      accessToken: handle.accessToken,
+    );
+
+    await expectLater(
+      guestLobby.drain<void>().timeout(const Duration(seconds: 5)),
+      throwsA(
+        isA<RequestRejectedException>().having(
+          (e) => e.message,
+          'message',
+          contains('closed'),
+        ),
+      ),
+    );
+    await _eventually(
+      () async => hub.connect('x').directory.findHost(code),
+      (host) => host == null,
+    );
+  });
+
+  test('a guest finds its game again after the app restarts', () async {
+    final joinedGames = InMemoryJoinedGamesStore();
+    await guest.dispose();
+    guest = _device(hub, 'guest-device', joinedGames: joinedGames);
+    final handle = await createGame(visibility: GameLobbyVisibility.private);
+    final code = await joinCodeOf(handle);
+    await _eventually(
+      () async => hub.connect('x').directory.findHost(code),
+      (host) => host != null,
+    );
+    final guestHandle = await guest.sessionService.joinLobby(
+      JoinGameLobbyRequest(joinCode: code, displayName: 'Guest'),
+    );
+    await guest.sessionService
+        .watchLobby(guestHandle.lobbyId, accessToken: guestHandle.accessToken)
+        .first;
+
+    // A reload: only the stored games survive.
+    await guest.dispose();
+    guest = _device(hub, 'guest-device', joinedGames: joinedGames);
+    final games = await _eventually(
+      guest.sessionService.listGames,
+      (games) => games.isNotEmpty,
+    );
+    expect(games.single.lobbyId, code);
+    expect(games.single.gameName, 'Table');
+    final again = await guest.sessionService.joinLobby(
+      JoinGameLobbyRequest(joinCode: code, displayName: 'Guest'),
+    );
+    expect(again.playerId, guestHandle.playerId, reason: 'the same seat');
+
+    // Once the game is over it is forgotten.
+    await host.sessionService.leaveLobby(
+      handle.lobbyId,
+      accessToken: handle.accessToken,
+    );
+    await _eventually(guest.sessionService.listGames, (games) => games.isEmpty);
+    expect(await joinedGames.load(), isEmpty);
   });
 
   test("another device cannot use a guest's access token", () async {

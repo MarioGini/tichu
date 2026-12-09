@@ -25,9 +25,13 @@ Host device                                  Guest device
   caller; a code held by another live host is refused and the host picks a
   new one.
 - **Inboxes**: each device listens on the private Realtime broadcast topic
-  `tichu-inbox:<auth user id>`. Any signed-in user may send to an inbox;
-  only its owner receives from it, so hands and access tokens reach nobody
-  else.
+  `tichu-inbox:<auth user id>`. Any signed-in user may send to an inbox
+  through `tichu_send` (migration `20261210000000_tichu_send.sql`), which
+  stamps the message with the sender's user id, so nobody can send in
+  another's name; only its owner receives from it, so hands and access
+  tokens reach nobody else. Every app run of one account (e.g. two tabs)
+  reads the same inbox, so a host answers only requests for its own games
+  and seats.
 - **Requests**: a guest sends `join-lobby`, `claim-seat`, `set-ready-state`,
   `submit-action`, ... to the host's inbox; the host runs them on its
   `TableAuthority` and answers in the guest's inbox. Each access token is
@@ -35,11 +39,20 @@ Host device                                  Guest device
 - **Views**: a guest watching its lobby or match renews the watch every 10 s
   (that is also its heartbeat); the host pushes every change of that
   player's own view, numbered so a late message never replaces a newer one.
+  Messages can be lost, so the last change is pushed once more 1.5 s later.
   A guest silent for 30 s is shown offline and a bot plays for them until
-  they are back.
+  they are back. A host whose app was paused (a phone froze the tab) counts
+  that silence from when it resumes, since the heartbeats sent meanwhile
+  were lost.
 - **Solo games** stay on the device and work offline.
 - **Back** in a lobby keeps the seat: home lists the game under the
-  player's games with **Rejoin**. **Leave** gives the seat up.
+  player's games with **Rejoin**. **Leave** gives the seat up; the host
+  leaving a lobby closes it for everyone, since the game runs on the host's
+  device.
+- **Reloads**: a guest's device remembers the games it joined
+  (`JoinedGamesStore`), so after a reload they are listed first, also once
+  they started, and joining one again returns the same seat. A host's own
+  games end with a reload; the list hides their leftover entries.
 
 Limits: the game lives in the host's app. If the host closes the tab (or a
 phone suspends it), the game ends and guests are told the host is not

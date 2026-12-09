@@ -16,6 +16,10 @@ import 'package:tichu/services/transport/dto/session_dto.dart' as session_dto;
 /// device that joined with it, so only that device can use it. A device
 /// watching a lobby or match renews its watch every few seconds (that is
 /// also its heartbeat), and gets every change of its own view pushed.
+///
+/// Every app run of one account (e.g. two browser tabs) reads the same
+/// inbox, so a host answers only requests for its own games and seats and
+/// leaves the rest to the run they belong to.
 class PeerHost {
   PeerHost({
     required this._authority,
@@ -24,6 +28,7 @@ class PeerHost {
     this.watchTimeout = const Duration(seconds: 35),
     this.publishInterval = const Duration(seconds: 15),
     this.publishDelay = const Duration(seconds: 2),
+    this.pushRepeatDelay = const Duration(milliseconds: 1500),
   }) {
     _inboxSubscription = _network.inbox.listen(_onMessage);
     _sweepTimer = Timer.periodic(
@@ -49,6 +54,11 @@ class PeerHost {
 
   /// How old a new lobby is when it is first published.
   final Duration publishDelay;
+
+  /// Messages can be lost, so the last change of a watch is pushed again
+  /// this long after it, unless another change follows (the device drops
+  /// the copy it already has).
+  final Duration pushRepeatDelay;
 
   late final StreamSubscription<Map<String, dynamic>> _inboxSubscription;
   late final Timer _sweepTimer;
@@ -98,7 +108,6 @@ class PeerHost {
     final action = message['action'];
     final body = message['body'];
     if (from is! String || id is! String || action is! String) return;
-    if (from == localAuthUserId) return;
     if (body is! Map) return;
     unawaited(_answer(from, id, action, Map<String, dynamic>.from(body)));
   }
@@ -112,6 +121,8 @@ class PeerHost {
     Map<String, dynamic> response;
     try {
       final result = await _dispatch(from, action, body);
+      // Another run of this account serves it.
+      if (result == null) return;
       response = {'kind': 'response', 'id': id, 'result': result};
     } on RequestRejectedException catch (error) {
       response = _error(id, 'rejected', error.message);
@@ -131,7 +142,9 @@ class PeerHost {
     'message': message,
   };
 
-  Future<Map<String, dynamic>> _dispatch(
+  /// The result of [action], or null when it is for a game or seat this
+  /// run does not serve.
+  Future<Map<String, dynamic>?> _dispatch(
     String from,
     String action,
     Map<String, dynamic> body,
@@ -141,7 +154,9 @@ class PeerHost {
     // Every other request uses an access token this device handed to
     // [from] when it joined.
     final accessToken = _string(body, 'accessToken');
-    if (_peerByAccessToken[accessToken] != from) {
+    final peer = _peerByAccessToken[accessToken];
+    if (peer == null) return null;
+    if (peer != from) {
       throw const RequestRejectedException(
         'This seat belongs to another device.',
       );
@@ -225,7 +240,7 @@ class PeerHost {
     return const {};
   }
 
-  Future<Map<String, dynamic>> _joinLobby(
+  Future<Map<String, dynamic>?> _joinLobby(
     String from,
     Map<String, dynamic> body,
   ) async {
@@ -233,9 +248,7 @@ class PeerHost {
       _map(body, 'request'),
     ).toDomain();
     // Only the games this device publishes can be joined from outside.
-    if (!_publishedCodes.containsValue(request.joinCode)) {
-      throw RequestRejectedException('Unknown join code: ${request.joinCode}');
-    }
+    if (!_publishedCodes.containsValue(request.joinCode)) return null;
     final handle = await _authority.joinLobbyForAuthUser(
       request,
       authUserId: from,
@@ -290,7 +303,14 @@ class PeerHost {
   ) async {
     final forward = _forwards[key] ??= _Forward.listen(
       source(),
-      onValue: (value) => _push(peer, key, 'value', value),
+      onValue: (value) {
+        final seq = ++_sequence;
+        _sendPush(peer, key, seq, 'value', value);
+        _forwards[key]?.repeatLater(
+          pushRepeatDelay,
+          () => _sendPush(peer, key, seq, 'value', value),
+        );
+      },
       onDone: () {
         _forwards.remove(key);
         _push(peer, key, 'closed', null);
@@ -309,13 +329,21 @@ class PeerHost {
   }
 
   void _push(String peer, String key, String type, Object? value) =>
-      _sendTo(peer, {
-        'kind': 'push',
-        'key': key,
-        'seq': ++_sequence,
-        'type': type,
-        'value': value,
-      });
+      _sendPush(peer, key, ++_sequence, type, value);
+
+  void _sendPush(
+    String peer,
+    String key,
+    int seq,
+    String type,
+    Object? value,
+  ) => _sendTo(peer, {
+    'kind': 'push',
+    'key': key,
+    'seq': seq,
+    'type': type,
+    'value': value,
+  });
 
   void _expireWatches() {
     final now = DateTime.now();
@@ -444,9 +472,19 @@ class _Forward {
   late final StreamSubscription<Map<String, dynamic>> _subscription;
   final Completer<void> _first = Completer<void>();
   Map<String, dynamic>? _latest;
+  Timer? _repeat;
   DateTime renewedAt = DateTime.now();
 
-  Future<void> cancel() => _subscription.cancel();
+  /// Runs [send] after [delay] unless called again before.
+  void repeatLater(Duration delay, void Function() send) {
+    _repeat?.cancel();
+    _repeat = Timer(delay, send);
+  }
+
+  Future<void> cancel() {
+    _repeat?.cancel();
+    return _subscription.cancel();
+  }
 
   /// The latest value, once there is one.
   Future<Map<String, dynamic>> get current async {

@@ -50,6 +50,37 @@ void main() {
       );
     });
 
+    test('a sweep after the device was paused disconnects nobody', () async {
+      final paused = TableAuthority(
+        heartbeatConfig: const HeartbeatConfig(
+          sweepInterval: Duration(milliseconds: 50),
+          timeout: Duration(milliseconds: 150),
+        ),
+      );
+      final handle = await paused.createLobby(
+        const CreateGameLobbyRequest(displayName: 'Host', preferredTeam: 0),
+      );
+      Future<bool> connected() async {
+        final lobby = await paused
+            .watchLobby(handle.lobbyId, accessToken: handle.accessToken)
+            .first;
+        return lobby.seats[handle.seat!].isConnected;
+      }
+
+      paused.sweepHeartbeats();
+      // Frozen past the timeout: no sweep ran and no heartbeat got through.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      paused.sweepHeartbeats();
+      expect(await connected(), isTrue);
+
+      // Still silent once the sweeps run on time again.
+      for (var i = 0; i < 6; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        paused.sweepHeartbeats();
+      }
+      expect(await connected(), isFalse);
+    });
+
     test('bot seats are not affected by sweep', () async {
       final handle = await service.createLobby(
         const CreateGameLobbyRequest(displayName: 'Host', preferredTeam: 0),

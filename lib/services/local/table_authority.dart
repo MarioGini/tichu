@@ -227,6 +227,20 @@ class TableAuthority extends _LocalTableBase
   @override
   void sweepHeartbeats() {
     final now = DateTime.now();
+    final lastSweepAt = _lastSweepAt;
+    _lastSweepAt = now;
+    if (lastSweepAt != null &&
+        now.difference(lastSweepAt) > _heartbeatConfig.sweepInterval * 2) {
+      // This device was paused (a phone froze the app in the background):
+      // the heartbeats sent meanwhile were lost, not missing. Count
+      // everyone's silence from now instead of giving their seats to bots.
+      for (final lobby in _lobbies.values) {
+        for (final participant in lobby.participantsByPlayerId.values) {
+          participant.lastHeartbeatAt = now;
+        }
+      }
+      return;
+    }
     for (final lobby in _lobbies.values.toList()) {
       var changed = false;
       for (final participant in lobby.participantsByPlayerId.values) {
@@ -285,6 +299,10 @@ class TableAuthority extends _LocalTableBase
     _emitLobby(lobby);
     return lobby.joinCode;
   }
+
+  /// Closes [lobbyId] for everyone in it.
+  Future<void> closeLobby(String lobbyId) =>
+      _closeLobby(_requireLobby(lobbyId));
 
   /// Whether [joinCode] belongs to a lobby of this authority.
   bool hasJoinCode(String joinCode) => _lobbyIdByJoinCode.containsKey(joinCode);

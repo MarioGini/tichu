@@ -1,0 +1,45 @@
+# The authority server behind Caddy (HTTPS from Let's Encrypt).
+# See README.md in this directory. Values come from .env next to this file.
+name: tichu
+
+services:
+  authority:
+    image: ghcr.io/mariogini/tichu-authority:${TICHU_AUTHORITY_TAG:-develop}
+    restart: unless-stopped
+    environment:
+      TICHU_AUTHORITY_PROXY_SECRET: ${TICHU_AUTHORITY_PROXY_SECRET:?set TICHU_AUTHORITY_PROXY_SECRET in .env}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      SUPABASE_DB_URL: ${SUPABASE_DB_URL:-}
+    # Only Caddy reaches it (no published port).
+    expose: ["8081"]
+    volumes:
+      - authority-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [authority]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      TICHU_AUTHORITY_DOMAIN: ${TICHU_AUTHORITY_DOMAIN:?set TICHU_AUTHORITY_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging: *logging
+
+volumes:
+  authority-data:
+  caddy-data:
+  caddy-config:

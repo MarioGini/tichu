@@ -28,9 +28,7 @@ abstract class _LocalTableBase {
   final Random _random = Random();
   final Map<String, _LocalLobbyState> _lobbies = {};
   final Map<String, String> _lobbyIdByJoinCode = {};
-  int _nextLobbyId = 1;
   int _nextPlayerId = 0;
-  int _nextAccessTokenId = 1;
 
   void sweepHeartbeats();
 }

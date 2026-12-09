@@ -13,11 +13,22 @@ mixin _GameScreenSync on _GameScreenStateBase {
 
     _matchSubscription = _matchService
         .watchMatch(matchId, accessToken: _sessionHandle.accessToken)
-        .listen(_handleMatchView);
+        .listen(_handleMatchView, onError: _handleMatchError);
     if (!mounted) return;
     setState(() {
       _gameId = matchId;
     });
+  }
+
+  /// A remote host that stops answering is reported (the watch goes on and
+  /// recovers when it answers again); a game that refuses this player or
+  /// was closed is left.
+  void _handleMatchError(Object error, StackTrace stackTrace) {
+    if (error is! Exception) Error.throwWithStackTrace(error, stackTrace);
+    _showSnack(error is RequestRejectedException ? error.message : '$error');
+    if (error is RequestRejectedException && mounted) {
+      Navigator.of(context).maybePop();
+    }
   }
 
   void _handleMatchView(GameMatchView view) {

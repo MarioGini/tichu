@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:meta/meta.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/record/uuid.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/multiplayer/table_projection_store.dart';
@@ -39,6 +41,26 @@ class HeartbeatConfig {
   static const disabled = HeartbeatConfig();
 }
 
+/// A lobby as the device hosting it publishes it.
+@immutable
+class HostedLobbyInfo {
+  const HostedLobbyInfo({
+    required this.joinCode,
+    required this.state,
+    required this.listing,
+    required this.authUserIds,
+  });
+
+  final String joinCode;
+  final GameLobbyState state;
+
+  /// The open games list entry.
+  final GameLobbyListEntry listing;
+
+  /// The auth user ids of everyone in the lobby.
+  final Set<String> authUserIds;
+}
+
 /// Owns lobbies and matches, in the app (offline) and on the authority
 /// server alike; every call may come from an untrusted client.
 class TableAuthority extends _LocalTableBase
@@ -60,7 +82,8 @@ class TableAuthority extends _LocalTableBase
     String? authUserId,
   }) async {
     final decodedRequest = _roundTripCreateLobbyRequest(request);
-    final lobbyId = 'local-lobby-${_nextLobbyId++}';
+    // Unique across devices: a peer-hosted game is addressed by its id.
+    final lobbyId = generateUuidV4();
     final joinCode = _generateJoinCode();
     final participant = _createParticipant(
       displayName: decodedRequest.displayName,
@@ -232,6 +255,39 @@ class TableAuthority extends _LocalTableBase
       }
     }
   }
+
+  /// What a device hosting [lobbyId] publishes about it, or null once the
+  /// lobby is closed.
+  HostedLobbyInfo? hostedLobbyInfo(String lobbyId) {
+    final lobby = _lobbies[lobbyId];
+    if (lobby == null) return null;
+    return HostedLobbyInfo(
+      joinCode: lobby.joinCode,
+      state: lobby.state,
+      listing: _listEntry(lobby),
+      authUserIds: {
+        for (final participant in lobby.participantsByPlayerId.values)
+          participant.authUserId,
+      },
+    );
+  }
+
+  /// Ids of the lobbies that are open (not closed).
+  Iterable<String> get lobbyIds => _lobbies.keys;
+
+  /// Gives [lobbyId] a new join code (another device holds the old one)
+  /// and returns it.
+  String changeJoinCode(String lobbyId) {
+    final lobby = _requireLobby(lobbyId);
+    _lobbyIdByJoinCode.remove(lobby.joinCode);
+    lobby.joinCode = _generateJoinCode();
+    _lobbyIdByJoinCode[lobby.joinCode] = lobbyId;
+    _emitLobby(lobby);
+    return lobby.joinCode;
+  }
+
+  /// Whether [joinCode] belongs to a lobby of this authority.
+  bool hasJoinCode(String joinCode) => _lobbyIdByJoinCode.containsKey(joinCode);
 
   void dispose() {
     _heartbeatSweepTimer?.cancel();

@@ -31,6 +31,7 @@ import 'package:tichu/screens/game/widgets/top_bar_button.dart';
 import 'package:tichu/screens/game/widgets/wish_dialog.dart';
 import 'package:tichu/screens/shared/keyboard_shortcuts.dart';
 import 'package:tichu/screens/shared/table_seats.dart';
+import 'package:tichu/services/request_rejected_exception.dart';
 import 'package:tichu/services/sound_effects.dart';
 import 'package:tichu/widgets/action_bar.dart';
 import 'package:tichu/widgets/card_widget.dart';

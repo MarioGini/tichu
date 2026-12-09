@@ -1,5 +1,55 @@
 # Multiplayer Setup
 
+## Peer-hosted games (the default)
+
+Builds with a Supabase project (`SUPABASE_URL` and `SUPABASE_ANON_KEY`
+dart-defines, as the GitHub Pages build has) use `TICHU_BACKEND=peer`: the
+player who creates a game hosts it. No server runs the game; Supabase only
+finds games and relays messages.
+
+```
+Host device                                  Guest device
+  TableAuthority (engine, bots)                PeerClient
+  PeerHost ◄── requests ── Realtime inbox ◄──  (join, ready, moves,
+           ── answers, pushed views ──►         watch renewals)
+  │
+  └─ tichu_hosted_games (join code → host, public listing)
+```
+
+- **Directory**: `tichu_hosted_games` (migration
+  `20261209000000_tichu_hosted_games.sql`). The host registers each game it
+  runs under its join code and refreshes the row every 15 s; rows older than
+  45 s are ignored, so a closed app drops out of the list. Public games are
+  listed while they wait for players; private ones are only found by code.
+  Writes go through `tichu_host_game` / `tichu_unhost_game`, which check the
+  caller; a code held by another live host is refused and the host picks a
+  new one.
+- **Inboxes**: each device listens on the private Realtime broadcast topic
+  `tichu-inbox:<auth user id>`. Any signed-in user may send to an inbox;
+  only its owner receives from it, so hands and access tokens reach nobody
+  else.
+- **Requests**: a guest sends `join-lobby`, `claim-seat`, `set-ready-state`,
+  `submit-action`, ... to the host's inbox; the host runs them on its
+  `TableAuthority` and answers in the guest's inbox. Each access token is
+  bound to the device that joined with it.
+- **Views**: a guest watching its lobby or match renews the watch every 10 s
+  (that is also its heartbeat); the host pushes every change of that
+  player's own view, numbered so a late message never replaces a newer one.
+  A guest silent for 30 s is shown offline and a bot plays for them until
+  they are back.
+- **Solo games** stay on the device and work offline.
+- **Back** in a lobby keeps the seat: home lists the game under the
+  player's games with **Rejoin**. **Leave** gives the seat up.
+
+Limits: the game lives in the host's app. If the host closes the tab (or a
+phone suspends it), the game ends and guests are told the host is not
+answering. The host's device holds every hand, so a host could cheat with
+developer tools.
+
+## Authority server (`TICHU_BACKEND=supabase`)
+
+The original design below runs every game on one server process instead.
+
 ## Architecture
 
 ```
@@ -26,7 +76,7 @@ All game logic runs in the authority server. Clients never write game state dire
 - **Heartbeat presence**: clients send heartbeats every 15 seconds while they watch a lobby or match. The authority sweeps every 10 seconds with a 30-second timeout. Disconnected players are marked offline; heartbeat reconnects them.
 - **Authority state lives in memory**: a restart loses open lobbies and running matches. Finished and running games are still recorded (game records).
 - **Realtime fan-out**: per-player projected views in Postgres (`tichu_lobby_views`, `tichu_match_player_views`, `tichu_match_connection_views`) with RLS. Flutter subscribes via Supabase Realtime.
-- **Backend selection**: compile-time `TICHU_BACKEND` flag switches between `local` (in-process, default) and `supabase`.
+- **Backend selection**: compile-time `TICHU_BACKEND` flag: `peer` (default with Supabase configured), `local` (in-process, default without Supabase) or `supabase`.
 - **Solo play**: "Play Solo" button on the home screen creates a lobby, fills bots, starts the match, and navigates directly to the game — no lobby screen.
 
 ## Prerequisites

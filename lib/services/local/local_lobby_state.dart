@@ -14,7 +14,7 @@ class _LocalLobbyState {
   });
 
   final String lobbyId;
-  final String joinCode;
+  String joinCode;
   String hostPlayerId;
   final String gameName;
   final int targetScore;

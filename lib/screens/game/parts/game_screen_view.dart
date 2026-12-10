@@ -158,6 +158,10 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                 isPositive: event.isPositive,
                 onDone: () => setState(() => _tichuOutEvent = null),
               ),
+            if (_showKeyboardHelp)
+              KeyboardHelpOverlay(
+                onClose: () => setState(() => _showKeyboardHelp = false),
+              ),
           ],
         ),
       ),

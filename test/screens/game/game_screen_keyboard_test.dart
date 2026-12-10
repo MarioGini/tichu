@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
+import 'package:tichu/screens/game/widgets/keyboard_help_overlay.dart';
 import 'package:tichu/widgets/card_widget.dart';
 
 import '../../utils/test_game_fixtures.dart';
@@ -114,9 +115,13 @@ void main() {
   });
 
   testWidgets('Escape clears the selection', (tester) async {
+    // Two cards: a single card left is selected on its own.
     final backend = await _start(
       tester,
-      hand: [Card(CardFace.ace, CardColor.red)],
+      hand: [
+        Card(CardFace.ace, CardColor.red),
+        Card(CardFace.two, CardColor.red),
+      ],
     );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
@@ -142,5 +147,47 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
 
     expect(backend.actions.whereType<PassAction>(), hasLength(1));
+  });
+
+  testWidgets('` shows the keyboard help, ` or Esc hides it', (tester) async {
+    await _start(tester, hand: [Card(CardFace.ace, CardColor.red)]);
+    expect(find.byType(KeyboardHelpOverlay), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.backquote);
+    await tester.pump();
+    expect(find.text('Keyboard shortcuts'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.backquote);
+    await tester.pump();
+    expect(find.byType(KeyboardHelpOverlay), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.backquote);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byType(KeyboardHelpOverlay), findsNothing);
+  });
+
+  testWidgets('the game stays playable with the help shown', (tester) async {
+    final backend = await _start(
+      tester,
+      hand: [
+        Card(CardFace.ace, CardColor.red),
+        Card(CardFace.two, CardColor.red),
+      ],
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.backquote);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+
+    expect(_plays(backend), hasLength(1));
+    expect(find.byType(KeyboardHelpOverlay), findsOneWidget);
+
+    // A click anywhere closes it.
+    await tester.tapAt(const Offset(5, 300));
+    await tester.pump();
+    expect(find.byType(KeyboardHelpOverlay), findsNothing);
   });
 }

@@ -53,6 +53,9 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   /// Card of the hand the keyboard cursor is on in the play phase; `null`
   /// until the player moves it with the arrow keys or picks a card by rank.
   int? _handCursorIndex;
+
+  /// The see-through keyboard help over the table, toggled with `.
+  bool _showKeyboardHelp = false;
   final FocusNode _keyboardFocusNode = FocusNode();
   late final SmartAiAgent _suggestionAgent;
   int _aiSuggestionRequestId = 0;

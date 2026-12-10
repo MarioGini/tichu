@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/auto_pass.dart';
+import 'package:tichu/screens/game/widgets/keyboard_help_overlay.dart';
 
 /// In-game options dialog for adjusting opponent delay, auto-pass, and sound.
 class OptionsDialog extends StatefulWidget {
@@ -20,20 +21,6 @@ class OptionsDialog extends StatefulWidget {
 
   /// Lists the keyboard shortcuts (on computers with a keyboard).
   final bool showKeyboardShortcuts;
-
-  /// Keys and what they do at the table.
-  static const keyboardShortcuts = <(String, String)>[
-    ('← →', 'Move over your cards'),
-    ('Space', 'Select / deselect the card'),
-    ('↑ ↓', 'Select / deselect the card'),
-    ('2–9, 0, J, Q, K, A', 'Select a card of that rank (0 = 10)'),
-    ('1', 'Select the Mah Jong'),
-    ('Enter', 'Play the selected cards'),
-    ('P', 'Pass'),
-    ('B', 'Bomb'),
-    ('Esc', 'Clear the selection'),
-    ('Y / N', 'Grand Tichu: yes / no'),
-  ];
 
   /// Id of the running game; its record is stored under this id.
   final String? gameId;
@@ -168,7 +155,7 @@ class _OptionsDialogState extends State<OptionsDialog> {
             tilePadding: EdgeInsets.zero,
             title: const Text('Keyboard shortcuts'),
             children: [
-              for (final (keys, action) in OptionsDialog.keyboardShortcuts)
+              for (final (keys, action) in keyboardShortcuts)
                 ListTile(
                   dense: true,
                   visualDensity: VisualDensity.compact,

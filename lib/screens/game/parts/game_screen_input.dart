@@ -8,7 +8,7 @@ mixin _GameScreenInput on _GameScreenStateBase {
     _keyboardFocusNode.requestFocus();
   }
 
-  /// Keyboard play:
+  /// Keyboard play (` shows these keys over the table):
   ///
   /// * ←/→ (Home/End) move the cursor over the hand, Space toggles the card
   ///   under it, ↑ selects and ↓ deselects it.
@@ -32,11 +32,24 @@ mixin _GameScreenInput on _GameScreenStateBase {
         keyboard.isAltPressed) {
       return KeyEventResult.ignored;
     }
-    final snapshot = _snapshot;
-    if (snapshot == null) return KeyEventResult.ignored;
     final key = event.logicalKey;
     // Holding a key down repeats only the cursor movement.
     final isRepeat = event is KeyRepeatEvent;
+
+    // The key left of 1 (` on English layouts; matched by position too, so
+    // other layouts work) shows the shortcuts; Esc also closes them.
+    if (key == LogicalKeyboardKey.backquote ||
+        event.physicalKey == PhysicalKeyboardKey.backquote) {
+      if (!isRepeat) setState(() => _showKeyboardHelp = !_showKeyboardHelp);
+      return KeyEventResult.handled;
+    }
+    if (_showKeyboardHelp && key == LogicalKeyboardKey.escape) {
+      setState(() => _showKeyboardHelp = false);
+      return KeyEventResult.handled;
+    }
+
+    final snapshot = _snapshot;
+    if (snapshot == null) return KeyEventResult.ignored;
 
     if (_shouldShowGrandTichuDecision(snapshot)) {
       if (isRepeat) return KeyEventResult.ignored;

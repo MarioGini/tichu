@@ -22,6 +22,7 @@ import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
 import 'package:tichu/screens/game/widgets/game_board.dart';
 import 'package:tichu/screens/game/widgets/grand_tichu_banner.dart';
+import 'package:tichu/screens/game/widgets/keyboard_help_overlay.dart';
 import 'package:tichu/screens/game/widgets/options_dialog.dart';
 import 'package:tichu/screens/game/widgets/player_hand_area.dart';
 import 'package:tichu/screens/game/widgets/schupf_layout.dart';

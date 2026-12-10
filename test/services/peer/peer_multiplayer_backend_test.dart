@@ -246,7 +246,6 @@ void main() {
       GameActionSubmission(
         clientActionId: 'host-1',
         action: PassAction(playerId: handle.playerId),
-        expectedRevision: hostView.revision,
       ),
       accessToken: handle.accessToken,
     );
@@ -262,7 +261,6 @@ void main() {
           playerId: guestHandle.playerId,
           cards: afterHost.snapshot.hand,
         ),
-        expectedRevision: afterHost.revision,
       ),
       accessToken: guestHandle.accessToken,
     );

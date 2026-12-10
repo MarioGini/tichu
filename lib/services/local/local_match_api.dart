@@ -57,15 +57,9 @@ mixin _LocalMatchApi on _LocalTableBase
       return;
     }
 
-    final latestRevision = lobby.latestMatchState?.revision;
-    if (decodedSubmission.expectedRevision != null &&
-        latestRevision != null &&
-        latestRevision != decodedSubmission.expectedRevision) {
-      throw const RequestRejectedException(
-        'Stale match revision. Refresh and retry.',
-      );
-    }
-
+    // Not checked against the revision the player saw: players act at
+    // the same time (Grand Tichu, schupf, Tichu calls, bombs), and the
+    // engine refuses a move the game has moved past.
     await lobby.runtime!.submitAction(matchId, decodedSubmission.action);
     lobby.processedClientActionIds.add(decodedSubmission.clientActionId);
   }
@@ -91,12 +85,6 @@ mixin _LocalMatchApi on _LocalTableBase
     }
     if (!latestState.roundAcknowledgementRequired) {
       return;
-    }
-    if (decodedAcknowledgement.expectedRevision != null &&
-        decodedAcknowledgement.expectedRevision != latestState.revision) {
-      throw const RequestRejectedException(
-        'Stale match revision. Refresh and retry.',
-      );
     }
     if (lobby.pendingRoundNumber != decodedAcknowledgement.roundNumber) {
       throw const RequestRejectedException(

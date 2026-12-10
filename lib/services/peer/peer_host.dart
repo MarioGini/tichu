@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_session.dart';
@@ -35,7 +36,10 @@ class PeerHost {
       const Duration(seconds: 5),
       (_) => _expireWatches(),
     );
-    _publishTimer = Timer.periodic(publishInterval, (_) => _schedulePublish());
+    _publishTimer = Timer.periodic(
+      publishInterval,
+      (_) => _schedulePublish(refresh: true),
+    );
   }
 
   /// The auth user id of this device's own players in the games it hosts
@@ -70,6 +74,11 @@ class PeerHost {
 
   /// Join code under which each hosted lobby is in the directory.
   final Map<String, String> _publishedCodes = {};
+
+  /// What each hosted lobby was last published as; a lobby whose listing
+  /// did not change is only re-registered by the periodic refresh.
+  final Map<String, String> _publishedListings = {};
+  bool _refreshDue = true;
 
   /// Lobbies created on this device, published once they are
   /// [publishDelay] old (a solo game has started by then and is never
@@ -380,7 +389,10 @@ class PeerHost {
 
   // ── Directory ────────────────────────────────────────────────────────────
 
-  void _schedulePublish() {
+  /// Publishes the hosted lobbies whose listing changed, or all of them
+  /// with [refresh] (the directory forgets games not refreshed for a while).
+  void _schedulePublish({bool refresh = false}) {
+    if (refresh) _refreshDue = true;
     _publishDebounce?.cancel();
     _publishDebounce = Timer(const Duration(milliseconds: 300), () {
       _publishing = _publishing.then((_) => _publish());
@@ -390,6 +402,8 @@ class PeerHost {
   /// Registers the lobbies others can join or are playing in, and removes
   /// the rest. Network failures wait for the next round.
   Future<void> _publish() async {
+    final refresh = _refreshDue;
+    _refreshDue = false;
     for (final lobbyId in _hostedLobbyIds.toList()) {
       final info = _authority.hostedLobbyInfo(lobbyId);
       final open =
@@ -401,10 +415,19 @@ class PeerHost {
       try {
         if (info == null || (!open && !hasGuests)) {
           _hostedLobbyIds.remove(lobbyId);
+          _publishedListings.remove(lobbyId);
           final code = _publishedCodes.remove(lobbyId);
           if (code != null) await _directory.unhost(code);
           continue;
         }
+        final listed =
+            open && info.listing.visibility == GameLobbyVisibility.public;
+        final listing = jsonEncode([
+          info.joinCode,
+          listed,
+          session_dto.GameLobbyListEntryDto.fromDomain(info.listing).toJson(),
+        ]);
+        if (!refresh && _publishedListings[lobbyId] == listing) continue;
         final previousCode = _publishedCodes[lobbyId];
         if (previousCode != null && previousCode != info.joinCode) {
           await _directory.unhost(previousCode);
@@ -412,12 +435,13 @@ class PeerHost {
         var code = info.joinCode;
         while (!await _directory.host(
           code,
-          listed: open && info.listing.visibility == GameLobbyVisibility.public,
+          listed: listed,
           listing: info.listing,
         )) {
           code = _authority.changeJoinCode(lobbyId);
         }
         _publishedCodes[lobbyId] = code;
+        _publishedListings[lobbyId] = listing;
       } on Exception {
         // Offline: the next round tries again.
       }

@@ -88,6 +88,26 @@ extension _LobbyHelpers on _LocalTableBase {
                     _heartbeatConfig.abandonAfter),
       );
 
+  /// Whether [participant] is at the table: not left, and not replaced by
+  /// a bot after missing heartbeats.
+  bool _isPresent(_LocalParticipant participant) =>
+      !participant.hasLeft && participant.isConnected;
+
+  /// Starts the next round once everyone still at the table acknowledged
+  /// the round summary: a player who left, or whose seat a bot plays, is
+  /// not waited for. True when it started the round.
+  Future<bool> _startNextRoundIfAcknowledged(_LocalLobbyState lobby) async {
+    if (lobby.pendingRoundNumber == null) return false;
+    lobby.pendingAcknowledgementPlayerIds.removeWhere((playerId) {
+      final participant = lobby.participantsByPlayerId[playerId];
+      return participant == null || !_isPresent(participant);
+    });
+    if (lobby.pendingAcknowledgementPlayerIds.isNotEmpty) return false;
+    lobby.pendingRoundNumber = null;
+    await lobby.runtime!.startNewRound(lobby.matchId!);
+    return true;
+  }
+
   /// In a running match, a bot plays the seat of a human who is away.
   void _setMatchPlayerType(
     _LocalLobbyState lobby,

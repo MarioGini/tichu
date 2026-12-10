@@ -23,6 +23,9 @@ class PeerHub {
     }
   }
 
+  /// How often a device registered or refreshed a game in the directory.
+  int hostCalls = 0;
+
   /// Every message sent, for checking who got what.
   final List<({String from, String to, Map<String, dynamic> message})> sent =
       [];
@@ -97,6 +100,7 @@ class _InMemoryDirectory implements GameDirectory {
     required bool listed,
     required GameLobbyListEntry listing,
   }) async {
+    _hub.hostCalls++;
     final row = _hub._rows[joinCode];
     if (row != null && row.host != _self) return false;
     _hub._rows[joinCode] = _Row(_self, listed, listing);

@@ -19,7 +19,15 @@ extension _PublishHelpers on _LocalTableBase {
         lobby.pendingRoundNumber = roundNumber;
         lobby.pendingAcknowledgementPlayerIds
           ..clear()
-          ..addAll(lobby.participantsByPlayerId.keys);
+          ..addAll([
+            for (final participant in lobby.participantsByPlayerId.values)
+              if (_isPresent(participant)) participant.playerId,
+          ]);
+        if (lobby.pendingAcknowledgementPlayerIds.isEmpty) {
+          // Nobody at the table to acknowledge: the bots play on. After
+          // this round's end is published.
+          unawaited(Future(() => _startNextRoundIfAcknowledged(lobby)));
+        }
       }
     } else {
       lobby.pendingRoundNumber = null;

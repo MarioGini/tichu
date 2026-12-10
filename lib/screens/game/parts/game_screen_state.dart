@@ -65,11 +65,11 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
     unawaited(_matchSubscription?.cancel());
     final gameId = _gameId;
     if (gameId != null) {
+      // Best effort: a host that is gone (or offline) cannot be told.
       unawaited(
-        _matchService.leaveMatch(
-          gameId,
-          accessToken: _sessionHandle.accessToken,
-        ),
+        _matchService
+            .leaveMatch(gameId, accessToken: _sessionHandle.accessToken)
+            .catchError((Object _) {}, test: (e) => e is Exception),
       );
     }
     _autoConfirmTimer?.cancel();

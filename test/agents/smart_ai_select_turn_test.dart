@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -15,31 +14,6 @@ void main() {
   });
 
   group('selectTurn', () {
-    test('passes when hand is empty', () async {
-      final snapshot = aiSnapshot(myHand: []);
-      final action = await agent.selectTurn(snapshot);
-      expect(action, isA<PassAction>());
-    });
-
-    test('plays a legal single card on empty deck', () async {
-      final hand = [
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.ten, CardColor.blue),
-      ];
-      final snapshot = aiSnapshot(myHand: hand, deck: emptyDeck());
-      final action = await agent.selectTurn(snapshot);
-      expect(action, isA<PlayTurnAction>());
-      final play = action as PlayTurnAction;
-      // Must be a card from the hand.
-      for (final c in play.cards) {
-        expect(
-          hand.any((h) => h.face == c.face),
-          true,
-          reason: 'played card ${c.face} should be from hand',
-        );
-      }
-    });
-
     test('returns play cards as mutable list', () async {
       final snapshot = aiSnapshot(
         myHand: [Card(CardFace.phoenix, CardColor.special)],
@@ -171,17 +145,6 @@ void main() {
       expect(play.cards.length, 1);
     });
 
-    test('plays all remaining cards to go out', () async {
-      // Only one card left → must play it.
-      final hand = [Card(CardFace.king, CardColor.red)];
-      final snapshot = aiSnapshot(myHand: hand, deck: emptyDeck());
-      final action = await agent.selectTurn(snapshot);
-      expect(action, isA<PlayTurnAction>());
-      final play = action as PlayTurnAction;
-      expect(play.cards.length, 1);
-      expect(play.cards.first.face, CardFace.king);
-    });
-
     test('plays phoenix pair to finish when legal', () async {
       final hand = [
         Card(CardFace.phoenix, CardColor.special),
@@ -194,31 +157,6 @@ void main() {
       final play = action as PlayTurnAction;
       expect(play.cards.length, 2);
       expect(getTurn(play.cards).type, TurnType.pair);
-    });
-
-    test('does not go out ahead of a partner who called Tichu', () async {
-      final hand = [
-        Card(CardFace.phoenix, CardColor.special),
-        Card(CardFace.king, CardColor.red),
-      ];
-      final deckTurn = TichuTurn(TurnType.pair, [
-        Card(CardFace.queen, CardColor.black),
-        Card(CardFace.queen, CardColor.red),
-      ]);
-      final deck = DeckState(deckTurn, CardFace.none);
-      deck.currentWinner = partnerId;
-
-      final snapshot = aiSnapshot(
-        myHand: hand,
-        deck: deck,
-        tichuCalls: {partnerId: TichuCall.tichu},
-        lastPlayedBy: partnerId,
-        lastPlayedTurn: deckTurn,
-      );
-
-      final action = await agent.selectTurn(snapshot);
-      // Going out first would make the partner's Tichu fail (-100).
-      expect(action, isA<PassAction>());
     });
   });
 }

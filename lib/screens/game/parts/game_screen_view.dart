@@ -142,7 +142,10 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                   icon: Icons.smart_toy_outlined,
                   pill: landscape,
                 ),
-                trickArea: _buildTrickArea(flags),
+                // Nothing is played before the play phase: no empty box.
+                trickArea: snapshot?.phase == GamePhase.play
+                    ? _buildTrickArea(flags)
+                    : const SizedBox.shrink(),
                 handArea: _buildHandArea(context, flags),
                 actionBar: _buildActionBar(flags),
               ),

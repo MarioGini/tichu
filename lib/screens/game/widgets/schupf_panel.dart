@@ -87,6 +87,10 @@ class SchupfPanel extends StatelessWidget {
         maxHeight: contentHeight,
         hasHeader: header != null && !compact,
         compact: compact,
+        large:
+            !compact &&
+            totalHeight != null &&
+            constraints.maxWidth > totalHeight,
       );
 
       return switch (mode) {

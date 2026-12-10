@@ -17,15 +17,18 @@ typedef SchupfLayout = ({
   double targetRowWidth,
 });
 
-/// Largest scale of a compact card in the schupf hand row; [CardWidget]
-/// draws cards at most 1.2 times their size.
-const double maxRowScale = 1.2;
-const double maxRowCardHeight = CardWidget.compactHeight * maxRowScale;
+/// Largest scale of a compact card in the schupf hand row on large
+/// screens; [CardWidget] draws cards at most 1.2 times their size.
+const double _largeRowScale = 1.2;
 
+/// [computeSchupfLayout] with [large] (a laptop or desktop window: wider
+/// than tall and not [compact]) lets the slot and hand cards grow past the
+/// phone sizes to use the height. Phones keep their sizes.
 SchupfLayout computeSchupfLayout({
   required double? maxHeight,
   bool hasHeader = true,
   bool compact = false,
+  bool large = false,
 }) {
   // Precise overhead for all fixed-height items in the selection Column:
   //   header + gap:       hasHeader ? ~38  : 0
@@ -59,7 +62,7 @@ SchupfLayout computeSchupfLayout({
   // Budget remaining for actual card images (target card + hand cards).
   final budgetForCards = maxHeight == null
       ? CardWidget.compactHeight * 0.75 + 96.0
-      : (maxHeight - fixedOverhead).clamp(30.0, 300.0);
+      : (maxHeight - fixedOverhead).clamp(30.0, large ? 300.0 : 280.0);
 
   // Split closer to even so both target and hand cards remain readable.
   final targetCardBudget = budgetForCards * (compact ? 0.45 : 0.5);
@@ -67,7 +70,7 @@ SchupfLayout computeSchupfLayout({
 
   final maxTargetCardHeight = targetCardBudget.clamp(
     32.0,
-    CardWidget.compactHeight,
+    CardWidget.compactHeight * (large ? 1.0 : 0.85),
   );
   final cardScale = (maxTargetCardHeight / CardWidget.compactHeight).clamp(
     0.28,
@@ -75,16 +78,17 @@ SchupfLayout computeSchupfLayout({
   );
   final targetWidth = CardWidget.compactWidth * cardScale + (targetInset * 2);
   final targetHeight = CardWidget.compactHeight * cardScale + (targetInset * 2);
-  // Hand cards may grow past the compact size on tall screens (laptops,
-  // tablets), up to the largest size a card is drawn at.
-  final availableHeight = handBudget.clamp(28.0, maxRowCardHeight);
+  final availableHeight = handBudget.clamp(
+    28.0,
+    large ? CardWidget.compactHeight * _largeRowScale : 110.0,
+  );
   final tightGap = maxHeight == null ? 4.0 : (maxHeight * 0.01).clamp(0.0, 4.0);
   final looseGap = maxHeight == null
       ? 6.0
       : (maxHeight * 0.015).clamp(0.0, 6.0);
   final rowScale = (availableHeight / CardWidget.compactHeight).clamp(
     0.28,
-    maxRowScale,
+    large ? _largeRowScale : 1.0,
   );
   final rowCardWidth = CardWidget.compactWidth * rowScale;
   final rowCardHeight = CardWidget.compactHeight * rowScale;

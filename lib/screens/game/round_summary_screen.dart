@@ -79,7 +79,17 @@ class RoundSummaryScreen extends StatelessWidget {
                                 }
                                 final startNextRound = onStartNextRound;
                                 if (startNextRound == null) return;
-                                await startNextRound();
+                                try {
+                                  await startNextRound();
+                                } on Exception catch (error) {
+                                  // E.g. the host stopped answering: say
+                                  // so, and stay here (Back leaves).
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('$error')),
+                                  );
+                                  return;
+                                }
                                 if (!context.mounted) return;
                                 Navigator.of(context).pop();
                               },
@@ -90,6 +100,15 @@ class RoundSummaryScreen extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (!isMatchComplete) ...[
+                            const SizedBox(height: 8),
+                            // A way out when the next round cannot start,
+                            // e.g. the host is gone.
+                            TextButton(
+                              onPressed: onBackHome,
+                              child: const Text('Leave game'),
+                            ),
+                          ],
                         ],
                       ),
                     ),

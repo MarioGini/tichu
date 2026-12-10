@@ -95,11 +95,7 @@ mixin _LocalMatchApi on _LocalTableBase
     lobby.pendingAcknowledgementPlayerIds.remove(resolved.participant.playerId);
     lobby.processedClientActionIds.add(decodedAcknowledgement.clientActionId);
 
-    if (lobby.pendingAcknowledgementPlayerIds.isEmpty) {
-      lobby.pendingRoundNumber = null;
-      await lobby.runtime!.startNewRound(matchId);
-      return;
-    }
+    if (await _startNextRoundIfAcknowledged(lobby)) return;
 
     _publishMatchState(lobby, latestState.snapshot);
   }
@@ -127,6 +123,8 @@ mixin _LocalMatchApi on _LocalTableBase
     }
 
     _emitLobby(lobby);
+    // The others do not wait for this player to start the next round.
+    await _startNextRoundIfAcknowledged(lobby);
   }
 
   @override

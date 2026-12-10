@@ -89,7 +89,7 @@ All game logic runs in the authority server. Clients never write game state dire
 ## What's implemented
 
 - **Lobby lifecycle**: create, join (random 5-digit codes), team-based seat preference, manual seat claim, readiness, bot fill, match start.
-- **Live match**: player-specific snapshots, idempotent action submission, stale-revision rejection, round acknowledgement gating.
+- **Live match**: player-specific snapshots, idempotent action submission (players may act at the same time; the engine refuses moves the game has moved past), round acknowledgement gating: the next round starts once every player still at the table acknowledged the summary (one who left, or whose seat a bot plays after missed heartbeats, is not waited for).
 - **Heartbeat presence**: clients send heartbeats every 15 seconds while they watch a lobby or match. The authority sweeps every 10 seconds with a 30-second timeout. Disconnected players are marked offline; heartbeat reconnects them.
 - **Authority state lives in memory**: a restart loses open lobbies and running matches. Finished and running games are still recorded (game records).
 - **Realtime fan-out**: per-player projected views in Postgres (`tichu_lobby_views`, `tichu_match_player_views`, `tichu_match_connection_views`) with RLS. Flutter subscribes via Supabase Realtime.
@@ -238,7 +238,7 @@ Host the `build/web/` output on any static host (Supabase Storage, Vercel, Netli
 flutter test test/services/
 ```
 
-All contract tests run against `TableAuthority` with a static engine. This validates lobby lifecycle, seat assignment, heartbeat presence, stale revision rejection, action idempotency, round acknowledgement gating, and Postgres projection fan-out.
+All contract tests run against `TableAuthority` with a static engine. This validates lobby lifecycle, seat assignment, heartbeat presence, action idempotency, round acknowledgement gating, and Postgres projection fan-out.
 
 ### Authority server over HTTP
 

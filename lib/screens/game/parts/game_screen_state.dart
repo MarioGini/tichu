@@ -33,7 +33,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   int _defaultWishRoundNumber = 0;
   String? _lastAutoConfirmKey;
   late double _opponentDelaySeconds;
-  AutoPassMode _autoPassMode = AutoPassMode.limited;
+  AutoPassMode _autoPassMode = AutoPassMode.on;
   bool _soundEnabled = SoundEffects.enabled;
   bool _aiSuggestionEnabled = true;
   bool _aiSuggestionSelectionOwned = false;
@@ -49,7 +49,11 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
 
   bool _grandTichuSelectNo = true;
   int? _schupfCursorIndex;
-  final FocusNode _schupfFocusNode = FocusNode();
+
+  /// Card of the hand the keyboard cursor is on in the play phase; `null`
+  /// until the player moves it with the arrow keys or picks a card by rank.
+  int? _handCursorIndex;
+  final FocusNode _keyboardFocusNode = FocusNode();
   late final SmartAiAgent _suggestionAgent;
   int _aiSuggestionRequestId = 0;
 
@@ -67,7 +71,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
     }
     _autoConfirmTimer?.cancel();
     _autoPassTimer?.cancel();
-    _schupfFocusNode.dispose();
+    _keyboardFocusNode.dispose();
     super.dispose();
   }
 
@@ -81,11 +85,9 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   void _clearSchupfSlot(SchupfSlot slot);
   Future<void> _confirmOpponentTurn();
   Future<void> _declareTichu();
-  void _handleShortcutEnter();
-  void _handleShortcutLeft();
-  void _handleShortcutRight();
+  KeyEventResult _handleKeyEvent(KeyEvent event);
   void _handleTurnEffects(TichuTurn? previous, TichuTurn? current);
-  bool get _hasKeyboardForSchupf;
+  bool get _hasKeyboard;
   Future<void> _maybeApplyAiSuggestion(PlayerSnapshot snapshot);
   void _maybeAutoConfirmOpponentTurn(PlayerSnapshot snapshot);
   void _maybeAutoPass(PlayerSnapshot snapshot);

@@ -79,14 +79,9 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
 
     return Scaffold(
       body: Focus(
-        focusNode: _schupfFocusNode,
+        focusNode: _keyboardFocusNode,
         autofocus: true,
-        onKeyEvent: (node, event) => handleDirectionalEnterKeyEvent(
-          event,
-          onEnter: _handleShortcutEnter,
-          onLeft: _handleShortcutLeft,
-          onRight: _handleShortcutRight,
-        ),
+        onKeyEvent: (node, event) => _handleKeyEvent(event),
         child: Stack(
           fit: StackFit.expand,
           children: [

@@ -25,6 +25,7 @@ class HandDisplay extends StatelessWidget {
     this.isFinished = false,
     this.finishPosition,
     this.header,
+    this.cursorIndex,
   });
 
   final List<Card> cards;
@@ -34,6 +35,9 @@ class HandDisplay extends StatelessWidget {
   final bool isFinished;
   final int? finishPosition;
   final Widget? header;
+
+  /// Card the keyboard cursor is on, if the player uses the keyboard.
+  final int? cursorIndex;
 
   /// Share of a card's width left visible when cards overlap.
   static const double visibleFraction = 0.34;
@@ -109,6 +113,7 @@ class HandDisplay extends StatelessWidget {
                     itemBuilder: (context, index) => CardWidget(
                       card: cards[index],
                       isSelected: selectedIndexes.contains(index),
+                      hasCursor: cursorIndex == index,
                       onTap: () => onCardTap(index),
                       scale: scale,
                     ),

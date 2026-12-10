@@ -5,63 +5,219 @@ mixin _GameScreenInput on _GameScreenStateBase {
   @override
   void _requestKeyboardFocus() {
     if (!mounted) return;
-    _schupfFocusNode.requestFocus();
+    _keyboardFocusNode.requestFocus();
   }
 
+  /// Keyboard play:
+  ///
+  /// * ←/→ (Home/End) move the cursor over the hand, Space toggles the card
+  ///   under it, ↑ selects and ↓ deselects it.
+  /// * A rank key (2–9, 0 for the ten, J, Q, K, A, 1 for the Mah Jong)
+  ///   selects the next card of that rank; once all of them are selected it
+  ///   deselects them again.
+  /// * Enter plays the selection, P passes, B bombs, Esc clears the
+  ///   selection.
+  /// * Grand Tichu: ←/→ and Enter, or Y / N. Schupf: ←/→ pick a card,
+  ///   Space or Enter put it into the next free slot, Enter schupfs once all
+  ///   three are filled, Esc empties the slots.
   @override
-  void _handleShortcutEnter() {
+  KeyEventResult _handleKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    // Leave browser and system shortcuts (Ctrl+R, Cmd+W, ...) alone.
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
     final snapshot = _snapshot;
-    if (snapshot == null) return;
+    if (snapshot == null) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    // Holding a key down repeats only the cursor movement.
+    final isRepeat = event is KeyRepeatEvent;
 
     if (_shouldShowGrandTichuDecision(snapshot)) {
+      if (isRepeat) return KeyEventResult.ignored;
+      return _handleGrandTichuKey(key);
+    }
+    if (snapshot.phase == GamePhase.schupf) {
+      return _handleSchupfKey(snapshot, key, isRepeat: isRepeat);
+    }
+    if (snapshot.schupfReceipts.isNotEmpty || _schupfAckPending) {
+      if (isRepeat || !_isEnter(key)) return KeyEventResult.ignored;
+      if (!_schupfAckPending) unawaited(_acknowledgeSchupfReceipts());
+      return KeyEventResult.handled;
+    }
+    if (snapshot.phase != GamePhase.play) return KeyEventResult.ignored;
+    return _handlePlayKey(snapshot, key, isRepeat: isRepeat);
+  }
+
+  bool _isEnter(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter;
+
+  KeyEventResult _handleGrandTichuKey(LogicalKeyboardKey key) {
+    if (_isEnter(key)) {
       unawaited(_submitGrandTichuDecision(!_grandTichuSelectNo));
-      return;
+    } else if (key == LogicalKeyboardKey.keyY) {
+      unawaited(_submitGrandTichuDecision(true));
+    } else if (key == LogicalKeyboardKey.keyN) {
+      unawaited(_submitGrandTichuDecision(false));
+    } else if (key == LogicalKeyboardKey.arrowLeft) {
+      setState(() => _grandTichuSelectNo = true);
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      setState(() => _grandTichuSelectNo = false);
+    } else {
+      return KeyEventResult.ignored;
     }
-
-    if (_trySchupfCursorAssign(snapshot)) return;
-
-    // Acknowledge schupf receipts with Enter.
-    if (snapshot.schupfReceipts.isNotEmpty && !_schupfAckPending) {
-      unawaited(_acknowledgeSchupfReceipts());
-      return;
-    }
-
-    if (snapshot.phase != GamePhase.play) return;
-    final pendingReceipts =
-        _schupfAckPending || snapshot.schupfReceipts.isNotEmpty;
-    final canPlay = !pendingReceipts && _canPlaySelected(snapshot);
-    if (!canPlay) return;
-    unawaited(_playSelected());
+    return KeyEventResult.handled;
   }
 
-  @override
-  void _handleShortcutLeft() {
-    final snapshot = _snapshot;
-    if (snapshot == null) return;
-
-    if (_shouldShowGrandTichuDecision(snapshot)) {
-      setState(() {
-        _grandTichuSelectNo = true;
-      });
-      return;
+  KeyEventResult _handleSchupfKey(
+    PlayerSnapshot snapshot,
+    LogicalKeyboardKey key, {
+    required bool isRepeat,
+  }) {
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _moveSchupfCursor(snapshot, -1);
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      _moveSchupfCursor(snapshot, 1);
+    } else if (isRepeat) {
+      return KeyEventResult.ignored;
+    } else if (_isEnter(key)) {
+      _trySchupfCursorAssign(snapshot, submitWhenFull: true);
+    } else if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.arrowUp) {
+      _trySchupfCursorAssign(snapshot, submitWhenFull: false);
+    } else if (key == LogicalKeyboardKey.escape) {
+      SchupfSlot.values.forEach(_clearSchupfSlot);
+    } else {
+      return KeyEventResult.ignored;
     }
-
-    _moveSchupfCursor(snapshot, -1);
+    return KeyEventResult.handled;
   }
 
-  @override
-  void _handleShortcutRight() {
-    final snapshot = _snapshot;
-    if (snapshot == null) return;
+  KeyEventResult _handlePlayKey(
+    PlayerSnapshot snapshot,
+    LogicalKeyboardKey key, {
+    required bool isRepeat,
+  }) {
+    if (_hand.isNotEmpty) {
+      final cursor = _handCursorIndex;
+      final last = _hand.length - 1;
+      int? moveTo;
+      if (key == LogicalKeyboardKey.arrowLeft) {
+        moveTo = cursor == null ? last : math.max(0, cursor - 1);
+      } else if (key == LogicalKeyboardKey.arrowRight) {
+        moveTo = cursor == null ? 0 : math.min(last, cursor + 1);
+      } else if (key == LogicalKeyboardKey.home) {
+        moveTo = 0;
+      } else if (key == LogicalKeyboardKey.end) {
+        moveTo = last;
+      }
+      if (moveTo != null) {
+        setState(() => _handCursorIndex = moveTo);
+        return KeyEventResult.handled;
+      }
+    }
+    if (isRepeat) return KeyEventResult.ignored;
 
-    if (_shouldShowGrandTichuDecision(snapshot)) {
-      setState(() {
-        _grandTichuSelectNo = false;
-      });
-      return;
+    final face = _faceForKey(key);
+    if (face != null) {
+      _selectNextOfFace(face);
+      return KeyEventResult.handled;
     }
 
-    _moveSchupfCursor(snapshot, 1);
+    final cursor = _handCursorIndex;
+    if (key == LogicalKeyboardKey.space) {
+      if (cursor != null) _toggleSelect(cursor);
+    } else if (key == LogicalKeyboardKey.arrowUp) {
+      if (cursor != null && !_selectedIndexes.contains(cursor)) {
+        _toggleSelect(cursor);
+      }
+    } else if (key == LogicalKeyboardKey.arrowDown) {
+      if (cursor != null && _selectedIndexes.contains(cursor)) {
+        _toggleSelect(cursor);
+      }
+    } else if (key == LogicalKeyboardKey.escape) {
+      setState(() {
+        _selectedIndexes.clear();
+        _aiSuggestionSelectionOwned = false;
+      });
+    } else if (_isEnter(key)) {
+      _playSelectedFromKeyboard(snapshot);
+    } else if (key == LogicalKeyboardKey.keyP) {
+      unawaited(_pass());
+    } else if (key == LogicalKeyboardKey.keyB) {
+      if (snapshot.canBomb) unawaited(_playBomb());
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _playSelectedFromKeyboard(PlayerSnapshot snapshot) {
+    if (_canPlaySelected(snapshot)) {
+      unawaited(_playSelected());
+      return;
+    }
+    // Say why nothing happens instead of ignoring the key.
+    if (_selectedIndexes.isEmpty) {
+      if (snapshot.currentPlayerId == _humanId) {
+        _showSnack('Select cards first: arrow keys and Space, or a rank key.');
+      }
+    } else if (_resolveSelectedTurn(snapshot) == null) {
+      _showSnack('Selected cards do not form a valid play.');
+    } else {
+      _showSnack('The selected cards cannot be played now.');
+    }
+  }
+
+  /// The card face a rank key stands for.
+  CardFace? _faceForKey(LogicalKeyboardKey key) => switch (key) {
+    LogicalKeyboardKey.digit1 || LogicalKeyboardKey.numpad1 => CardFace.mahJong,
+    LogicalKeyboardKey.digit2 || LogicalKeyboardKey.numpad2 => CardFace.two,
+    LogicalKeyboardKey.digit3 || LogicalKeyboardKey.numpad3 => CardFace.three,
+    LogicalKeyboardKey.digit4 || LogicalKeyboardKey.numpad4 => CardFace.four,
+    LogicalKeyboardKey.digit5 || LogicalKeyboardKey.numpad5 => CardFace.five,
+    LogicalKeyboardKey.digit6 || LogicalKeyboardKey.numpad6 => CardFace.six,
+    LogicalKeyboardKey.digit7 || LogicalKeyboardKey.numpad7 => CardFace.seven,
+    LogicalKeyboardKey.digit8 || LogicalKeyboardKey.numpad8 => CardFace.eight,
+    LogicalKeyboardKey.digit9 || LogicalKeyboardKey.numpad9 => CardFace.nine,
+    LogicalKeyboardKey.digit0 || LogicalKeyboardKey.numpad0 => CardFace.ten,
+    LogicalKeyboardKey.keyJ => CardFace.jack,
+    LogicalKeyboardKey.keyQ => CardFace.queen,
+    LogicalKeyboardKey.keyK => CardFace.king,
+    LogicalKeyboardKey.keyA => CardFace.ace,
+    _ => null,
+  };
+
+  /// Selects the next unselected card of [face] and puts the cursor on it;
+  /// once every card of [face] is selected, deselects them all. A suggested
+  /// play the player has not touched is dropped first.
+  void _selectNextOfFace(CardFace face) {
+    final matches = [
+      for (var i = 0; i < _hand.length; i++)
+        if (_hand[i].face == face) i,
+    ];
+    if (matches.isEmpty) return;
+    // Picking by rank starts a selection of the player's own instead of
+    // adding to the suggested play.
+    if (_aiSuggestionSelectionOwned) _selectedIndexes.clear();
+    final next = matches
+        .where((i) => !_selectedIndexes.contains(i))
+        .firstOrNull;
+    setState(() {
+      _aiSuggestionSelectionOwned = false;
+      if (next == null) {
+        _selectedIndexes.removeAll(matches);
+        _handCursorIndex = matches.first;
+      } else {
+        _selectedIndexes.add(next);
+        _handCursorIndex = next;
+      }
+    });
   }
 
   /// Returns the list of hand cards not yet assigned to a schupf slot,
@@ -71,7 +227,7 @@ mixin _GameScreenInput on _GameScreenStateBase {
         snapshot.phase == GamePhase.schupf &&
         !snapshot.schupfCompletedPlayers.contains(_humanId);
     if (!isSchupfActive) return null;
-    if (!_hasKeyboardForSchupf) return null;
+    if (!_hasKeyboard) return null;
 
     final canSubmit =
         _schupfToLeft != null &&
@@ -88,19 +244,23 @@ mixin _GameScreenInput on _GameScreenStateBase {
 
   /// Assigns the card under the schupf cursor to the next empty slot.
   /// Returns `true` if the event was handled.
-  bool _trySchupfCursorAssign(PlayerSnapshot snapshot) {
+  /// With [submitWhenFull], schupfs once all three slots are filled.
+  bool _trySchupfCursorAssign(
+    PlayerSnapshot snapshot, {
+    required bool submitWhenFull,
+  }) {
     final isSchupfActive =
         snapshot.phase == GamePhase.schupf &&
         !snapshot.schupfCompletedPlayers.contains(_humanId);
     if (!isSchupfActive) return false;
-    if (!_hasKeyboardForSchupf) return false;
+    if (!_hasKeyboard) return false;
 
     final canSubmit =
         _schupfToLeft != null &&
         _schupfToPartner != null &&
         _schupfToRight != null;
     if (canSubmit) {
-      unawaited(_submitSchupf());
+      if (submitWhenFull) unawaited(_submitSchupf());
       return true;
     }
 
@@ -148,7 +308,7 @@ mixin _GameScreenInput on _GameScreenStateBase {
         case SchupfSlot.right:
           _schupfToRight = card;
       }
-      if (_hasKeyboardForSchupf) {
+      if (_hasKeyboard) {
         _syncSchupfCursor(defaultToRightMost: true);
       } else {
         _schupfCursorIndex = null;
@@ -167,7 +327,7 @@ mixin _GameScreenInput on _GameScreenStateBase {
         case SchupfSlot.right:
           _schupfToRight = null;
       }
-      if (_hasKeyboardForSchupf) {
+      if (_hasKeyboard) {
         _syncSchupfCursor(defaultToRightMost: true);
       } else {
         _schupfCursorIndex = null;
@@ -177,7 +337,7 @@ mixin _GameScreenInput on _GameScreenStateBase {
 
   @override
   void _syncSchupfCursor({required bool defaultToRightMost}) {
-    if (!_hasKeyboardForSchupf) {
+    if (!_hasKeyboard) {
       _schupfCursorIndex = null;
       return;
     }
@@ -207,7 +367,7 @@ mixin _GameScreenInput on _GameScreenStateBase {
   }
 
   @override
-  bool get _hasKeyboardForSchupf {
+  bool get _hasKeyboard {
     final mediaQuery = MediaQuery.maybeOf(context);
     if (mediaQuery != null) {
       final shortestSide = math.min(

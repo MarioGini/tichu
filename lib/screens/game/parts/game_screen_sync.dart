@@ -67,6 +67,12 @@ mixin _GameScreenSync on _GameScreenStateBase {
         _aiSuggestionSelectionOwned = false;
       }
       _hand = List<Card>.from(snapshot.hand)..sort(compareCardsForDisplay);
+      final cursor = _handCursorIndex;
+      if (cursor != null) {
+        _handCursorIndex = _hand.isEmpty
+            ? null
+            : cursor.clamp(0, _hand.length - 1);
+      }
       _trickCards = List<Card>.from(snapshot.deck.turn.cards);
       if (snapshot.scoreState.roundNumber != _defaultWishRoundNumber) {
         _defaultWishFaceFromSchupf = null;
@@ -92,9 +98,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
       _aiSuggestionSelectionOwned = false;
 
       // Initialize / reset schupf keyboard cursor.
-      if (_hasKeyboardForSchupf &&
-          isSchupfActive &&
-          _schupfCursorIndex == null) {
+      if (_hasKeyboard && isSchupfActive && _schupfCursorIndex == null) {
         _syncSchupfCursor(defaultToRightMost: true);
       } else if (!isSchupfActive) {
         _schupfCursorIndex = null;
@@ -121,7 +125,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _schupfFocusNode.requestFocus();
+      _keyboardFocusNode.requestFocus();
     });
   }
 

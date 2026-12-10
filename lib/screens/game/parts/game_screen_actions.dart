@@ -5,6 +5,8 @@ mixin _GameScreenActions on _GameScreenStateBase {
   void _toggleSelect(int index) {
     setState(() {
       _aiSuggestionSelectionOwned = false;
+      // A keyboard cursor follows the card picked by mouse or touch.
+      if (_handCursorIndex != null) _handCursorIndex = index;
       if (_selectedIndexes.contains(index)) {
         _selectedIndexes.remove(index);
       } else {

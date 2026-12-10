@@ -31,6 +31,9 @@ class TrickDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
+    // Fill the area the table gives the trick: sized by its content, an
+    // empty trick (before the first play) would shrink to a thin bar.
+    width: double.infinity,
     padding: const EdgeInsets.fromLTRB(6, 3, 6, 5),
     decoration: BoxDecoration(
       color: Colors.black.withValues(alpha: 0.3),

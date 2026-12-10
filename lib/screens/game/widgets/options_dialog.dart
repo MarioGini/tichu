@@ -15,7 +15,25 @@ class OptionsDialog extends StatefulWidget {
     required this.onAutoPassChanged,
     required this.onSoundChanged,
     this.gameId,
+    this.showKeyboardShortcuts = false,
   });
+
+  /// Lists the keyboard shortcuts (on computers with a keyboard).
+  final bool showKeyboardShortcuts;
+
+  /// Keys and what they do at the table.
+  static const keyboardShortcuts = <(String, String)>[
+    ('← →', 'Move over your cards'),
+    ('Space', 'Select / deselect the card'),
+    ('↑ ↓', 'Select / deselect the card'),
+    ('2–9, 0, J, Q, K, A', 'Select a card of that rank (0 = 10)'),
+    ('1', 'Select the Mah Jong'),
+    ('Enter', 'Play the selected cards'),
+    ('P', 'Pass'),
+    ('B', 'Bomb'),
+    ('Esc', 'Clear the selection'),
+    ('Y / N', 'Grand Tichu: yes / no'),
+  ];
 
   /// Id of the running game; its record is stored under this id.
   final String? gameId;
@@ -143,6 +161,28 @@ class _OptionsDialogState extends State<OptionsDialog> {
               onPressed: () =>
                   Clipboard.setData(ClipboardData(text: widget.gameId!)),
             ),
+          ),
+        if (widget.showKeyboardShortcuts)
+          ExpansionTile(
+            dense: true,
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Keyboard shortcuts'),
+            children: [
+              for (final (keys, action) in OptionsDialog.keyboardShortcuts)
+                ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  contentPadding: EdgeInsets.zero,
+                  leading: SizedBox(
+                    width: 120,
+                    child: Text(
+                      keys,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  title: Text(action),
+                ),
+            ],
           ),
       ],
     ),

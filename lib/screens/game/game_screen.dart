@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
@@ -29,7 +30,6 @@ import 'package:tichu/screens/game/widgets/tichu_celebration_overlay.dart';
 import 'package:tichu/screens/game/widgets/tichu_out_overlay.dart';
 import 'package:tichu/screens/game/widgets/top_bar_button.dart';
 import 'package:tichu/screens/game/widgets/wish_dialog.dart';
-import 'package:tichu/screens/shared/keyboard_shortcuts.dart';
 import 'package:tichu/screens/shared/table_seats.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 import 'package:tichu/services/sound_effects.dart';

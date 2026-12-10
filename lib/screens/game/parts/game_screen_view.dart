@@ -79,14 +79,9 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
 
     return Scaffold(
       body: Focus(
-        focusNode: _schupfFocusNode,
+        focusNode: _keyboardFocusNode,
         autofocus: true,
-        onKeyEvent: (node, event) => handleDirectionalEnterKeyEvent(
-          event,
-          onEnter: _handleShortcutEnter,
-          onLeft: _handleShortcutLeft,
-          onRight: _handleShortcutRight,
-        ),
+        onKeyEvent: (node, event) => _handleKeyEvent(event),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -147,7 +142,10 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                   icon: Icons.smart_toy_outlined,
                   pill: landscape,
                 ),
-                trickArea: _buildTrickArea(flags),
+                // Nothing is played before the play phase: no empty box.
+                trickArea: snapshot?.phase == GamePhase.play
+                    ? _buildTrickArea(flags)
+                    : const SizedBox.shrink(),
                 handArea: _buildHandArea(context, flags),
                 actionBar: _buildActionBar(flags),
               ),
@@ -159,6 +157,10 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                 message: event.message,
                 isPositive: event.isPositive,
                 onDone: () => setState(() => _tichuOutEvent = null),
+              ),
+            if (_showKeyboardHelp)
+              KeyboardHelpOverlay(
+                onClose: () => setState(() => _showKeyboardHelp = false),
               ),
           ],
         ),

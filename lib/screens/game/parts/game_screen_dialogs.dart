@@ -12,6 +12,7 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
         autoPassMode: _autoPassMode,
         soundEnabled: _soundEnabled,
         gameId: _gameId,
+        showKeyboardShortcuts: _hasKeyboard,
         onAiSuggestionChanged: (value) {
           setState(() {
             _aiSuggestionEnabled = value;

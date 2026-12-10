@@ -35,3 +35,18 @@ flutter:
     - assets/bots/tichu_schupf_v5.safetensors
     - assets/bots/tichu_belief_v1.safetensors
     - assets/bots/tichu_value_v1.safetensors
+    - assets/fonts/Roboto_LICENSE.txt
+
+  # The app's one text font, bundled so every platform (web included, which
+  # otherwise downloads it) and the widget tests (test/flutter_test_config.dart)
+  # draw text with the same metrics.
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+        - asset: assets/fonts/Roboto-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Roboto-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Roboto-Black.ttf
+          weight: 900

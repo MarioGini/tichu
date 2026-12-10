@@ -115,10 +115,8 @@ class HomeStartPanel extends StatelessWidget {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
-              textStyle: const TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-              ),
+              textStyle: Theme.of(context).textTheme.labelLarge
+                  ?.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
             ),
             icon: isBusy
                 ? const SizedBox.square(

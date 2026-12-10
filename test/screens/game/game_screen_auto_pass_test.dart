@@ -44,7 +44,24 @@ Future<FakeGameMatchService> _start(
 }
 
 void main() {
-  testWidgets('Limited passes after the delay when holding too few cards', (
+  testWidgets(
+    'autopass is on by default: passes when no card beats the trick',
+    (tester) async {
+      final backend = await _start(
+        tester,
+        hand: [Card(CardFace.two, CardColor.green)],
+        trick: TichuTurn(TurnType.single, [Card(CardFace.ace, CardColor.red)]),
+      );
+
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(backend.actions.whereType<PassAction>(), isEmpty);
+
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(backend.actions.whereType<PassAction>(), hasLength(1));
+    },
+  );
+
+  testWidgets('passes after the delay when holding too few cards', (
     tester,
   ) async {
     final backend = await _start(
@@ -63,13 +80,11 @@ void main() {
     expect(backend.actions.whereType<PassAction>(), hasLength(1));
   });
 
-  testWidgets('Limited does not pass when only the cards held fall short', (
-    tester,
-  ) async {
+  testWidgets('does not pass when a card beats the trick', (tester) async {
     final backend = await _start(
       tester,
-      hand: [Card(CardFace.two, CardColor.green)],
-      trick: TichuTurn(TurnType.single, [Card(CardFace.ace, CardColor.red)]),
+      hand: [Card(CardFace.ace, CardColor.green)],
+      trick: TichuTurn(TurnType.single, [Card(CardFace.two, CardColor.red)]),
     );
 
     await tester.pump(const Duration(seconds: 2));

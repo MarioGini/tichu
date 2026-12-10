@@ -5,14 +5,9 @@ import 'package:tichu/screens/game/game_screen.dart';
 
 import '../../utils/test_game_fixtures.dart';
 import '../../utils/test_game_match_service.dart';
-import '../../utils/test_helpers.dart';
 
 void main() {
   testWidgets('hides action bar during schupf phase', (tester) async {
-    final oldHandler = FlutterError.onError;
-    suppressOverflowErrors(oldHandler);
-    addTearDown(() => FlutterError.onError = oldHandler);
-
     final backend = FakeGameMatchService();
     await tester.pumpWidget(
       MaterialApp(

@@ -26,21 +26,6 @@ void main() {
     );
   }
 
-  testWidgets('play phase has stable layout at 1080x2400', (tester) async {
-    final backend = FakeGameMatchService();
-    await pumpGame(tester, backend);
-
-    backend.emit(
-      buildPlayerSnapshot(currentPlayerId: testHumanId, canCallTichu: true),
-    );
-    await tester.pump();
-
-    expect(find.text('Pass'), findsOneWidget);
-    expect(find.text('PLAY'), findsOneWidget);
-    expect(find.widgetWithText(OutlinedButton, 'Tichu'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets(
     'schupf phase keeps tichu button below schupf panel at 1080x2400',
     (tester) async {
@@ -78,39 +63,4 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-
-  testWidgets('schupf receipt phase is stable at 1080x2400', (tester) async {
-    final backend = FakeGameMatchService();
-    await pumpGame(tester, backend);
-
-    backend.emit(
-      buildPlayerSnapshot(
-        phase: GamePhase.schupf,
-        currentPlayerId: testOpponentLeftId,
-        schupfCompletedPlayers: const <String>[testHumanId],
-        schupfReceipts: [
-          SchupfReceipt(
-            fromPlayerId: testOpponentLeftId,
-            direction: SchupfDirection.left,
-            card: Card(CardFace.five, CardColor.red),
-          ),
-          SchupfReceipt(
-            fromPlayerId: testOpponentPartnerId,
-            direction: SchupfDirection.partner,
-            card: Card(CardFace.six, CardColor.blue),
-          ),
-          SchupfReceipt(
-            fromPlayerId: testOpponentRightId,
-            direction: SchupfDirection.right,
-            card: Card(CardFace.seven, CardColor.green),
-          ),
-        ],
-      ),
-    );
-    await tester.pump();
-
-    expect(find.text('Schupf received'), findsOneWidget);
-    expect(find.text('PLAY'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
 }

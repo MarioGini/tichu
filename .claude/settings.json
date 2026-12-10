@@ -10,6 +10,17 @@
       "WebFetch",
       "WebSearch",
       "mcp__Supabase__*",
+      "mcp__Supabase",
+      "mcp__Supabase__execute_sql",
+      "mcp__Supabase__list_tables",
+      "mcp__Supabase__list_migrations",
+      "mcp__Supabase__apply_migration",
+      "mcp__Supabase__query_logs",
+      "mcp__Supabase__get_advisors",
+      "mcp__Supabase__list_edge_functions",
+      "mcp__Supabase__get_edge_function",
+      "mcp__Supabase__deploy_edge_function",
+      "mcp__claude-code-remote",
       "mcp__claude-code-remote__*"
     ],
     "deny": [

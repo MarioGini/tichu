@@ -113,19 +113,16 @@ class GameMatchViewDto {
 class GameActionSubmissionDto {
   final String clientActionId;
   final GameActionDto action;
-  final int? expectedRevision;
 
   const GameActionSubmissionDto({
     required this.clientActionId,
     required this.action,
-    required this.expectedRevision,
   });
 
   factory GameActionSubmissionDto.fromDomain(GameActionSubmission submission) =>
       GameActionSubmissionDto(
         clientActionId: submission.clientActionId,
         action: GameActionDto.fromDomain(submission.action),
-        expectedRevision: submission.expectedRevision,
       );
 
   factory GameActionSubmissionDto.fromJson(Map<String, dynamic> json) =>
@@ -134,19 +131,16 @@ class GameActionSubmissionDto {
         action: GameActionDto.fromJson(
           Map<String, dynamic>.from(json['action'] as Map),
         ),
-        expectedRevision: (json['expectedRevision'] as num?)?.toInt(),
       );
 
   Map<String, dynamic> toJson() => {
     'clientActionId': clientActionId,
     'action': action.toJson(),
-    'expectedRevision': expectedRevision,
   };
 
   GameActionSubmission toDomain() => GameActionSubmission(
     clientActionId: clientActionId,
     action: action.toDomain(),
-    expectedRevision: expectedRevision,
   );
 }
 
@@ -154,12 +148,10 @@ class GameActionSubmissionDto {
 class RoundSummaryAcknowledgementDto {
   final String clientActionId;
   final int roundNumber;
-  final int? expectedRevision;
 
   const RoundSummaryAcknowledgementDto({
     required this.clientActionId,
     required this.roundNumber,
-    required this.expectedRevision,
   });
 
   factory RoundSummaryAcknowledgementDto.fromDomain(
@@ -167,25 +159,21 @@ class RoundSummaryAcknowledgementDto {
   ) => RoundSummaryAcknowledgementDto(
     clientActionId: acknowledgement.clientActionId,
     roundNumber: acknowledgement.roundNumber,
-    expectedRevision: acknowledgement.expectedRevision,
   );
 
   factory RoundSummaryAcknowledgementDto.fromJson(Map<String, dynamic> json) =>
       RoundSummaryAcknowledgementDto(
         clientActionId: json['clientActionId'] as String,
         roundNumber: (json['roundNumber'] as num).toInt(),
-        expectedRevision: (json['expectedRevision'] as num?)?.toInt(),
       );
 
   Map<String, dynamic> toJson() => {
     'clientActionId': clientActionId,
     'roundNumber': roundNumber,
-    'expectedRevision': expectedRevision,
   };
 
   RoundSummaryAcknowledgement toDomain() => RoundSummaryAcknowledgement(
     clientActionId: clientActionId,
     roundNumber: roundNumber,
-    expectedRevision: expectedRevision,
   );
 }

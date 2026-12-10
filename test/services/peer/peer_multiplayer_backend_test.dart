@@ -246,7 +246,6 @@ void main() {
       GameActionSubmission(
         clientActionId: 'host-1',
         action: PassAction(playerId: handle.playerId),
-        expectedRevision: hostView.revision,
       ),
       accessToken: handle.accessToken,
     );
@@ -262,7 +261,6 @@ void main() {
           playerId: guestHandle.playerId,
           cards: afterHost.snapshot.hand,
         ),
-        expectedRevision: afterHost.revision,
       ),
       accessToken: guestHandle.accessToken,
     );
@@ -306,6 +304,35 @@ void main() {
         if (m.to == 'guest-device' && m.message['error'] != null) m.message,
     ];
     expect(refusals, isEmpty, reason: 'the other tab stays out of it');
+  });
+
+  test('the directory is only told when a listing changes', () async {
+    final handle = await createGame();
+    final code = await joinCodeOf(handle);
+    await _eventually(
+      guest.sessionService.listGames,
+      (games) => games.isNotEmpty,
+    );
+    final guestHandle = await guest.sessionService.joinLobby(
+      JoinGameLobbyRequest(joinCode: code, displayName: 'Guest'),
+    );
+    // Joining takes a seat: the listing shows it.
+    await _eventually(
+      guest.sessionService.listGames,
+      (games) => games.single.occupiedSeats == 2,
+    );
+    final calls = hub.hostCalls;
+
+    // Being ready or not does not change the listing.
+    for (final isReady in [true, false, true]) {
+      await guest.sessionService.setReadyState(
+        guestHandle.lobbyId,
+        accessToken: guestHandle.accessToken,
+        isReady: isReady,
+      );
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(hub.hostCalls, calls);
   });
 
   test('a lost update reaches the guest before its next renewal', () async {

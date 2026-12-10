@@ -266,6 +266,8 @@ class TableAuthority extends _LocalTableBase
       }
       if (changed) {
         _emitLobby(lobby);
+        // Nor for a player whose seat a bot now plays.
+        unawaited(_startNextRoundIfAcknowledged(lobby));
       }
     }
   }

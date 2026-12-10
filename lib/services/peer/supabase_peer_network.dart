@@ -20,8 +20,11 @@ class SupabasePeerNetwork implements PeerNetwork {
 
   /// How long to wait before joining the inbox again after a refused join,
   /// which Realtime does not retry by itself (it does retry timeouts and
-  /// dropped connections).
-  static const _resubscribeDelay = Duration(seconds: 5);
+  /// dropped connections): briefly at first (requests wait for the inbox),
+  /// doubling up to [_maxResubscribeDelay] while it keeps being refused.
+  static const _firstResubscribeDelay = Duration(milliseconds: 500);
+  static const _maxResubscribeDelay = Duration(seconds: 5);
+  Duration _resubscribeDelay = _firstResubscribeDelay;
 
   void _subscribe() {
     _inboxChannel = _client
@@ -42,12 +45,18 @@ class SupabasePeerNetwork implements PeerNetwork {
             case RealtimeSubscribeStatus.subscribed:
               _resubscribe?.cancel();
               _resubscribe = null;
+              _resubscribeDelay = _firstResubscribeDelay;
               if (!_ready.isCompleted) _ready.complete();
             case RealtimeSubscribeStatus.channelError:
-              _resubscribe ??= Timer(
+              if (_resubscribe != null) break;
+              _resubscribe = Timer(
                 _resubscribeDelay,
                 () => unawaited(_joinAgain()),
               );
+              final doubled = _resubscribeDelay * 2;
+              _resubscribeDelay = doubled < _maxResubscribeDelay
+                  ? doubled
+                  : _maxResubscribeDelay;
             case RealtimeSubscribeStatus.timedOut:
             case RealtimeSubscribeStatus.closed:
               break;
@@ -59,16 +68,24 @@ class SupabasePeerNetwork implements PeerNetwork {
     _resubscribe = null;
     if (_disposed) return;
     await _client.removeChannel(_inboxChannel);
-    // E.g. refused for an expired token: join with the current one.
-    await _client.realtime.setAuth(_client.auth.currentSession?.accessToken);
+    // E.g. refused for an expired token: join with a valid one.
+    await _setValidAuth(_client);
     if (!_disposed) _subscribe();
+  }
+
+  /// Hands Realtime an access token that is valid now. At app start the
+  /// stored session's token has often expired; the auth client refreshes
+  /// it in the background, and a join with the old one is refused.
+  static Future<void> _setValidAuth(SupabaseClient client) async {
+    final session = await client.auth.getSession();
+    await client.realtime.setAuth(session?.accessToken);
   }
 
   /// Opens the inbox of the signed-in user of [client].
   static Future<SupabasePeerNetwork> connect(SupabaseClient client) async {
     // The private inbox is joined with the user's token: hand it to
     // Realtime now rather than when the client's auth listener runs.
-    await client.realtime.setAuth(client.auth.currentSession?.accessToken);
+    await _setValidAuth(client);
     return SupabasePeerNetwork._(client);
   }
 

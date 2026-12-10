@@ -48,12 +48,10 @@ class GameMatchView {
 class GameActionSubmission {
   final String clientActionId;
   final GameAction action;
-  final int? expectedRevision;
 
   const GameActionSubmission({
     required this.clientActionId,
     required this.action,
-    this.expectedRevision,
   });
 }
 
@@ -61,12 +59,10 @@ class GameActionSubmission {
 class RoundSummaryAcknowledgement {
   final String clientActionId;
   final int roundNumber;
-  final int? expectedRevision;
 
   const RoundSummaryAcknowledgement({
     required this.clientActionId,
     required this.roundNumber,
-    this.expectedRevision,
   });
 }
 

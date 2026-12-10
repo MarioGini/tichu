@@ -57,15 +57,9 @@ mixin _LocalMatchApi on _LocalTableBase
       return;
     }
 
-    final latestRevision = lobby.latestMatchState?.revision;
-    if (decodedSubmission.expectedRevision != null &&
-        latestRevision != null &&
-        latestRevision != decodedSubmission.expectedRevision) {
-      throw const RequestRejectedException(
-        'Stale match revision. Refresh and retry.',
-      );
-    }
-
+    // Not checked against the revision the player saw: players act at
+    // the same time (Grand Tichu, schupf, Tichu calls, bombs), and the
+    // engine refuses a move the game has moved past.
     await lobby.runtime!.submitAction(matchId, decodedSubmission.action);
     lobby.processedClientActionIds.add(decodedSubmission.clientActionId);
   }
@@ -92,12 +86,6 @@ mixin _LocalMatchApi on _LocalTableBase
     if (!latestState.roundAcknowledgementRequired) {
       return;
     }
-    if (decodedAcknowledgement.expectedRevision != null &&
-        decodedAcknowledgement.expectedRevision != latestState.revision) {
-      throw const RequestRejectedException(
-        'Stale match revision. Refresh and retry.',
-      );
-    }
     if (lobby.pendingRoundNumber != decodedAcknowledgement.roundNumber) {
       throw const RequestRejectedException(
         'Round acknowledgement does not match the active round.',
@@ -107,11 +95,7 @@ mixin _LocalMatchApi on _LocalTableBase
     lobby.pendingAcknowledgementPlayerIds.remove(resolved.participant.playerId);
     lobby.processedClientActionIds.add(decodedAcknowledgement.clientActionId);
 
-    if (lobby.pendingAcknowledgementPlayerIds.isEmpty) {
-      lobby.pendingRoundNumber = null;
-      await lobby.runtime!.startNewRound(matchId);
-      return;
-    }
+    if (await _startNextRoundIfAcknowledged(lobby)) return;
 
     _publishMatchState(lobby, latestState.snapshot);
   }
@@ -139,6 +123,8 @@ mixin _LocalMatchApi on _LocalTableBase
     }
 
     _emitLobby(lobby);
+    // The others do not wait for this player to start the next round.
+    await _startNextRoundIfAcknowledged(lobby);
   }
 
   @override

@@ -18,14 +18,18 @@ Host device                                  Guest device
 
 - **Directory**: `tichu_hosted_games` (migration
   `20261209000000_tichu_hosted_games.sql`). The host registers each game it
-  runs under its join code and refreshes the row every 15 s; rows older than
-  45 s are ignored, so a closed app drops out of the list. Public games are
+  runs under its join code and refreshes the row every 15 s, and in between
+  only when the listing changes (seats taken, the game started); rows older
+  than 45 s are ignored, so a closed app drops out of the list. Public games are
   listed while they wait for players; private ones are only found by code.
   Writes go through `tichu_host_game` / `tichu_unhost_game`, which check the
   caller; a code held by another live host is refused and the host picks a
   new one.
 - **Inboxes**: each device listens on the private Realtime broadcast topic
-  `tichu-inbox:<auth user id>`. Any signed-in user may send to an inbox
+  `tichu-inbox:<auth user id>`, joined with a freshly valid access token
+  (a stored session's token has often expired at app start, and Realtime
+  refuses the join); a refused join is retried after 0.5 s, backing off to
+  5 s. Any signed-in user may send to an inbox
   through `tichu_send` (migration `20261210000000_tichu_send.sql`), which
   stamps the message with the sender's user id, so nobody can send in
   another's name; only its owner receives from it, so hands and access
@@ -85,7 +89,7 @@ All game logic runs in the authority server. Clients never write game state dire
 ## What's implemented
 
 - **Lobby lifecycle**: create, join (random 5-digit codes), team-based seat preference, manual seat claim, readiness, bot fill, match start.
-- **Live match**: player-specific snapshots, idempotent action submission, stale-revision rejection, round acknowledgement gating.
+- **Live match**: player-specific snapshots, idempotent action submission (players may act at the same time; the engine refuses moves the game has moved past), round acknowledgement gating: the next round starts once every player still at the table acknowledged the summary (one who left, or whose seat a bot plays after missed heartbeats, is not waited for).
 - **Heartbeat presence**: clients send heartbeats every 15 seconds while they watch a lobby or match. The authority sweeps every 10 seconds with a 30-second timeout. Disconnected players are marked offline; heartbeat reconnects them.
 - **Authority state lives in memory**: a restart loses open lobbies and running matches. Finished and running games are still recorded (game records).
 - **Realtime fan-out**: per-player projected views in Postgres (`tichu_lobby_views`, `tichu_match_player_views`, `tichu_match_connection_views`) with RLS. Flutter subscribes via Supabase Realtime.
@@ -234,7 +238,7 @@ Host the `build/web/` output on any static host (Supabase Storage, Vercel, Netli
 flutter test test/services/
 ```
 
-All contract tests run against `TableAuthority` with a static engine. This validates lobby lifecycle, seat assignment, heartbeat presence, stale revision rejection, action idempotency, round acknowledgement gating, and Postgres projection fan-out.
+All contract tests run against `TableAuthority` with a static engine. This validates lobby lifecycle, seat assignment, heartbeat presence, action idempotency, round acknowledgement gating, and Postgres projection fan-out.
 
 ### Authority server over HTTP
 

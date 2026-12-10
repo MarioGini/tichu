@@ -142,7 +142,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
         GameActionSubmission(
           clientActionId: _nextClientActionId(),
           action: action,
-          expectedRevision: _matchRevision,
         ),
         accessToken: _sessionHandle.accessToken,
       );
@@ -162,7 +161,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
       RoundSummaryAcknowledgement(
         clientActionId: _nextClientActionId(),
         roundNumber: snapshot.scoreState.roundNumber,
-        expectedRevision: _matchRevision,
       ),
       accessToken: _sessionHandle.accessToken,
     );

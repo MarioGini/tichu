@@ -272,10 +272,8 @@ class _ControlBar extends StatelessWidget {
                     : null,
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
-                  textStyle: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  textStyle: Theme.of(context).textTheme.labelLarge
+                      ?.copyWith(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
                 icon: Icon(
                   step == ObserveStep.roundOver

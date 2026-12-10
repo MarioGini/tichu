@@ -10,7 +10,7 @@ import 'package:tichu/widgets/player_state_frame.dart';
 /// Displays the player's hand cards, scaling to fit the parent's constraints.
 ///
 /// Card size is the smaller of
-///  * the height fit: availableHeight / (cardHeight + selectionOffset), and
+///  * the height fit: the height left under the header, and
 ///  * the width fit: a full 14-card hand overlaps so that every card still
 ///    shows its rank corner ([visibleFraction] of a card width).
 /// Sizing for a full hand keeps cards the same size all round long (as in
@@ -25,6 +25,7 @@ class HandDisplay extends StatelessWidget {
     this.isFinished = false,
     this.finishPosition,
     this.header,
+    this.cursorIndex,
   });
 
   final List<Card> cards;
@@ -34,6 +35,9 @@ class HandDisplay extends StatelessWidget {
   final bool isFinished;
   final int? finishPosition;
   final Widget? header;
+
+  /// Card the keyboard cursor is on, if the player uses the keyboard.
+  final int? cursorIndex;
 
   /// Share of a card's width left visible when cards overlap.
   static const double visibleFraction = 0.34;
@@ -49,43 +53,19 @@ class HandDisplay extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final availH = constraints.maxHeight.isFinite
-            ? constraints.maxHeight
-            : 180.0;
-        final availW = constraints.maxWidth;
-
-        // Reserve space for header, padding, selection offset.
-        const containerPad = 12.0; // vertical padding (6+6)
-        const selOffset = 8.0;
-        final headerH = header != null ? 26.0 : 0.0;
-        final positionH = finishPosition != null ? 24.0 : 0.0;
-        final cardBudget =
-            availH - containerPad - selOffset - headerH - positionH - 1.0;
-
-        // Scale cards to fit the height budget and the width of a full hand.
-        const framePad = 16.0;
+        // The width of a full hand caps the card size; the height is what
+        // the header leaves (measured below, not estimated).
+        const framePad = 16.0; // horizontal padding (8 + 8)
         final widthScale =
-            (availW - framePad) /
+            (constraints.maxWidth - framePad) /
             (CardWidget.normalWidth *
                 (1 + (referenceHandSize - 1) * visibleFraction));
-        final scale = math
-            .min(cardBudget / CardWidget.normalHeight, widthScale)
-            .clamp(0.25, 1.0);
-        final cardW = CardWidget.normalWidth * scale;
-        final cardH = CardWidget.normalHeight * scale;
-        final spacing = 8.0 * scale;
-        final scaledSelOffset = selOffset * scale;
-
-        // Container width: fit cards or fill available.
-        final n = cards.length;
-        final naturalW = cardW + math.max(0, n - 1) * (cardW + spacing) + 16;
-        final containerW = math.min(naturalW, availW);
+        final maxScale = math.min(1, widthScale).toDouble();
 
         return Align(
           alignment: Alignment.topCenter,
           heightFactor: 1,
           child: Container(
-            width: containerW,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             decoration: buildPlayerStateFrameDecoration(
               isActive: isActive,
@@ -98,22 +78,7 @@ class HandDisplay extends StatelessWidget {
                 if (header != null) ...[header!, const SizedBox(height: 4)],
                 if (finishPosition != null)
                   buildPlayerOutLabel(context, finishPosition!),
-                Padding(
-                  padding: EdgeInsets.only(top: scaledSelOffset),
-                  child: OverlappingCardRow(
-                    itemCount: n,
-                    cardWidth: cardW,
-                    cardHeight: cardH,
-                    spacing: spacing,
-                    height: cardH,
-                    itemBuilder: (context, index) => CardWidget(
-                      card: cards[index],
-                      isSelected: selectedIndexes.contains(index),
-                      onTap: () => onCardTap(index),
-                      scale: scale,
-                    ),
-                  ),
-                ),
+                Flexible(child: _cardRow(maxScale)),
               ],
             ),
           ),
@@ -121,6 +86,51 @@ class HandDisplay extends StatelessWidget {
       },
     );
   }
+
+  /// Room above the cards for a selected card's lift, at scale 1.
+  static const double _selectionLift = 8;
+
+  /// The cards at the largest scale up to [maxScale] that fits the height
+  /// left for them.
+  Widget _cardRow(double maxScale) => LayoutBuilder(
+    builder: (context, constraints) {
+      var scale = maxScale;
+      if (constraints.maxHeight.isFinite) {
+        scale = math.min(
+          scale,
+          constraints.maxHeight / (CardWidget.normalHeight + _selectionLift),
+        );
+      }
+      scale = math.max(0, scale);
+      final cardW = CardWidget.normalWidth * scale;
+      final cardH = CardWidget.normalHeight * scale;
+      final spacing = 8.0 * scale;
+      final n = cards.length;
+      final naturalW = cardW + math.max(0, n - 1) * (cardW + spacing);
+
+      return SizedBox(
+        width: math.min(naturalW, constraints.maxWidth),
+        height: cardH + _selectionLift * scale,
+        child: Padding(
+          padding: EdgeInsets.only(top: _selectionLift * scale),
+          child: OverlappingCardRow(
+            itemCount: n,
+            cardWidth: cardW,
+            cardHeight: cardH,
+            spacing: spacing,
+            height: cardH,
+            itemBuilder: (context, index) => CardWidget(
+              card: cards[index],
+              isSelected: selectedIndexes.contains(index),
+              hasCursor: cursorIndex == index,
+              onTap: () => onCardTap(index),
+              scale: scale,
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   /// Hand played out: a slim full-width bar with the header and position.
   Widget _buildEmpty(BuildContext context) {

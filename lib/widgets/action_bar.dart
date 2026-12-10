@@ -46,53 +46,59 @@ class ActionBar extends StatelessWidget {
     final buttons = <Widget>[
       if (showTurnActions) ...[
         if (showBomb)
-          OutlinedButton.icon(
-            onPressed: isBombEnabled ? onBomb : null,
-            icon: const Icon(Icons.bolt, size: 18),
-            style: neutralButtonStyle.copyWith(
-              foregroundColor: WidgetStateProperty.resolveWith(
-                (states) => states.contains(WidgetState.disabled)
-                    ? Colors.white38
-                    : Colors.deepOrangeAccent.shade100,
+          _withShortcut(
+            'Bomb (B)',
+            OutlinedButton.icon(
+              onPressed: isBombEnabled ? onBomb : null,
+              icon: const Icon(Icons.bolt, size: 18),
+              style: neutralButtonStyle.copyWith(
+                foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.disabled)
+                      ? Colors.white38
+                      : Colors.deepOrangeAccent.shade100,
+                ),
               ),
+              label: const Text('Bomb'),
             ),
-            label: const Text('Bomb'),
           ),
-        if (isPassPreferred)
-          ElevatedButton.icon(
-            onPressed: isPassEnabled ? onPass : null,
-            icon: const Icon(Icons.not_interested, size: 18),
-            style: ElevatedButton.styleFrom(
+        _withShortcut(
+          'Pass (P)',
+          isPassPreferred
+              ? ElevatedButton.icon(
+                  onPressed: isPassEnabled ? onPass : null,
+                  icon: const Icon(Icons.not_interested, size: 18),
+                  style: ElevatedButton.styleFrom(
+                    shape: shape,
+                    padding: padding,
+                    minimumSize: minSize,
+                  ),
+                  label: const Text('Pass'),
+                )
+              : OutlinedButton.icon(
+                  onPressed: isPassEnabled ? onPass : null,
+                  icon: const Icon(Icons.not_interested, size: 18),
+                  style: neutralButtonStyle,
+                  label: const Text('Pass'),
+                ),
+        ),
+        _withShortcut(
+          'Play (Enter)',
+          FilledButton.icon(
+            onPressed: isPlayEnabled ? onPlay : null,
+            icon: const Icon(Icons.check_circle, size: 18),
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.secondary,
+              foregroundColor: Colors.black87,
+              disabledBackgroundColor: Colors.black.withValues(alpha: 0.28),
+              disabledForegroundColor: Colors.white38,
               shape: shape,
-              padding: padding,
+              padding: const EdgeInsets.symmetric(horizontal: 22),
               minimumSize: minSize,
+              textStyle: Theme.of(context).textTheme.labelLarge
+                  ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 0.8),
             ),
-            label: const Text('Pass'),
-          )
-        else
-          OutlinedButton.icon(
-            onPressed: isPassEnabled ? onPass : null,
-            icon: const Icon(Icons.not_interested, size: 18),
-            style: neutralButtonStyle,
-            label: const Text('Pass'),
+            label: const Text('PLAY'),
           ),
-        FilledButton.icon(
-          onPressed: isPlayEnabled ? onPlay : null,
-          icon: const Icon(Icons.check_circle, size: 18),
-          style: FilledButton.styleFrom(
-            backgroundColor: colorScheme.secondary,
-            foregroundColor: Colors.black87,
-            disabledBackgroundColor: Colors.black.withValues(alpha: 0.28),
-            disabledForegroundColor: Colors.white38,
-            shape: shape,
-            padding: const EdgeInsets.symmetric(horizontal: 22),
-            minimumSize: minSize,
-            textStyle: const TextStyle(
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-            ),
-          ),
-          label: const Text('PLAY'),
         ),
       ],
       if (showDeclareTichu)
@@ -135,4 +141,11 @@ class ActionBar extends StatelessWidget {
       ),
     );
   }
+
+  /// Names the keyboard shortcut of a button when the pointer rests on it.
+  Widget _withShortcut(String message, Widget button) => Tooltip(
+    message: message,
+    waitDuration: const Duration(milliseconds: 600),
+    child: button,
+  );
 }

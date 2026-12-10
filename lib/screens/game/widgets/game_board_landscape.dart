@@ -81,7 +81,10 @@ extension _GameBoardLandscape on GameBoard {
               children: [
                 sideColumn(leftOpponent, const SizedBox.shrink()),
                 Expanded(
+                  // Centred: on tall screens (laptops, tablets) the panel
+                  // does not fill the height.
                   child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Flexible(child: handArea),
                       actionBar,

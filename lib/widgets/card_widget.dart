@@ -40,6 +40,7 @@ class CardWidget extends StatelessWidget {
     this.onTap,
     this.compact = false,
     this.scale = 1.0,
+    this.hasCursor = false,
   });
 
   static const double normalWidth = 112;
@@ -90,6 +91,12 @@ class CardWidget extends StatelessWidget {
   final bool compact;
   final double scale;
 
+  /// The keyboard cursor is on this card: drawn with a light blue frame
+  /// (and glow), whether or not the card is selected.
+  final bool hasCursor;
+
+  static const Color cursorColor = Colors.lightBlueAccent;
+
   @override
   Widget build(BuildContext context) {
     final label = _cardLabel(card);
@@ -98,7 +105,9 @@ class CardWidget extends StatelessWidget {
         : const Color(0xFF1B1F24);
     final assetPath = _cardAssetPath(card);
 
-    final sizeScale = scale.clamp(0.35, 1.2);
+    // Exactly the size the layout reserved: a floor here would draw the
+    // card larger than its slot.
+    final sizeScale = scale.clamp(0.0, 1.2);
     final width = (compact ? compactWidth : normalWidth) * sizeScale;
     final height = (compact ? compactHeight : normalHeight) * sizeScale;
     final cornerRadius = 10 * sizeScale;
@@ -128,10 +137,24 @@ class CardWidget extends StatelessWidget {
             ),
             borderRadius: BorderRadius.circular(cornerRadius),
             border: Border.all(
-              color: isSelected ? Colors.amber : Colors.white24,
-              width: isSelected ? 2 * sizeScale : 1,
+              color: hasCursor
+                  ? cursorColor
+                  : isSelected
+                  ? Colors.amber
+                  : Colors.white24,
+              width: hasCursor
+                  ? 3 * sizeScale
+                  : isSelected
+                  ? 2 * sizeScale
+                  : 1,
             ),
             boxShadow: [
+              if (hasCursor)
+                BoxShadow(
+                  color: cursorColor.withValues(alpha: 0.7),
+                  blurRadius: 12 * sizeScale,
+                  spreadRadius: 1 * sizeScale,
+                ),
               BoxShadow(
                 color: Colors.black.withValues(alpha: isSelected ? 0.4 : 0.25),
                 blurRadius: isSelected ? 10 * sizeScale : 6 * sizeScale,

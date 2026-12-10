@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/auto_pass.dart';
+import 'package:tichu/screens/game/widgets/keyboard_help_overlay.dart';
 
 /// In-game options dialog for adjusting opponent delay, auto-pass, and sound.
 class OptionsDialog extends StatefulWidget {
@@ -15,7 +16,11 @@ class OptionsDialog extends StatefulWidget {
     required this.onAutoPassChanged,
     required this.onSoundChanged,
     this.gameId,
+    this.showKeyboardShortcuts = false,
   });
+
+  /// Lists the keyboard shortcuts (on computers with a keyboard).
+  final bool showKeyboardShortcuts;
 
   /// Id of the running game; its record is stored under this id.
   final String? gameId;
@@ -143,6 +148,28 @@ class _OptionsDialogState extends State<OptionsDialog> {
               onPressed: () =>
                   Clipboard.setData(ClipboardData(text: widget.gameId!)),
             ),
+          ),
+        if (widget.showKeyboardShortcuts)
+          ExpansionTile(
+            dense: true,
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Keyboard shortcuts'),
+            children: [
+              for (final (keys, action) in keyboardShortcuts)
+                ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  contentPadding: EdgeInsets.zero,
+                  leading: SizedBox(
+                    width: 120,
+                    child: Text(
+                      keys,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  title: Text(action),
+                ),
+            ],
           ),
       ],
     ),

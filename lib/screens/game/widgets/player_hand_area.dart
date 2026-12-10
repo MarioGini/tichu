@@ -18,6 +18,7 @@ class PlayerHandArea extends StatelessWidget {
     required this.hand,
     required this.selectedIndexes,
     required this.onCardTap,
+    this.cursorIndex,
     required this.isActive,
     required this.isFinished,
     required this.finishPosition,
@@ -48,6 +49,9 @@ class PlayerHandArea extends StatelessWidget {
   final List<Card> hand;
   final Set<int> selectedIndexes;
   final ValueChanged<int> onCardTap;
+
+  /// Card the keyboard cursor is on in the play phase.
+  final int? cursorIndex;
   final bool isActive;
   final bool isFinished;
   final int? finishPosition;
@@ -172,6 +176,7 @@ class PlayerHandArea extends StatelessWidget {
               isFinished: isFinished,
               finishPosition: finishPosition,
               header: headerWidget,
+              cursorIndex: cursorIndex,
             );
 
       final hasPendingSchupfReceiptTransition =

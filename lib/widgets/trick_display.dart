@@ -63,46 +63,9 @@ class TrickDisplay extends StatelessWidget {
 
         // Short boxes (phone landscape): winner and points share one line.
         final compactHeader = availH < 170;
-        final showHeaderLine =
-            currentWinnerLabel.isNotEmpty || dragonGiveLabel.isNotEmpty;
-        final reservedHeaderH = showHeaderLine ? (compactHeader ? 20 : 28) : 0;
-        final reservedWishH = showWish ? 26 + gap : 0;
         final pointsInHeader =
             compactHeader && showTrickPoints && currentWinnerLabel.isNotEmpty;
-        final reservedPointsH = showTrickPoints && !pointsInHeader ? 14 : 0;
         final cardTopGap = cards.isNotEmpty ? math.max(1, gap * 0.45) : 0.0;
-        final reservedGapH = cardTopGap.toDouble();
-        final cardAreaH = math.max(
-          0,
-          availH -
-              reservedHeaderH -
-              reservedWishH -
-              reservedPointsH -
-              reservedGapH -
-              2,
-        );
-        final scopedScale = PlayedCardSizeScope.maybeOf(context);
-        final heightScale = (cardAreaH / (CardWidget.normalHeight + 8)).clamp(
-          0.25,
-          1.0,
-        );
-        // Overlapped cards show [_visibleFraction] of their width, so the
-        // row needs room for one full card plus that share of every other.
-        final widthDenominator =
-            CardWidget.normalWidth *
-            (1 + math.max(0, cards.length - 1) * _visibleFraction);
-        final widthScale = (constraints.maxWidth / widthDenominator).clamp(
-          0.25,
-          1.0,
-        );
-        final preferredScale = scopedScale ?? heightScale;
-        final scale = math.min(
-          preferredScale,
-          math.min(heightScale, widthScale),
-        );
-        final cardW = CardWidget.normalWidth * scale;
-        final cardH = CardWidget.normalHeight * scale;
-
         return Column(
           children: [
             if (currentWinnerLabel.isNotEmpty) ...[
@@ -142,32 +105,50 @@ class TrickDisplay extends StatelessWidget {
               ),
             if (cards.isNotEmpty) ...[
               SizedBox(height: cardTopGap.toDouble()),
-              Expanded(
-                child: Align(
-                  child: OverlappingCardRow(
-                    itemCount: cards.length,
-                    cardWidth: cardW,
-                    cardHeight: cardH,
-                    spacing: 6 * scale,
-                    minVisible: cardW * _visibleFraction,
-                    height: cardH + 8,
-                    itemBuilder: (context, index) {
-                      final card = cards[index];
-                      return CardWidget(
-                        card: card,
-                        isSelected: false,
-                        scale: scale,
-                      );
-                    },
-                  ),
-                ),
-              ),
+              // The cards take the height the labels above leave.
+              Expanded(child: LayoutBuilder(builder: _cardRow)),
             ],
           ],
         );
       },
     ),
   );
+
+  /// The played cards at the largest scale that fits [cardArea]: its
+  /// height and, overlapping, its width; the table's played-card size
+  /// (PlayedCardSizeScope) caps it so all seats show the same size.
+  Widget _cardRow(BuildContext context, BoxConstraints cardArea) {
+    const lift = 8.0;
+    final heightScale = cardArea.maxHeight.isFinite
+        ? (cardArea.maxHeight - lift) / CardWidget.normalHeight
+        : 1.0;
+    // Overlapped cards show [_visibleFraction] of their width, so the row
+    // needs room for one full card plus that share of every other.
+    final widthScale =
+        cardArea.maxWidth /
+        (CardWidget.normalWidth *
+            (1 + math.max(0, cards.length - 1) * _visibleFraction));
+    final scale = math
+        .min(
+          PlayedCardSizeScope.maybeOf(context) ?? 1.0,
+          math.min(heightScale, widthScale),
+        )
+        .clamp(0.0, 1.0);
+    final cardW = CardWidget.normalWidth * scale;
+    final cardH = CardWidget.normalHeight * scale;
+    return Align(
+      child: OverlappingCardRow(
+        itemCount: cards.length,
+        cardWidth: cardW,
+        cardHeight: cardH,
+        spacing: 6 * scale,
+        minVisible: cardW * _visibleFraction,
+        height: cardH + lift,
+        itemBuilder: (context, index) =>
+            CardWidget(card: cards[index], isSelected: false, scale: scale),
+      ),
+    );
+  }
 
   String _wishLabel(CardFace face) => switch (face) {
     CardFace.none => 'None',

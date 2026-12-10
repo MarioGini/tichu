@@ -4,11 +4,9 @@ part of 'schupf_panel.dart';
 extension _SchupfReceiptView on SchupfPanel {
   Widget _buildReceipt(
     BuildContext context,
-    BoxConstraints constraints,
-    SchupfLayout layout,
-    SchupfReceiptMode m, {
-    required bool compact,
-  }) {
+    _PanelFrame frame,
+    SchupfReceiptMode m,
+  ) {
     final receiptByDirection = {
       for (final receipt in m.receipts) receipt.direction: receipt,
     };
@@ -23,54 +21,23 @@ extension _SchupfReceiptView on SchupfPanel {
         filteredHand.add(card);
       }
     }
-    final panelWidth = _panelWidth(constraints, layout, filteredHand.length);
-    final contentMaxWidth = constraints.maxWidth.isFinite
-        ? panelWidth - _containerPadding < 0
-              ? 0.0
-              : panelWidth - _containerPadding
-        : _contentWidth(layout, filteredHand.length);
 
     Widget buildTarget({
       required String label,
       required SchupfReceipt? receipt,
     }) => SchupfTargetBox(
       label: label,
-      targetWidth: layout.targetWidth,
-      targetHeight: layout.targetHeight,
-      labelGap: layout.tightGap,
-      content: receipt == null
+      maxCardScale: frame.limits.slotScale,
+      labelGap: frame.gap,
+      content: (scale) => receipt == null
           ? const Icon(Icons.hourglass_empty, color: Colors.white38, size: 24)
           : CardWidget(
               card: receipt.card,
               isSelected: false,
               compact: true,
-              scale: layout.cardScale,
+              scale: scale,
             ),
     );
-
-    final filteredHandRow = filteredHand.isEmpty
-        ? null
-        : SizedBox(
-            height: layout.availableHeight,
-            width: math.min(
-              _contentWidth(layout, filteredHand.length),
-              contentMaxWidth,
-            ),
-            child: OverlappingCardRow(
-              itemCount: filteredHand.length,
-              cardWidth: layout.rowCardWidth,
-              cardHeight: layout.rowCardHeight,
-              spacing: layout.rowSpacing,
-              minVisible: 14 * layout.rowScale,
-              height: layout.rowCardHeight + 8,
-              itemBuilder: (context, index) => CardWidget(
-                card: filteredHand[index],
-                isSelected: false,
-                compact: true,
-                scale: layout.rowScale,
-              ),
-            ),
-          );
 
     final receiptTargets = [
       buildTarget(
@@ -94,36 +61,25 @@ extension _SchupfReceiptView on SchupfPanel {
       label: const Text('PLAY'),
     );
 
-    final content = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (compact)
-          _compactTopRow(
-            context,
-            title: 'Schupf received',
-            targets: receiptTargets,
-            button: playButton,
-            maxWidth: contentMaxWidth,
-          )
-        else ...[
-          if (header != null) ...[header!, SizedBox(height: layout.tightGap)],
-          _title(context, 'Schupf received'),
-          const SizedBox(height: 8),
-          _targetRow(receiptTargets, maxWidth: contentMaxWidth),
-          const SizedBox(height: 8),
-          playButton,
-        ],
-        if (filteredHandRow != null) SizedBox(height: layout.tightGap),
-        if (filteredHandRow != null)
-          ClipRect(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: filteredHandRow,
+    return _panel(
+      context,
+      frame,
+      cardCount: filteredHand.length,
+      title: 'Schupf received',
+      targets: receiptTargets,
+      button: playButton,
+      handRow: filteredHand.isEmpty
+          ? null
+          : SchupfHandRow(
+              cardCount: filteredHand.length,
+              maxScale: frame.limits.handScale,
+              itemBuilder: (context, index, scale) => CardWidget(
+                card: filteredHand[index],
+                isSelected: false,
+                compact: true,
+                scale: scale,
+              ),
             ),
-          ),
-      ],
     );
-
-    return buildSchupfPanelContainer(panelWidth: panelWidth, child: content);
   }
 }

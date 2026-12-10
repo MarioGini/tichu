@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:tichu/agents/app_bots.dart';
@@ -11,6 +13,7 @@ import 'package:tichu/theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(_robotoLicense);
   // Opt-in for browser automation (Playwright), which finds widgets through
   // the semantics tree: --dart-define=TICHU_SEMANTICS=true
   if (const bool.fromEnvironment('TICHU_SEMANTICS')) {
@@ -27,6 +30,12 @@ Future<void> main() async {
   } on Object catch (error) {
     runApp(_BootstrapErrorApp(error: error));
   }
+}
+
+/// The bundled font's license, for the licenses page.
+Stream<LicenseEntry> _robotoLicense() async* {
+  final text = await rootBundle.loadString('assets/fonts/Roboto_LICENSE.txt');
+  yield LicenseEntryWithLineBreaks(const ['Roboto'], text);
 }
 
 class MyApp extends StatelessWidget {

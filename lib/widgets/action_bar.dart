@@ -94,10 +94,8 @@ class ActionBar extends StatelessWidget {
               shape: shape,
               padding: const EdgeInsets.symmetric(horizontal: 22),
               minimumSize: minSize,
-              textStyle: const TextStyle(
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.8,
-              ),
+              textStyle: Theme.of(context).textTheme.labelLarge
+                  ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 0.8),
             ),
             label: const Text('PLAY'),
           ),

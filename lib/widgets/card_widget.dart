@@ -105,7 +105,9 @@ class CardWidget extends StatelessWidget {
         : const Color(0xFF1B1F24);
     final assetPath = _cardAssetPath(card);
 
-    final sizeScale = scale.clamp(0.35, 1.2);
+    // Exactly the size the layout reserved: a floor here would draw the
+    // card larger than its slot.
+    final sizeScale = scale.clamp(0.0, 1.2);
     final width = (compact ? compactWidth : normalWidth) * sizeScale;
     final height = (compact ? compactHeight : normalHeight) * sizeScale;
     final cornerRadius = 10 * sizeScale;

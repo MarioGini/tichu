@@ -18,14 +18,18 @@ Host device                                  Guest device
 
 - **Directory**: `tichu_hosted_games` (migration
   `20261209000000_tichu_hosted_games.sql`). The host registers each game it
-  runs under its join code and refreshes the row every 15 s; rows older than
-  45 s are ignored, so a closed app drops out of the list. Public games are
+  runs under its join code and refreshes the row every 15 s, and in between
+  only when the listing changes (seats taken, the game started); rows older
+  than 45 s are ignored, so a closed app drops out of the list. Public games are
   listed while they wait for players; private ones are only found by code.
   Writes go through `tichu_host_game` / `tichu_unhost_game`, which check the
   caller; a code held by another live host is refused and the host picks a
   new one.
 - **Inboxes**: each device listens on the private Realtime broadcast topic
-  `tichu-inbox:<auth user id>`. Any signed-in user may send to an inbox
+  `tichu-inbox:<auth user id>`, joined with a freshly valid access token
+  (a stored session's token has often expired at app start, and Realtime
+  refuses the join); a refused join is retried after 0.5 s, backing off to
+  5 s. Any signed-in user may send to an inbox
   through `tichu_send` (migration `20261210000000_tichu_send.sql`), which
   stamps the message with the sender's user id, so nobody can send in
   another's name; only its owner receives from it, so hands and access

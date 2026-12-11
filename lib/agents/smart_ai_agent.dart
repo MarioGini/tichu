@@ -41,12 +41,6 @@ class SmartAiAgent extends PlayerAgent {
   /// Decision-time endgame search (run by the driver, which can fork the
   /// game: see `EndgameSearcher`); null = play the policy's move as is.
   final EndgameSearch? endgameSearch;
-
-  /// With the partner's Tichu pending, a lead keeps at least this many
-  /// cards in hand where the hand allows it (1: only the finishing lead is
-  /// held back). A lead that leaves one card almost always goes out on the
-  /// next lead, ahead of the caller (game 74df).
-  final int partnerTichuLeadKeep;
   CardFace? _lastSchupfedNextFace;
   int _lastSchupfRoundNumber = 0;
 
@@ -54,7 +48,6 @@ class SmartAiAgent extends PlayerAgent {
     this.playerId, {
     this.options = HeuristicOptions.latest,
     this.endgameSearch,
-    this.partnerTichuLeadKeep = 1,
     TichuCallStrategy? tichuCallStrategy,
     SchupfStrategy? schupfStrategy,
     PlaySelectionStrategy? playSelectionStrategy,
@@ -237,14 +230,6 @@ class SmartAiAgent extends PlayerAgent {
           .where((turn) => turn.cards.length != hand.length)
           .toList();
       if (nonFinishing.isNotEmpty) legalTurns = nonFinishing;
-      if (deck.turn.cards.isEmpty && partnerTichuLeadKeep > 1) {
-        final keeping = legalTurns
-            .where(
-              (turn) => hand.length - turn.cards.length >= partnerTichuLeadKeep,
-            )
-            .toList();
-        if (keeping.isNotEmpty) legalTurns = keeping;
-      }
     }
     return (turns: legalTurns, canPass: canPass, forced: null);
   }

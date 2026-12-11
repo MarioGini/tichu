@@ -1,0 +1,36 @@
+# Weekly version updates (security updates are enabled in the repository
+# settings and come as soon as an advisory is published).
+version: 2
+updates:
+  # Workflows and the composite action (setup-flutter). The Flutter SDK
+  # version there is a plain input, so Dependabot does not bump it.
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/*"]
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: pub
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      pub-minor-patch:
+        update-types: [minor, patch]
+
+  # rl/pyproject.toml + rl/uv.lock (torch, numpy, ruff, ty, ...).
+  - package-ecosystem: uv
+    directory: "/rl"
+    schedule:
+      interval: weekly
+    groups:
+      python-minor-patch:
+        update-types: [minor, patch]
+
+  # Base images of the authority Dockerfile.
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly

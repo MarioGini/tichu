@@ -17,7 +17,7 @@ FROM --platform=$BUILDPLATFORM ${BUILD_IMAGE} AS build
 
 # The project's Flutter (CLAUDE.md, .github/actions/setup-flutter): the
 # package depends on the Flutter SDK, so pubspec.lock resolves only with it.
-ARG FLUTTER_VERSION=3.50.1
+ARG FLUTTER_VERSION=3.50.2
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils \

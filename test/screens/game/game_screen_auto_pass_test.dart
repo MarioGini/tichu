@@ -111,38 +111,38 @@ void main() {
     expect(backend.actions.whereType<PassAction>(), hasLength(1));
   });
 
-  testWidgets('passes when the turn comes back before the own action returns', (
-    tester,
-  ) async {
-    final backend = await _start(
-      tester,
-      // A lone card that beats the trick is selected on its own.
-      hand: [Card(CardFace.ace, CardColor.green)],
-      trick: TichuTurn(TurnType.single, [Card(CardFace.two, CardColor.red)]),
-    );
-    final botsDone = Completer<void>();
-    backend.onSubmitAction = (_) async {
-      // The bots answer with a higher single before the play returns.
-      backend.emit(
-        buildPlayerSnapshot(
-          currentPlayerId: testHumanId,
-          hand: [Card(CardFace.eight, CardColor.green)],
-          deck: DeckState(
-            TichuTurn(TurnType.single, [Card(CardFace.king, CardColor.red)]),
-            CardFace.none,
-          ),
-        ),
-        revision: 2,
+  testWidgets(
+    'passes when the turn comes back before the own action returns (bots answer first)',
+    (tester) async {
+      final backend = await _start(
+        tester,
+        // A lone card that beats the trick is selected on its own.
+        hand: [Card(CardFace.ace, CardColor.green)],
+        trick: TichuTurn(TurnType.single, [Card(CardFace.two, CardColor.red)]),
       );
-      await botsDone.future;
-    };
+      final botsDone = Completer<void>();
+      backend.onSubmitAction = (_) async {
+        // The bots answer with a higher single before the play returns.
+        backend.emit(
+          buildPlayerSnapshot(
+            currentPlayerId: testHumanId,
+            hand: [Card(CardFace.eight, CardColor.green)],
+            deck: DeckState(
+              TichuTurn(TurnType.single, [Card(CardFace.king, CardColor.red)]),
+              CardFace.none,
+            ),
+          ),
+        );
+        await botsDone.future;
+      };
 
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pump();
-    expect(backend.actions.whereType<PlayTurnAction>(), hasLength(1));
-    botsDone.complete();
-    await tester.pump(const Duration(seconds: 2));
-    expect(backend.actions.whereType<PassAction>(), hasLength(1));
-  });
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(backend.actions.whereType<PlayTurnAction>(), hasLength(1));
+      botsDone.complete();
+      await tester.pump(const Duration(seconds: 2));
+      expect(backend.actions.whereType<PassAction>(), hasLength(1));
+    },
+  );
 }

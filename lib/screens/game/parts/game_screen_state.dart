@@ -43,7 +43,10 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   List<Card> _schupfSentCards = <Card>[];
   Timer? _autoConfirmTimer;
   Timer? _autoPassTimer;
-  bool _ownActionInFlight = false;
+
+  /// The revision the player last acted on. No auto-pass on that state:
+  /// the player has answered it, and the next state comes with a new one.
+  int? _actedOnRevision;
   final math.Random _autoPassRandom = math.Random();
   bool _schupfAckPending = false;
 

@@ -64,8 +64,8 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     if (snapshot.scoreState.roundComplete) return false;
     if (snapshot.currentPlayerId != _humanId) return false;
     if (snapshot.pendingDragonGiveBy == _humanId) return false;
-    // The player's own action is still on its way.
-    if (_ownActionInFlight) return false;
+    // The player already acted on this state.
+    if (_matchRevision == _actedOnRevision) return false;
     if (_canPlayAny(snapshot)) return false;
     return _autoPassMode == AutoPassMode.on ||
         holdsTooFewCards(snapshot.deck.turn, _hand.length);

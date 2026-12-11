@@ -43,9 +43,12 @@ class FakeGameMatchService
   Future<void> Function(GameAction action)? onSubmitAction;
   GameMatchView? _latestView;
 
+  /// Every update raises the revision, as a real backend's do.
+  int _revision = 0;
+
   void emit(
     PlayerSnapshot snapshot, {
-    int revision = 1,
+    int? revision,
     bool roundAcknowledgementRequired = false,
     int? selfSeat,
   }) {
@@ -57,7 +60,7 @@ class FakeGameMatchService
       matchId: matchId,
       selfPlayerId: playerId,
       selfSeat: resolvedSelfSeat,
-      revision: revision,
+      revision: revision ?? ++_revision,
       roundAcknowledgementRequired: roundAcknowledgementRequired,
       snapshot: snapshot,
     );

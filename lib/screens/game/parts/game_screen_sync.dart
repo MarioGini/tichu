@@ -139,28 +139,15 @@ mixin _GameScreenSync on _GameScreenStateBase {
     // Whatever the player does replaces a pending auto-pass.
     _autoPassTimer?.cancel();
     _autoPassTimer = null;
-    _ownActionInFlight = true;
-    final sentOn = _snapshot;
-    try {
-      await matchService.submitAction(
-        gameId,
-        GameActionSubmission(
-          clientActionId: _nextClientActionId(),
-          action: action,
-        ),
-        accessToken: _sessionHandle.accessToken,
-      );
-    } finally {
-      _ownActionInFlight = false;
-      // The turn may have come back while the action was in flight: a local
-      // game answers only once the bots have moved. That snapshot was not
-      // checked for an auto-pass, so check it now. An unchanged snapshot is
-      // the one the player acted on; the next one is checked when it comes.
-      final current = _snapshot;
-      if (mounted && current != null && !identical(current, sentOn)) {
-        _maybeAutoPass(current);
-      }
-    }
+    _actedOnRevision = _matchRevision;
+    await matchService.submitAction(
+      gameId,
+      GameActionSubmission(
+        clientActionId: _nextClientActionId(),
+        action: action,
+      ),
+      accessToken: _sessionHandle.accessToken,
+    );
   }
 
   @override

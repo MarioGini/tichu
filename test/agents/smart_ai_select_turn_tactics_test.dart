@@ -154,8 +154,7 @@ void main() {
       expect(action, isA<PassAction>());
     });
 
-    test('with partnerTichuLeadKeep 2 a lead keeps two cards while partner '
-        'Tichu is open (game 74df)', () async {
+    test('a lead keeps two cards while partner Tichu is open', () async {
       // 3-9 straight: the 6-card straight would leave one card that goes
       // out on the next lead, ahead of the caller.
       final hand = [
@@ -181,14 +180,13 @@ void main() {
         tichuCalls: {partnerId: TichuCall.tichu},
       );
 
-      final keeping = SmartAiAgent(aiId, partnerTichuLeadKeep: 2);
-      final action = await keeping.selectTurn(snapshot);
+      final action = await agent.selectTurn(snapshot);
       expect(action, isA<PlayTurnAction>());
       expect(
         hand.length - (action as PlayTurnAction).cards.length,
         greaterThanOrEqualTo(2),
       );
-      final options = keeping.searchableActions(snapshot)!;
+      final options = agent.searchableActions(snapshot)!;
       expect(
         options.turns.every((t) => hand.length - t.cards.length >= 2),
         isTrue,

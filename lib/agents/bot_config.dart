@@ -101,9 +101,6 @@ class BotConfig {
   /// play net, `TransformerPlayStrategy`); with it, [play] is not used.
   final PlaySelectionStrategy Function(String playerId)? playStrategy;
 
-  /// [SmartAiAgent.partnerTichuLeadKeep].
-  final int partnerTichuLeadKeep;
-
   const BotConfig({
     this.play,
     this.tichu,
@@ -122,7 +119,6 @@ class BotConfig {
     this.playScorer,
     this.schupfScorer,
     this.playStrategy,
-    this.partnerTichuLeadKeep = 1,
   });
 
   /// This config with [search] as its endgame search (null = off).
@@ -155,7 +151,6 @@ class BotConfig {
     playScorer: playScorer,
     schupfScorer: schupfScorer,
     playStrategy: strategy,
-    partnerTichuLeadKeep: partnerTichuLeadKeep,
   );
 
   /// The belief model the play net reads, if it was trained with one.
@@ -182,7 +177,6 @@ class BotConfig {
     return SmartAiAgent(
       playerId,
       options: heuristicOptions,
-      partnerTichuLeadKeep: partnerTichuLeadKeep,
       // The search needs the play net's moves to improve on.
       endgameSearch: play == null && playStrategy == null
           ? null

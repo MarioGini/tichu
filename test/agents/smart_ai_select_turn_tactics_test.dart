@@ -154,6 +154,47 @@ void main() {
       expect(action, isA<PassAction>());
     });
 
+    test('with partnerTichuLeadKeep 2 a lead keeps two cards while partner '
+        'Tichu is open (game 74df)', () async {
+      // 3-9 straight: the 6-card straight would leave one card that goes
+      // out on the next lead, ahead of the caller.
+      final hand = [
+        Card(CardFace.three, CardColor.black),
+        Card(CardFace.four, CardColor.green),
+        Card(CardFace.five, CardColor.black),
+        Card(CardFace.six, CardColor.black),
+        Card(CardFace.seven, CardColor.black),
+        Card(CardFace.eight, CardColor.blue),
+        Card(CardFace.nine, CardColor.blue),
+      ];
+      final snapshot = aiSnapshot(
+        myHand: hand,
+        deck: emptyDeck(),
+        otherHands: {
+          leftId: defaultHand(),
+          partnerId: [
+            Card(CardFace.ace, CardColor.blue),
+            Card(CardFace.five, CardColor.green),
+          ],
+          rightId: defaultHand(),
+        },
+        tichuCalls: {partnerId: TichuCall.tichu},
+      );
+
+      final keeping = SmartAiAgent(aiId, partnerTichuLeadKeep: 2);
+      final action = await keeping.selectTurn(snapshot);
+      expect(action, isA<PlayTurnAction>());
+      expect(
+        hand.length - (action as PlayTurnAction).cards.length,
+        greaterThanOrEqualTo(2),
+      );
+      final options = keeping.searchableActions(snapshot)!;
+      expect(
+        options.turns.every((t) => hand.length - t.cards.length >= 2),
+        isTrue,
+      );
+    });
+
     test('holds back its last card while partner Tichu is open and opponents '
         'are not close', () async {
       final hand = [Card(CardFace.six, CardColor.red)];

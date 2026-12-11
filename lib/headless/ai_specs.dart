@@ -26,10 +26,15 @@ import 'package:tichu/agents/tichu_ai.dart';
 ///   transformer play net at PATH (`rl/play_train.py`) chooses the plays
 ///   and is the search's prior; the rollouts keep v10's play net.
 ///
+/// `keep=N` (any of the searching AIs): with the partner's Tichu pending,
+/// lead so that N cards stay in hand where possible
+/// (`SmartAiAgent.partnerTichuLeadKeep`; default 1).
+///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
-    'heuristic | v10 | v11 | '
-    'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N]';
+    'heuristic | v10[:keep=N] | v11[:keep=N] | '
+    'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N]'
+    '[,keep=N]';
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
@@ -44,15 +49,6 @@ TichuAi loadAi(
   void Function(SearchedDecision decision)? onSearched,
 }) {
   final (name, options) = _split(spec);
-  BotConfig shipped(EndgameSearch search) => BotConfig(
-    play: _net(ShippedBots.playPolicyAsset),
-    schupf: _net(ShippedBots.schupfAsset),
-    schupfExtended: ShippedBots.schupfExtended,
-    simdInference: simd,
-    playScorer: playScorer,
-    schupfScorer: schupfScorer,
-    endgameSearch: search,
-  );
   BeliefModel belief() => BeliefModel(_net(ShippedBots.beliefAsset).network);
   int option(String key, int fallback) {
     final text = options[key];
@@ -61,12 +57,22 @@ TichuAi loadAi(
         (throw FormatException('$spec: $key=$text is not a number'));
   }
 
+  BotConfig shipped(EndgameSearch search) => BotConfig(
+    play: _net(ShippedBots.playPolicyAsset),
+    schupf: _net(ShippedBots.schupfAsset),
+    schupfExtended: ShippedBots.schupfExtended,
+    simdInference: simd,
+    playScorer: playScorer,
+    schupfScorer: schupfScorer,
+    endgameSearch: search,
+    partnerTichuLeadKeep: option('keep', 1),
+  );
   switch (name) {
     case 'heuristic':
       _expectOptions(spec, options, const {});
       return BotAi(spec, BotConfig.heuristic);
     case 'v10':
-      _expectOptions(spec, options, const {});
+      _expectOptions(spec, options, const {'keep'});
       return BotAi(
         spec,
         shipped(ShippedBots.endgameSearch),
@@ -74,7 +80,7 @@ TichuAi loadAi(
         onSearched: onSearched,
       );
     case 'v11':
-      _expectOptions(spec, options, const {});
+      _expectOptions(spec, options, const {'keep'});
       return _valueSearch(
         spec,
         shipped(ShippedBots.valueSearch),
@@ -90,6 +96,7 @@ TichuAi loadAi(
         'leaf',
         'cards',
         'budget',
+        'keep',
       });
       final value = options['value'];
       if (value == null) {

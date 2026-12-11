@@ -41,6 +41,12 @@ class SmartAiAgent extends PlayerAgent {
   /// Decision-time endgame search (run by the driver, which can fork the
   /// game: see `EndgameSearcher`); null = play the policy's move as is.
   final EndgameSearch? endgameSearch;
+
+  /// With the partner's Tichu pending, a lead keeps at least this many
+  /// cards in hand where the hand allows it (1: only the finishing lead is
+  /// held back). A lead that leaves one card almost always goes out on the
+  /// next lead, ahead of the caller (game 74df).
+  final int partnerTichuLeadKeep;
   CardFace? _lastSchupfedNextFace;
   int _lastSchupfRoundNumber = 0;
 
@@ -48,6 +54,7 @@ class SmartAiAgent extends PlayerAgent {
     this.playerId, {
     this.options = HeuristicOptions.latest,
     this.endgameSearch,
+    this.partnerTichuLeadKeep = 1,
     TichuCallStrategy? tichuCallStrategy,
     SchupfStrategy? schupfStrategy,
     PlaySelectionStrategy? playSelectionStrategy,
@@ -220,23 +227,23 @@ class SmartAiAgent extends PlayerAgent {
 
     // Partner called Tichu: never go out ahead of them (a quarter of the
     // heuristic's failed Tichus were the caller's own partner finishing
-    // first). A lead also keeps two cards: a lead that leaves one card
-    // usually wins the trick, and the last card then goes out on the next
-    // lead. Where the hand cannot keep them, any play but the last cards.
+    // first). When leading, play anything but the last cards.
     if (_holdBackForPartnerTichu(snapshot, table)) {
-      final leading = deck.turn.cards.isEmpty;
-      bool holdsBack(TichuTurn turn) =>
-          hand.length - turn.cards.length >= (leading ? 2 : 1);
-      bool finishes(TichuTurn turn) => turn.cards.length == hand.length;
-      if (canPass && legalTurns.every(finishes)) {
+      if (canPass &&
+          legalTurns.every((turn) => turn.cards.length == hand.length)) {
         return (turns: const [], canPass: true, forced: pass);
       }
-      final preferred = legalTurns.where(holdsBack).toList();
-      final fallback = legalTurns.where((t) => !finishes(t)).toList();
-      if (preferred.isNotEmpty) {
-        legalTurns = preferred;
-      } else if (fallback.isNotEmpty) {
-        legalTurns = fallback;
+      final nonFinishing = legalTurns
+          .where((turn) => turn.cards.length != hand.length)
+          .toList();
+      if (nonFinishing.isNotEmpty) legalTurns = nonFinishing;
+      if (deck.turn.cards.isEmpty && partnerTichuLeadKeep > 1) {
+        final keeping = legalTurns
+            .where(
+              (turn) => hand.length - turn.cards.length >= partnerTichuLeadKeep,
+            )
+            .toList();
+        if (keeping.isNotEmpty) legalTurns = keeping;
       }
     }
     return (turns: legalTurns, canPass: canPass, forced: null);

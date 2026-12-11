@@ -37,6 +37,10 @@ class FakeGameMatchService
   final List<RoundSummaryAcknowledgement> acknowledgements =
       <RoundSummaryAcknowledgement>[];
   Duration? automatedActionDelay;
+
+  /// Runs before [submitAction] returns, like a server that answers only
+  /// once the bots have moved.
+  Future<void> Function(GameAction action)? onSubmitAction;
   GameMatchView? _latestView;
 
   void emit(
@@ -103,6 +107,7 @@ class FakeGameMatchService
     ).toDomain();
     submissions.add(roundTrippedSubmission);
     actions.add(roundTrippedSubmission.action);
+    await onSubmitAction?.call(roundTrippedSubmission.action);
   }
 
   @override

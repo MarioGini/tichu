@@ -2,10 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/screens/game/game_screen.dart';
 
-import '../../utils/test_game_fixtures.dart';
-import '../../utils/test_game_match_service.dart';
+import '../../utils/test_table.dart';
 
 final _straight = TichuTurn(TurnType.straight, [
   for (final face in [
@@ -18,30 +16,25 @@ final _straight = TichuTurn(TurnType.straight, [
     Card(face, CardColor.red),
 ]);
 
-Future<FakeGameMatchService> _start(
+/// The person to answer [trick], played by their right opponent. Bot moves
+/// show slowly, so the turn does not come back within a test.
+Future<TestTable> _start(
   WidgetTester tester, {
   required List<Card> hand,
   required TichuTurn trick,
-}) async {
-  final backend = FakeGameMatchService();
-  await tester.pumpWidget(
-    MaterialApp(
-      home: GameScreen(
-        matchService: backend,
-        sessionHandle: backend.sessionHandle,
-      ),
-    ),
-  );
-  backend.emit(
-    buildPlayerSnapshot(
-      currentPlayerId: testHumanId,
-      hand: hand,
-      deck: DeckState(trick, CardFace.none),
-    ),
-  );
-  await tester.pump();
-  return backend;
-}
+}) => TestTable.start(
+  tester,
+  TablePosition(
+    hands: [
+      hand,
+      [Card(CardFace.seven, CardColor.black)],
+      [Card(CardFace.eight, CardColor.black)],
+      [Card(CardFace.nine, CardColor.black)],
+    ],
+    trick: trick.cards,
+  ),
+  opponentDelaySeconds: 5,
+);
 
 void main() {
   testWidgets(

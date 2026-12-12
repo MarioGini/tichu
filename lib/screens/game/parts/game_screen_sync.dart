@@ -74,7 +74,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
             ? null
             : cursor.clamp(0, _hand.length - 1);
       }
-      _trickCards = List<Card>.from(snapshot.deck.turn.cards);
+      _trickCards = _cardsOnTable(snapshot);
       if (snapshot.scoreState.roundNumber != _defaultWishRoundNumber) {
         _defaultWishFaceFromSchupf = null;
       }
@@ -214,3 +214,16 @@ mixin _GameScreenSync on _GameScreenStateBase {
     );
   }
 }
+
+/// Whether the last play was the Dog and nobody has led since: the engine
+/// clears the trick as soon as the Dog hands the lead on.
+bool _dogOnTable(PlayerSnapshot snapshot) =>
+    snapshot.deck.turn.cards.isEmpty &&
+    snapshot.lastPlayedTurn?.type == TurnType.dog;
+
+/// The cards the table shows: the trick, or the Dog until the next lead.
+List<Card> _cardsOnTable(PlayerSnapshot snapshot) => List<Card>.from(
+  _dogOnTable(snapshot)
+      ? snapshot.lastPlayedTurn!.cards
+      : snapshot.deck.turn.cards,
+);

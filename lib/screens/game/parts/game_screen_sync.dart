@@ -153,6 +153,16 @@ mixin _GameScreenSync on _GameScreenStateBase {
     } finally {
       _ownActionInFlight = false;
     }
+    // A view that came while the action was on its way did not auto-pass,
+    // e.g. the turn that confirming a bot's move gave the player: a guest
+    // gets that view before the answer. A play or pass ended their turn.
+    final snapshot = _snapshot;
+    if (mounted &&
+        snapshot != null &&
+        action is! PassAction &&
+        action is! PlayTurnAction) {
+      _maybeAutoPass(snapshot);
+    }
   }
 
   @override

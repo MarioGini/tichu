@@ -25,6 +25,7 @@ class TablePosition {
     this.trick = const [],
     this.trickBySeat = 3,
     this.toMove = 0,
+    this.wish = CardFace.none,
   });
 
   final List<List<Card>> hands;
@@ -33,6 +34,9 @@ class TablePosition {
   final List<Card> trick;
   final int trickBySeat;
   final int toMove;
+
+  /// The Mah Jong wish in force.
+  final CardFace wish;
 }
 
 /// Plays [script] in order, then passes when it may and otherwise plays
@@ -109,10 +113,11 @@ class _TestEngine extends GameEngineImpl {
     state.currentPlayerIndex = state.players.indexWhere(
       (p) => p.seat == _position.toMove,
     );
+    state.deck = DeckState(state.deck.turn, _position.wish);
     if (_position.trick.isNotEmpty) {
       final by = idAt(_position.trickBySeat);
       final turn = getTurn(List.of(_position.trick));
-      state.deck = DeckState(turn, CardFace.none)..currentWinner = by;
+      state.deck = DeckState(turn, _position.wish)..currentWinner = by;
       state.currentTrickCards.addAll(_position.trick);
       state.lastPlayedBy = by;
       state.lastPlayedTurn = turn;
@@ -130,15 +135,21 @@ class _TestEngine extends GameEngineImpl {
 /// A [GameScreen] on the real local backend (lobby, match runtime, engine),
 /// started at a [TablePosition] with a [ScriptedBot] in each other seat.
 class TestTable {
-  TestTable._(this._engine);
+  TestTable._(this._engine, this._seatOf);
 
   final _TestEngine _engine;
+  final Map<String, int> _seatOf;
+
+  /// The player id at [seat].
+  String playerAt(int seat) =>
+      _seatOf.entries.firstWhere((e) => e.value == seat).key;
 
   /// The person's moves the engine accepted, in order.
   List<GameAction> get actions => _engine.personActions;
 
-  /// Opens the screen as the lobby does. [scripts] are the bots' moves by
-  /// seat; a bot's move shows after [opponentDelaySeconds].
+  /// Opens the screen as the lobby does. The bot at seat n is named
+  /// 'Bot n'; [scripts] are the bots' moves by seat; a bot's move shows
+  /// after [opponentDelaySeconds].
   static Future<TestTable> start(
     WidgetTester tester,
     TablePosition position, {
@@ -162,6 +173,7 @@ class TestTable {
         accessToken: lobby.accessToken,
         seat: seat,
         type: PlayerType.automated,
+        automatedDisplayName: 'Bot $seat',
       );
     }
     await table.setReadyState(
@@ -193,6 +205,6 @@ class TestTable {
       ),
     );
     await tester.pump();
-    return TestTable._(engine);
+    return TestTable._(engine, seatOf);
   }
 }

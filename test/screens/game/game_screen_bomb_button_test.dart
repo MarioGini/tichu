@@ -1,24 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/screens/game/game_screen.dart';
 
-import '../../utils/test_game_fixtures.dart';
-import '../../utils/test_game_match_service.dart';
+import '../../utils/test_table.dart';
 
 void main() {
   testWidgets('enables bomb button when hand contains bomb', (tester) async {
-    final backend = FakeGameMatchService();
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: GameScreen(
-          matchService: backend,
-          sessionHandle: backend.sessionHandle,
-        ),
-      ),
-    );
-
     final bombHand = [
       Card(CardFace.five, CardColor.red),
       Card(CardFace.five, CardColor.blue),
@@ -27,16 +14,21 @@ void main() {
       Card(CardFace.two, CardColor.red),
     ];
 
-    backend.emit(
-      buildPlayerSnapshot(
-        hand: bombHand,
-        currentPlayerId: testOpponentLeftId,
-        hasBombInHand: true,
-        canBomb: true,
+    // The left opponent's turn, on a trick from the right opponent.
+    await TestTable.start(
+      tester,
+      TablePosition(
+        hands: [
+          bombHand,
+          [Card(CardFace.seven, CardColor.black)],
+          [Card(CardFace.eight, CardColor.black)],
+          [Card(CardFace.nine, CardColor.black)],
+        ],
+        trick: [Card(CardFace.three, CardColor.green)],
+        toMove: 1,
       ),
+      opponentDelaySeconds: 5,
     );
-
-    await tester.pump();
 
     final bombButtonFinder = find.widgetWithText(OutlinedButton, 'Bomb');
     expect(bombButtonFinder, findsOneWidget);

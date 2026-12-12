@@ -3,10 +3,13 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 /// Shown over the table the moment a player who called (Grand) Tichu goes
-/// out first. It never blocks input and removes itself via [onDone].
+/// out first, or a team goes out first and second (a match). It never blocks
+/// input and removes itself via [onDone].
 ///
 /// For the local team ([isPositive]) it is a fireworks celebration; for the
-/// other team a short notification banner at the top of the table.
+/// other team a short notification banner at the top of the table. A new
+/// [label] while it runs (a Tichu that becomes a Tichu match) shows the new
+/// title and plays on from there.
 class TichuOutOverlay extends StatefulWidget {
   const TichuOutOverlay({
     super.key,
@@ -45,6 +48,13 @@ class _TichuOutOverlayState extends State<TichuOutOverlay>
       if (status == AnimationStatus.completed) widget.onDone();
     });
     _controller.forward();
+  }
+
+  @override
+  void didUpdateWidget(TichuOutOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Back to where the title comes in, so the new one gets its full time.
+    if (oldWidget.label != widget.label) _controller.forward(from: 0.12);
   }
 
   @override
@@ -102,11 +112,18 @@ class _Fireworks extends StatelessWidget {
                 opacity: textOpacity,
                 child: Transform.scale(
                   scale: 0.4 + 0.6 * titleIn,
-                  child: _GoldText(
-                    '$label!',
-                    style: textTheme.displayMedium?.copyWith(
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 3,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    // "GRAND TICHU MATCH!" fits a phone held upright.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: _GoldText(
+                        '$label!',
+                        style: textTheme.displayMedium?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 3,
+                        ),
+                      ),
                     ),
                   ),
                 ),

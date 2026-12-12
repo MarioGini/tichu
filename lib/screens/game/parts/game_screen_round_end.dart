@@ -11,30 +11,21 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     _lastDialogRoundNumber = scoreState.roundNumber;
     _roundCompleteAcknowledged = false;
     unawaited(_recordRoundInHistory(snapshot));
-    final doubleWin = _buildDoubleWinMessage(snapshot);
     final gameResult = _buildGameResultMessage(
       scoreState,
       localTeam: _localTeam(snapshot),
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // The Tichu / match overlay plays out over the table first.
+      await _tichuOutDone?.future;
       if (!mounted) return;
-
-      if (doubleWin != null) {
-        await _showCelebrationBeforeSummary(
-          message: doubleWin.message,
-          label: null,
-          isPositive: doubleWin.isPositive,
-          showPenguinFirework: true,
-        );
-        if (!mounted) return;
-      }
 
       // The game result last: it follows from this round's events.
       if (gameResult != null) {
         await _showCelebrationBeforeSummary(
           message: gameResult.message,
-          label: 'MATCH',
+          label: 'GAME',
           isPositive: gameResult.isPositive,
         );
         if (!mounted) return;
@@ -84,9 +75,8 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
 
   Future<void> _showCelebrationBeforeSummary({
     required String message,
-    required String? label,
+    required String label,
     required bool isPositive,
-    bool showPenguinFirework = false,
   }) async {
     if (!mounted) return;
     await Navigator.of(context).push(
@@ -100,7 +90,6 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
               message: message,
               label: label,
               isPositive: isPositive,
-              showPenguinFirework: showPenguinFirework,
             ),
       ),
     );
@@ -113,33 +102,11 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     if (!scoreState.gameComplete) return null;
     final winningTeam = scoreState.winningTeam;
     if (winningTeam == null) {
-      return (message: 'The match ends in a tie!', isPositive: false);
+      return (message: 'The game ends in a tie!', isPositive: false);
     }
     return winningTeam == localTeam
-        ? (message: 'Your team wins the match!', isPositive: true)
-        : (message: 'Other team wins the match!', isPositive: false);
-  }
-
-  /// A match (double win): the first player out's partner went out second.
-  ({String message, bool isPositive})? _buildDoubleWinMessage(
-    PlayerSnapshot snapshot,
-  ) {
-    final scoreState = snapshot.scoreState;
-    if (scoreState.rounds.isEmpty) return null;
-    final round = scoreState.rounds.last;
-    if (round.roundNumber != scoreState.roundNumber || !round.isMatch) {
-      return null;
-    }
-    String nameOf(String playerId) =>
-        snapshot.players.firstWhere((player) => player.id == playerId).name;
-    final first = round.finishOrder[0];
-    final names = '${nameOf(first)} and ${nameOf(round.finishOrder[1])}';
-    return _isOurTeamPlayer(snapshot, first)
-        ? (message: '$names went out first and second!', isPositive: true)
-        : (
-            message: '$names went out first and second against your team.',
-            isPositive: false,
-          );
+        ? (message: 'Your team wins the game!', isPositive: true)
+        : (message: 'Other team wins the game!', isPositive: false);
   }
 
   int _localTeam(PlayerSnapshot snapshot) {
@@ -149,22 +116,45 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     return 0;
   }
 
-  /// Called when the first player went out: celebrate (or announce) a
-  /// successful Tichu right away instead of waiting for the round end.
+  /// Called when players went out: celebrate (or announce) a successful
+  /// Tichu when the caller goes out first, and a match when the partner goes
+  /// out second, right away instead of waiting for the round end. Both
+  /// together are one overlay: "TICHU MATCH".
   @override
-  void _maybeShowTichuOut(PlayerSnapshot snapshot) {
+  void _maybeShowTichuOut(
+    List<String> previousFinishOrder,
+    PlayerSnapshot snapshot,
+  ) {
     final finishOrder = snapshot.scoreState.finishOrder;
     if (finishOrder.isEmpty) return;
-    final outId = finishOrder.first;
-    final call = snapshot.scoreState.tichuCalls[outId];
-    if (call == null || call == TichuCall.none) return;
+    final firstOut = previousFinishOrder.isEmpty;
+    final match =
+        previousFinishOrder.length < 2 &&
+        finishOrder.length >= 2 &&
+        _sameTeam(snapshot, finishOrder[0], finishOrder[1]);
+    if (!firstOut && !match) return;
 
-    final label = call == TichuCall.grandTichu ? 'GRAND TICHU' : 'TICHU';
+    final outId = finishOrder.first;
+    final call = switch (snapshot.scoreState.tichuCalls[outId]) {
+      TichuCall.tichu => 'TICHU',
+      TichuCall.grandTichu => 'GRAND TICHU',
+      TichuCall.none || null => null,
+    };
+    final label = match ? [?call, 'MATCH'].join(' ') : call;
+    if (label == null) return;
     final isPositive = _isOurTeamPlayer(snapshot, outId);
     setState(() {
-      _tichuOutEventId++;
+      // A running Tichu overlay turns into the Tichu match one.
+      if (_tichuOutEvent == null) _tichuOutEventId++;
       _tichuOutEvent = (label: label, isPositive: isPositive);
     });
+    _tichuOutDone ??= Completer<void>();
+  }
+
+  bool _sameTeam(PlayerSnapshot snapshot, String a, String b) {
+    int seatOf(String id) =>
+        snapshot.players.firstWhere((player) => player.id == id).seat;
+    return seatOf(a) % 2 == seatOf(b) % 2;
   }
 
   bool _isOurTeamPlayer(PlayerSnapshot snapshot, String playerId) {

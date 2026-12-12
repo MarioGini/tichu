@@ -27,6 +27,10 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   ({String label, bool isPositive})? _tichuOutEvent;
   int _tichuOutEventId = 0;
 
+  /// Completes when the running Tichu / match overlay has ended; the round
+  /// end waits for it.
+  Completer<void>? _tichuOutDone;
+
   /// Whether the bomb overlay is running.
   bool _bombShowing = false;
   int _bombEventId = 0;
@@ -101,7 +105,10 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   void _maybeAutoSelectFinisher(PlayerSnapshot snapshot);
   void _maybeShowDragonGiveDialog(PlayerSnapshot snapshot);
   void _maybeShowRoundCompleteDialog(PlayerSnapshot snapshot);
-  void _maybeShowTichuOut(PlayerSnapshot snapshot);
+  void _maybeShowTichuOut(
+    List<String> previousFinishOrder,
+    PlayerSnapshot snapshot,
+  );
   Future<void> _pass();
   Future<void> _playBomb();
   Future<void> _playSelected();

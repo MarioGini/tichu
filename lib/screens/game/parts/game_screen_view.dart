@@ -163,7 +163,11 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                 key: ValueKey(_tichuOutEventId),
                 label: event.label,
                 isPositive: event.isPositive,
-                onDone: () => setState(() => _tichuOutEvent = null),
+                onDone: () {
+                  setState(() => _tichuOutEvent = null);
+                  _tichuOutDone?.complete();
+                  _tichuOutDone = null;
+                },
               ),
             if (_showKeyboardHelp)
               KeyboardHelpOverlay(

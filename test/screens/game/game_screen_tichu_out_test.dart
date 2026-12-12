@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/screens/game/game_screen.dart';
+import 'package:tichu/screens/game/round_summary_screen.dart';
+import 'package:tichu/screens/game/widgets/tichu_celebration_overlay.dart';
 import 'package:tichu/screens/game/widgets/tichu_out_overlay.dart';
 
 import '../../utils/test_game_fixtures.dart';
@@ -39,6 +41,39 @@ Future<FakeGameMatchService> _goOut(
   await tester.pump();
   return backend;
 }
+
+/// Plays the score states in turn, starting from no one out.
+Future<void> _play(
+  WidgetTester tester, {
+  required Map<String, TichuCall> calls,
+  required List<ScoreState> states,
+}) async {
+  final backend = FakeGameMatchService();
+  await tester.pumpWidget(
+    MaterialApp(
+      home: GameScreen(
+        matchService: backend,
+        sessionHandle: backend.sessionHandle,
+      ),
+    ),
+  );
+  backend.emit(
+    buildPlayerSnapshot(
+      scoreState: ScoreState.initial().copyWith(tichuCalls: calls),
+    ),
+  );
+  await tester.pump();
+  for (final (i, state) in states.indexed) {
+    backend.emit(
+      buildPlayerSnapshot(scoreState: state.copyWith(tichuCalls: calls)),
+      revision: i + 2,
+    );
+    await tester.pump();
+  }
+}
+
+/// We (the local player and the partner) went out first and second.
+const List<String> _ourMatch = [testOpponentPartnerId, testHumanId];
 
 /// Lets the overlay's animation run past [duration], frame by frame.
 Future<void> _pumpFor(WidgetTester tester, Duration duration) async {
@@ -92,5 +127,69 @@ void main() {
       calls: {testOpponentPartnerId: TichuCall.tichu},
     );
     expect(find.byType(TichuOutOverlay), findsNothing);
+  });
+
+  testWidgets('a Tichu that becomes a match is one Tichu match overlay', (
+    tester,
+  ) async {
+    await _play(
+      tester,
+      calls: {testOpponentPartnerId: TichuCall.grandTichu},
+      states: [
+        ScoreState.initial().copyWith(finishOrder: [testOpponentPartnerId]),
+        ScoreState.initial().copyWith(finishOrder: _ourMatch),
+      ],
+    );
+    final overlay = tester.widget<TichuOutOverlay>(
+      find.byType(TichuOutOverlay),
+    );
+    expect(overlay.label, 'GRAND TICHU MATCH');
+    expect(overlay.isPositive, isTrue);
+
+    await _pumpFor(tester, TichuOutOverlay.celebrationDuration);
+    expect(find.byType(TichuOutOverlay), findsNothing);
+  });
+
+  testWidgets('a match without a call is a match overlay', (tester) async {
+    await _play(
+      tester,
+      calls: const {},
+      states: [
+        ScoreState.initial().copyWith(finishOrder: [testOpponentPartnerId]),
+        ScoreState.initial().copyWith(finishOrder: _ourMatch),
+      ],
+    );
+    expect(
+      tester.widget<TichuOutOverlay>(find.byType(TichuOutOverlay)).label,
+      'MATCH',
+    );
+  });
+
+  testWidgets('the game end waits for the Tichu match overlay', (tester) async {
+    await _play(
+      tester,
+      calls: {testOpponentPartnerId: TichuCall.grandTichu},
+      states: [
+        ScoreState.initial().copyWith(finishOrder: [testOpponentPartnerId]),
+        ScoreState.initial().copyWith(
+          finishOrder: [..._ourMatch, testOpponentLeftId, testOpponentRightId],
+          roundComplete: true,
+          gameComplete: true,
+          winningTeam: 0,
+          teamOneTotal: 1000,
+        ),
+      ],
+    );
+    expect(find.byType(TichuOutOverlay), findsOneWidget);
+    expect(find.byType(TichuCelebrationOverlay), findsNothing);
+
+    await _pumpFor(tester, TichuOutOverlay.celebrationDuration);
+    expect(find.byType(TichuOutOverlay), findsNothing);
+    expect(find.text('GAME'), findsOneWidget);
+    expect(find.text('Your team wins the game!'), findsOneWidget);
+
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RoundSummaryScreen), findsOneWidget);
   });
 }

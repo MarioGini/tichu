@@ -30,28 +30,50 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
         if (!mounted) return;
       }
 
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (context) => RoundSummaryScreen(
-            scoreState: scoreState,
-            localTeam: _localTeam(snapshot),
-            onBackHome: () {
-              Navigator.of(context).pop();
-              Navigator.of(context).pop();
-            },
-            onStartNextRound: scoreState.gameComplete
-                ? null
-                : () async {
-                    setState(() {
-                      _roundCompleteAcknowledged = true;
-                    });
-                    await _startRound();
-                  },
-          ),
+      // Every player pressed "Start next round" while the overlays played
+      // (e.g. the others, with this seat played by a bot): no summary.
+      if (_newRoundStarted(_snapshot)) return;
+
+      final route = MaterialPageRoute<void>(
+        builder: (context) => RoundSummaryScreen(
+          scoreState: scoreState,
+          localTeam: _localTeam(snapshot),
+          onBackHome: () {
+            Navigator.of(context).pop();
+            Navigator.of(context).pop();
+          },
+          onStartNextRound: scoreState.gameComplete
+              ? null
+              : () async {
+                  setState(() {
+                    _roundCompleteAcknowledged = true;
+                  });
+                  await _startRound();
+                },
         ),
       );
+      _roundSummaryRoute = route;
+      await Navigator.of(context).push(route);
+      if (identical(_roundSummaryRoute, route)) _roundSummaryRoute = null;
     });
   }
+
+  /// Closes the round summary once the next round is dealt: until every
+  /// player pressed "Start next round" it stays up, waiting, instead of
+  /// showing the finished round's table.
+  @override
+  void _closeRoundSummaryOnNewRound(PlayerSnapshot snapshot) {
+    final route = _roundSummaryRoute;
+    if (route == null || !_newRoundStarted(snapshot)) return;
+    _roundSummaryRoute = null;
+    if (route.isActive) Navigator.of(context).removeRoute(route);
+  }
+
+  /// Whether [snapshot] is of a round after the last one summarized.
+  bool _newRoundStarted(PlayerSnapshot? snapshot) =>
+      snapshot != null &&
+      !snapshot.scoreState.roundComplete &&
+      snapshot.scoreState.roundNumber > _lastDialogRoundNumber;
 
   /// Adds the finished round (and the result, at the match end) to this
   /// device's game history, shown on the profile.

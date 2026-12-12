@@ -118,6 +118,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
       _maybeShowTichuOut(previousFinishOrder, snapshot);
     }
     _maybeShowDragonGiveDialog(snapshot);
+    _closeRoundSummaryOnNewRound(snapshot);
     _maybeShowRoundCompleteDialog(snapshot);
     _maybeAutoConfirmOpponentTurn(snapshot);
     _maybeAutoPass(snapshot);

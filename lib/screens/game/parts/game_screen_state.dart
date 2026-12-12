@@ -23,6 +23,10 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   int _lastDialogRoundNumber = 0;
   bool _roundCompleteAcknowledged = true;
 
+  /// The round summary on screen; it stays up after "Start next round"
+  /// until the next round is dealt (see [_closeRoundSummaryOnNewRound]).
+  Route<void>? _roundSummaryRoute;
+
   /// The Tichu caller who just went out first; shown until its overlay ends.
   ({Celebration celebration, bool isPositive})? _tichuOutEvent;
   int _tichuOutEventId = 0;
@@ -127,6 +131,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   void _maybeAutoSelectFinisher(PlayerSnapshot snapshot);
   void _maybeShowDragonGiveDialog(PlayerSnapshot snapshot);
   void _maybeShowRoundCompleteDialog(PlayerSnapshot snapshot);
+  void _closeRoundSummaryOnNewRound(PlayerSnapshot snapshot);
   void _maybeShowTichuOut(
     List<String> previousFinishOrder,
     PlayerSnapshot snapshot,

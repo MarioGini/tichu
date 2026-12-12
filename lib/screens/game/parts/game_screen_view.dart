@@ -153,6 +153,12 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                 actionBar: _buildActionBar(flags),
               ),
             ),
+            if (_bombMessage case final message?)
+              BombOverlay(
+                key: ValueKey(_bombEventId),
+                message: message,
+                onDone: () => setState(() => _bombMessage = null),
+              ),
             if (_tichuOutEvent case final event?)
               TichuOutOverlay(
                 key: ValueKey(_tichuOutEventId),

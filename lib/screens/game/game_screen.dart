@@ -20,6 +20,7 @@ import 'package:tichu/game/turn/wish_logic.dart';
 import 'package:tichu/profile/game_history.dart';
 import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
+import 'package:tichu/screens/game/widgets/bomb_overlay.dart';
 import 'package:tichu/screens/game/widgets/game_board.dart';
 import 'package:tichu/screens/game/widgets/grand_tichu_banner.dart';
 import 'package:tichu/screens/game/widgets/keyboard_help_overlay.dart';

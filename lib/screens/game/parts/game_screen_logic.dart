@@ -2,13 +2,28 @@ part of '../game_screen.dart';
 
 mixin _GameScreenHelpers on _GameScreenStateBase {
   @override
-  void _handleTurnEffects(TichuTurn? previous, TichuTurn? current) {
+  void _handleTurnEffects(TichuTurn? previous, PlayerSnapshot snapshot) {
+    final current = snapshot.lastPlayedTurn;
     if (current == null || previous == current) return;
     if (current.type == TurnType.dog) {
       unawaited(SoundEffects.playDog());
     } else if (current.type == TurnType.bomb) {
       unawaited(SoundEffects.playBomb());
+      _showBomb(snapshot, snapshot.lastPlayedBy!);
     }
+  }
+
+  /// Starts the bomb overlay together with the bomb sound.
+  void _showBomb(PlayerSnapshot snapshot, String bomberId) {
+    final name = snapshot.players
+        .firstWhere((player) => player.id == bomberId)
+        .name;
+    setState(() {
+      _bombEventId++;
+      _bombMessage = bomberId == _humanId
+          ? 'You played a bomb!'
+          : '$name played a bomb!';
+    });
   }
 
   @override

@@ -114,8 +114,8 @@ mixin _GameScreenSync on _GameScreenStateBase {
     });
 
     _handleTurnEffects(previousTurn, snapshot.lastPlayedTurn);
-    if (previousFinishOrder != null && previousFinishOrder.isEmpty) {
-      _maybeShowTichuOut(snapshot);
+    if (previousFinishOrder != null) {
+      _maybeShowTichuOut(previousFinishOrder, snapshot);
     }
     _maybeShowDragonGiveDialog(snapshot);
     _maybeShowRoundCompleteDialog(snapshot);

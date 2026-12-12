@@ -24,8 +24,16 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   bool _roundCompleteAcknowledged = true;
 
   /// The Tichu caller who just went out first; shown until its overlay ends.
-  ({String label, bool isPositive})? _tichuOutEvent;
+  ({Celebration celebration, bool isPositive})? _tichuOutEvent;
   int _tichuOutEventId = 0;
+
+  /// Completes when the running Tichu / match overlay has ended; the round
+  /// end waits for it.
+  Completer<void>? _tichuOutDone;
+
+  /// While a Tichu / match celebration plays, no one plays: the table takes
+  /// no input and the bots' turns wait.
+  bool get _celebrating => _tichuOutEvent != null;
 
   /// Whether the bomb overlay is running.
   bool _bombShowing = false;
@@ -103,10 +111,14 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   Future<void> _maybeApplyAiSuggestion(PlayerSnapshot snapshot);
   void _maybeAutoConfirmOpponentTurn(PlayerSnapshot snapshot);
   void _maybeAutoPass(PlayerSnapshot snapshot);
+  void _endCelebration();
   void _maybeAutoSelectFinisher(PlayerSnapshot snapshot);
   void _maybeShowDragonGiveDialog(PlayerSnapshot snapshot);
   void _maybeShowRoundCompleteDialog(PlayerSnapshot snapshot);
-  void _maybeShowTichuOut(PlayerSnapshot snapshot);
+  void _maybeShowTichuOut(
+    List<String> previousFinishOrder,
+    PlayerSnapshot snapshot,
+  );
   Future<void> _pass();
   Future<void> _playBomb();
   Future<void> _playSelected();

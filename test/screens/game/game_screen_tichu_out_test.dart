@@ -80,7 +80,6 @@ void main() {
     );
     expect(overlay.isPositive, isFalse);
     expect(overlay.label, 'GRAND TICHU');
-    expect(find.textContaining('against your team'), findsOneWidget);
 
     await _pumpFor(tester, TichuOutOverlay.notificationDuration);
     expect(find.byType(TichuOutOverlay), findsNothing);

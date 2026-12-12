@@ -159,19 +159,11 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     final call = snapshot.scoreState.tichuCalls[outId];
     if (call == null || call == TichuCall.none) return;
 
-    final name = snapshot.players
-        .firstWhere((player) => player.id == outId)
-        .name;
     final label = call == TichuCall.grandTichu ? 'GRAND TICHU' : 'TICHU';
     final isPositive = _isOurTeamPlayer(snapshot, outId);
-    final message = outId == _humanId
-        ? 'You made it!'
-        : isPositive
-        ? '$name made it!'
-        : '$name made it against your team.';
     setState(() {
       _tichuOutEventId++;
-      _tichuOutEvent = (label: label, message: message, isPositive: isPositive);
+      _tichuOutEvent = (label: label, isPositive: isPositive);
     });
   }
 

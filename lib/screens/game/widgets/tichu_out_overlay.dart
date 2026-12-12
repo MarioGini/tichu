@@ -11,13 +11,11 @@ class TichuOutOverlay extends StatefulWidget {
   const TichuOutOverlay({
     super.key,
     required this.label,
-    required this.message,
     required this.isPositive,
     required this.onDone,
   });
 
   final String label;
-  final String message;
   final bool isPositive;
   final VoidCallback onDone;
 
@@ -42,7 +40,7 @@ class _TichuOutOverlayState extends State<TichuOutOverlay>
           ? TichuOutOverlay.celebrationDuration
           : TichuOutOverlay.notificationDuration,
     );
-    _rockets = _Rocket.show(math.Random(widget.message.hashCode));
+    _rockets = _Rocket.show(math.Random(widget.label.hashCode));
     _controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) widget.onDone();
     });
@@ -62,13 +60,8 @@ class _TichuOutOverlayState extends State<TichuOutOverlay>
             controller: _controller,
             rockets: _rockets,
             label: widget.label,
-            message: widget.message,
           )
-        : _Banner(
-            controller: _controller,
-            label: widget.label,
-            message: widget.message,
-          ),
+        : _Banner(controller: _controller, label: widget.label),
   );
 }
 
@@ -81,13 +74,11 @@ class _Fireworks extends StatelessWidget {
     required this.controller,
     required this.rockets,
     required this.label,
-    required this.message,
   });
 
   final AnimationController controller;
   final List<_Rocket> rockets;
   final String label;
-  final String message;
 
   @override
   Widget build(BuildContext context) {
@@ -111,27 +102,12 @@ class _Fireworks extends StatelessWidget {
                 opacity: textOpacity,
                 child: Transform.scale(
                   scale: 0.4 + 0.6 * titleIn,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _GoldText(
-                        '$label!',
-                        style: textTheme.displayMedium?.copyWith(
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 3,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        message,
-                        textAlign: TextAlign.center,
-                        style: textTheme.titleMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          shadows: const [Shadow(blurRadius: 8)],
-                        ),
-                      ),
-                    ],
+                  child: _GoldText(
+                    '$label!',
+                    style: textTheme.displayMedium?.copyWith(
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 3,
+                    ),
                   ),
                 ),
               ),
@@ -321,15 +297,10 @@ class _FireworksPainter extends CustomPainter {
 }
 
 class _Banner extends StatelessWidget {
-  const _Banner({
-    required this.controller,
-    required this.label,
-    required this.message,
-  });
+  const _Banner({required this.controller, required this.label});
 
   final AnimationController controller;
   final String label;
-  final String message;
 
   @override
   Widget build(BuildContext context) {
@@ -375,23 +346,12 @@ class _Banner extends StatelessWidget {
             children: [
               const Icon(Icons.campaign_outlined, color: Colors.white70),
               const SizedBox(width: 10),
-              Flexible(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '$label  ',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.2,
-                        ),
-                      ),
-                      TextSpan(text: message),
-                    ],
-                  ),
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: Colors.white,
-                  ),
+              Text(
+                label,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.2,
                 ),
               ),
             ],

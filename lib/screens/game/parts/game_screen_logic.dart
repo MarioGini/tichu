@@ -8,6 +8,11 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
       unawaited(SoundEffects.playDog());
     } else if (current.type == TurnType.bomb) {
       unawaited(SoundEffects.playBomb());
+      // The overlay starts with the sound it is timed to.
+      setState(() {
+        _bombEventId++;
+        _bombShowing = true;
+      });
     }
   }
 

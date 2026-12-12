@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/wish_strategy.dart';
 import 'package:tichu/game/card_identifiers.dart';
+import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -33,39 +34,104 @@ List<Card> _allOf(CardFace face) => [
     Card(face, color),
 ];
 
+SchupfAction _passed({
+  required Card toLeft,
+  required Card toPartner,
+  required Card toRight,
+}) => SchupfAction(
+  playerId: aiTestSelfId,
+  toLeft: toLeft,
+  toPartner: toPartner,
+  toRight: toRight,
+);
+
 void main() {
   const strategy = DefaultWishStrategy();
+  final mahJong = [Card(CardFace.mahJong, CardColor.special)];
+
+  CardFace wish(
+    List<Card> hand, {
+    List<Card> played = const [],
+    SchupfAction? passed,
+  }) => strategy.selectWish(
+    _snapshot(hand, played: played),
+    aiTestSelfId,
+    hand,
+    aiEmptyDeck(),
+    passed: passed,
+  );
+
+  final sevenToLeft = _passed(
+    toLeft: Card(CardFace.seven, CardColor.red),
+    toPartner: Card(CardFace.ace, CardColor.green),
+    toRight: Card(CardFace.four, CardColor.blue),
+  );
 
   group('DefaultWishStrategy', () {
-    test('uses preferred face when wishable', () {
-      final wish = strategy.selectWish(
-        _snapshot(aiDefaultHand()),
-        aiTestSelfId,
-        aiDefaultHand(),
-        aiEmptyDeck(),
-        preferredFace: CardFace.seven,
-      );
-
-      expect(wish, CardFace.seven);
+    test('wishes the card passed to the next opponent', () {
+      expect(wish(mahJong, passed: sevenToLeft), CardFace.seven);
     });
 
-    test('falls back to highest missing card from A,K,Q,J,10', () {
+    test('then the card passed to the other opponent', () {
+      expect(
+        wish(
+          mahJong,
+          passed: sevenToLeft,
+          played: [Card(CardFace.seven, CardColor.red)],
+        ),
+        CardFace.four,
+      );
+    });
+
+    test('skips a passed card that is played, as in the latest game', () {
+      // The bot had passed a three to an opponent and wished it after all
+      // four threes were played.
+      final passed = _passed(
+        toLeft: Card(CardFace.three, CardColor.blue),
+        toPartner: Card(CardFace.ace, CardColor.green),
+        toRight: Card(CardFace.two, CardColor.green),
+      );
+      expect(
+        wish(
+          mahJong,
+          passed: passed,
+          played: [..._allOf(CardFace.three), ..._allOf(CardFace.two)],
+        ),
+        // The ace is with the partner.
+        CardFace.king,
+      );
+    });
+
+    test('never wishes the face of a card the partner holds', () {
+      // Both cards passed to the opponents are played; the ace passed to
+      // the partner is not.
+      expect(
+        wish(
+          mahJong,
+          passed: sevenToLeft,
+          played: [
+            Card(CardFace.seven, CardColor.red),
+            Card(CardFace.four, CardColor.blue),
+          ],
+        ),
+        CardFace.king,
+      );
+    });
+
+    test('falls back to the highest face missing from the hand', () {
       final hand = [
         Card(CardFace.ace, CardColor.red),
         Card(CardFace.king, CardColor.blue),
       ];
-
-      final wish = strategy.selectWish(
-        _snapshot(hand),
-        aiTestSelfId,
-        hand,
-        aiEmptyDeck(),
-      );
-
-      expect(wish, CardFace.queen);
+      expect(wish(hand), CardFace.queen);
     });
 
-    test('returns none if all high targets already in hand', () {
+    test('skips high faces that are all played', () {
+      final hand = [Card(CardFace.king, CardColor.red)];
+      expect(wish(hand, played: _allOf(CardFace.ace)), CardFace.queen);
+    });
+
+    test('goes below ten when no high face is left', () {
       final hand = [
         Card(CardFace.ace, CardColor.red),
         Card(CardFace.king, CardColor.blue),
@@ -73,104 +139,15 @@ void main() {
         Card(CardFace.jack, CardColor.black),
         Card(CardFace.ten, CardColor.red),
       ];
-
-      final wish = strategy.selectWish(
-        _snapshot(hand),
-        aiTestSelfId,
-        hand,
-        aiEmptyDeck(),
-      );
-
-      expect(wish, CardFace.none);
+      expect(wish(hand), CardFace.nine);
     });
 
-    test('accepts every numeric/face preferred wish', () {
-      const wishableFaces = [
-        CardFace.two,
-        CardFace.three,
-        CardFace.four,
-        CardFace.five,
-        CardFace.six,
-        CardFace.seven,
-        CardFace.eight,
-        CardFace.nine,
-        CardFace.ten,
-        CardFace.jack,
-        CardFace.queen,
-        CardFace.king,
-        CardFace.ace,
+    test('wishes nothing when no face binds anyone else', () {
+      final played = [
+        for (final card in cardIdentifiers.values)
+          if (card.color != CardColor.special) card,
       ];
-
-      for (final face in wishableFaces) {
-        final wish = strategy.selectWish(
-          _snapshot(aiDefaultHand()),
-          aiTestSelfId,
-          aiDefaultHand(),
-          aiEmptyDeck(),
-          preferredFace: face,
-        );
-        expect(wish, face);
-      }
-    });
-
-    test('ignores non-wishable preferred faces and falls back', () {
-      const nonWishableFaces = [
-        CardFace.none,
-        CardFace.mahJong,
-        CardFace.dragon,
-        CardFace.phoenix,
-        CardFace.dog,
-      ];
-
-      final hand = [Card(CardFace.king, CardColor.red)];
-
-      for (final face in nonWishableFaces) {
-        final wish = strategy.selectWish(
-          _snapshot(hand),
-          aiTestSelfId,
-          hand,
-          aiEmptyDeck(),
-          preferredFace: face,
-        );
-        expect(wish, CardFace.ace);
-      }
-    });
-
-    test('skips a preferred face whose cards are all played', () {
-      // The latest game: the bot had passed a three to an opponent and
-      // wished it after all four threes were played.
-      final hand = [Card(CardFace.king, CardColor.red)];
-      final wish = strategy.selectWish(
-        _snapshot(hand, played: _allOf(CardFace.three)),
-        aiTestSelfId,
-        hand,
-        aiEmptyDeck(),
-        preferredFace: CardFace.three,
-      );
-      expect(wish, CardFace.ace);
-    });
-
-    test('skips a preferred face the others cannot hold', () {
-      final hand = [Card(CardFace.three, CardColor.red)];
-      final wish = strategy.selectWish(
-        _snapshot(hand, played: _allOf(CardFace.three).sublist(0, 3)),
-        aiTestSelfId,
-        hand,
-        aiEmptyDeck(),
-        preferredFace: CardFace.three,
-      );
-      expect(wish, CardFace.ace);
-    });
-
-    test('falls back past high faces that are all played', () {
-      final hand = [Card(CardFace.king, CardColor.red)];
-      final wish = strategy.selectWish(
-        _snapshot(hand, played: _allOf(CardFace.ace)),
-        aiTestSelfId,
-        hand,
-        aiEmptyDeck(),
-      );
-      expect(wish, CardFace.queen);
+      expect(wish(mahJong, played: played), CardFace.none);
     });
   });
 }

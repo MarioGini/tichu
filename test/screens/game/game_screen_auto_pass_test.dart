@@ -22,6 +22,7 @@ Future<FakeGameMatchService> _start(
   WidgetTester tester, {
   required List<Card> hand,
   required TichuTurn trick,
+  String label = 'On',
 }) async {
   final backend = FakeGameMatchService();
   await tester.pumpWidget(
@@ -32,6 +33,16 @@ Future<FakeGameMatchService> _start(
       ),
     ),
   );
+  if (label != 'On') {
+    // Choose the mode while it is not the player's turn.
+    backend.emit(buildPlayerSnapshot(currentPlayerId: testOpponentLeftId));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label));
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+  }
   backend.emit(
     buildPlayerSnapshot(
       currentPlayerId: testHumanId,
@@ -69,6 +80,26 @@ void main() {
     );
 
     await tester.pump(Duration.zero);
+    expect(backend.actions.whereType<PassAction>(), hasLength(1));
+  });
+
+  testWidgets('limited passes after a delay like a pass by hand', (
+    tester,
+  ) async {
+    final backend = await _start(
+      tester,
+      hand: [
+        Card(CardFace.two, CardColor.green),
+        Card(CardFace.three, CardColor.green),
+      ],
+      trick: _straight,
+      label: 'Limited',
+    );
+
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(backend.actions.whereType<PassAction>(), isEmpty);
+
+    await tester.pump(const Duration(milliseconds: 800));
     expect(backend.actions.whereType<PassAction>(), hasLength(1));
   });
 

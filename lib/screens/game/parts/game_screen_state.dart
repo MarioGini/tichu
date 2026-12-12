@@ -43,6 +43,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   List<Card> _schupfSentCards = <Card>[];
   Timer? _autoConfirmTimer;
   Timer? _autoPassTimer;
+  final math.Random _autoPassRandom = math.Random();
   bool _ownActionInFlight = false;
   bool _schupfAckPending = false;
 

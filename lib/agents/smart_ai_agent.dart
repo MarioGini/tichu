@@ -41,7 +41,7 @@ class SmartAiAgent extends PlayerAgent {
   /// Decision-time endgame search (run by the driver, which can fork the
   /// game: see `EndgameSearcher`); null = play the policy's move as is.
   final EndgameSearch? endgameSearch;
-  CardFace? _lastSchupfedNextFace;
+  SchupfAction? _lastSchupf;
   int _lastSchupfRoundNumber = 0;
 
   SmartAiAgent(
@@ -129,7 +129,7 @@ class SmartAiAgent extends PlayerAgent {
   Future<SchupfAction> selectSchupfCards(GameSnapshot snapshot) async {
     _syncRound(snapshot);
     final action = await schupfStrategy.selectSchupfCards(snapshot, playerId);
-    _lastSchupfedNextFace = action.toLeft.face;
+    _lastSchupf = action;
     return action;
   }
 
@@ -304,22 +304,18 @@ class SmartAiAgent extends PlayerAgent {
     GameSnapshot snapshot,
     List<Card> hand,
     DeckState deck,
-  ) {
-    final preferredWish = _lastSchupfedNextFace;
-
-    return wishStrategy.selectWish(
-      snapshot,
-      playerId,
-      hand,
-      deck,
-      preferredFace: preferredWish,
-    );
-  }
+  ) => wishStrategy.selectWish(
+    snapshot,
+    playerId,
+    hand,
+    deck,
+    passed: _lastSchupf,
+  );
 
   void _syncRound(GameSnapshot snapshot) {
     if (_lastSchupfRoundNumber != snapshot.scoreState.roundNumber) {
       _lastSchupfRoundNumber = snapshot.scoreState.roundNumber;
-      _lastSchupfedNextFace = null;
+      _lastSchupf = null;
     }
   }
 }

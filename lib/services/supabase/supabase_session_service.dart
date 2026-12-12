@@ -102,20 +102,6 @@ final class SupabaseGameSessionService extends _SupabaseServiceBase
   );
 
   @override
-  Future<void> setReadyState(
-    String lobbyId, {
-    required String accessToken,
-    required bool isReady,
-  }) => invokeVoid(
-    'set-ready-state',
-    body: <String, dynamic>{
-      'lobbyId': lobbyId,
-      'accessToken': accessToken,
-      'isReady': isReady,
-    },
-  );
-
-  @override
   Future<void> startMatch(String lobbyId, {required String accessToken}) =>
       invokeVoid(
         'start-match',

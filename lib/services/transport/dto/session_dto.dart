@@ -12,7 +12,6 @@ class GameLobbySeatSnapshotDto {
   final String type;
   final String? playerId;
   final String? displayName;
-  final bool isReady;
   final bool isConnected;
 
   const GameLobbySeatSnapshotDto({
@@ -21,7 +20,6 @@ class GameLobbySeatSnapshotDto {
     required this.type,
     required this.playerId,
     required this.displayName,
-    required this.isReady,
     required this.isConnected,
   });
 
@@ -32,7 +30,6 @@ class GameLobbySeatSnapshotDto {
         type: snapshot.type.name,
         playerId: snapshot.playerId,
         displayName: snapshot.displayName,
-        isReady: snapshot.isReady,
         isConnected: snapshot.isConnected,
       );
 
@@ -43,7 +40,6 @@ class GameLobbySeatSnapshotDto {
         type: json['type'] as String,
         playerId: json['playerId'] as String?,
         displayName: json['displayName'] as String?,
-        isReady: json['isReady'] as bool? ?? false,
         isConnected: json['isConnected'] as bool? ?? false,
       );
 
@@ -53,7 +49,6 @@ class GameLobbySeatSnapshotDto {
     'type': type,
     'playerId': playerId,
     'displayName': displayName,
-    'isReady': isReady,
     'isConnected': isConnected,
   };
 
@@ -63,7 +58,6 @@ class GameLobbySeatSnapshotDto {
     type: enumByName(PlayerType.values, type),
     playerId: playerId,
     displayName: displayName,
-    isReady: isReady,
     isConnected: isConnected,
   );
 }

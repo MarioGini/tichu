@@ -40,14 +40,6 @@ void main() {
 
     expect(projectionStore.lastLobbyViews, hasLength(4));
 
-    for (final handle in handles) {
-      await service.setReadyState(
-        handle.lobbyId,
-        accessToken: handle.accessToken,
-        isReady: true,
-      );
-    }
-
     await service.startMatch(host.lobbyId, accessToken: host.accessToken);
 
     expect(projectionStore.lastMatchViews, hasLength(4));

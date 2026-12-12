@@ -189,7 +189,6 @@ extension _LobbyHelpers on _LocalTableBase {
     targetSeat.assignParticipant(
       playerId: participant.playerId,
       displayName: participant.displayName,
-      isReady: participant.isReady,
       isConnected: participant.isConnected,
     );
   }
@@ -216,10 +215,10 @@ extension _LobbyHelpers on _LocalTableBase {
     final allSeatsOccupied = lobby.seats.every(
       (seat) => seat.state == GameLobbySeatState.occupied,
     );
-    final participantsReady = lobby.participantsByPlayerId.values.every(
-      (participant) => participant.isReady && participant.seat != null,
+    final participantsSeated = lobby.participantsByPlayerId.values.every(
+      (participant) => participant.seat != null,
     );
-    return allSeatsOccupied && participantsReady;
+    return allSeatsOccupied && participantsSeated;
   }
 
   void _removeParticipantFromLobby(

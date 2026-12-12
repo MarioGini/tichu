@@ -35,11 +35,6 @@ void main() {
           preferredTeam: 0,
         ),
       );
-      await service.setReadyState(
-        handle.lobbyId,
-        accessToken: handle.accessToken,
-        isReady: true,
-      );
       for (var seat = 0; seat < 4; seat++) {
         final lobby = await service
             .watchLobby(handle.lobbyId, accessToken: handle.accessToken)

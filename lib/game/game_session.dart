@@ -1,14 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:tichu/game/game_types.dart';
 
-enum GameLobbyState {
-  assembling,
-  readyCheck,
-  starting,
-  active,
-  finished,
-  closed,
-}
+enum GameLobbyState { assembling, starting, active, finished, closed }
 
 enum GameLobbySeatState { open, occupied, locked }
 
@@ -82,7 +75,6 @@ class GameLobbySeatSnapshot {
   final PlayerType type;
   final String? playerId;
   final String? displayName;
-  final bool isReady;
   final bool isConnected;
 
   const GameLobbySeatSnapshot({
@@ -91,7 +83,6 @@ class GameLobbySeatSnapshot {
     this.type = PlayerType.human,
     this.playerId,
     this.displayName,
-    this.isReady = false,
     this.isConnected = false,
   });
 }
@@ -170,12 +161,6 @@ abstract interface class GameSessionService {
     required int seat,
     PlayerType type = PlayerType.human,
     String? automatedDisplayName,
-  });
-
-  Future<void> setReadyState(
-    String lobbyId, {
-    required String accessToken,
-    required bool isReady,
   });
 
   Future<void> startMatch(String lobbyId, {required String accessToken});

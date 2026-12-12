@@ -40,12 +40,6 @@ void main() {
         final lobbyId = hostHandle['lobbyId'] as String;
         final accessToken = hostHandle['accessToken'] as String;
 
-        await _postJson(baseUri, 'set-ready-state', <String, dynamic>{
-          'lobbyId': lobbyId,
-          'accessToken': accessToken,
-          'isReady': true,
-        }, authUserId: '00000000-0000-0000-0000-000000000001');
-
         for (var seat = 1; seat < 4; seat++) {
           await _postJson(baseUri, 'claim-seat', <String, dynamic>{
             'lobbyId': lobbyId,
@@ -144,12 +138,6 @@ void main() {
       );
       final lobbyId = hostHandle['lobbyId'] as String;
       final accessToken = hostHandle['accessToken'] as String;
-
-      await _postJson(baseUri, 'set-ready-state', <String, dynamic>{
-        'lobbyId': lobbyId,
-        'accessToken': accessToken,
-        'isReady': true,
-      }, authUserId: '00000000-0000-0000-0000-000000000001');
 
       for (var seat = 1; seat < 4; seat++) {
         await _postJson(baseUri, 'claim-seat', <String, dynamic>{

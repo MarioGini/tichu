@@ -120,13 +120,6 @@ void main() {
       final guest = await service.joinLobby(
         JoinGameLobbyRequest(joinCode: host.lobbyId, displayName: 'Guest'),
       );
-      for (final h in [host, guest]) {
-        await service.setReadyState(
-          h.lobbyId,
-          accessToken: h.accessToken,
-          isReady: true,
-        );
-      }
       for (final seat in const [1, 2, 3]) {
         if (seat == guest.seat) continue;
         await service.claimSeat(
@@ -158,11 +151,6 @@ void main() {
     service = authority(HeartbeatConfig.disabled);
     final host = await service.createLobby(
       const CreateGameLobbyRequest(displayName: 'Host'),
-    );
-    await service.setReadyState(
-      host.lobbyId,
-      accessToken: host.accessToken,
-      isReady: true,
     );
     for (final seat in const [1, 2, 3]) {
       await service.claimSeat(

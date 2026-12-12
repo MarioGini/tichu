@@ -84,6 +84,24 @@ void main() {
     return lobby.joinCode!;
   }
 
+  Future<int> openSeatOf(GameSessionHandle handle) async {
+    final lobby = await host.sessionService
+        .watchLobby(handle.lobbyId, accessToken: handle.accessToken)
+        .first;
+    return lobby.seats
+        .firstWhere((seat) => seat.state == GameLobbySeatState.open)
+        .seat;
+  }
+
+  Future<void> addBot(GameSessionHandle handle, int seat) =>
+      host.sessionService.claimSeat(
+        handle.lobbyId,
+        accessToken: handle.accessToken,
+        seat: seat,
+        type: PlayerType.automated,
+        automatedDisplayName: 'Bot',
+      );
+
   test('a public game hosted on one device is listed on another', () async {
     final handle = await createGame();
     final code = await joinCodeOf(handle);
@@ -176,23 +194,13 @@ void main() {
       JoinGameLobbyRequest(joinCode: code, displayName: 'Guest'),
     );
 
-    // The guest readies up remotely; the host adds two bots and starts.
+    // The host adds two bots and starts.
     final guestLobby = guest.sessionService
         .watchLobby(guestHandle.lobbyId, accessToken: guestHandle.accessToken)
         .asBroadcastStream();
     final firstLobby = await guestLobby.first;
     expect(firstLobby.localPlayerId, guestHandle.playerId);
     expect(firstLobby.isLocalPlayerHost, isFalse);
-    await guest.sessionService.setReadyState(
-      guestHandle.lobbyId,
-      accessToken: guestHandle.accessToken,
-      isReady: true,
-    );
-    await host.sessionService.setReadyState(
-      handle.lobbyId,
-      accessToken: handle.accessToken,
-      isReady: true,
-    );
     for (final seat in [2, 3]) {
       await host.sessionService.claimSeat(
         handle.lobbyId,
@@ -203,7 +211,10 @@ void main() {
       );
     }
     final ready = await _firstWhere(guestLobby, (lobby) => lobby.canStart);
-    expect(ready.seats.where((s) => s.isReady), hasLength(4));
+    expect(
+      ready.seats.where((s) => s.state == GameLobbySeatState.occupied),
+      hasLength(4),
+    );
     await host.sessionService.startMatch(
       handle.lobbyId,
       accessToken: handle.accessToken,
@@ -286,17 +297,18 @@ void main() {
     final guestHandle = await guest.sessionService.joinLobby(
       JoinGameLobbyRequest(joinCode: code, displayName: 'Guest'),
     );
-    await guest.sessionService.setReadyState(
+    final seat = await openSeatOf(handle);
+    await guest.sessionService.claimSeat(
       guestHandle.lobbyId,
       accessToken: guestHandle.accessToken,
-      isReady: true,
+      seat: seat,
     );
     final lobby = await _firstWhere(
       guest.sessionService.watchLobby(
         guestHandle.lobbyId,
         accessToken: guestHandle.accessToken,
       ),
-      (lobby) => lobby.seats.any((s) => s.displayName == 'Guest' && s.isReady),
+      (lobby) => lobby.seats[seat].displayName == 'Guest',
     );
     expect(lobby.lobbyId, handle.lobbyId);
     final refusals = [
@@ -323,12 +335,13 @@ void main() {
     );
     final calls = hub.hostCalls;
 
-    // Being ready or not does not change the listing.
-    for (final isReady in [true, false, true]) {
-      await guest.sessionService.setReadyState(
+    // Changing seats keeps the seat count, so the listing stays the same.
+    final openSeat = await openSeatOf(handle);
+    for (final seat in [openSeat, guestHandle.seat!, openSeat]) {
+      await guest.sessionService.claimSeat(
         guestHandle.lobbyId,
         accessToken: guestHandle.accessToken,
-        isReady: isReady,
+        seat: seat,
       );
     }
     await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -349,6 +362,7 @@ void main() {
         .watchLobby(guestHandle.lobbyId, accessToken: guestHandle.accessToken)
         .asBroadcastStream();
     await guestLobby.first;
+    final seat = await openSeatOf(handle);
 
     // The first push to the guest is lost; the renewal is 10 s away.
     var lost = false;
@@ -359,14 +373,10 @@ void main() {
       return lost = true;
     };
     final started = DateTime.now();
-    await host.sessionService.setReadyState(
-      handle.lobbyId,
-      accessToken: handle.accessToken,
-      isReady: true,
-    );
+    await addBot(handle, seat);
     await _firstWhere(
       guestLobby,
-      (lobby) => lobby.seats.any((s) => s.displayName == 'Host' && s.isReady),
+      (lobby) => lobby.seats[seat].displayName == 'Bot',
     );
     expect(lost, isTrue);
     expect(
@@ -489,6 +499,8 @@ void main() {
       JoinGameLobbyRequest(joinCode: code, displayName: 'Guest'),
     );
 
+    final seat = await openSeatOf(handle);
+
     // A third device that learned the token and lobby id.
     final intruder = hub.connect('intruder');
     final answers = intruder.network.inbox.asBroadcastStream();
@@ -496,11 +508,12 @@ void main() {
       'kind': 'request',
       'id': 'r1',
       'from': 'intruder',
-      'action': 'set-ready-state',
+      'action': 'claim-seat',
       'body': {
         'lobbyId': guestHandle.lobbyId,
         'accessToken': guestHandle.accessToken,
-        'isReady': true,
+        'seat': seat,
+        'type': PlayerType.human.name,
       },
     });
     final answer = await answers.first.timeout(const Duration(seconds: 5));
@@ -508,10 +521,7 @@ void main() {
     final lobby = await host.sessionService
         .watchLobby(handle.lobbyId, accessToken: handle.accessToken)
         .first;
-    expect(
-      lobby.seats.firstWhere((s) => s.playerId == guestHandle.playerId).isReady,
-      isFalse,
-    );
+    expect(lobby.seats[seat].state, GameLobbySeatState.open);
   });
 
   test('a guest whose host is gone is told so', () async {
@@ -527,10 +537,10 @@ void main() {
 
     hub.offline.add('host-device');
     await expectLater(
-      guest.sessionService.setReadyState(
+      guest.sessionService.claimSeat(
         guestHandle.lobbyId,
         accessToken: guestHandle.accessToken,
-        isReady: true,
+        seat: 3,
       ),
       throwsA(isA<HostUnreachableException>()),
     );
@@ -609,25 +619,22 @@ void main() {
       accessToken: guestHandle.accessToken,
     );
 
+    final seat = await openSeatOf(handle);
+
     // Back, then Rejoin at once: two lobby screens watch for a moment.
     final first = watchAsGuest().listen((_) {});
     await Future<void>.delayed(const Duration(milliseconds: 50));
     final second = watchAsGuest();
     final updated = _firstWhere(
       second,
-      (lobby) =>
-          lobby.seats.any((seat) => seat.displayName == 'Host' && seat.isReady),
+      (lobby) => lobby.seats[seat].displayName == 'Bot',
     );
     // The old screen closes only after the new one started watching.
     await Future<void>.delayed(const Duration(milliseconds: 50));
     await first.cancel();
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
-    await host.sessionService.setReadyState(
-      handle.lobbyId,
-      accessToken: handle.accessToken,
-      isReady: true,
-    );
+    await addBot(handle, seat);
     await updated;
   });
 

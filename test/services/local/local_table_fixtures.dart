@@ -190,11 +190,6 @@ Future<List<GameSessionHandle>> createHumanTable(TableAuthority service) async {
     accessToken: host.accessToken,
     seat: playerSeeds.first.seat,
   );
-  await service.setReadyState(
-    host.lobbyId,
-    accessToken: host.accessToken,
-    isReady: true,
-  );
 
   final lobby = await service
       .watchLobby(host.lobbyId, accessToken: host.accessToken)
@@ -212,11 +207,6 @@ Future<List<GameSessionHandle>> createHumanTable(TableAuthority service) async {
       handle.lobbyId,
       accessToken: handle.accessToken,
       seat: seed.seat,
-    );
-    await service.setReadyState(
-      handle.lobbyId,
-      accessToken: handle.accessToken,
-      isReady: true,
     );
     handles.add(handle);
   }

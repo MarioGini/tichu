@@ -71,7 +71,6 @@ class _LocalParticipant {
   final String accessToken;
   final String displayName;
   int? seat;
-  bool isReady = false;
   bool isConnected = true;
 
   /// Left the running match (missed heartbeats do not count).
@@ -87,7 +86,6 @@ class _LocalSeatState {
   PlayerType type = PlayerType.human;
   String? playerId;
   String? displayName;
-  bool isReady = false;
   bool isConnected = false;
   bool isBot = false;
 
@@ -99,14 +97,12 @@ class _LocalSeatState {
   void assignParticipant({
     required String playerId,
     required String displayName,
-    required bool isReady,
     required bool isConnected,
   }) {
     state = GameLobbySeatState.occupied;
     this.playerId = playerId;
     this.displayName = displayName;
     type = PlayerType.human;
-    this.isReady = isReady;
     this.isConnected = isConnected;
     isBot = false;
   }
@@ -116,7 +112,6 @@ class _LocalSeatState {
     this.playerId = playerId;
     this.displayName = displayName;
     type = PlayerType.automated;
-    isReady = true;
     isConnected = true;
     isBot = true;
   }
@@ -126,7 +121,6 @@ class _LocalSeatState {
     type = PlayerType.human;
     playerId = null;
     displayName = null;
-    isReady = false;
     isConnected = false;
     isBot = false;
   }
@@ -137,7 +131,6 @@ class _LocalSeatState {
     type: type,
     playerId: playerId,
     displayName: displayName,
-    isReady: isReady,
     isConnected: isConnected,
   );
 }

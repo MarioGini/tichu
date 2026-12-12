@@ -42,47 +42,40 @@ class LobbyHeader extends StatelessWidget {
           lobby.isLocalPlayerHost ? 'You are host' : 'Waiting for host',
         ),
       ),
-      Text(
-        switch (localSeat) {
-          null => 'Pick a seat to join the table.',
-          final seat => 'You: ${seat.seat.isEven ? "Team 1" : "Team 2"}',
-        },
-        style: Theme.of(context).textTheme.bodyMedium
-            ?.copyWith(color: Colors.white70),
-      ),
+      if (localSeat == null)
+        Text(
+          'Pick a seat to join the table.',
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: Colors.white70),
+        ),
     ],
   );
 }
 
-/// Leave / fill with bots / ready / start buttons.
+/// Leave / fill with bots / start buttons.
 class LobbyActionBar extends StatelessWidget {
   const LobbyActionBar({
     super.key,
     required this.lobby,
-    required this.localSeat,
     required this.hasOpenSeats,
     required this.supportsBots,
     required this.isBusy,
     required this.onLeave,
     required this.onFillWithBots,
-    required this.onToggleReady,
     required this.onStart,
   });
 
   final GameLobbySnapshot lobby;
-  final GameLobbySeatSnapshot? localSeat;
   final bool hasOpenSeats;
   final bool supportsBots;
   final bool isBusy;
   final VoidCallback onLeave;
   final VoidCallback onFillWithBots;
-  final VoidCallback onToggleReady;
   final VoidCallback onStart;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final isReady = localSeat?.isReady ?? false;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
@@ -106,13 +99,6 @@ class LobbyActionBar extends StatelessWidget {
               icon: const Icon(Icons.smart_toy_outlined),
               label: const Text('Fill with bots'),
             ),
-          ElevatedButton.icon(
-            onPressed: localSeat == null || isBusy ? null : onToggleReady,
-            icon: Icon(
-              isReady ? Icons.pause_circle_outline : Icons.check_circle_outline,
-            ),
-            label: Text(isReady ? 'Not ready' : 'Ready'),
-          ),
           if (lobby.isLocalPlayerHost)
             FilledButton.icon(
               onPressed: lobby.canStart && !isBusy ? onStart : null,

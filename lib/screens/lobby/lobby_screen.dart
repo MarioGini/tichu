@@ -112,19 +112,6 @@ class _LobbyScreenState extends State<LobbyScreen> {
     });
   }
 
-  Future<void> _toggleReady() async {
-    final lobby = _lobby;
-    final localSeat = lobby == null ? null : _localSeatSnapshot(lobby);
-    if (localSeat == null) return;
-    await _runLobbyAction(() async {
-      await _sessionService.setReadyState(
-        widget.sessionHandle.lobbyId,
-        accessToken: widget.sessionHandle.accessToken,
-        isReady: !localSeat.isReady,
-      );
-    });
-  }
-
   Future<void> _fillOpenSeatsWithBots() async {
     final lobby = _lobby;
     if (lobby == null) return;
@@ -302,7 +289,6 @@ class _LobbyScreenState extends State<LobbyScreen> {
                           ),
                           LobbyActionBar(
                             lobby: lobby,
-                            localSeat: localSeat,
                             hasOpenSeats: hasOpenSeats,
                             supportsBots: widget
                                 .multiplayerBackend
@@ -311,7 +297,6 @@ class _LobbyScreenState extends State<LobbyScreen> {
                             onLeave: () => unawaited(_leaveLobby()),
                             onFillWithBots: () =>
                                 unawaited(_fillOpenSeatsWithBots()),
-                            onToggleReady: () => unawaited(_toggleReady()),
                             onStart: () => unawaited(_startMatch()),
                           ),
                         ],

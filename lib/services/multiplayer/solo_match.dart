@@ -23,12 +23,6 @@ Future<GameSessionHandle> startSoloMatch(
     ),
   );
 
-  await service.setReadyState(
-    handle.lobbyId,
-    accessToken: handle.accessToken,
-    isReady: true,
-  );
-
   final lobby = await service
       .watchLobby(handle.lobbyId, accessToken: handle.accessToken)
       .first;

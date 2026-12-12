@@ -356,27 +356,6 @@ final class _PeerTables
   }
 
   @override
-  Future<void> setReadyState(
-    String lobbyId, {
-    required String accessToken,
-    required bool isReady,
-  }) async {
-    final host = _hostByLobby[lobbyId];
-    if (host == null) {
-      return _authority.setReadyState(
-        lobbyId,
-        accessToken: accessToken,
-        isReady: isReady,
-      );
-    }
-    await _remote(host, 'set-ready-state', {
-      'lobbyId': lobbyId,
-      'accessToken': accessToken,
-      'isReady': isReady,
-    });
-  }
-
-  @override
   Future<void> startMatch(String lobbyId, {required String accessToken}) async {
     final host = _hostByLobby[lobbyId];
     if (host == null) {
@@ -393,8 +372,7 @@ final class _PeerTables
     final host = _hostByLobby[lobbyId];
     if (host == null) {
       final state = _authority.hostedLobbyInfo(lobbyId)?.state;
-      if (state == GameLobbyState.assembling ||
-          state == GameLobbyState.readyCheck) {
+      if (state == GameLobbyState.assembling) {
         // The game runs on this device, so it ends when its player leaves
         // before the start: handing it to a guest would leave it hanging
         // on a device nobody plays on.

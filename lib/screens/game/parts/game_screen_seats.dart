@@ -48,6 +48,7 @@ mixin _GameScreenSeats on _GameScreenStateBase {
     _TableFlags flags, {
     required GamePlayer? player,
     required String fallbackName,
+    required bool isOurTeam,
     required IconData icon,
     bool pill = false,
   }) {
@@ -65,6 +66,7 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       grandTichuDeclared: call == TichuCall.grandTichu,
       finishPosition: flags.finishPositionFor(playerId),
       icon: icon,
+      isOurTeam: isOurTeam,
       teamScore: flags.roundPointsFor(playerId),
       showPoints: flags.showPlayInfo,
       pill: pill,

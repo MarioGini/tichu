@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/screens/lobby/lobby_seats.dart';
+import 'package:tichu/theme/team_colors.dart';
 
 GameLobbySeatSnapshot _seated(int seat, String name, {String? playerId}) =>
     GameLobbySeatSnapshot(
@@ -70,5 +71,26 @@ void main() {
         .map((card) => tester.getSize(find.byWidget(card)))
         .toSet();
     expect(sizes, hasLength(1));
+  });
+
+  testWidgets("teams are named and coloured from the local player's side", (
+    tester,
+  ) async {
+    await _pumpGrid(tester, 'p2');
+
+    expect(find.text('Your team'), findsNWidgets(2));
+    expect(find.text('Other team'), findsNWidgets(2));
+    final ours = tester.widget<Text>(find.text('Your team').first);
+    final theirs = tester.widget<Text>(find.text('Other team').first);
+    expect(ours.style?.color, TeamColors.ours);
+    expect(theirs.style?.color, TeamColors.theirs);
+  });
+
+  testWidgets('before sitting down, teams are numbered', (tester) async {
+    await _pumpGrid(tester, 'spectator');
+
+    expect(find.text('Team 1'), findsNWidgets(2));
+    expect(find.text('Team 2'), findsNWidgets(2));
+    expect(find.text('Your team'), findsNothing);
   });
 }

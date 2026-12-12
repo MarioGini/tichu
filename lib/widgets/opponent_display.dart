@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart' hide Card;
 
+import 'package:tichu/theme/team_colors.dart';
 import 'package:tichu/widgets/player_state_frame.dart';
 
 class OpponentDisplay extends StatelessWidget {
@@ -15,6 +16,7 @@ class OpponentDisplay extends StatelessWidget {
     required this.grandTichuDeclared,
     required this.finishPosition,
     required this.icon,
+    required this.isOurTeam,
     required this.teamScore,
     this.showPoints = true,
     this.pill = false,
@@ -28,8 +30,13 @@ class OpponentDisplay extends StatelessWidget {
   final bool grandTichuDeclared;
   final int? finishPosition;
   final IconData icon;
+
+  /// Tints the avatar in the team's colour ([TeamColors]).
+  final bool isOurTeam;
   final int teamScore;
   final bool showPoints;
+
+  static const double _maxNameWidth = 80;
 
   /// Draw a wide, low seat pill that fills the given box (phone landscape)
   /// instead of a square tile.
@@ -75,7 +82,7 @@ class OpponentDisplay extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _avatar(colorScheme, size: 34),
+            _avatar(size: 34),
             const SizedBox(width: 8),
             Column(
               mainAxisSize: MainAxisSize.min,
@@ -117,13 +124,18 @@ class OpponentDisplay extends StatelessWidget {
   Widget _tileContent(BuildContext context, ColorScheme colorScheme) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      _avatar(colorScheme, size: 34),
+      _avatar(size: 34),
       const SizedBox(height: 2),
-      Text(
-        name,
-        maxLines: 1,
-        style: Theme.of(context).textTheme.titleSmall
-            ?.copyWith(color: Colors.white),
+      // A long name is cut off rather than shrinking the whole tile.
+      ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _maxNameWidth),
+        child: Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.titleSmall
+              ?.copyWith(color: Colors.white),
+        ),
       ),
       // Points and Tichu badge share one row; the finish position sits on
       // the avatar badge, so finished tiles stay as compact as live ones.
@@ -151,12 +163,13 @@ class OpponentDisplay extends StatelessWidget {
   );
 
   /// Round avatar with the seat icon and a card-count badge.
-  Widget _avatar(ColorScheme colorScheme, {required double size}) {
+  Widget _avatar({required double size}) {
     final ringColor = isFinished
         ? Colors.greenAccent
         : isActive
         ? Colors.amber
         : Colors.white24;
+    final teamColor = TeamColors.of(isOurTeam: isOurTeam);
     return SizedBox(
       width: size + 8,
       height: size + 4,
@@ -173,19 +186,15 @@ class OpponentDisplay extends StatelessWidget {
                 shape: BoxShape.circle,
                 gradient: LinearGradient(
                   colors: [
-                    colorScheme.primaryContainer,
-                    colorScheme.primaryContainer.withValues(alpha: 0.55),
+                    teamColor.withValues(alpha: 0.38),
+                    teamColor.withValues(alpha: 0.16),
                   ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
                 border: Border.all(color: ringColor, width: isActive ? 2 : 1),
               ),
-              child: Icon(
-                icon,
-                size: size * 0.55,
-                color: colorScheme.onPrimaryContainer,
-              ),
+              child: Icon(icon, size: size * 0.55, color: teamColor),
             ),
           ),
           Positioned(

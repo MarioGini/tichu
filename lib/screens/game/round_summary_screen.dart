@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/theme/team_colors.dart';
 import 'package:tichu/widgets/game_gradient_background.dart';
 
 class RoundSummaryScreen extends StatelessWidget {
@@ -156,8 +157,14 @@ class _ScoreSummaryTable extends StatelessWidget {
       TableRow(
         children: [
           _ScoreSummaryCell('Round', style: headerStyle),
-          _ScoreSummaryCell('Your team', style: headerStyle),
-          _ScoreSummaryCell('Other team', style: headerStyle),
+          _ScoreSummaryCell(
+            'Your team',
+            style: headerStyle?.copyWith(color: TeamColors.ours),
+          ),
+          _ScoreSummaryCell(
+            'Other team',
+            style: headerStyle?.copyWith(color: TeamColors.theirs),
+          ),
         ],
       ),
       ...scoreState.rounds.map(

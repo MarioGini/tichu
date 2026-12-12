@@ -12,6 +12,7 @@ import 'package:tichu/screens/observe/observe_controller.dart';
 import 'package:tichu/services/records/default_game_record_store.dart';
 import 'package:tichu/services/supabase/supabase_app_client.dart';
 import 'package:tichu/services/supabase/supabase_game_record_store.dart';
+import 'package:tichu/theme/team_colors.dart';
 import 'package:tichu/widgets/card_widget.dart';
 import 'package:tichu/widgets/game_gradient_background.dart';
 import 'package:tichu/widgets/overlapping_card_row.dart';
@@ -175,7 +176,7 @@ class _ObserveScreenState extends State<ObserveScreen> {
               if (score != null)
                 Text(
                   'Round ${score.roundNumber} · '
-                  'Team A ${score.teamOneTotal} : ${score.teamTwoTotal} Team B',
+                  'Team 1 ${score.teamOneTotal} : ${score.teamTwoTotal} Team 2',
                   style: Theme.of(context).textTheme.labelMedium,
                 ),
             ],

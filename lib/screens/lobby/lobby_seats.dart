@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/screens/shared/table_seats.dart';
+import 'package:tichu/theme/team_colors.dart';
 
 /// The four seats around a table, as in the game: the local player (or
 /// seat 1 before they sit down) at the bottom, the partner opposite at the
@@ -20,6 +21,7 @@ class LobbySeatGrid extends StatelessWidget {
   static const double _maxCardWidth = 220;
   static const double _minTableWidth = 36;
   static const double _maxTableWidth = 640;
+  static const double _shortScreenHeight = 500;
 
   final List<GameLobbySeatSnapshot> seats;
   final String localPlayerId;
@@ -36,17 +38,50 @@ class LobbySeatGrid extends StatelessWidget {
   );
 
   Widget _buildTable(BuildContext context, BoxConstraints constraints) {
-    final cardWidth = min(
-      _maxCardWidth,
-      (constraints.maxWidth - 2 * _gap - _minTableWidth) / 2,
-    );
+    // A short (landscape phone) screen has no room for three rows: the
+    // partner and the local player share the middle column instead.
+    final short = MediaQuery.sizeOf(context).height < _shortScreenHeight;
+    final cardWidth = short
+        ? min(_maxCardWidth, (constraints.maxWidth - 2 * _gap) / 3)
+        : min(
+            _maxCardWidth,
+            (constraints.maxWidth - 2 * _gap - _minTableWidth) / 2,
+          );
     final tableWidth = constraints.maxWidth - 2 * (cardWidth + _gap);
-    final bottomSeat = _bottomSeat();
+    final localSeat = _localSeat();
+    final bottomSeat = localSeat ?? 0;
 
     Widget card(int seatOffset) => SizedBox(
       width: cardWidth,
-      child: _cardFor(_seatAt(bottomSeat + seatOffset)),
+      child: _cardFor(
+        _seatAt(bottomSeat + seatOffset),
+        isOurTeam: seatOffset.isEven,
+        teamLabel: switch ((localSeat, seatOffset.isEven)) {
+          (null, _) => (bottomSeat + seatOffset).isEven ? 'Team 1' : 'Team 2',
+          (_, true) => 'Your team',
+          (_, false) => 'Other team',
+        },
+      ),
     );
+
+    if (short) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          card(TableSeat.left),
+          const SizedBox(width: _gap),
+          Column(
+            children: [
+              card(TableSeat.partner),
+              const SizedBox(height: _gap),
+              card(0),
+            ],
+          ),
+          const SizedBox(width: _gap),
+          card(TableSeat.right),
+        ],
+      );
+    }
 
     return Column(
       children: [
@@ -67,11 +102,11 @@ class LobbySeatGrid extends StatelessWidget {
     );
   }
 
-  int _bottomSeat() {
+  int? _localSeat() {
     for (final seat in seats) {
       if (seat.playerId == localPlayerId) return seat.seat;
     }
-    return 0;
+    return null;
   }
 
   GameLobbySeatSnapshot _seatAt(int seatIndex) {
@@ -79,10 +114,16 @@ class LobbySeatGrid extends StatelessWidget {
     return seats.firstWhere((seat) => seat.seat == wrapped);
   }
 
-  Widget _cardFor(GameLobbySeatSnapshot seat) {
+  Widget _cardFor(
+    GameLobbySeatSnapshot seat, {
+    required bool isOurTeam,
+    required String teamLabel,
+  }) {
     final claim = onClaim;
     return LobbySeatCard(
       seat: seat,
+      isOurTeam: isOurTeam,
+      teamLabel: teamLabel,
       isLocalSeat: seat.playerId == localPlayerId,
       onClaim: seat.state == GameLobbySeatState.open && claim != null
           ? () => claim(seat.seat)
@@ -112,14 +153,21 @@ class LobbySeatCard extends StatelessWidget {
   const LobbySeatCard({
     super.key,
     required this.seat,
+    required this.isOurTeam,
+    required this.teamLabel,
     required this.isLocalSeat,
     required this.onClaim,
   });
 
   /// Every card has this height, whatever its seat holds.
-  static const double height = 108;
+  static const double height = 100;
 
   final GameLobbySeatSnapshot seat;
+
+  /// Same team as the seat at the bottom of the table: coloured
+  /// [TeamColors.ours].
+  final bool isOurTeam;
+  final String teamLabel;
   final bool isLocalSeat;
 
   /// Claims this open seat; `null` disables the button.
@@ -128,9 +176,7 @@ class LobbySeatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isOpen = seat.state == GameLobbySeatState.open;
-    final teamColor = seat.seat.isEven
-        ? const Color(0xFF67D99A)
-        : const Color(0xFFF2C94C);
+    final teamColor = TeamColors.of(isOurTeam: isOurTeam);
 
     final theme = Theme.of(context);
 
@@ -163,11 +209,11 @@ class LobbySeatCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  seat.seat.isEven ? 'Team 1' : 'Team 2',
+                  teamLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: Colors.white70,
+                    color: teamColor,
                   ),
                 ),
               ),
@@ -241,11 +287,10 @@ class LobbySeatCard extends StatelessWidget {
     GameLobbySeatState.occupied => seat.displayName ?? 'Seated player',
   };
 
-  /// Bot or human shows in the icon; this says whether they are set to go.
-  String _seatStatusLabel(GameLobbySeatSnapshot seat) {
-    if (seat.state == GameLobbySeatState.locked) return 'Unavailable';
-    final readyLabel = seat.isReady ? 'Ready' : 'Not ready';
-    final connectionLabel = seat.isConnected ? 'online' : 'offline';
-    return '$readyLabel • $connectionLabel';
-  }
+  String _seatStatusLabel(GameLobbySeatSnapshot seat) => switch (seat) {
+    GameLobbySeatSnapshot(state: GameLobbySeatState.locked) => 'Unavailable',
+    GameLobbySeatSnapshot(type: PlayerType.automated) => 'Bot',
+    GameLobbySeatSnapshot(isConnected: true) => 'Online',
+    _ => 'Offline',
+  };
 }

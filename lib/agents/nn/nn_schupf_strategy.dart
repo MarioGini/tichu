@@ -163,6 +163,20 @@ class NnSchupfStrategy implements SchupfStrategy {
     }
   }
 
+  /// The hand index of the card a Grand Tichu partner receives: the
+  /// strongest by [SchupfFeatures.passStrength] (never the Dog, the
+  /// weakest).
+  static int strongestForGrandPartner(List<Card> hand) {
+    var best = 0;
+    for (var i = 1; i < hand.length; i++) {
+      if (SchupfFeatures.passStrength(hand[i]) >
+          SchupfFeatures.passStrength(hand[best])) {
+        best = i;
+      }
+    }
+    return best;
+  }
+
   @override
   Future<SchupfAction> selectSchupfCards(
     GameSnapshot snapshot,
@@ -196,10 +210,18 @@ class NnSchupfStrategy implements SchupfStrategy {
 
     final table = TableRelationships(snapshot, playerId);
     final calls = snapshot.scoreState.tichuCalls;
+    final partnerCall = calls[table.partnerId] ?? TichuCall.none;
     final useConvention = convention.appliesTo(
       calls[playerId] ?? TichuCall.none,
-      calls[table.partnerId] ?? TichuCall.none,
+      partnerCall,
     );
+    // A partner who called Grand Tichu gets our strongest card (not the
+    // Dog), whatever the net prefers: such deals are rare in its training
+    // data and it undervalues the high cards for them. It is always a
+    // candidate (one of the five strongest); the net picks the rest.
+    final grandGift = partnerCall == TichuCall.grandTichu
+        ? strongestForGrandPartner(hand)
+        : null;
     var best = double.negativeInfinity;
     var bestL = 0;
     var bestP = 1;
@@ -207,6 +229,7 @@ class NnSchupfStrategy implements SchupfStrategy {
     var bestConforming = false;
     for (var i = 0; i < candidates.length; i++) {
       final (l, p, r) = candidates[i];
+      if (grandGift != null && p != grandGift) continue;
       final q = values[i];
       final conforming =
           useConvention &&

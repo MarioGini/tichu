@@ -113,4 +113,55 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(backend.actions.whereType<PassAction>(), hasLength(1));
   });
+
+  testWidgets('an auto-pass shows an "Auto-passed" badge for a moment', (
+    tester,
+  ) async {
+    await _start(
+      tester,
+      hand: [Card(CardFace.two, CardColor.green)],
+      trick: TichuTurn(TurnType.single, [Card(CardFace.ace, CardColor.red)]),
+    );
+
+    await tester.pump(Duration.zero);
+    await tester.pump(const Duration(milliseconds: 300));
+    final badge = find.text('Auto-passed');
+    expect(badge, findsOneWidget);
+    double opacity() => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(of: badge, matching: find.byType(AnimatedOpacity)),
+        )
+        .opacity;
+    expect(opacity(), 1);
+
+    await tester.pump(autoPassBadgeDuration);
+    expect(opacity(), 0);
+  });
+
+  testWidgets('a pass by hand shows no badge', (tester) async {
+    await _start(
+      tester,
+      hand: [
+        Card(CardFace.two, CardColor.green),
+        Card(CardFace.three, CardColor.green),
+      ],
+      trick: _straight,
+      mode: AutoPassMode.limited,
+    );
+
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Pass'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Auto-passed'), findsOneWidget);
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find.ancestor(
+              of: find.text('Auto-passed'),
+              matching: find.byType(AnimatedOpacity),
+            ),
+          )
+          .opacity,
+      0,
+    );
+  });
 }

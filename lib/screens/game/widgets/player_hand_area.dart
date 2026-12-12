@@ -20,6 +20,7 @@ class PlayerHandArea extends StatelessWidget {
     required this.onCardTap,
     this.cursorIndex,
     required this.isActive,
+    this.showAutoPassed = false,
     required this.isFinished,
     required this.finishPosition,
     required this.showPoints,
@@ -53,6 +54,10 @@ class PlayerHandArea extends StatelessWidget {
   /// Card the keyboard cursor is on in the play phase.
   final int? cursorIndex;
   final bool isActive;
+
+  /// Shows a "Passed" badge over the hand: the game just passed for the
+  /// player, which would otherwise look like the turn skipped them.
+  final bool showAutoPassed;
   final bool isFinished;
   final int? finishPosition;
   final bool showPoints;
@@ -225,8 +230,57 @@ class PlayerHandArea extends StatelessWidget {
 
       return ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight ?? double.infinity),
-        child: handContent,
+        child: identical(handContent, handDisplay)
+            ? Stack(
+                fit: StackFit.passthrough,
+                children: [
+                  handContent,
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Align(
+                        child: AnimatedOpacity(
+                          opacity: showAutoPassed ? 1 : 0,
+                          duration: const Duration(milliseconds: 250),
+                          child: const _AutoPassedBadge(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : handContent,
       );
     },
+  );
+}
+
+/// The pill shown over the hand right after an auto-pass.
+class _AutoPassedBadge extends StatelessWidget {
+  const _AutoPassedBadge();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    decoration: BoxDecoration(
+      color: Colors.blueGrey.shade800.withValues(alpha: 0.92),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: Colors.white54),
+      boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 10)],
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.fast_forward_rounded, color: Colors.white, size: 18),
+        const SizedBox(width: 6),
+        Text(
+          'Auto-passed',
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.8,
+          ),
+        ),
+      ],
+    ),
   );
 }

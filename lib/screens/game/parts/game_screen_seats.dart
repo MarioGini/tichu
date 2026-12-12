@@ -18,6 +18,7 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       onCardTap: _toggleSelect,
       cursorIndex: _handCursorIndex,
       isActive: flags.showPlayInfo && snapshot?.currentPlayerId == _humanId,
+      showAutoPassed: flags.showPlayInfo && _autoPassedShowing,
       isFinished: flags.isFinished(_humanId),
       finishPosition: flags.finishPositionFor(_humanId),
       showPoints: flags.showPlayInfo,

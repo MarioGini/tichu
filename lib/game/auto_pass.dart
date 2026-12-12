@@ -46,3 +46,6 @@ Duration autoPassDelay(Random random) => Duration(
   milliseconds: (random.nextDouble() * 300 + random.nextDouble() * 300 + 800)
       .floor(),
 );
+
+/// How long the "Auto-passed" badge stays over the hand after an auto-pass.
+const Duration autoPassBadgeDuration = Duration(milliseconds: 1500);

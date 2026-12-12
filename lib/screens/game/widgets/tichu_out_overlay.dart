@@ -9,13 +9,13 @@ import 'package:tichu/screens/game/widgets/penguin_firework.dart';
 enum Celebration {
   tichu(
     'TICHU',
-    seconds: 3.8,
+    seconds: 3.1,
     rockets: 9,
-    titleAt: 0.45,
+    titleAt: 0.37,
     penguins: [
       PenguinBurst(
         Penguin.littleBlue,
-        at: 0.5,
+        at: 0.41,
         center: Offset(0.5, 0.3),
         size: 0.17,
       ),
@@ -23,25 +23,25 @@ enum Celebration {
   ),
   grandTichu(
     'GRAND TICHU',
-    seconds: 4.4,
+    seconds: 3.6,
     rockets: 12,
-    titleAt: 0.45,
+    titleAt: 0.37,
     penguins: [
       PenguinBurst(
         Penguin.adelie,
-        at: 0.45,
+        at: 0.37,
         center: Offset(0.5, 0.3),
         size: 0.22,
       ),
       PenguinBurst(
         Penguin.littleBlue,
-        at: 1,
+        at: 0.82,
         center: Offset(0.18, 0.2),
         size: 0.1,
       ),
       PenguinBurst(
         Penguin.littleBlue,
-        at: 1.2,
+        at: 0.98,
         center: Offset(0.82, 0.22),
         size: 0.1,
       ),
@@ -49,25 +49,25 @@ enum Celebration {
   ),
   match(
     'MATCH',
-    seconds: 4.8,
+    seconds: 3.9,
     rockets: 12,
-    titleAt: 0.45,
+    titleAt: 0.37,
     penguins: [
       PenguinBurst(
         Penguin.gentoo,
-        at: 0.4,
+        at: 0.33,
         center: Offset(0.5, 0.3),
         size: 0.27,
       ),
       PenguinBurst(
         Penguin.adelie,
-        at: 1,
+        at: 0.82,
         center: Offset(0.17, 0.22),
         size: 0.12,
       ),
       PenguinBurst(
         Penguin.adelie,
-        at: 1.2,
+        at: 0.98,
         center: Offset(0.83, 0.24),
         size: 0.12,
       ),
@@ -75,37 +75,37 @@ enum Celebration {
   ),
   tichuMatch(
     'TICHU MATCH',
-    seconds: 5.4,
+    seconds: 4.4,
     rockets: 16,
-    titleAt: 0.45,
+    titleAt: 0.37,
     penguins: [
       PenguinBurst(
         Penguin.rockhopper,
-        at: 0.4,
+        at: 0.33,
         center: Offset(0.5, 0.3),
         size: 0.28,
       ),
       PenguinBurst(
         Penguin.gentoo,
-        at: 1,
+        at: 0.82,
         center: Offset(0.16, 0.22),
         size: 0.13,
       ),
       PenguinBurst(
         Penguin.gentoo,
-        at: 1.2,
+        at: 0.98,
         center: Offset(0.84, 0.24),
         size: 0.13,
       ),
       PenguinBurst(
         Penguin.littleBlue,
-        at: 1.8,
+        at: 1.48,
         center: Offset(0.3, 0.1),
         size: 0.07,
       ),
       PenguinBurst(
         Penguin.littleBlue,
-        at: 2,
+        at: 1.64,
         center: Offset(0.7, 0.1),
         size: 0.07,
       ),
@@ -115,38 +115,38 @@ enum Celebration {
   /// A parade of every other penguin, then the emperor with the title.
   grandTichuMatch(
     'GRAND TICHU MATCH',
-    seconds: 6.4,
+    seconds: 5.2,
     rockets: 22,
-    rocketsUntil: 2.2,
-    titleAt: 3.2,
+    rocketsUntil: 1.8,
+    titleAt: 2.62,
     penguins: [
       PenguinBurst(
         Penguin.littleBlue,
-        at: 0.2,
+        at: 0.16,
         center: Offset(0.2, 0.16),
         size: 0.1,
       ),
       PenguinBurst(
         Penguin.adelie,
-        at: 0.6,
+        at: 0.49,
         center: Offset(0.8, 0.18),
         size: 0.11,
       ),
       PenguinBurst(
         Penguin.gentoo,
-        at: 1,
+        at: 0.82,
         center: Offset(0.22, 0.4),
         size: 0.12,
       ),
       PenguinBurst(
         Penguin.rockhopper,
-        at: 1.4,
+        at: 1.15,
         center: Offset(0.78, 0.42),
         size: 0.12,
       ),
       PenguinBurst(
         Penguin.emperor,
-        at: 2.55,
+        at: 2.09,
         center: Offset(0.5, 0.3),
         size: 0.33,
       ),
@@ -200,7 +200,7 @@ class TichuOutOverlay extends StatefulWidget {
   final bool isPositive;
   final VoidCallback onDone;
 
-  static const Duration notificationDuration = Duration(milliseconds: 3000);
+  static const Duration notificationDuration = Duration(milliseconds: 2500);
 
   /// How long it shows.
   Duration get duration =>
@@ -294,11 +294,11 @@ class _Fireworks extends StatelessWidget {
         final end = celebration.seconds;
         final s = controller.value * end;
         // Dim in quickly, hold, fade everything out at the end.
-        final fadeOut = 1 - _phase(s, end - 0.55, end);
-        final dim = (continued ? 1 : _phase(s, 0, 0.3)) * fadeOut * 0.6;
+        final fadeOut = 1 - _phase(s, end - 0.45, end);
+        final dim = (continued ? 1 : _phase(s, 0, 0.25)) * fadeOut * 0.6;
         final title = celebration.titleAt;
         final titleIn = Curves.elasticOut.transform(
-          _phase(s, title, title + 1.1),
+          _phase(s, title, title + 0.9),
         );
         final textOpacity = _phase(s, title, title + 0.3) * fadeOut;
         return Stack(
@@ -436,8 +436,8 @@ class _Rocket {
   }
 
   /// Seconds a shell rises, and its sparks then last.
-  static const double rise = 0.42;
-  static const double life = 1.37;
+  static const double rise = 0.36;
+  static const double life = 1.15;
 
   final double launch;
   final double startX;

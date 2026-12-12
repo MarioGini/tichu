@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
 import 'package:tichu/screens/game/widgets/tichu_celebration_overlay.dart';
@@ -191,5 +193,51 @@ void main() {
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
     expect(find.byType(RoundSummaryScreen), findsOneWidget);
+  });
+
+  testWidgets('no one plays while a celebration runs', (tester) async {
+    final backend = FakeGameMatchService();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          initialOpponentDelaySeconds: 0.001,
+          matchService: backend,
+          sessionHandle: backend.sessionHandle,
+        ),
+      ),
+    );
+    const calls = {testOpponentPartnerId: TichuCall.tichu};
+    backend.emit(
+      buildPlayerSnapshot(
+        scoreState: ScoreState.initial().copyWith(tichuCalls: calls),
+      ),
+    );
+    await tester.pump();
+    // The partner goes out on Tichu; the left opponent's move is next.
+    backend.emit(
+      buildPlayerSnapshot(
+        scoreState: ScoreState.initial().copyWith(
+          tichuCalls: calls,
+          finishOrder: [testOpponentPartnerId],
+        ),
+        pendingOpponentPlayerId: testOpponentLeftId,
+        pendingOpponentCards: [Card(CardFace.five, CardColor.red)],
+        opponentAwaitingConfirmation: true,
+      ),
+      revision: 2,
+    );
+    await tester.pump();
+    expect(find.byType(TichuOutOverlay), findsOneWidget);
+    expect(find.byType(ModalBarrier), findsWidgets);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(backend.actions.whereType<ConfirmOpponentTurnAction>(), isEmpty);
+
+    await _pumpFor(tester, Celebration.tichu.duration);
+    expect(find.byType(TichuOutOverlay), findsNothing);
+    expect(
+      backend.actions.whereType<ConfirmOpponentTurnAction>(),
+      hasLength(1),
+    );
   });
 }

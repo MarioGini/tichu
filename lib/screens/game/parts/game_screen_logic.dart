@@ -20,6 +20,8 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
   void _maybeAutoConfirmOpponentTurn(PlayerSnapshot snapshot) {
     if (!snapshot.opponentAwaitingConfirmation) return;
     if (snapshot.scoreState.roundComplete) return;
+    // Resumed when the celebration ends.
+    if (_celebrating) return;
     final pendingPlayer = snapshot.pendingOpponentPlayerId;
     if (pendingPlayer == null) return;
     if (pendingPlayer == _humanId) return;
@@ -39,6 +41,11 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     _autoConfirmTimer = Timer(Duration(milliseconds: delayMs), () {
       if (!mounted) return;
       if (_snapshot?.opponentAwaitingConfirmation != true) return;
+      if (_celebrating) {
+        // Started before the celebration: asked again when it ends.
+        _lastAutoConfirmKey = null;
+        return;
+      }
       unawaited(_confirmOpponentTurn());
     });
   }
@@ -69,6 +76,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
 
   bool _shouldAutoPass(PlayerSnapshot snapshot) {
     if (_autoPassMode == AutoPassMode.off) return false;
+    if (_celebrating) return false;
     if (snapshot.phase != GamePhase.play) return false;
     // A double victory ends the round while others still hold cards.
     if (snapshot.scoreState.roundComplete) return false;

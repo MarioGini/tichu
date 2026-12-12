@@ -158,16 +158,14 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                 key: ValueKey(_bombEventId),
                 onDone: () => setState(() => _bombShowing = false),
               ),
+            // Swallows taps on the table while it plays.
+            if (_celebrating) const ModalBarrier(dismissible: false),
             if (_tichuOutEvent case final event?)
               TichuOutOverlay(
                 key: ValueKey(_tichuOutEventId),
                 celebration: event.celebration,
                 isPositive: event.isPositive,
-                onDone: () {
-                  setState(() => _tichuOutEvent = null);
-                  _tichuOutDone?.complete();
-                  _tichuOutDone = null;
-                },
+                onDone: _endCelebration,
               ),
             if (_showKeyboardHelp)
               KeyboardHelpOverlay(

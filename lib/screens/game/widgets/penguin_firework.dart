@@ -42,7 +42,7 @@ class PenguinBurst {
   final double size;
 
   /// Seconds from launch until it has faded away.
-  static const double life = 3.2;
+  static const double life = 2.6;
 }
 
 /// Paints [bursts] at [seconds] into the show, faded by [fade].

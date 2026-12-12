@@ -31,6 +31,10 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   /// end waits for it.
   Completer<void>? _tichuOutDone;
 
+  /// While a Tichu / match celebration plays, no one plays: the table takes
+  /// no input and the bots' turns wait.
+  bool get _celebrating => _tichuOutEvent != null;
+
   /// Whether the bomb overlay is running.
   bool _bombShowing = false;
   int _bombEventId = 0;
@@ -102,6 +106,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   Future<void> _maybeApplyAiSuggestion(PlayerSnapshot snapshot);
   void _maybeAutoConfirmOpponentTurn(PlayerSnapshot snapshot);
   void _maybeAutoPass(PlayerSnapshot snapshot);
+  void _endCelebration();
   void _maybeAutoSelectFinisher(PlayerSnapshot snapshot);
   void _maybeShowDragonGiveDialog(PlayerSnapshot snapshot);
   void _maybeShowRoundCompleteDialog(PlayerSnapshot snapshot);

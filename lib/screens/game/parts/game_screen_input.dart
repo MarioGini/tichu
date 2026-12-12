@@ -32,6 +32,8 @@ mixin _GameScreenInput on _GameScreenStateBase {
         keyboard.isAltPressed) {
       return KeyEventResult.ignored;
     }
+    // No one plays while a celebration runs.
+    if (_celebrating) return KeyEventResult.handled;
     final key = event.logicalKey;
     // Holding a key down repeats only the cursor movement.
     final isRepeat = event is KeyRepeatEvent;

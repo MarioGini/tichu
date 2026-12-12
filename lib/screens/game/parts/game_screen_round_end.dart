@@ -154,6 +154,19 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     _tichuOutDone ??= Completer<void>();
   }
 
+  @override
+  void _endCelebration() {
+    setState(() => _tichuOutEvent = null);
+    _tichuOutDone?.complete();
+    _tichuOutDone = null;
+    // Play goes on: the bot whose turn waited, or the player's auto-pass.
+    final snapshot = _snapshot;
+    if (snapshot == null) return;
+    _lastAutoConfirmKey = null;
+    _maybeAutoConfirmOpponentTurn(snapshot);
+    _maybeAutoPass(snapshot);
+  }
+
   bool _sameTeam(PlayerSnapshot snapshot, String a, String b) {
     int seatOf(String id) =>
         snapshot.players.firstWhere((player) => player.id == id).seat;

@@ -32,7 +32,6 @@ void main() {
             'request': <String, dynamic>{
               'displayName': 'Host',
               'targetScore': 1000,
-              'preferredTeam': 0,
             },
           },
           authUserId: '00000000-0000-0000-0000-000000000001',
@@ -110,7 +109,6 @@ void main() {
           'request': <String, dynamic>{
             'displayName': 'Host',
             'targetScore': 1000,
-            'preferredTeam': 0,
           },
         },
         authUserId: '00000000-0000-0000-0000-000000000001',
@@ -131,7 +129,6 @@ void main() {
           'request': <String, dynamic>{
             'displayName': 'Host',
             'targetScore': 1000,
-            'preferredTeam': 0,
           },
         },
         authUserId: '00000000-0000-0000-0000-000000000001',

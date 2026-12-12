@@ -231,13 +231,8 @@ void main() {
 
     test('rejoining keeps the seat of the running match', () async {
       final seatBefore = b.seat;
-      final otherTeam = (seatBefore! + 1) % 2;
       final rejoined = await service.joinLobbyForAuthUser(
-        JoinGameLobbyRequest(
-          joinCode: a.lobbyId,
-          displayName: 'B',
-          preferredTeam: otherTeam,
-        ),
+        JoinGameLobbyRequest(joinCode: a.lobbyId, displayName: 'B'),
         authUserId: 'user-b',
       );
       expect(rejoined.seat, seatBefore);

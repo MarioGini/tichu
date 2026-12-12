@@ -12,14 +12,12 @@ class CreateGameLobbyRequest {
   final String displayName;
   final String gameName;
   final int targetScore;
-  final int? preferredTeam;
   final GameLobbyVisibility visibility;
 
   const CreateGameLobbyRequest({
     required this.displayName,
     this.gameName = '',
     this.targetScore = 1000,
-    this.preferredTeam,
     this.visibility = GameLobbyVisibility.public,
   });
 }
@@ -28,12 +26,10 @@ class CreateGameLobbyRequest {
 class JoinGameLobbyRequest {
   final String joinCode;
   final String displayName;
-  final int? preferredTeam;
 
   const JoinGameLobbyRequest({
     required this.joinCode,
     required this.displayName,
-    this.preferredTeam,
   });
 }
 

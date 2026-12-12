@@ -107,11 +107,7 @@ class TableAuthority extends _LocalTableBase
     _lobbies[lobbyId] = lobby;
     _lobbyIdByJoinCode[joinCode] = lobbyId;
 
-    _claimParticipantSeat(
-      lobby,
-      participant,
-      seat: _firstOpenSeat(lobby, decodedRequest.preferredTeam)!,
-    );
+    _claimParticipantSeat(lobby, participant, seat: _firstOpenSeat(lobby)!);
 
     _emitLobby(lobby);
     return _roundTripSessionHandle(
@@ -168,7 +164,7 @@ class TableAuthority extends _LocalTableBase
     if (lobby.state == GameLobbyState.active) {
       throw const RequestRejectedException('The match has already started.');
     }
-    final seat = _firstOpenSeat(lobby, decodedRequest.preferredTeam);
+    final seat = _firstOpenSeat(lobby);
     if (seat == null) {
       throw const RequestRejectedException('The lobby is full.');
     }

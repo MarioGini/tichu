@@ -7,9 +7,7 @@ void main() {
   for (final size in const [Size(390, 844), Size(844, 390)]) {
     final label = '${size.width.toInt()}x${size.height.toInt()}';
 
-    testWidgets('profile is in the top right corner at $label', (
-      tester,
-    ) async {
+    testWidgets('profile is in the top right corner at $label', (tester) async {
       tester.view
         ..physicalSize = size
         ..devicePixelRatio = 1;

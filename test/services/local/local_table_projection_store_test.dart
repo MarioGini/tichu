@@ -9,7 +9,7 @@ void main() {
     final service = TableAuthority(projectionStore: projectionStore);
 
     final host = await service.createLobby(
-      const CreateGameLobbyRequest(displayName: 'Host', preferredTeam: 0),
+      const CreateGameLobbyRequest(displayName: 'Host'),
     );
     final lobbyAfterHostCreate = projectionStore.lastLobbyViews;
     expect(lobbyAfterHostCreate, hasLength(1));

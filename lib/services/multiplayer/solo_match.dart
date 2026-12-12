@@ -18,7 +18,6 @@ Future<GameSessionHandle> startSoloMatch(
       displayName: displayName,
       gameName: '$displayName vs Bots',
       targetScore: targetScore,
-      preferredTeam: 0,
       visibility: GameLobbyVisibility.private,
     ),
   );

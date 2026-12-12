@@ -72,7 +72,6 @@ void main() {
     CreateGameLobbyRequest(
       displayName: 'Host',
       gameName: 'Table',
-      preferredTeam: 0,
       visibility: visibility,
     ),
   );

@@ -32,17 +32,10 @@ extension _LobbyHelpers on _LocalTableBase {
     return code;
   }
 
-  /// First open seat, on [team] (0 = even seats, 1 = odd) when it has one.
-  int? _firstOpenSeat(_LocalLobbyState lobby, int? team) {
-    final teamSeats = switch (team) {
-      0 => const [0, 2, 1, 3],
-      1 => const [1, 3, 0, 2],
-      _ => const [0, 1, 2, 3],
-    };
-    for (final seatIndex in teamSeats) {
-      if (lobby.seats[seatIndex].state == GameLobbySeatState.open) {
-        return seatIndex;
-      }
+  /// The first open seat, if any.
+  int? _firstOpenSeat(_LocalLobbyState lobby) {
+    for (final seat in lobby.seats) {
+      if (seat.state == GameLobbySeatState.open) return seat.seat;
     }
     return null;
   }

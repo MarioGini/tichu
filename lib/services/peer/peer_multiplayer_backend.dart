@@ -205,7 +205,6 @@ final class _PeerTables
           JoinGameLobbyRequest(
             joinCode: code,
             displayName: request.displayName,
-            preferredTeam: request.preferredTeam,
           ),
         ).toJson(),
       });

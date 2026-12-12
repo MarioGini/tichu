@@ -7,14 +7,12 @@ class CreateGameLobbyRequestDto {
   final String displayName;
   final String gameName;
   final int targetScore;
-  final int? preferredTeam;
   final String visibility;
 
   const CreateGameLobbyRequestDto({
     required this.displayName,
     required this.gameName,
     required this.targetScore,
-    required this.preferredTeam,
     required this.visibility,
   });
 
@@ -24,7 +22,6 @@ class CreateGameLobbyRequestDto {
     displayName: request.displayName,
     gameName: request.gameName,
     targetScore: request.targetScore,
-    preferredTeam: request.preferredTeam,
     visibility: request.visibility.name,
   );
 
@@ -33,7 +30,6 @@ class CreateGameLobbyRequestDto {
         displayName: json['displayName'] as String,
         gameName: (json['gameName'] as String?) ?? '',
         targetScore: (json['targetScore'] as num).toInt(),
-        preferredTeam: (json['preferredTeam'] as num?)?.toInt(),
         visibility: (json['visibility'] as String?) ?? 'public',
       );
 
@@ -41,7 +37,6 @@ class CreateGameLobbyRequestDto {
     'displayName': displayName,
     'gameName': gameName,
     'targetScore': targetScore,
-    'preferredTeam': preferredTeam,
     'visibility': visibility,
   };
 
@@ -49,7 +44,6 @@ class CreateGameLobbyRequestDto {
     displayName: displayName,
     gameName: gameName,
     targetScore: targetScore,
-    preferredTeam: preferredTeam,
     visibility: enumByName(GameLobbyVisibility.values, visibility),
   );
 }
@@ -58,39 +52,31 @@ class CreateGameLobbyRequestDto {
 class JoinGameLobbyRequestDto {
   final String joinCode;
   final String displayName;
-  final int? preferredTeam;
 
   const JoinGameLobbyRequestDto({
     required this.joinCode,
     required this.displayName,
-    required this.preferredTeam,
   });
 
   factory JoinGameLobbyRequestDto.fromDomain(JoinGameLobbyRequest request) =>
       JoinGameLobbyRequestDto(
         joinCode: request.joinCode,
         displayName: request.displayName,
-        preferredTeam: request.preferredTeam,
       );
 
   factory JoinGameLobbyRequestDto.fromJson(Map<String, dynamic> json) =>
       JoinGameLobbyRequestDto(
         joinCode: json['joinCode'] as String,
         displayName: json['displayName'] as String,
-        preferredTeam: (json['preferredTeam'] as num?)?.toInt(),
       );
 
   Map<String, dynamic> toJson() => {
     'joinCode': joinCode,
     'displayName': displayName,
-    'preferredTeam': preferredTeam,
   };
 
-  JoinGameLobbyRequest toDomain() => JoinGameLobbyRequest(
-    joinCode: joinCode,
-    displayName: displayName,
-    preferredTeam: preferredTeam,
-  );
+  JoinGameLobbyRequest toDomain() =>
+      JoinGameLobbyRequest(joinCode: joinCode, displayName: displayName);
 }
 
 @immutable

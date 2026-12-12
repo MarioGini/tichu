@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_play_controller.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/test_game_fixtures.dart';
@@ -7,6 +8,138 @@ import '../utils/test_game_fixtures.dart';
 void main() {
   group('GamePlayController', () {
     final controller = GamePlayController();
+
+    group('retargetSuggestedSelection', () {
+      Card c(CardFace face, CardColor color) => Card(face, color);
+      final phoenix = Card(CardFace.phoenix, CardColor.special);
+
+      PlayerSnapshot following(TichuTurn trick, List<Card> hand) =>
+          buildPlayerSnapshot(
+            currentPlayerId: testHumanId,
+            hand: hand,
+            deck: DeckState(trick, CardFace.none),
+          );
+
+      test('a tapped card replaces a suggested single', () {
+        final hand = [
+          c(CardFace.five, CardColor.red),
+          c(CardFace.nine, CardColor.blue),
+          c(CardFace.king, CardColor.green),
+        ];
+        final snapshot = following(
+          TichuTurn(TurnType.single, [c(CardFace.four, CardColor.black)]),
+          hand,
+        );
+
+        final selection = controller.retargetSuggestedSelection(
+          snapshot: snapshot,
+          hand: hand,
+          suggested: {0},
+          tapped: 2,
+        );
+
+        expect(selection, {2});
+      });
+
+      test('tapping a card of another pair switches to that pair', () {
+        final hand = [
+          c(CardFace.five, CardColor.red),
+          c(CardFace.five, CardColor.blue),
+          c(CardFace.jack, CardColor.green),
+          c(CardFace.jack, CardColor.black),
+        ];
+        final snapshot = following(
+          TichuTurn(TurnType.pair, [
+            c(CardFace.four, CardColor.black),
+            c(CardFace.four, CardColor.red),
+          ]),
+          hand,
+        );
+
+        final selection = controller.retargetSuggestedSelection(
+          snapshot: snapshot,
+          hand: hand,
+          suggested: {0, 1},
+          tapped: 3,
+        );
+
+        expect(selection, {2, 3});
+      });
+
+      test('a lone card is paired with the Phoenix', () {
+        final hand = [
+          c(CardFace.five, CardColor.red),
+          c(CardFace.five, CardColor.blue),
+          c(CardFace.queen, CardColor.green),
+          phoenix,
+        ];
+        final snapshot = following(
+          TichuTurn(TurnType.pair, [
+            c(CardFace.four, CardColor.black),
+            c(CardFace.four, CardColor.red),
+          ]),
+          hand,
+        );
+
+        final selection = controller.retargetSuggestedSelection(
+          snapshot: snapshot,
+          hand: hand,
+          suggested: {0, 1},
+          tapped: 2,
+        );
+
+        expect(selection, {2, 3});
+      });
+
+      test('a card without a partner is selected alone', () {
+        final hand = [
+          c(CardFace.five, CardColor.red),
+          c(CardFace.five, CardColor.blue),
+          c(CardFace.queen, CardColor.green),
+        ];
+        final snapshot = following(
+          TichuTurn(TurnType.pair, [
+            c(CardFace.four, CardColor.black),
+            c(CardFace.four, CardColor.red),
+          ]),
+          hand,
+        );
+
+        final selection = controller.retargetSuggestedSelection(
+          snapshot: snapshot,
+          hand: hand,
+          suggested: {0, 1},
+          tapped: 2,
+        );
+
+        expect(selection, {2});
+      });
+
+      test('a pair too low to play leaves the tapped card alone', () {
+        final hand = [
+          c(CardFace.two, CardColor.red),
+          c(CardFace.two, CardColor.blue),
+          c(CardFace.queen, CardColor.green),
+          c(CardFace.queen, CardColor.black),
+        ];
+        final snapshot = following(
+          TichuTurn(TurnType.pair, [
+            c(CardFace.four, CardColor.black),
+            c(CardFace.four, CardColor.red),
+          ]),
+          hand,
+        );
+
+        final selection = controller.retargetSuggestedSelection(
+          snapshot: snapshot,
+          hand: hand,
+          suggested: {2, 3},
+          tapped: 0,
+        );
+
+        expect(selection, {0});
+      });
+    });
 
     test('resolveSelectedTurn returns null for empty selection', () {
       final snapshot = buildPlayerSnapshot(currentPlayerId: testHumanId);

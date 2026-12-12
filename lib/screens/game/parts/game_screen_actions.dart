@@ -3,12 +3,26 @@ part of '../game_screen.dart';
 mixin _GameScreenActions on _GameScreenStateBase {
   @override
   void _toggleSelect(int index) {
+    final snapshot = _snapshot;
     setState(() {
+      final suggestionShown = _aiSuggestionSelectionOwned;
       _aiSuggestionSelectionOwned = false;
       // A keyboard cursor follows the card picked by mouse or touch.
       if (_handCursorIndex != null) _handCursorIndex = index;
       if (_selectedIndexes.contains(index)) {
         _selectedIndexes.remove(index);
+      } else if (suggestionShown && snapshot != null) {
+        // A card picked outside the suggested play replaces it rather than
+        // turning it into an invalid mix.
+        final retargeted = _playController.retargetSuggestedSelection(
+          snapshot: snapshot,
+          hand: _hand,
+          suggested: _selectedIndexes,
+          tapped: index,
+        );
+        _selectedIndexes
+          ..clear()
+          ..addAll(retargeted);
       } else {
         _selectedIndexes.add(index);
       }

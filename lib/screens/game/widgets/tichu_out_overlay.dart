@@ -4,11 +4,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tichu/screens/game/widgets/penguin_firework.dart';
 
 /// What the overlay celebrates, from the smallest to the grandest. Each
-/// step up has more rockets and a grander penguin line-up; the Grand Tichu
-/// match ends on the emperor penguin.
+/// step has its own colour, climbing like gems: silver, sapphire, emerald,
+/// ruby, gold. Penguins, rockets, glow and title all take it. Each step up
+/// also has more rockets and penguins; the golden Grand Tichu match ends on
+/// the emperor penguin.
 enum Celebration {
   tichu(
     'TICHU',
+    colors: FireworkColors.silver,
     seconds: 3.1,
     rockets: 9,
     titleAt: 0.37,
@@ -23,6 +26,7 @@ enum Celebration {
   ),
   grandTichu(
     'GRAND TICHU',
+    colors: FireworkColors.sapphire,
     seconds: 3.6,
     rockets: 12,
     titleAt: 0.37,
@@ -49,6 +53,7 @@ enum Celebration {
   ),
   match(
     'MATCH',
+    colors: FireworkColors.emerald,
     seconds: 3.9,
     rockets: 12,
     titleAt: 0.37,
@@ -75,6 +80,7 @@ enum Celebration {
   ),
   tichuMatch(
     'TICHU MATCH',
+    colors: FireworkColors.ruby,
     seconds: 4.4,
     rockets: 16,
     titleAt: 0.37,
@@ -115,6 +121,7 @@ enum Celebration {
   /// A parade of every other penguin, then the emperor with the title.
   grandTichuMatch(
     'GRAND TICHU MATCH',
+    colors: FireworkColors.gold,
     seconds: 5.2,
     rockets: 22,
     rocketsUntil: 1.8,
@@ -155,6 +162,7 @@ enum Celebration {
 
   const Celebration(
     this.label, {
+    required this.colors,
     required this.seconds,
     required this.rockets,
     required this.titleAt,
@@ -164,6 +172,7 @@ enum Celebration {
 
   /// The title, e.g. "TICHU MATCH".
   final String label;
+  final FireworkColors colors;
 
   /// Length of the fireworks show.
   final double seconds;
@@ -232,6 +241,7 @@ class _TichuOutOverlayState extends State<TichuOutOverlay>
 
   List<_Rocket> _rocketsFor(Celebration celebration) => _Rocket.show(
     math.Random(celebration.index),
+    colors: celebration.colors,
     count: celebration.rockets,
     within: celebration.rocketsUntil ?? celebration.seconds * 0.55,
   );
@@ -304,11 +314,19 @@ class _Fireworks extends StatelessWidget {
         return Stack(
           fit: StackFit.expand,
           children: [
-            ColoredBox(color: Colors.black.withValues(alpha: dim)),
+            // The table dims into the show's colour.
+            ColoredBox(
+              color: Color.lerp(
+                Colors.black,
+                celebration.colors.main,
+                0.18,
+              )!.withValues(alpha: dim),
+            ),
             CustomPaint(
               painter: _FireworksPainter(
                 rockets,
                 celebration.penguins,
+                celebration.colors,
                 s,
                 fadeOut,
               ),
@@ -325,8 +343,9 @@ class _Fireworks extends StatelessWidget {
                     // "GRAND TICHU MATCH!" fits a phone held upright.
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: _GoldText(
+                      child: _TitleText(
                         '${celebration.label}!',
+                        colors: celebration.colors,
                         style: textTheme.displayMedium?.copyWith(
                           fontWeight: FontWeight.w900,
                           letterSpacing: 3,
@@ -344,10 +363,11 @@ class _Fireworks extends StatelessWidget {
   }
 }
 
-class _GoldText extends StatelessWidget {
-  const _GoldText(this.text, {required this.style});
+class _TitleText extends StatelessWidget {
+  const _TitleText(this.text, {required this.colors, required this.style});
 
   final String text;
+  final FireworkColors colors;
   final TextStyle? style;
 
   @override
@@ -361,15 +381,21 @@ class _GoldText extends StatelessWidget {
           foreground: Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 6
-            ..color = const Color(0xFF5A3300),
-          shadows: const [Shadow(color: Color(0xCCFFC107), blurRadius: 24)],
+            ..color = Color.lerp(colors.main, Colors.black, 0.75)!,
+          shadows: [
+            Shadow(color: colors.main.withValues(alpha: 0.8), blurRadius: 24),
+          ],
         ),
       ),
       ShaderMask(
-        shaderCallback: (bounds) => const LinearGradient(
+        shaderCallback: (bounds) => LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFFFFF8D6), Color(0xFFFFD54F), Color(0xFFFF9800)],
+          colors: [
+            colors.light,
+            colors.main,
+            Color.lerp(colors.main, Colors.black, 0.3)!,
+          ],
         ).createShader(bounds),
         child: Text(text, style: style?.copyWith(color: Colors.white)),
       ),
@@ -388,27 +414,25 @@ class _Rocket {
     required this.sparks,
   });
 
-  static const List<(Color, Color)> _palettes = [
-    (Color(0xFFFFD54F), Colors.white),
-    (Color(0xFFFF5252), Color(0xFFFFD54F)),
-    (Color(0xFF40C4FF), Colors.white),
-    (Color(0xFF69F0AE), Color(0xFFFFFF8D)),
-    (Color(0xFFE040FB), Color(0xFFFF80AB)),
-    (Color(0xFFFFAB40), Color(0xFFFFF59D)),
-  ];
-
-  /// Two waves of [count] rockets spread over the width of the table,
-  /// launched in the first [within] seconds.
+  /// Two waves of [count] rockets in [colors], spread over the width of
+  /// the table, launched in the first [within] seconds.
   static List<_Rocket> show(
     math.Random random, {
+    required FireworkColors colors,
     required int count,
     required double within,
   }) {
+    final palettes = [
+      (colors.main, colors.light),
+      (colors.accent, Colors.white),
+      (colors.light, colors.main),
+      (colors.main, colors.accent),
+    ];
     final firstWave = (count * 0.45).round();
     return [
       for (var i = 0; i < count; i++)
         () {
-          final palette = _palettes[i % _palettes.length];
+          final palette = palettes[i % palettes.length];
           final x = 0.12 + 0.76 * ((i * 0.38 + random.nextDouble() * 0.2) % 1);
           final sparkCount = 48 + random.nextInt(16);
           return _Rocket(
@@ -449,10 +473,17 @@ class _Rocket {
 }
 
 class _FireworksPainter extends CustomPainter {
-  _FireworksPainter(this.rockets, this.penguins, this.t, this.fade);
+  _FireworksPainter(
+    this.rockets,
+    this.penguins,
+    this.colors,
+    this.t,
+    this.fade,
+  );
 
   final List<_Rocket> rockets;
   final List<PenguinBurst> penguins;
+  final FireworkColors colors;
 
   /// Seconds into the show.
   final double t;
@@ -460,7 +491,14 @@ class _FireworksPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    paintPenguinBursts(canvas, size, penguins, seconds: t, fade: fade);
+    paintPenguinBursts(
+      canvas,
+      size,
+      penguins,
+      colors: colors,
+      seconds: t,
+      fade: fade,
+    );
     final reach = size.shortestSide;
     final trail = Paint()
       ..strokeCap = StrokeCap.round

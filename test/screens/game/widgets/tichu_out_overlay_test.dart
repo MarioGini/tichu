@@ -19,6 +19,12 @@ void main() {
     expect(others.where((p) => p == Penguin.emperor), hasLength(1));
   });
 
+  test('each celebration has its own colour, the last one gold', () {
+    final mains = Celebration.values.map((c) => c.colors.main).toSet();
+    expect(mains, hasLength(Celebration.values.length));
+    expect(Celebration.grandTichuMatch.colors, FireworkColors.gold);
+  });
+
   test('every penguin show is over before its celebration ends', () {
     for (final celebration in Celebration.values) {
       for (final burst in celebration.penguins) {

@@ -3,22 +3,62 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 /// The penguins a firework can burst into, from the smallest to the
-/// grandest.
+/// grandest. Their colours come from the show ([FireworkColors]).
 enum Penguin {
-  /// Small and round, blue all over.
+  /// Small and round.
   littleBlue,
 
-  /// White rings round the eyes, short dark beak.
+  /// Rings round the eyes.
   adelie,
 
-  /// White stripe over the head, orange beak and feet.
+  /// A stripe over the head.
   gentoo,
 
-  /// Yellow crest feathers and red eyes.
+  /// Crest feathers over the eyes.
   rockhopper,
 
-  /// Tall, with golden ear patches and a golden chest.
+  /// Tall, with neck patches, a chest band, a crown and a glow.
   emperor,
+}
+
+/// The colours of one show: penguin outlines and rockets in [main], bellies
+/// in [light], beaks, feet, crests and the like in [accent].
+class FireworkColors {
+  const FireworkColors({
+    required this.main,
+    required this.light,
+    required this.accent,
+  });
+
+  static const silver = FireworkColors(
+    main: Color(0xFFCFD8DC),
+    light: Color(0xFFFFFFFF),
+    accent: Color(0xFF90A4AE),
+  );
+  static const sapphire = FireworkColors(
+    main: Color(0xFF2979FF),
+    light: Color(0xFF82B1FF),
+    accent: Color(0xFF00E5FF),
+  );
+  static const emerald = FireworkColors(
+    main: Color(0xFF00E676),
+    light: Color(0xFFB9F6CA),
+    accent: Color(0xFF76FF03),
+  );
+  static const ruby = FireworkColors(
+    main: Color(0xFFFF1744),
+    light: Color(0xFFFF8A80),
+    accent: Color(0xFFFF9100),
+  );
+  static const gold = FireworkColors(
+    main: Color(0xFFFFC107),
+    light: Color(0xFFFFF8E1),
+    accent: Color(0xFFFFD740),
+  );
+
+  final Color main;
+  final Color light;
+  final Color accent;
 }
 
 /// One penguin burst of a show: which penguin, where, how big and when.
@@ -50,6 +90,7 @@ void paintPenguinBursts(
   Canvas canvas,
   Size size,
   List<PenguinBurst> bursts, {
+  required FireworkColors colors,
   required double seconds,
   required double fade,
 }) {
@@ -70,6 +111,7 @@ void paintPenguinBursts(
       unit: unit,
       launchFrom: Offset(center.dx, size.height + 10),
       fade: fade,
+      colors: colors,
       halo: burst.penguin == Penguin.emperor,
     );
   }
@@ -78,10 +120,10 @@ void paintPenguinBursts(
 /// One particle: where it ends up (in unit coordinates of its shape) and
 /// how it looks.
 class _Spark {
-  const _Spark(this.target, this.color, this.radius, this.phase, this.delay);
+  const _Spark(this.target, this.part, this.radius, this.phase, this.delay);
 
   final Offset target;
-  final Color color;
+  final _Part part;
   final double radius;
 
   /// Twinkle phase, radians.
@@ -91,15 +133,8 @@ class _Spark {
   final double delay;
 }
 
-const _ice = Color(0xFF80D8FF);
-const _blue = Color(0xFF4FC3F7);
-const _white = Color(0xFFFFFFFF);
-const _orange = Color(0xFFFFA726);
-const _pink = Color(0xFFF48FB1);
-const _grey = Color(0xFFB0BEC5);
-const _yellow = Color(0xFFFFEB3B);
-const _gold = Color(0xFFFFC107);
-const _red = Color(0xFFFF5252);
+/// Which of the show's colours a spark takes.
+enum _Part { outline, belly, accent }
 
 final Map<Penguin, List<_Spark>> _sparks = {
   for (final penguin in Penguin.values)
@@ -110,7 +145,7 @@ final Map<Penguin, List<_Spark>> _sparks = {
 /// y ∈ [-1, 1] (y down).
 List<_Spark> _penguinSparks(Penguin penguin, math.Random random) {
   final sparks = <_Spark>[];
-  void sample(Path path, double spacing, Color color, double radius) {
+  void sample(Path path, double spacing, _Part part, double radius) {
     for (final metric in path.computeMetrics()) {
       final count = math.max(3, (metric.length / spacing).round());
       for (var i = 0; i < count; i++) {
@@ -118,7 +153,7 @@ List<_Spark> _penguinSparks(Penguin penguin, math.Random random) {
         sparks.add(
           _Spark(
             tangent.position,
-            color,
+            part,
             radius,
             random.nextDouble() * math.pi * 2,
             random.nextDouble() * 0.25,
@@ -128,12 +163,12 @@ List<_Spark> _penguinSparks(Penguin penguin, math.Random random) {
     }
   }
 
-  void dot(Offset at, Color color, double radius) {
+  void dot(Offset at, _Part part, double radius) {
     for (var i = 0; i < 3; i++) {
       sparks.add(
         _Spark(
           at + Offset((i - 1) * 0.02, 0),
-          color,
+          part,
           radius,
           random.nextDouble() * math.pi * 2,
           random.nextDouble() * 0.25,
@@ -149,11 +184,9 @@ List<_Spark> _penguinSparks(Penguin penguin, math.Random random) {
 
   final emperor = penguin == Penguin.emperor;
   final little = penguin == Penguin.littleBlue;
-  final outline = switch (penguin) {
-    Penguin.littleBlue => _blue,
-    Penguin.emperor => const Color(0xFFB3E5FC),
-    _ => _ice,
-  };
+  const outline = _Part.outline;
+  const belly = _Part.belly;
+  const accent = _Part.accent;
 
   // Body proportions: the little blue is round, the emperor tall.
   final headY = emperor ? -0.68 : -0.55;
@@ -169,7 +202,7 @@ List<_Spark> _penguinSparks(Penguin penguin, math.Random random) {
         ? oval(const Offset(0, 0.3), 0.6, 1.15)
         : oval(const Offset(0, 0.3), 0.68, 1),
     0.06,
-    _white,
+    belly,
     0.85,
   );
 
@@ -180,10 +213,6 @@ List<_Spark> _penguinSparks(Penguin penguin, math.Random random) {
   sample(leftWing, 0.05, outline, 0.9);
   sample(mirrored(leftWing), 0.05, outline, 0.9);
 
-  final beakColor = switch (penguin) {
-    Penguin.littleBlue || Penguin.adelie => _grey,
-    _ => _orange,
-  };
   final beakTip = emperor ? headY + 0.3 : headY + 0.23;
   sample(
     Path()
@@ -192,22 +221,17 @@ List<_Spark> _penguinSparks(Penguin penguin, math.Random random) {
       ..lineTo(0, beakTip)
       ..close(),
     0.035,
-    beakColor,
+    accent,
     0.9,
   );
 
-  final feet = switch (penguin) {
-    Penguin.gentoo || Penguin.emperor => _orange,
-    _ => _pink,
-  };
   for (final x in const [-0.22, 0.22]) {
-    sample(oval(Offset(x, 0.95), 0.34, 0.14), 0.05, feet, 0.85);
+    sample(oval(Offset(x, 0.95), 0.34, 0.14), 0.05, accent, 0.85);
   }
 
   final eyeY = headY - 0.05;
-  final eye = penguin == Penguin.rockhopper ? _red : _white;
   for (final x in const [-0.13, 0.13]) {
-    dot(Offset(x, eyeY), eye, 1.3);
+    dot(Offset(x, eyeY), belly, 1.3);
   }
 
   switch (penguin) {
@@ -215,7 +239,7 @@ List<_Spark> _penguinSparks(Penguin penguin, math.Random random) {
       break;
     case Penguin.adelie:
       for (final x in const [-0.13, 0.13]) {
-        sample(oval(Offset(x, eyeY), 0.14, 0.14), 0.03, _white, 0.75);
+        sample(oval(Offset(x, eyeY), 0.14, 0.14), 0.03, belly, 0.75);
       }
     case Penguin.gentoo:
       sample(
@@ -223,7 +247,7 @@ List<_Spark> _penguinSparks(Penguin penguin, math.Random random) {
           ..moveTo(-0.2, eyeY - 0.05)
           ..quadraticBezierTo(0, headY - headR - 0.02, 0.2, eyeY - 0.05),
         0.035,
-        _white,
+        belly,
         0.85,
       );
     case Penguin.rockhopper:
@@ -234,25 +258,25 @@ List<_Spark> _penguinSparks(Penguin penguin, math.Random random) {
         ..lineTo(-0.55, headY - 0.22)
         ..moveTo(-0.15, eyeY - 0.08)
         ..lineTo(-0.42, headY - 0.48);
-      sample(crest, 0.035, _yellow, 0.9);
-      sample(mirrored(crest), 0.035, _yellow, 0.9);
+      sample(crest, 0.035, accent, 0.9);
+      sample(mirrored(crest), 0.035, accent, 0.9);
     case Penguin.emperor:
       final patch = oval(Offset(-0.27, headY + 0.3), 0.13, 0.3);
-      sample(patch, 0.03, _gold, 1);
-      sample(mirrored(patch), 0.03, _gold, 1);
+      sample(patch, 0.03, accent, 1);
+      sample(mirrored(patch), 0.03, accent, 1);
       sample(
         Path()
           ..moveTo(-0.24, -0.2)
           ..quadraticBezierTo(0, -0.02, 0.24, -0.2),
         0.035,
-        _gold,
+        accent,
         0.95,
       );
       // A crown of sparks over the head.
       for (var i = 0; i < 5; i++) {
         final x = (i - 2) * 0.12;
         final y = headY - headR - 0.12 - (i == 2 ? 0.1 : (i.isOdd ? 0.04 : 0));
-        dot(Offset(x, y), _gold, 1.2);
+        dot(Offset(x, y), accent, 1.2);
       }
   }
   return sparks;
@@ -271,8 +295,14 @@ void _paintBurst(
   required double unit,
   required Offset launchFrom,
   required double fade,
+  required FireworkColors colors,
   required bool halo,
 }) {
+  Color colorOf(_Part part) => switch (part) {
+    _Part.outline => colors.main,
+    _Part.belly => colors.light,
+    _Part.accent => colors.accent,
+  };
   final glow = Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
   final core = Paint();
   final streak = Paint()..strokeCap = StrokeCap.round;
@@ -284,7 +314,7 @@ void _paintBurst(
       final back = math.max(0, u - i * 0.025);
       final p = Offset.lerp(launchFrom, center, back.toDouble())!;
       final alpha = (1 - i / 8) * fade;
-      glow.color = const Color(0xFFFFE082).withValues(alpha: alpha * 0.5);
+      glow.color = colors.light.withValues(alpha: alpha * 0.5);
       canvas.drawCircle(p, 4, glow);
       core.color = Colors.white.withValues(alpha: alpha);
       canvas.drawCircle(p, 2.2 - i * 0.2, core);
@@ -312,8 +342,8 @@ void _paintBurst(
       Paint()
         ..shader = RadialGradient(
           colors: [
-            _gold.withValues(alpha: 0.35 * alphaAll),
-            _gold.withValues(alpha: 0),
+            colors.main.withValues(alpha: 0.35 * alphaAll),
+            colors.main.withValues(alpha: 0),
           ],
         ).createShader(Rect.fromCircle(center: center, radius: unit * 1.5)),
     );
@@ -344,16 +374,16 @@ void _paintBurst(
         behind,
         p,
         streak
-          ..color = spark.color.withValues(alpha: 0.45 * fade)
+          ..color = colorOf(spark.part).withValues(alpha: 0.45 * fade)
           ..strokeWidth = radius * 0.9,
       );
     }
-    glow.color = spark.color.withValues(alpha: alpha * 0.55);
+    glow.color = colorOf(spark.part).withValues(alpha: alpha * 0.55);
     canvas.drawCircle(p, radius * 2.2, glow);
     core.color = Color.lerp(
-      spark.color,
+      colorOf(spark.part),
       Colors.white,
-      0.45,
+      0.25,
     )!.withValues(alpha: alpha);
     canvas.drawCircle(p, radius, core);
   }

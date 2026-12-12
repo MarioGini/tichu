@@ -45,8 +45,7 @@ class LobbyHeader extends StatelessWidget {
       Text(
         switch (localSeat) {
           null => 'Pick a seat to join the table.',
-          final seat =>
-            'You: ${seat.seat.isEven ? "Team 1" : "Team 2"}, seat ${seat.seat + 1}',
+          final seat => 'You: ${seat.seat.isEven ? "Team 1" : "Team 2"}',
         },
         style: Theme.of(context).textTheme.bodyMedium
             ?.copyWith(color: Colors.white70),

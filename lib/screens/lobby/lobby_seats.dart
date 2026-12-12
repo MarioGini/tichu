@@ -1,8 +1,13 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/screens/shared/table_seats.dart';
 
-/// The four seats, two or four per row.
+/// The four seats around a table, as in the game: the local player (or
+/// seat 1 before they sit down) at the bottom, the partner opposite at the
+/// top and the opponents left and right.
 class LobbySeatGrid extends StatelessWidget {
   const LobbySeatGrid({
     super.key,
@@ -11,6 +16,11 @@ class LobbySeatGrid extends StatelessWidget {
     required this.onClaim,
   });
 
+  static const double _gap = 10;
+  static const double _maxCardWidth = 220;
+  static const double _minTableWidth = 36;
+  static const double _maxTableWidth = 640;
+
   final List<GameLobbySeatSnapshot> seats;
   final String localPlayerId;
 
@@ -18,34 +28,86 @@ class LobbySeatGrid extends StatelessWidget {
   final ValueChanged<int>? onClaim;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final columns = constraints.maxWidth >= 560 ? 4 : 2;
-      const gap = 10.0;
-      final tileW = (constraints.maxWidth - gap * (columns - 1)) / columns;
-      final claim = onClaim;
-      return Wrap(
-        spacing: gap,
-        runSpacing: gap,
-        children: [
-          for (final seat in seats)
-            SizedBox(
-              width: tileW,
-              child: LobbySeatCard(
-                seat: seat,
-                isLocalSeat: seat.playerId == localPlayerId,
-                onClaim: seat.state == GameLobbySeatState.open && claim != null
-                    ? () => claim(seat.seat)
-                    : null,
-              ),
-            ),
-        ],
-      );
-    },
+  Widget build(BuildContext context) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _maxTableWidth),
+      child: LayoutBuilder(builder: _buildTable),
+    ),
+  );
+
+  Widget _buildTable(BuildContext context, BoxConstraints constraints) {
+    final cardWidth = min(
+      _maxCardWidth,
+      (constraints.maxWidth - 2 * _gap - _minTableWidth) / 2,
+    );
+    final tableWidth = constraints.maxWidth - 2 * (cardWidth + _gap);
+    final bottomSeat = _bottomSeat();
+
+    Widget card(int seatOffset) => SizedBox(
+      width: cardWidth,
+      child: _cardFor(_seatAt(bottomSeat + seatOffset)),
+    );
+
+    return Column(
+      children: [
+        card(TableSeat.partner),
+        const SizedBox(height: _gap),
+        Row(
+          children: [
+            card(TableSeat.left),
+            const SizedBox(width: _gap),
+            SizedBox(width: tableWidth, child: const _TableCenter()),
+            const SizedBox(width: _gap),
+            card(TableSeat.right),
+          ],
+        ),
+        const SizedBox(height: _gap),
+        card(0),
+      ],
+    );
+  }
+
+  int _bottomSeat() {
+    for (final seat in seats) {
+      if (seat.playerId == localPlayerId) return seat.seat;
+    }
+    return 0;
+  }
+
+  GameLobbySeatSnapshot _seatAt(int seatIndex) {
+    final wrapped = seatIndex % seats.length;
+    return seats.firstWhere((seat) => seat.seat == wrapped);
+  }
+
+  Widget _cardFor(GameLobbySeatSnapshot seat) {
+    final claim = onClaim;
+    return LobbySeatCard(
+      seat: seat,
+      isLocalSeat: seat.playerId == localPlayerId,
+      onClaim: seat.state == GameLobbySeatState.open && claim != null
+          ? () => claim(seat.seat)
+          : null,
+    );
+  }
+}
+
+/// The felt between the seats.
+class _TableCenter extends StatelessWidget {
+  const _TableCenter();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: LobbySeatCard.height,
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: Colors.white10),
+    ),
   );
 }
 
-/// One seat of the lobby table: team, occupant and a "Sit here" button.
+/// One seat of the lobby table: team, occupant and status or a
+/// "Sit here" button.
 class LobbySeatCard extends StatelessWidget {
   const LobbySeatCard({
     super.key,
@@ -53,6 +115,9 @@ class LobbySeatCard extends StatelessWidget {
     required this.isLocalSeat,
     required this.onClaim,
   });
+
+  /// Every card has this height, whatever its seat holds.
+  static const double height = 108;
 
   final GameLobbySeatSnapshot seat;
   final bool isLocalSeat;
@@ -67,18 +132,23 @@ class LobbySeatCard extends StatelessWidget {
         ? const Color(0xFF67D99A)
         : const Color(0xFFF2C94C);
 
+    final theme = Theme.of(context);
+
     return Container(
-      padding: const EdgeInsets.all(12),
+      height: height,
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: isLocalSeat ? 0.32 : 0.2),
         borderRadius: BorderRadius.circular(16),
+        // Same width either way so the cards never change size.
         border: Border.all(
           color: isLocalSeat ? teamColor : Colors.white12,
-          width: isLocalSeat ? 1.5 : 1,
+          width: 1.5,
         ),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
             children: [
@@ -93,22 +163,24 @@ class LobbySeatCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '${seat.seat.isEven ? "Team 1" : "Team 2"} • Seat ${seat.seat + 1}',
+                  seat.seat.isEven ? 'Team 1' : 'Team 2',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium
-                      ?.copyWith(color: Colors.white70),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: Colors.white70,
+                  ),
                 ),
               ),
               if (isLocalSeat)
                 Text(
                   'YOU',
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: teamColor, fontWeight: FontWeight.w800),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: teamColor,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
             ],
           ),
-          const SizedBox(height: 8),
           Row(
             children: [
               Icon(
@@ -126,29 +198,38 @@ class LobbySeatCard extends StatelessWidget {
                   _seatPrimaryLabel(seat),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium,
+                  style: theme.textTheme.titleMedium,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 2),
-          Text(
-            _seatSecondaryLabel(seat),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: Colors.white60),
+          SizedBox(
+            height: 32,
+            child: isOpen
+                ? OutlinedButton(
+                    onPressed: onClaim,
+                    style: OutlinedButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: const Text('Sit here'),
+                  )
+                : Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _seatStatusLabel(seat),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.white60,
+                      ),
+                    ),
+                  ),
           ),
-          if (isOpen) ...[
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: onClaim,
-                child: const Text('Sit here'),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -160,16 +241,11 @@ class LobbySeatCard extends StatelessWidget {
     GameLobbySeatState.occupied => seat.displayName ?? 'Seated player',
   };
 
-  String _seatSecondaryLabel(GameLobbySeatSnapshot seat) {
-    if (seat.state == GameLobbySeatState.open) {
-      return 'Free seat';
-    }
-    if (seat.state == GameLobbySeatState.locked) {
-      return 'Unavailable for this lobby.';
-    }
-    final readyLabel = seat.isReady ? 'ready' : 'not ready';
-    final typeLabel = seat.type == PlayerType.automated ? 'bot' : 'human';
-    final connectionLabel = seat.isConnected ? 'connected' : 'offline';
-    return '$typeLabel • $readyLabel • $connectionLabel';
+  /// Bot or human shows in the icon; this says whether they are set to go.
+  String _seatStatusLabel(GameLobbySeatSnapshot seat) {
+    if (seat.state == GameLobbySeatState.locked) return 'Unavailable';
+    final readyLabel = seat.isReady ? 'Ready' : 'Not ready';
+    final connectionLabel = seat.isConnected ? 'online' : 'offline';
+    return '$readyLabel • $connectionLabel';
   }
 }

@@ -203,6 +203,20 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
   }
 
+  String _inviteHint(GameLobbySnapshot lobby) {
+    final isPrivate = lobby.visibility == GameLobbyVisibility.private;
+    if (widget.multiplayerBackend.supportsAutomatedSeats) {
+      return isPrivate
+          ? 'Invite people with the code or fill the empty seats with bots.'
+          : 'Others can join from the open games list, '
+                'or fill the empty seats with bots.';
+    }
+    return isPrivate
+        ? 'Open another client on the same backend and join with this code.'
+        : 'Open another client on the same backend and join from the '
+              'open games list.';
+  }
+
   GameLobbySeatSnapshot? _localSeatSnapshot(GameLobbySnapshot lobby) {
     for (final seat in lobby.seats) {
       if (seat.playerId == widget.sessionHandle.playerId) {
@@ -277,11 +291,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                                   ),
                                   const SizedBox(height: 10),
                                   Text(
-                                    widget
-                                            .multiplayerBackend
-                                            .supportsAutomatedSeats
-                                        ? 'Invite people with the code or fill the empty seats with bots.'
-                                        : 'Open another client on the same backend and join with this code.',
+                                    _inviteHint(lobby),
                                     style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(color: Colors.white60),
                                     textAlign: TextAlign.center,

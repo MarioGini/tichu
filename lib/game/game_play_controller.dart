@@ -132,6 +132,53 @@ class GamePlayController {
   bool requiresWishInput(TichuTurn turn) =>
       turn.cards.any((card) => card.face == CardFace.mahJong);
 
+  /// The selection after the player taps the card at [tapped], which is not
+  /// part of the suggested play at [suggested]: the tapped card replaces the
+  /// suggestion instead of being added to it.
+  ///
+  /// A suggested single, pair or triple becomes the same kind of play in the
+  /// tapped card's rank (filled up with the Phoenix if the rank is short), so
+  /// tapping a card of another pair switches to that pair. When that play
+  /// cannot be made or played, and for any other suggestion, only the tapped
+  /// card is selected.
+  Set<int> retargetSuggestedSelection({
+    required PlayerSnapshot snapshot,
+    required List<Card> hand,
+    required Set<int> suggested,
+    required int tapped,
+  }) {
+    final tappedCard = hand[tapped];
+    final suggestedCards = [for (final index in suggested) hand[index]];
+    final size = suggestedCards.length;
+    final faces = {
+      for (final card in suggestedCards)
+        if (card.face != CardFace.phoenix) card.face,
+    };
+    if (size < 2 ||
+        size > 3 ||
+        faces.length != 1 ||
+        tappedCard.color == CardColor.special) {
+      return {tapped};
+    }
+
+    final picked = <int>{tapped};
+    for (var i = 0; i < hand.length && picked.length < size; i++) {
+      if (hand[i].face == tappedCard.face) picked.add(i);
+    }
+    if (picked.length < size) {
+      final phoenix = hand.indexWhere((card) => card.face == CardFace.phoenix);
+      if (phoenix >= 0) picked.add(phoenix);
+    }
+    if (picked.length != size) return {tapped};
+
+    final turn = resolveSelectedTurn(
+      snapshot: snapshot,
+      selectedCards: [for (final index in picked) hand[index]],
+      hand: hand,
+    );
+    return turn == null ? {tapped} : picked;
+  }
+
   /// Maps cards to their hand indices (first match, no duplicates).
   Set<int> cardIndicesInHand(List<Card> hand, List<Card> cards) {
     final indices = <int>{};

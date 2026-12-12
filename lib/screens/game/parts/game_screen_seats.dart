@@ -17,8 +17,11 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       selectedIndexes: _selectedIndexes,
       onCardTap: _toggleSelect,
       cursorIndex: _handCursorIndex,
-      isActive: flags.showPlayInfo && snapshot?.currentPlayerId == _humanId,
-      showAutoPassed: flags.showPlayInfo && _autoPassedShowing,
+      // Kept for a moment after an auto-pass, so the instant pass does not
+      // look like the turn skipped the player.
+      isActive:
+          flags.showPlayInfo &&
+          (snapshot?.currentPlayerId == _humanId || _autoPassHighlight),
       isFinished: flags.isFinished(_humanId),
       finishPosition: flags.finishPositionFor(_humanId),
       showPoints: flags.showPlayInfo,

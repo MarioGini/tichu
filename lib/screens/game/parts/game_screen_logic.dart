@@ -70,19 +70,19 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
       if (!mounted) return;
       final current = _snapshot;
       if (current == null || !_shouldAutoPass(current)) return;
-      _showAutoPassed();
+      _holdAutoPassHighlight();
       unawaited(_pass());
     });
   }
 
-  /// Shows the "Auto-passed" badge over the hand for a moment, so an
-  /// instant pass does not look like the turn skipped the player.
-  void _showAutoPassed() {
-    setState(() => _autoPassedShowing = true);
-    _autoPassedBadgeTimer?.cancel();
-    _autoPassedBadgeTimer = Timer(autoPassBadgeDuration, () {
-      _autoPassedBadgeTimer = null;
-      if (mounted) setState(() => _autoPassedShowing = false);
+  /// Keeps the hand's turn highlight for a moment after an auto-pass, so
+  /// the instant pass does not look like the turn skipped the player.
+  void _holdAutoPassHighlight() {
+    setState(() => _autoPassHighlight = true);
+    _autoPassHighlightTimer?.cancel();
+    _autoPassHighlightTimer = Timer(autoPassHighlightDuration, () {
+      _autoPassHighlightTimer = null;
+      if (mounted) setState(() => _autoPassHighlight = false);
     });
   }
 

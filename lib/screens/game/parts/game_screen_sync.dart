@@ -112,7 +112,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
       }
     });
 
-    _handleTurnEffects(previousTurn, snapshot);
+    _handleTurnEffects(previousTurn, snapshot.lastPlayedTurn);
     if (previousFinishOrder != null && previousFinishOrder.isEmpty) {
       _maybeShowTichuOut(snapshot);
     }

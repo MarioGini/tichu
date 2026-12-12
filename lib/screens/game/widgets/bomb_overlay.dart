@@ -9,9 +9,8 @@ import 'package:material_ui/material_ui.dart';
 /// a second, two aftershocks land at 2.4 s and 2.7 s, and the sound dies
 /// away after 3 s.
 class BombOverlay extends StatefulWidget {
-  const BombOverlay({super.key, required this.message, required this.onDone});
+  const BombOverlay({super.key, required this.onDone});
 
-  final String message;
   final VoidCallback onDone;
 
   static const Duration duration = Duration(milliseconds: 3300);
@@ -29,7 +28,7 @@ class _BombOverlayState extends State<BombOverlay>
   @override
   void initState() {
     super.initState();
-    final random = math.Random(widget.message.hashCode);
+    final random = math.Random();
     _debris = _Debris.blast(random);
     _smoke = _Smoke.cloud(random);
     _controller =
@@ -90,27 +89,12 @@ class _BombOverlayState extends State<BombOverlay>
                     opacity: textOpacity,
                     child: Transform.scale(
                       scale: textScale,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _FireText(
-                            'BOMB!',
-                            style: textTheme.displayLarge?.copyWith(
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 4,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            widget.message,
-                            textAlign: TextAlign.center,
-                            style: textTheme.titleMedium?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                              shadows: const [Shadow(blurRadius: 8)],
-                            ),
-                          ),
-                        ],
+                      child: _FireText(
+                        'BOMB!',
+                        style: textTheme.displayLarge?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 4,
+                        ),
                       ),
                     ),
                   ),

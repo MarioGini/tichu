@@ -24,11 +24,11 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   bool _roundCompleteAcknowledged = true;
 
   /// The Tichu caller who just went out first; shown until its overlay ends.
-  ({String label, String message, bool isPositive})? _tichuOutEvent;
+  ({String label, bool isPositive})? _tichuOutEvent;
   int _tichuOutEventId = 0;
 
-  /// Text of the running bomb overlay; null when none is shown.
-  String? _bombMessage;
+  /// Whether the bomb overlay is running.
+  bool _bombShowing = false;
   int _bombEventId = 0;
   bool _dragonGiveDialogOpen = false;
   bool _grandTichuDialogOpen = false;
@@ -93,7 +93,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   Future<void> _confirmOpponentTurn();
   Future<void> _declareTichu();
   KeyEventResult _handleKeyEvent(KeyEvent event);
-  void _handleTurnEffects(TichuTurn? previous, PlayerSnapshot snapshot);
+  void _handleTurnEffects(TichuTurn? previous, TichuTurn? current);
   bool get _hasKeyboard;
   Future<void> _maybeApplyAiSuggestion(PlayerSnapshot snapshot);
   void _maybeAutoConfirmOpponentTurn(PlayerSnapshot snapshot);

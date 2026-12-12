@@ -42,24 +42,15 @@ Future<void> _play(
 }
 
 void main() {
-  testWidgets('a bomb shows the bomb overlay until it has run', (
-    tester,
-  ) async {
+  testWidgets('a bomb shows the bomb overlay until it has run', (tester) async {
     await _play(tester, playedBy: testOpponentLeftId, turn: _bomb);
     expect(find.byType(BombOverlay), findsOneWidget);
-    expect(find.textContaining('played a bomb!'), findsOneWidget);
 
     const frame = Duration(milliseconds: 100);
     for (var t = Duration.zero; t <= BombOverlay.duration; t += frame) {
       await tester.pump(frame);
     }
     expect(find.byType(BombOverlay), findsNothing);
-  });
-
-  testWidgets('own bomb says so', (tester) async {
-    await _play(tester, playedBy: testHumanId, turn: _bomb);
-    expect(find.text('You played a bomb!'), findsOneWidget);
-    await tester.pump(BombOverlay.duration);
   });
 
   testWidgets('any other play shows no bomb overlay', (tester) async {

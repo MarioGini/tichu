@@ -7,10 +7,9 @@ class GrandTichuBanner extends StatelessWidget {
     required this.selectNo,
     required this.isPending,
     required this.onDecision,
-    required this.onToggle,
   });
 
-  /// Whether "No" is currently the highlighted choice.
+  /// Whether "No" is currently the highlighted (keyboard-focused) choice.
   final bool selectNo;
 
   /// Disables buttons when a decision is already being submitted.
@@ -19,19 +18,13 @@ class GrandTichuBanner extends StatelessWidget {
   /// Called with `true` for "Yes" (call Grand Tichu) or `false` for "No".
   final ValueChanged<bool> onDecision;
 
-  /// Called when the user taps the non-highlighted button to toggle focus.
-  final ValueChanged<bool> onToggle;
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     Widget choice({required String label, required bool yes}) {
       final highlighted = yes ? !selectNo : selectNo;
-      final onPressed = isPending
-          ? null
-          : highlighted
-          ? () => onDecision(yes)
-          : () => onToggle(!yes);
+      // A tap always decides; the highlight only marks the keyboard choice.
+      final onPressed = isPending ? null : () => onDecision(yes);
       const size = Size(72, 40);
       return highlighted
           ? ElevatedButton(

@@ -220,11 +220,6 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
             selectNo: _grandTichuSelectNo,
             isPending: _grandTichuDialogOpen,
             onDecision: (call) => unawaited(_submitGrandTichuDecision(call)),
-            onToggle: (selectNo) {
-              setState(() {
-                _grandTichuSelectNo = selectNo;
-              });
-            },
           ),
         ActionBar(
           showTurnActions: showTurnActions,

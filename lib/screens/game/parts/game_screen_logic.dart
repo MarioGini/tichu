@@ -29,7 +29,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     if (_lastAutoConfirmKey == pendingKey) return;
     _lastAutoConfirmKey = pendingKey;
 
-    final delayMs = (_opponentDelaySeconds * 1000).round();
+    final delayMs = (_options.opponentDelaySeconds * 1000).round();
     _autoConfirmTimer?.cancel();
     _autoConfirmTimer = Timer(Duration(milliseconds: delayMs), () {
       if (!mounted) return;
@@ -50,7 +50,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
 
     // On passes right away (outside the current sync), Limited after a
     // delay like a pass by hand.
-    final delay = _autoPassMode == AutoPassMode.on
+    final delay = _options.autoPassMode == AutoPassMode.on
         ? Duration.zero
         : autoPassDelay(_autoPassRandom);
     _autoPassTimer = Timer(delay, () {
@@ -63,7 +63,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
   }
 
   bool _shouldAutoPass(PlayerSnapshot snapshot) {
-    if (_autoPassMode == AutoPassMode.off) return false;
+    if (_options.autoPassMode == AutoPassMode.off) return false;
     if (snapshot.phase != GamePhase.play) return false;
     // A double victory ends the round while others still hold cards.
     if (snapshot.scoreState.roundComplete) return false;
@@ -72,7 +72,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     // The player's own action is still on its way.
     if (_ownActionInFlight) return false;
     if (_canPlayAny(snapshot)) return false;
-    return _autoPassMode == AutoPassMode.on ||
+    return _options.autoPassMode == AutoPassMode.on ||
         holdsTooFewCards(snapshot.deck.turn, _hand.length);
   }
 

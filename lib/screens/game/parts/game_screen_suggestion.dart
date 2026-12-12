@@ -4,7 +4,7 @@ part of '../game_screen.dart';
 mixin _GameScreenSuggestion on _GameScreenStateBase {
   @override
   Future<void> _maybeApplyAiSuggestion(PlayerSnapshot snapshot) async {
-    if (!_aiSuggestionEnabled) {
+    if (!_options.aiSuggestionEnabled) {
       _clearAiSuggestionSelection();
       return;
     }

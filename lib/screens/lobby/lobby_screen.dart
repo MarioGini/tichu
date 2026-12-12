@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/lobby/lobby_seats.dart';
 import 'package:tichu/screens/lobby/lobby_widgets.dart';
@@ -18,10 +19,14 @@ class LobbyScreen extends StatefulWidget {
     super.key,
     required this.multiplayerBackend,
     required this.sessionHandle,
+    this.optionsStore = const SharedPreferencesGameOptionsStore(),
   });
 
   final MultiplayerBackend multiplayerBackend;
   final GameSessionHandle sessionHandle;
+
+  /// The in-game options the game starts with and saves to.
+  final GameOptionsStore optionsStore;
 
   @override
   State<LobbyScreen> createState() => _LobbyScreenState();
@@ -82,12 +87,15 @@ class _LobbyScreenState extends State<LobbyScreen> {
       seat: _localSeatSnapshot(lobby)?.seat,
       matchId: matchId,
     );
+    final options = await widget.optionsStore.load();
     if (!mounted) return;
     await Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => GameScreen(
           matchService: widget.multiplayerBackend.matchService,
           sessionHandle: activeHandle,
+          options: options,
+          optionsStore: widget.optionsStore,
         ),
       ),
     );

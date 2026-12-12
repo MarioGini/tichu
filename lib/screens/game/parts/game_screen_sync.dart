@@ -39,6 +39,12 @@ mixin _GameScreenSync on _GameScreenStateBase {
       _roundCompleteAcknowledged = true;
     }
     _gameId = view.matchId;
+    _awaitingNextRound.value = [
+      for (final id in view.awaitingRoundAcknowledgement)
+        if (id != _humanId)
+          for (final player in view.snapshot.players)
+            if (player.id == id) player.name,
+    ];
     _handleSnapshot(view.snapshot);
   }
 

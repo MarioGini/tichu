@@ -27,6 +27,12 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   /// until the next round is dealt (see [_closeRoundSummaryOnNewRound]).
   Route<void>? _roundSummaryRoute;
 
+  /// Names of the other players who have not pressed "Start next round"
+  /// yet, for the waiting round summary.
+  final ValueNotifier<List<String>> _awaitingNextRound = ValueNotifier(
+    const [],
+  );
+
   /// The Tichu caller who just went out first; shown until its overlay ends.
   ({Celebration celebration, bool isPositive})? _tichuOutEvent;
   int _tichuOutEventId = 0;
@@ -108,6 +114,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
     _autoPassTimer?.cancel();
     _autoPassHighlightTimer?.cancel();
     _keyboardFocusNode.dispose();
+    _awaitingNextRound.dispose();
     super.dispose();
   }
 

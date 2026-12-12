@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/theme/team_colors.dart';
@@ -14,6 +15,7 @@ class RoundSummaryScreen extends StatefulWidget {
     required this.onBackHome,
     this.localTeam = 0,
     this.onStartNextRound,
+    this.awaitingPlayers,
   });
 
   final ScoreState scoreState;
@@ -22,6 +24,10 @@ class RoundSummaryScreen extends StatefulWidget {
   /// The local player's team (0 = even seats, 1 = odd seats).
   final int localTeam;
   final Future<void> Function()? onStartNextRound;
+
+  /// Names of the other players who have not pressed "Start next round"
+  /// yet; named while this player waits for them.
+  final ValueListenable<List<String>>? awaitingPlayers;
 
   @override
   State<RoundSummaryScreen> createState() => _RoundSummaryScreenState();
@@ -46,6 +52,21 @@ class _RoundSummaryScreenState extends State<RoundSummaryScreen> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('$error')));
     }
+  }
+
+  Widget _waitingLabel() {
+    Widget label(List<String> names) => Text(
+      names.isEmpty
+          ? 'Waiting for other players…'
+          : 'Waiting for ${_joinNames(names)}…',
+      overflow: TextOverflow.ellipsis,
+    );
+    final awaiting = widget.awaitingPlayers;
+    if (awaiting == null) return label(const []);
+    return ValueListenableBuilder(
+      valueListenable: awaiting,
+      builder: (context, names, _) => label(names),
+    );
   }
 
   @override
@@ -111,17 +132,17 @@ class _RoundSummaryScreenState extends State<RoundSummaryScreen> {
                               child: isMatchComplete
                                   ? const Text('Back to home')
                                   : _waiting
-                                  ? const Row(
+                                  ? Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        SizedBox.square(
+                                        const SizedBox.square(
                                           dimension: 16,
                                           child: CircularProgressIndicator(
                                             strokeWidth: 2,
                                           ),
                                         ),
-                                        SizedBox(width: 12),
-                                        Text('Waiting for other players…'),
+                                        const SizedBox(width: 12),
+                                        Flexible(child: _waitingLabel()),
                                       ],
                                     )
                                   : const Text('Start next round'),
@@ -258,3 +279,8 @@ class _ScoreSummaryCell extends StatelessWidget {
     child: Text(text, style: style, textAlign: TextAlign.center),
   );
 }
+
+/// "Joana", "Joana and Ben", "Joana, Ben and Lea".
+String _joinNames(List<String> names) => names.length < 2
+    ? names.join()
+    : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';

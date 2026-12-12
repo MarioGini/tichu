@@ -38,6 +38,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
         builder: (context) => RoundSummaryScreen(
           scoreState: scoreState,
           localTeam: _localTeam(snapshot),
+          awaitingPlayers: _awaitingNextRound,
           onBackHome: () {
             Navigator.of(context).pop();
             Navigator.of(context).pop();

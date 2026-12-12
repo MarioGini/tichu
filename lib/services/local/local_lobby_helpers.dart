@@ -91,11 +91,20 @@ extension _LobbyHelpers on _LocalTableBase {
   /// not waited for. True when it started the round.
   Future<bool> _startNextRoundIfAcknowledged(_LocalLobbyState lobby) async {
     if (lobby.pendingRoundNumber == null) return false;
+    final waitedFor = lobby.pendingAcknowledgementPlayerIds.length;
     lobby.pendingAcknowledgementPlayerIds.removeWhere((playerId) {
       final participant = lobby.participantsByPlayerId[playerId];
       return participant == null || !_isPresent(participant);
     });
-    if (lobby.pendingAcknowledgementPlayerIds.isNotEmpty) return false;
+    if (lobby.pendingAcknowledgementPlayerIds.isNotEmpty) {
+      // The others' summaries name who they still wait for.
+      final latest = lobby.latestMatchState;
+      if (latest != null &&
+          lobby.pendingAcknowledgementPlayerIds.length != waitedFor) {
+        _publishMatchState(lobby, latest.snapshot);
+      }
+      return false;
+    }
     lobby.pendingRoundNumber = null;
     await lobby.runtime!.startNewRound(lobby.matchId!);
     return true;

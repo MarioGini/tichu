@@ -38,6 +38,7 @@ void main() {
       ),
       revision: 2,
       roundAcknowledgementRequired: true,
+      awaitingRoundAcknowledgement: [testHumanId, testOpponentPartnerId],
     );
     await tester.pumpAndSettle();
     expect(find.byType(RoundSummaryScreen), findsOne);
@@ -45,19 +46,39 @@ void main() {
     await tester.tap(find.text('Start next round'));
     await tester.pump();
     expect(backend.acknowledgements, hasLength(1));
+    // The host takes this player off the list.
+    backend.emit(
+      buildPlayerSnapshot(
+        scoreState: ScoreState.initial().copyWith(
+          roundComplete: true,
+          finishOrder: [
+            testHumanId,
+            testOpponentLeftId,
+            testOpponentPartnerId,
+            testOpponentRightId,
+          ],
+        ),
+      ),
+      revision: 3,
+      roundAcknowledgementRequired: true,
+      awaitingRoundAcknowledgement: [testOpponentPartnerId],
+    );
 
     // The others have not pressed it yet: the summary stays up, waiting
     // (its spinner never settles).
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(RoundSummaryScreen), findsOne);
-    expect(find.text('Waiting for other players…'), findsOne);
+    final partnerName = buildPlayerSnapshot().players
+        .firstWhere((player) => player.id == testOpponentPartnerId)
+        .name;
+    expect(find.text('Waiting for $partnerName…'), findsOne);
 
     // Everyone pressed it: round 2 is dealt and the summary closes.
     backend.emit(
       buildPlayerSnapshot(
         scoreState: ScoreState.initial().copyWith(roundNumber: 2),
       ),
-      revision: 3,
+      revision: 4,
     );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));

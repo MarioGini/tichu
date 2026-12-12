@@ -163,6 +163,7 @@ class PlayerHandArea extends StatelessWidget {
                   grandTichuDeclared: humanGrandTichu,
                   finishPosition: finishPosition,
                   icon: Icons.person,
+                  isOurTeam: true,
                   teamScore: humanScore,
                   showPoints: showPoints,
                 ),

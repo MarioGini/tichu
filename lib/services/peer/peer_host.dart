@@ -203,14 +203,6 @@ class PeerHost {
           type: type,
           automatedDisplayName: body['automatedDisplayName'] as String?,
         );
-      case 'set-ready-state':
-        final isReady = body['isReady'];
-        if (isReady is! bool) throw const FormatException('Missing isReady.');
-        await _authority.setReadyState(
-          _string(body, 'lobbyId'),
-          accessToken: accessToken,
-          isReady: isReady,
-        );
       case 'start-match':
         await _authority.startMatch(
           _string(body, 'lobbyId'),
@@ -406,10 +398,7 @@ class PeerHost {
     _refreshDue = false;
     for (final lobbyId in _hostedLobbyIds.toList()) {
       final info = _authority.hostedLobbyInfo(lobbyId);
-      final open =
-          info != null &&
-          (info.state == GameLobbyState.assembling ||
-              info.state == GameLobbyState.readyCheck);
+      final open = info?.state == GameLobbyState.assembling;
       final hasGuests =
           info != null && info.authUserIds.any((id) => id != localAuthUserId);
       try {

@@ -70,13 +70,6 @@ extension _AuthorityHandlers on SupabaseAuthorityServer {
     );
   }
 
-  Future<void> _setReadyState(Map<String, dynamic> body) =>
-      _tableService.setReadyState(
-        _requireString(body, 'lobbyId'),
-        accessToken: _requireString(body, 'accessToken'),
-        isReady: _requireBool(body, 'isReady'),
-      );
-
   Future<void> _startMatch(Map<String, dynamic> body) =>
       _tableService.startMatch(
         _requireString(body, 'lobbyId'),

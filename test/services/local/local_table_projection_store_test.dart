@@ -9,7 +9,7 @@ void main() {
     final service = TableAuthority(projectionStore: projectionStore);
 
     final host = await service.createLobby(
-      const CreateGameLobbyRequest(displayName: 'Host', preferredTeam: 0),
+      const CreateGameLobbyRequest(displayName: 'Host'),
     );
     final lobbyAfterHostCreate = projectionStore.lastLobbyViews;
     expect(lobbyAfterHostCreate, hasLength(1));
@@ -39,14 +39,6 @@ void main() {
     }
 
     expect(projectionStore.lastLobbyViews, hasLength(4));
-
-    for (final handle in handles) {
-      await service.setReadyState(
-        handle.lobbyId,
-        accessToken: handle.accessToken,
-        isReady: true,
-      );
-    }
 
     await service.startMatch(host.lobbyId, accessToken: host.accessToken);
 

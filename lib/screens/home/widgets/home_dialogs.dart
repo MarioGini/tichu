@@ -5,13 +5,11 @@ import 'package:tichu/game/game_session.dart';
 class CreateGameResult {
   final String gameName;
   final int targetScore;
-  final int preferredTeam;
   final GameLobbyVisibility visibility;
 
   const CreateGameResult({
     required this.gameName,
     required this.targetScore,
-    required this.preferredTeam,
     required this.visibility,
   });
 }
@@ -32,7 +30,6 @@ class _CreateGameDialogState extends State<CreateGameDialog> {
     text: "${widget.displayName}'s Game",
   );
   int _targetScore = 1000;
-  int _preferredTeam = 0;
   GameLobbyVisibility _visibility = GameLobbyVisibility.public;
 
   @override
@@ -64,26 +61,21 @@ class _CreateGameDialogState extends State<CreateGameDialog> {
               const SizedBox(height: 20),
               Text('Visibility', style: Theme.of(context).textTheme.titleSmall),
               const SizedBox(height: 8),
-              SegmentedButton<GameLobbyVisibility>(
-                segments: const [
-                  ButtonSegment<GameLobbyVisibility>(
+              _ChoiceTiles<GameLobbyVisibility>(
+                options: const [
+                  _Choice(
                     value: GameLobbyVisibility.public,
-                    label: Text('Public'),
-                    icon: Icon(Icons.public),
+                    label: 'Public',
+                    icon: Icons.public,
                   ),
-                  ButtonSegment<GameLobbyVisibility>(
+                  _Choice(
                     value: GameLobbyVisibility.private,
-                    label: Text('Private'),
-                    icon: Icon(Icons.lock_outlined),
+                    label: 'Private',
+                    icon: Icons.lock_outlined,
                   ),
                 ],
-                selected: <GameLobbyVisibility>{_visibility},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) {
-                  setState(() {
-                    _visibility = selection.first;
-                  });
-                },
+                selected: _visibility,
+                onSelected: (value) => setState(() => _visibility = value),
               ),
               if (_visibility == GameLobbyVisibility.private)
                 Padding(
@@ -93,25 +85,6 @@ class _CreateGameDialogState extends State<CreateGameDialog> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
-              const SizedBox(height: 20),
-              Text(
-                'Team preference',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: 8),
-              SegmentedButton<int>(
-                segments: const [
-                  ButtonSegment<int>(value: 0, label: Text('Team 1')),
-                  ButtonSegment<int>(value: 1, label: Text('Team 2')),
-                ],
-                selected: <int>{_preferredTeam},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) {
-                  setState(() {
-                    _preferredTeam = selection.first;
-                  });
-                },
-              ),
               const SizedBox(height: 20),
               Text(
                 'Match length',
@@ -145,7 +118,6 @@ class _CreateGameDialogState extends State<CreateGameDialog> {
               CreateGameResult(
                 gameName: _gameNameController.text.trim(),
                 targetScore: _targetScore,
-                preferredTeam: _preferredTeam,
                 visibility: _visibility,
               ),
             );
@@ -153,6 +125,98 @@ class _CreateGameDialogState extends State<CreateGameDialog> {
           child: const Text('Create'),
         ),
       ],
+    );
+  }
+}
+
+/// One option of [_ChoiceTiles].
+class _Choice<T> {
+  const _Choice({required this.value, required this.label, this.icon});
+
+  final T value;
+  final String label;
+  final IconData? icon;
+}
+
+/// A row of mutually exclusive options as equal tiles: every tile has the
+/// same size and shape, selected or not; only the colours mark the choice.
+class _ChoiceTiles<T> extends StatelessWidget {
+  const _ChoiceTiles({
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  static const double _height = 48;
+  static const double _gap = 8;
+  static final BorderRadius _radius = BorderRadius.circular(12);
+
+  final List<_Choice<T>> options;
+  final T selected;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textStyle = Theme.of(context).textTheme.labelLarge;
+    return Row(
+      spacing: _gap,
+      children: [
+        for (final option in options)
+          Expanded(child: _tile(option, colorScheme, textStyle)),
+      ],
+    );
+  }
+
+  Widget _tile(
+    _Choice<T> option,
+    ColorScheme colorScheme,
+    TextStyle? textStyle,
+  ) {
+    final isSelected = option.value == selected;
+    final foreground = isSelected
+        ? colorScheme.onSecondaryContainer
+        : colorScheme.onSurface;
+    return Semantics(
+      selected: isSelected,
+      inMutuallyExclusiveGroup: true,
+      button: true,
+      child: Material(
+        color: isSelected
+            ? colorScheme.secondaryContainer
+            : colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        shape: RoundedRectangleBorder(
+          borderRadius: _radius,
+          side: BorderSide(
+            color: isSelected ? colorScheme.secondary : colorScheme.outline,
+            // Same width either way so the tiles never change size.
+            width: 1.5,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onSelected(option.value),
+          child: SizedBox(
+            height: _height,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 8,
+              children: [
+                if (option.icon case final icon?)
+                  Icon(icon, size: 18, color: foreground),
+                Flexible(
+                  child: Text(
+                    option.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textStyle?.copyWith(color: foreground),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

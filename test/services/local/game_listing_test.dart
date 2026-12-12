@@ -32,13 +32,7 @@ void main() {
         const CreateGameLobbyRequest(
           displayName: 'Host',
           gameName: 'Will Start',
-          preferredTeam: 0,
         ),
-      );
-      await service.setReadyState(
-        handle.lobbyId,
-        accessToken: handle.accessToken,
-        isReady: true,
       );
       for (var seat = 0; seat < 4; seat++) {
         final lobby = await service
@@ -83,7 +77,6 @@ void main() {
         const CreateGameLobbyRequest(
           displayName: 'Host',
           gameName: 'Filling Up',
-          preferredTeam: 0,
         ),
       );
       await service.claimSeat(

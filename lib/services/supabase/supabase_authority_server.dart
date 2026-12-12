@@ -124,9 +124,6 @@ class SupabaseAuthorityServer {
       case 'claim-seat':
         await _claimSeat(body);
         return const <String, dynamic>{'ok': true};
-      case 'set-ready-state':
-        await _setReadyState(body);
-        return const <String, dynamic>{'ok': true};
       case 'start-match':
         await _startMatch(body);
         return const <String, dynamic>{'ok': true};
@@ -202,17 +199,6 @@ class SupabaseAuthorityServer {
     throw _ClientRequestError(
       HttpStatus.badRequest,
       'Missing or invalid "$key" number.',
-    );
-  }
-
-  bool _requireBool(Map<String, dynamic> body, String key) {
-    final value = body[key];
-    if (value is bool) {
-      return value;
-    }
-    throw _ClientRequestError(
-      HttpStatus.badRequest,
-      'Missing or invalid "$key" boolean.',
     );
   }
 

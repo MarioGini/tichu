@@ -15,7 +15,7 @@ void main() {
 
     test('sweep marks participant disconnected after timeout', () async {
       final handle = await service.createLobby(
-        const CreateGameLobbyRequest(displayName: 'Host', preferredTeam: 0),
+        const CreateGameLobbyRequest(displayName: 'Host'),
       );
 
       service.sweepHeartbeats();
@@ -29,7 +29,7 @@ void main() {
 
     test('disconnected participant reconnects on heartbeat', () async {
       final handle = await service.createLobby(
-        const CreateGameLobbyRequest(displayName: 'Host', preferredTeam: 0),
+        const CreateGameLobbyRequest(displayName: 'Host'),
       );
 
       service.sweepHeartbeats();
@@ -58,7 +58,7 @@ void main() {
         ),
       );
       final handle = await paused.createLobby(
-        const CreateGameLobbyRequest(displayName: 'Host', preferredTeam: 0),
+        const CreateGameLobbyRequest(displayName: 'Host'),
       );
       Future<bool> connected() async {
         final lobby = await paused
@@ -83,7 +83,7 @@ void main() {
 
     test('bot seats are not affected by sweep', () async {
       final handle = await service.createLobby(
-        const CreateGameLobbyRequest(displayName: 'Host', preferredTeam: 0),
+        const CreateGameLobbyRequest(displayName: 'Host'),
       );
 
       await service.claimSeat(

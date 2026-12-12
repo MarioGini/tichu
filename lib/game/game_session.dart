@@ -1,14 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:tichu/game/game_types.dart';
 
-enum GameLobbyState {
-  assembling,
-  readyCheck,
-  starting,
-  active,
-  finished,
-  closed,
-}
+enum GameLobbyState { assembling, starting, active, finished, closed }
 
 enum GameLobbySeatState { open, occupied, locked }
 
@@ -19,14 +12,12 @@ class CreateGameLobbyRequest {
   final String displayName;
   final String gameName;
   final int targetScore;
-  final int? preferredTeam;
   final GameLobbyVisibility visibility;
 
   const CreateGameLobbyRequest({
     required this.displayName,
     this.gameName = '',
     this.targetScore = 1000,
-    this.preferredTeam,
     this.visibility = GameLobbyVisibility.public,
   });
 }
@@ -35,12 +26,10 @@ class CreateGameLobbyRequest {
 class JoinGameLobbyRequest {
   final String joinCode;
   final String displayName;
-  final int? preferredTeam;
 
   const JoinGameLobbyRequest({
     required this.joinCode,
     required this.displayName,
-    this.preferredTeam,
   });
 }
 
@@ -82,7 +71,6 @@ class GameLobbySeatSnapshot {
   final PlayerType type;
   final String? playerId;
   final String? displayName;
-  final bool isReady;
   final bool isConnected;
 
   const GameLobbySeatSnapshot({
@@ -91,7 +79,6 @@ class GameLobbySeatSnapshot {
     this.type = PlayerType.human,
     this.playerId,
     this.displayName,
-    this.isReady = false,
     this.isConnected = false,
   });
 }
@@ -151,7 +138,7 @@ class GameLobbyListEntry {
 /// Lobby and session lifecycle contract for multiplayer-capable backends.
 ///
 /// This sits above live gameplay. A cloud implementation should use this for
-/// table creation, seat claims, readiness, reconnect, and match start.
+/// table creation, seat claims, reconnect, and match start.
 abstract interface class GameSessionService {
   Future<GameSessionHandle> createLobby(CreateGameLobbyRequest request);
 
@@ -170,12 +157,6 @@ abstract interface class GameSessionService {
     required int seat,
     PlayerType type = PlayerType.human,
     String? automatedDisplayName,
-  });
-
-  Future<void> setReadyState(
-    String lobbyId, {
-    required String accessToken,
-    required bool isReady,
   });
 
   Future<void> startMatch(String lobbyId, {required String accessToken});

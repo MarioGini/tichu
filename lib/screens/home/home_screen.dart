@@ -142,7 +142,6 @@ class _HomeScreenState extends State<HomeScreen> {
           displayName: _displayName,
           gameName: result.gameName,
           targetScore: result.targetScore,
-          preferredTeam: result.preferredTeam,
           visibility: result.visibility,
         ),
       );
@@ -283,13 +282,16 @@ class _HomeScreenState extends State<HomeScreen> {
               isBusy: _isBusy,
               onPlaySolo: () => unawaited(_playSolo()),
               onObserve: () => unawaited(_observe()),
-              onProfile: () => Navigator.of(context).push(
+              onCreate: () => unawaited(_showCreateGameDialog()),
+            );
+            final profile = IconButton(
+              tooltip: 'Profile & stats',
+              onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => ProfileScreen(account: _account),
                 ),
               ),
-              onCreate: () => unawaited(_showCreateGameDialog()),
-              onJoinWithCode: () => unawaited(_showJoinPrivateDialog()),
+              icon: const Icon(Icons.account_circle_outlined, size: 30),
             );
             final games = OpenGamesPanel(
               publicGames: [
@@ -301,6 +303,7 @@ class _HomeScreenState extends State<HomeScreen> {
               canJoin: _canAct,
               onRefresh: () => unawaited(_refreshGames()),
               onJoin: (entry) => unawaited(_joinGame(entry)),
+              onJoinPrivate: () => unawaited(_showJoinPrivateDialog()),
             );
             if (wide) {
               // Landscape: start actions left, open games right.
@@ -320,16 +323,25 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                         ),
-                        Expanded(child: games),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              profile,
+                              Expanded(child: games),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
                 ),
               );
             }
+            final Widget portrait;
             if (constraints.maxHeight < 560) {
               // Short screens: scroll, with a fixed-height games list.
-              return SingleChildScrollView(
+              portrait = SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 child: Center(
                   child: ConstrainedBox(
@@ -345,22 +357,29 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               );
-            }
-            return Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      start,
-                      const SizedBox(height: 16),
-                      Expanded(child: games),
-                    ],
+            } else {
+              portrait = Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        start,
+                        const SizedBox(height: 16),
+                        Expanded(child: games),
+                      ],
+                    ),
                   ),
                 ),
-              ),
+              );
+            }
+            return Stack(
+              children: [
+                portrait,
+                Positioned(top: 4, right: 4, child: profile),
+              ],
             );
           },
         ),

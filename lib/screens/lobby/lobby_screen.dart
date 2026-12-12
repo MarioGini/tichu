@@ -112,19 +112,6 @@ class _LobbyScreenState extends State<LobbyScreen> {
     });
   }
 
-  Future<void> _toggleReady() async {
-    final lobby = _lobby;
-    final localSeat = lobby == null ? null : _localSeatSnapshot(lobby);
-    if (localSeat == null) return;
-    await _runLobbyAction(() async {
-      await _sessionService.setReadyState(
-        widget.sessionHandle.lobbyId,
-        accessToken: widget.sessionHandle.accessToken,
-        isReady: !localSeat.isReady,
-      );
-    });
-  }
-
   Future<void> _fillOpenSeatsWithBots() async {
     final lobby = _lobby;
     if (lobby == null) return;
@@ -203,6 +190,20 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
   }
 
+  String _inviteHint(GameLobbySnapshot lobby) {
+    final isPrivate = lobby.visibility == GameLobbyVisibility.private;
+    if (widget.multiplayerBackend.supportsAutomatedSeats) {
+      return isPrivate
+          ? 'Invite people with the code or fill the empty seats with bots.'
+          : 'Others can join from the open games list, '
+                'or fill the empty seats with bots.';
+    }
+    return isPrivate
+        ? 'Open another client on the same backend and join with this code.'
+        : 'Open another client on the same backend and join from the '
+              'open games list.';
+  }
+
   GameLobbySeatSnapshot? _localSeatSnapshot(GameLobbySnapshot lobby) {
     for (final seat in lobby.seats) {
       if (seat.playerId == widget.sessionHandle.playerId) {
@@ -277,11 +278,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                                   ),
                                   const SizedBox(height: 10),
                                   Text(
-                                    widget
-                                            .multiplayerBackend
-                                            .supportsAutomatedSeats
-                                        ? 'Invite people with the code or fill the empty seats with bots.'
-                                        : 'Open another client on the same backend and join with this code.',
+                                    _inviteHint(lobby),
                                     style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(color: Colors.white60),
                                     textAlign: TextAlign.center,
@@ -292,7 +289,6 @@ class _LobbyScreenState extends State<LobbyScreen> {
                           ),
                           LobbyActionBar(
                             lobby: lobby,
-                            localSeat: localSeat,
                             hasOpenSeats: hasOpenSeats,
                             supportsBots: widget
                                 .multiplayerBackend
@@ -301,7 +297,6 @@ class _LobbyScreenState extends State<LobbyScreen> {
                             onLeave: () => unawaited(_leaveLobby()),
                             onFillWithBots: () =>
                                 unawaited(_fillOpenSeatsWithBots()),
-                            onToggleReady: () => unawaited(_toggleReady()),
                             onStart: () => unawaited(_startMatch()),
                           ),
                         ],

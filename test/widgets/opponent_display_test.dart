@@ -20,6 +20,7 @@ void main() {
                 grandTichuDeclared: false,
                 finishPosition: null,
                 icon: Icons.psychology_alt,
+                isOurTeam: false,
                 teamScore: 0,
               ),
             ),

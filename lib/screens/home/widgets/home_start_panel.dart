@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/services/account/player_account.dart';
 
-/// Title, name field and the play / create / join buttons.
+/// Title, name field and the play / watch / create buttons.
 class HomeStartPanel extends StatelessWidget {
   const HomeStartPanel({
     super.key,
@@ -14,9 +14,7 @@ class HomeStartPanel extends StatelessWidget {
     required this.isBusy,
     required this.onPlaySolo,
     required this.onObserve,
-    required this.onProfile,
     required this.onCreate,
-    required this.onJoinWithCode,
   });
 
   final bool compact;
@@ -30,11 +28,7 @@ class HomeStartPanel extends StatelessWidget {
   final bool isBusy;
   final VoidCallback onPlaySolo;
   final VoidCallback onObserve;
-
-  /// Opens the profile with the stats of past games.
-  final VoidCallback onProfile;
   final VoidCallback onCreate;
-  final VoidCallback onJoinWithCode;
 
   @override
   Widget build(BuildContext context) {
@@ -142,32 +136,10 @@ class HomeStartPanel extends StatelessWidget {
             ],
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: isBusy ? null : onProfile,
-                style: _secondaryButtonStyle,
-                icon: const Icon(Icons.bar_chart_rounded),
-                label: const Text('Profile & stats'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
                 onPressed: canAct ? onCreate : null,
                 style: _secondaryButtonStyle,
                 icon: const Icon(Icons.add_circle_outline),
                 label: const Text('Create game'),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: canAct ? onJoinWithCode : null,
-                style: _secondaryButtonStyle,
-                icon: const Icon(Icons.vpn_key_outlined),
-                label: const Text('Join with code'),
               ),
             ),
           ],

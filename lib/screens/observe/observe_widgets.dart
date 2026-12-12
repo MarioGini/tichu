@@ -1,11 +1,9 @@
 part of 'observe_screen.dart';
 
-const _teamA = Color(0xFF64B5F6);
-const _teamB = Color(0xFFFFB74D);
+/// Nobody watching is on a team: team 1 takes the first colour.
+Color _teamColor(int seat) => TeamColors.of(isOurTeam: seat.isEven);
 
-Color _teamColor(int seat) => seat.isEven ? _teamA : _teamB;
-
-String _teamName(int seat) => seat.isEven ? 'Team A' : 'Team B';
+String _teamName(int seat) => seat.isEven ? 'Team 1' : 'Team 2';
 
 /// Centre panel plus one row per seat (all hands face up).
 class _ObserveTable extends StatelessWidget {

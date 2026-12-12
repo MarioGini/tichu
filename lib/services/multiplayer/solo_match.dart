@@ -18,15 +18,8 @@ Future<GameSessionHandle> startSoloMatch(
       displayName: displayName,
       gameName: '$displayName vs Bots',
       targetScore: targetScore,
-      preferredTeam: 0,
       visibility: GameLobbyVisibility.private,
     ),
-  );
-
-  await service.setReadyState(
-    handle.lobbyId,
-    accessToken: handle.accessToken,
-    isReady: true,
   );
 
   final lobby = await service

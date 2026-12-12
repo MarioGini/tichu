@@ -45,12 +45,6 @@ void main() {
     automatedDisplayName: 'Bot $seat',
   );
 
-  Future<void> ready(GameSessionHandle handle) => service.setReadyState(
-    handle.lobbyId,
-    accessToken: handle.accessToken,
-    isReady: true,
-  );
-
   group('private lobbies', () {
     test('are not listed', () async {
       await host(visibility: GameLobbyVisibility.private);
@@ -131,7 +125,6 @@ void main() {
       for (final seat in (await lobbyOf(h)).seats) {
         if (seat.state == GameLobbySeatState.open) await addBot(h, seat.seat);
       }
-      await ready(h);
       return h;
     }
 
@@ -173,8 +166,6 @@ void main() {
       for (final seat in (await lobbyOf(a)).seats) {
         if (seat.state == GameLobbySeatState.open) await addBot(a, seat.seat);
       }
-      await ready(a);
-      await ready(b);
       await service.startMatch(a.lobbyId, accessToken: a.accessToken);
     });
 
@@ -240,13 +231,8 @@ void main() {
 
     test('rejoining keeps the seat of the running match', () async {
       final seatBefore = b.seat;
-      final otherTeam = (seatBefore! + 1) % 2;
       final rejoined = await service.joinLobbyForAuthUser(
-        JoinGameLobbyRequest(
-          joinCode: a.lobbyId,
-          displayName: 'B',
-          preferredTeam: otherTeam,
-        ),
+        JoinGameLobbyRequest(joinCode: a.lobbyId, displayName: 'B'),
         authUserId: 'user-b',
       );
       expect(rejoined.seat, seatBefore);

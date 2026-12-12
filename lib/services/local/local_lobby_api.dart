@@ -1,13 +1,12 @@
 part of 'table_authority.dart';
 
-/// Lobby listing, seats, ready state and match start.
+/// Lobby listing, seats and match start.
 mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
   @override
   Future<List<GameLobbyListEntry>> listGames() async => <GameLobbyListEntry>[
     for (final lobby in _lobbies.values)
       if (lobby.visibility == GameLobbyVisibility.public &&
-          (lobby.state == GameLobbyState.assembling ||
-              lobby.state == GameLobbyState.readyCheck))
+          lobby.state == GameLobbyState.assembling)
         _listEntry(lobby),
   ];
 
@@ -75,25 +74,6 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
   }
 
   @override
-  Future<void> setReadyState(
-    String lobbyId, {
-    required String accessToken,
-    required bool isReady,
-  }) async {
-    final lobby = _requireLobby(lobbyId);
-    final participant = _requireParticipant(lobby, accessToken);
-    participant.isReady = isReady;
-    final seat = participant.seat;
-    if (seat != null) {
-      final seatState = lobby.seats[seat];
-      if (seatState.playerId == participant.playerId) {
-        seatState.isReady = isReady;
-      }
-    }
-    _emitLobby(lobby);
-  }
-
-  @override
   Future<void> startMatch(String lobbyId, {required String accessToken}) async {
     final lobby = _requireLobby(lobbyId);
     final participant = _requireParticipant(lobby, accessToken);
@@ -104,7 +84,7 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
     }
     if (!_canStart(lobby)) {
       throw const RequestRejectedException(
-        'All seats must be occupied and ready before starting.',
+        'All seats must be occupied before starting.',
       );
     }
     if (lobby.state == GameLobbyState.active) {

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
@@ -149,7 +150,10 @@ class TestTable {
   /// The person's moves the engine accepted, in order.
   List<GameAction> get actions => _engine.personActions;
 
-  /// Opens the screen as the lobby does. The bot at seat n is named
+  /// Opens the screen as the lobby does. With [replyDelay] it plays as a
+  /// guest of another device: the answer to a move of its own comes that
+  /// long after the views the move caused, and the bots' pace is the
+  /// host's. The bot at seat n is named
   /// 'Bot n'; [scripts] are the bots' moves by seat; a bot's move shows
   /// after [opponentDelaySeconds].
   static Future<TestTable> start(
@@ -158,6 +162,7 @@ class TestTable {
     Map<int, List<List<Card>>> scripts = const {},
     double opponentDelaySeconds = 0,
     AutoPassMode autoPassMode = AutoPassMode.on,
+    Duration? replyDelay,
   }) async {
     final engine = _TestEngine(position);
     final seatOf = <String, int>{};
@@ -196,7 +201,9 @@ class TestTable {
     await tester.pumpWidget(
       MaterialApp(
         home: GameScreen(
-          matchService: table,
+          matchService: replyDelay == null
+              ? table
+              : _GuestMatchService(table, replyDelay),
           sessionHandle: lobby.copyWith(matchId: started.matchId),
           options: GameOptions(
             opponentDelaySeconds: opponentDelaySeconds,
@@ -209,4 +216,51 @@ class TestTable {
     await tester.pump();
     return TestTable._(engine, seatOf);
   }
+}
+
+/// [GameMatchService] of a guest: a move's answer comes [replyDelay] after
+/// the views it caused (the host sends them first), and the bots' pace is
+/// not the guest's to set.
+class _GuestMatchService implements GameMatchService {
+  _GuestMatchService(this._table, this.replyDelay);
+
+  final TableAuthority _table;
+  final Duration replyDelay;
+
+  @override
+  Stream<GameMatchView> watchMatch(
+    String matchId, {
+    required String accessToken,
+  }) => _table.watchMatch(matchId, accessToken: accessToken);
+
+  @override
+  Stream<GameMatchConnectionSnapshot> watchConnection(
+    String matchId, {
+    required String accessToken,
+  }) => _table.watchConnection(matchId, accessToken: accessToken);
+
+  @override
+  Future<void> submitAction(
+    String matchId,
+    GameActionSubmission submission, {
+    required String accessToken,
+  }) async {
+    await _table.submitAction(matchId, submission, accessToken: accessToken);
+    await Future<void>.delayed(replyDelay);
+  }
+
+  @override
+  Future<void> acknowledgeRoundSummary(
+    String matchId,
+    RoundSummaryAcknowledgement acknowledgement, {
+    required String accessToken,
+  }) => _table.acknowledgeRoundSummary(
+    matchId,
+    acknowledgement,
+    accessToken: accessToken,
+  );
+
+  @override
+  Future<void> leaveMatch(String matchId, {required String accessToken}) =>
+      _table.leaveMatch(matchId, accessToken: accessToken);
 }

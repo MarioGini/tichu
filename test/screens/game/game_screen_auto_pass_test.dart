@@ -154,4 +154,41 @@ void main() {
       isFalse,
     );
   });
+
+  testWidgets(
+    "a guest passes when confirming the bot's move gives them the turn",
+    (tester) async {
+      // The right opponent leads an ace; the person confirms it after the
+      // opponent delay, and that confirmation's answer comes after the view
+      // in which it is their turn.
+      final backend = await TestTable.start(
+        tester,
+        TablePosition(
+          hands: [
+            [Card(CardFace.two, CardColor.green)],
+            [Card(CardFace.seven, CardColor.black)],
+            [Card(CardFace.eight, CardColor.black)],
+            [
+              Card(CardFace.ace, CardColor.red),
+              Card(CardFace.nine, CardColor.black),
+            ],
+          ],
+          toMove: 3,
+        ),
+        scripts: {
+          3: [
+            [Card(CardFace.ace, CardColor.red)],
+          ],
+        },
+        opponentDelaySeconds: 1,
+        replyDelay: const Duration(milliseconds: 200),
+      );
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(backend.actions.whereType<PassAction>(), hasLength(1));
+    },
+  );
 }

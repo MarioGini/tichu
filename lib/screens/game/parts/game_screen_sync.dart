@@ -140,7 +140,8 @@ mixin _GameScreenSync on _GameScreenStateBase {
     // Whatever the player does replaces a pending auto-pass.
     _autoPassTimer?.cancel();
     _autoPassTimer = null;
-    _ownActionInFlight = true;
+    final endsTurn = action is PassAction || action is PlayTurnAction;
+    if (endsTurn) _ownMoveInFlight = true;
     try {
       await matchService.submitAction(
         gameId,
@@ -151,7 +152,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
         accessToken: _sessionHandle.accessToken,
       );
     } finally {
-      _ownActionInFlight = false;
+      if (endsTurn) _ownMoveInFlight = false;
     }
   }
 

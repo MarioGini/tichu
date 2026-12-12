@@ -140,7 +140,8 @@ mixin _GameScreenSync on _GameScreenStateBase {
     // Whatever the player does replaces a pending auto-pass.
     _autoPassTimer?.cancel();
     _autoPassTimer = null;
-    _ownActionInFlight = true;
+    final endsTurn = action is PassAction || action is PlayTurnAction;
+    if (endsTurn) _ownMoveInFlight = true;
     try {
       await matchService.submitAction(
         gameId,
@@ -151,17 +152,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
         accessToken: _sessionHandle.accessToken,
       );
     } finally {
-      _ownActionInFlight = false;
-    }
-    // A view that came while the action was on its way did not auto-pass,
-    // e.g. the turn that confirming a bot's move gave the player: a guest
-    // gets that view before the answer. A play or pass ended their turn.
-    final snapshot = _snapshot;
-    if (mounted &&
-        snapshot != null &&
-        action is! PassAction &&
-        action is! PlayTurnAction) {
-      _maybeAutoPass(snapshot);
+      if (endsTurn) _ownMoveInFlight = false;
     }
   }
 

@@ -59,7 +59,13 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   /// the timer that ends it.
   bool _autoPassHighlight = false;
   Timer? _autoPassHighlightTimer;
-  bool _ownActionInFlight = false;
+
+  /// Whether the player's own pass or play is on its way: until it lands,
+  /// a view may still show their turn, and no auto-pass may follow it.
+  /// Only moves count: any other action of theirs (confirming a bot's move,
+  /// calling Tichu) leaves the turn to auto-pass, and nothing would check
+  /// again when it lands.
+  bool _ownMoveInFlight = false;
   bool _schupfAckPending = false;
 
   bool _grandTichuSelectNo = true;

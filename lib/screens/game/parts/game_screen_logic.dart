@@ -86,16 +86,17 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     });
   }
 
+  /// Whether the game passes for the player now. Checked again on every
+  /// view, when a celebration ends and when the mode changes; a condition
+  /// that clears without one of those must not block it.
   bool _shouldAutoPass(PlayerSnapshot snapshot) {
     if (_options.autoPassMode == AutoPassMode.off) return false;
     if (_celebrating) return false;
-    if (snapshot.phase != GamePhase.play) return false;
     // A double victory ends the round while others still hold cards.
     if (snapshot.scoreState.roundComplete) return false;
-    if (snapshot.currentPlayerId != _humanId) return false;
-    if (snapshot.pendingDragonGiveBy == _humanId) return false;
-    // The player's own action is still on its way.
-    if (_ownActionInFlight) return false;
+    if (_ownMoveInFlight) return false;
+    // Whose turn it is, a lead, the wish, the Dragon gift, schupf receipts.
+    if (!_canPass(snapshot)) return false;
     if (_canPlayAny(snapshot)) return false;
     return _options.autoPassMode == AutoPassMode.on ||
         holdsTooFewCards(snapshot.deck.turn, _hand.length);

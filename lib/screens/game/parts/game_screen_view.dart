@@ -161,7 +161,7 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
             if (_tichuOutEvent case final event?)
               TichuOutOverlay(
                 key: ValueKey(_tichuOutEventId),
-                label: event.label,
+                celebration: event.celebration,
                 isPositive: event.isPositive,
                 onDone: () {
                   setState(() => _tichuOutEvent = null);

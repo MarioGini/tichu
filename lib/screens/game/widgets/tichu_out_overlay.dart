@@ -1,29 +1,210 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/screens/game/widgets/penguin_firework.dart';
+
+/// What the overlay celebrates, from the smallest to the grandest. Each
+/// step up has more rockets and a grander penguin line-up; the Grand Tichu
+/// match ends on the emperor penguin.
+enum Celebration {
+  tichu(
+    'TICHU',
+    seconds: 3.8,
+    rockets: 9,
+    titleAt: 0.45,
+    penguins: [
+      PenguinBurst(
+        Penguin.littleBlue,
+        at: 0.5,
+        center: Offset(0.5, 0.3),
+        size: 0.17,
+      ),
+    ],
+  ),
+  grandTichu(
+    'GRAND TICHU',
+    seconds: 4.4,
+    rockets: 12,
+    titleAt: 0.45,
+    penguins: [
+      PenguinBurst(
+        Penguin.adelie,
+        at: 0.45,
+        center: Offset(0.5, 0.3),
+        size: 0.22,
+      ),
+      PenguinBurst(
+        Penguin.littleBlue,
+        at: 1,
+        center: Offset(0.18, 0.2),
+        size: 0.1,
+      ),
+      PenguinBurst(
+        Penguin.littleBlue,
+        at: 1.2,
+        center: Offset(0.82, 0.22),
+        size: 0.1,
+      ),
+    ],
+  ),
+  match(
+    'MATCH',
+    seconds: 4.8,
+    rockets: 12,
+    titleAt: 0.45,
+    penguins: [
+      PenguinBurst(
+        Penguin.gentoo,
+        at: 0.4,
+        center: Offset(0.5, 0.3),
+        size: 0.27,
+      ),
+      PenguinBurst(
+        Penguin.adelie,
+        at: 1,
+        center: Offset(0.17, 0.22),
+        size: 0.12,
+      ),
+      PenguinBurst(
+        Penguin.adelie,
+        at: 1.2,
+        center: Offset(0.83, 0.24),
+        size: 0.12,
+      ),
+    ],
+  ),
+  tichuMatch(
+    'TICHU MATCH',
+    seconds: 5.4,
+    rockets: 16,
+    titleAt: 0.45,
+    penguins: [
+      PenguinBurst(
+        Penguin.rockhopper,
+        at: 0.4,
+        center: Offset(0.5, 0.3),
+        size: 0.28,
+      ),
+      PenguinBurst(
+        Penguin.gentoo,
+        at: 1,
+        center: Offset(0.16, 0.22),
+        size: 0.13,
+      ),
+      PenguinBurst(
+        Penguin.gentoo,
+        at: 1.2,
+        center: Offset(0.84, 0.24),
+        size: 0.13,
+      ),
+      PenguinBurst(
+        Penguin.littleBlue,
+        at: 1.8,
+        center: Offset(0.3, 0.1),
+        size: 0.07,
+      ),
+      PenguinBurst(
+        Penguin.littleBlue,
+        at: 2,
+        center: Offset(0.7, 0.1),
+        size: 0.07,
+      ),
+    ],
+  ),
+
+  /// A parade of every other penguin, then the emperor with the title.
+  grandTichuMatch(
+    'GRAND TICHU MATCH',
+    seconds: 6.4,
+    rockets: 22,
+    rocketsUntil: 2.2,
+    titleAt: 3.2,
+    penguins: [
+      PenguinBurst(
+        Penguin.littleBlue,
+        at: 0.2,
+        center: Offset(0.2, 0.16),
+        size: 0.1,
+      ),
+      PenguinBurst(
+        Penguin.adelie,
+        at: 0.6,
+        center: Offset(0.8, 0.18),
+        size: 0.11,
+      ),
+      PenguinBurst(
+        Penguin.gentoo,
+        at: 1,
+        center: Offset(0.22, 0.4),
+        size: 0.12,
+      ),
+      PenguinBurst(
+        Penguin.rockhopper,
+        at: 1.4,
+        center: Offset(0.78, 0.42),
+        size: 0.12,
+      ),
+      PenguinBurst(
+        Penguin.emperor,
+        at: 2.55,
+        center: Offset(0.5, 0.3),
+        size: 0.33,
+      ),
+    ],
+  );
+
+  const Celebration(
+    this.label, {
+    required this.seconds,
+    required this.rockets,
+    required this.titleAt,
+    required this.penguins,
+    this.rocketsUntil,
+  });
+
+  /// The title, e.g. "TICHU MATCH".
+  final String label;
+
+  /// Length of the fireworks show.
+  final double seconds;
+  final int rockets;
+
+  /// Seconds by which the last rocket has launched; by default early in the
+  /// show's second half.
+  final double? rocketsUntil;
+
+  /// Seconds into the show when the title comes in.
+  final double titleAt;
+  final List<PenguinBurst> penguins;
+
+  Duration get duration => Duration(milliseconds: (seconds * 1000).round());
+}
 
 /// Shown over the table the moment a player who called (Grand) Tichu goes
 /// out first, or a team goes out first and second (a match). It never blocks
 /// input and removes itself via [onDone].
 ///
-/// For the local team ([isPositive]) it is a fireworks celebration; for the
-/// other team a short notification banner at the top of the table. A new
-/// [label] while it runs (a Tichu that becomes a Tichu match) shows the new
-/// title and plays on from there.
+/// For the local team ([isPositive]) it is a fireworks and penguin show; for
+/// the other team a short notification banner at the top of the table. A new
+/// [celebration] while it runs (a Tichu that becomes a Tichu match) plays the
+/// grander show from its start, without dimming the table again.
 class TichuOutOverlay extends StatefulWidget {
   const TichuOutOverlay({
     super.key,
-    required this.label,
+    required this.celebration,
     required this.isPositive,
     required this.onDone,
   });
 
-  final String label;
+  final Celebration celebration;
   final bool isPositive;
   final VoidCallback onDone;
 
-  static const Duration celebrationDuration = Duration(milliseconds: 3800);
   static const Duration notificationDuration = Duration(milliseconds: 3000);
+
+  /// How long it shows.
+  Duration get duration =>
+      isPositive ? celebration.duration : notificationDuration;
 
   @override
   State<TichuOutOverlay> createState() => _TichuOutOverlayState();
@@ -32,29 +213,38 @@ class TichuOutOverlay extends StatefulWidget {
 class _TichuOutOverlayState extends State<TichuOutOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  late final List<_Rocket> _rockets;
+  late List<_Rocket> _rockets;
+
+  /// Whether this show took over from a smaller one: the table is already
+  /// dimmed.
+  bool _continued = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: widget.isPositive
-          ? TichuOutOverlay.celebrationDuration
-          : TichuOutOverlay.notificationDuration,
-    );
-    _rockets = _Rocket.show(math.Random(widget.label.hashCode));
+    _controller = AnimationController(vsync: this, duration: widget.duration);
+    _rockets = _rocketsFor(widget.celebration);
     _controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) widget.onDone();
     });
     _controller.forward();
   }
 
+  List<_Rocket> _rocketsFor(Celebration celebration) => _Rocket.show(
+    math.Random(celebration.index),
+    count: celebration.rockets,
+    within: celebration.rocketsUntil ?? celebration.seconds * 0.55,
+  );
+
   @override
   void didUpdateWidget(TichuOutOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Back to where the title comes in, so the new one gets its full time.
-    if (oldWidget.label != widget.label) _controller.forward(from: 0.12);
+    if (oldWidget.celebration == widget.celebration) return;
+    _continued = true;
+    _rockets = _rocketsFor(widget.celebration);
+    _controller
+      ..duration = widget.duration
+      ..forward(from: 0);
   }
 
   @override
@@ -69,9 +259,10 @@ class _TichuOutOverlayState extends State<TichuOutOverlay>
         ? _Fireworks(
             controller: _controller,
             rockets: _rockets,
-            label: widget.label,
+            celebration: widget.celebration,
+            continued: _continued,
           )
-        : _Banner(controller: _controller, label: widget.label),
+        : _Banner(controller: _controller, label: widget.celebration.label),
   );
 }
 
@@ -83,31 +274,48 @@ class _Fireworks extends StatelessWidget {
   const _Fireworks({
     required this.controller,
     required this.rockets,
-    required this.label,
+    required this.celebration,
+    required this.continued,
   });
 
   final AnimationController controller;
   final List<_Rocket> rockets;
-  final String label;
+  final Celebration celebration;
+  final bool continued;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final screen = MediaQuery.sizeOf(context);
+    final landscape = screen.width > screen.height;
     return AnimatedBuilder(
       animation: controller,
       builder: (context, child) {
-        final t = controller.value;
+        final end = celebration.seconds;
+        final s = controller.value * end;
         // Dim in quickly, hold, fade everything out at the end.
-        final fadeOut = 1 - _phase(t, 0.85, 1);
-        final dim = _phase(t, 0, 0.08) * fadeOut * 0.6;
-        final titleIn = Curves.elasticOut.transform(_phase(t, 0.12, 0.42));
-        final textOpacity = _phase(t, 0.12, 0.2) * fadeOut;
+        final fadeOut = 1 - _phase(s, end - 0.55, end);
+        final dim = (continued ? 1 : _phase(s, 0, 0.3)) * fadeOut * 0.6;
+        final title = celebration.titleAt;
+        final titleIn = Curves.elasticOut.transform(
+          _phase(s, title, title + 1.1),
+        );
+        final textOpacity = _phase(s, title, title + 0.3) * fadeOut;
         return Stack(
           fit: StackFit.expand,
           children: [
             ColoredBox(color: Colors.black.withValues(alpha: dim)),
-            CustomPaint(painter: _FireworksPainter(rockets, t, fadeOut)),
-            Center(
+            CustomPaint(
+              painter: _FireworksPainter(
+                rockets,
+                celebration.penguins,
+                s,
+                fadeOut,
+              ),
+            ),
+            // Below the penguins, which take more of a wide screen's height.
+            Align(
+              alignment: Alignment(0, landscape ? 0.8 : 0.45),
               child: Opacity(
                 opacity: textOpacity,
                 child: Transform.scale(
@@ -118,7 +326,7 @@ class _Fireworks extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: _GoldText(
-                        '$label!',
+                        '${celebration.label}!',
                         style: textTheme.displayMedium?.copyWith(
                           fontWeight: FontWeight.w900,
                           letterSpacing: 3,
@@ -189,9 +397,14 @@ class _Rocket {
     (Color(0xFFFFAB40), Color(0xFFFFF59D)),
   ];
 
-  /// Two waves of rockets spread over the width of the table.
-  static List<_Rocket> show(math.Random random) {
-    const count = 11;
+  /// Two waves of [count] rockets spread over the width of the table,
+  /// launched in the first [within] seconds.
+  static List<_Rocket> show(
+    math.Random random, {
+    required int count,
+    required double within,
+  }) {
+    final firstWave = (count * 0.45).round();
     return [
       for (var i = 0; i < count; i++)
         () {
@@ -200,8 +413,10 @@ class _Rocket {
           final sparkCount = 48 + random.nextInt(16);
           return _Rocket(
             launch:
-                (i < 5 ? i * 0.07 : 0.3 + (i - 5) * 0.08) +
-                random.nextDouble() * 0.03,
+                within *
+                (i < firstWave
+                    ? i / firstWave * 0.45
+                    : 0.5 + (i - firstWave) / (count - firstWave) * 0.5),
             startX: x + (random.nextDouble() - 0.5) * 0.1,
             burst: Offset(x, 0.16 + random.nextDouble() * 0.32),
             color: palette.$1,
@@ -220,8 +435,9 @@ class _Rocket {
     ];
   }
 
-  static const double rise = 0.11;
-  static const double life = 0.36;
+  /// Seconds a shell rises, and its sparks then last.
+  static const double rise = 0.42;
+  static const double life = 1.37;
 
   final double launch;
   final double startX;
@@ -233,14 +449,18 @@ class _Rocket {
 }
 
 class _FireworksPainter extends CustomPainter {
-  _FireworksPainter(this.rockets, this.t, this.fade);
+  _FireworksPainter(this.rockets, this.penguins, this.t, this.fade);
 
   final List<_Rocket> rockets;
+  final List<PenguinBurst> penguins;
+
+  /// Seconds into the show.
   final double t;
   final double fade;
 
   @override
   void paint(Canvas canvas, Size size) {
+    paintPenguinBursts(canvas, size, penguins, seconds: t, fade: fade);
     final reach = size.shortestSide;
     final trail = Paint()
       ..strokeCap = StrokeCap.round
@@ -310,7 +530,9 @@ class _FireworksPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FireworksPainter oldDelegate) =>
-      oldDelegate.t != t || oldDelegate.fade != fade;
+      oldDelegate.t != t ||
+      oldDelegate.fade != fade ||
+      oldDelegate.rockets != rockets;
 }
 
 class _Banner extends StatelessWidget {

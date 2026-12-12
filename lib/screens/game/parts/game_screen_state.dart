@@ -24,7 +24,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   bool _roundCompleteAcknowledged = true;
 
   /// The Tichu caller who just went out first; shown until its overlay ends.
-  ({String label, bool isPositive})? _tichuOutEvent;
+  ({Celebration celebration, bool isPositive})? _tichuOutEvent;
   int _tichuOutEventId = 0;
 
   /// Completes when the running Tichu / match overlay has ended; the round

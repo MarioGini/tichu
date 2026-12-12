@@ -96,9 +96,9 @@ void main() {
       find.byType(TichuOutOverlay),
     );
     expect(overlay.isPositive, isTrue);
-    expect(overlay.label, 'TICHU');
+    expect(overlay.celebration, Celebration.tichu);
 
-    await _pumpFor(tester, TichuOutOverlay.celebrationDuration);
+    await _pumpFor(tester, Celebration.tichu.duration);
     expect(find.byType(TichuOutOverlay), findsNothing);
   });
 
@@ -114,7 +114,7 @@ void main() {
       find.byType(TichuOutOverlay),
     );
     expect(overlay.isPositive, isFalse);
-    expect(overlay.label, 'GRAND TICHU');
+    expect(overlay.celebration, Celebration.grandTichu);
 
     await _pumpFor(tester, TichuOutOverlay.notificationDuration);
     expect(find.byType(TichuOutOverlay), findsNothing);
@@ -143,10 +143,10 @@ void main() {
     final overlay = tester.widget<TichuOutOverlay>(
       find.byType(TichuOutOverlay),
     );
-    expect(overlay.label, 'GRAND TICHU MATCH');
+    expect(overlay.celebration, Celebration.grandTichuMatch);
     expect(overlay.isPositive, isTrue);
 
-    await _pumpFor(tester, TichuOutOverlay.celebrationDuration);
+    await _pumpFor(tester, Celebration.grandTichuMatch.duration);
     expect(find.byType(TichuOutOverlay), findsNothing);
   });
 
@@ -160,8 +160,8 @@ void main() {
       ],
     );
     expect(
-      tester.widget<TichuOutOverlay>(find.byType(TichuOutOverlay)).label,
-      'MATCH',
+      tester.widget<TichuOutOverlay>(find.byType(TichuOutOverlay)).celebration,
+      Celebration.match,
     );
   });
 
@@ -183,7 +183,7 @@ void main() {
     expect(find.byType(TichuOutOverlay), findsOneWidget);
     expect(find.byType(TichuCelebrationOverlay), findsNothing);
 
-    await _pumpFor(tester, TichuOutOverlay.celebrationDuration);
+    await _pumpFor(tester, Celebration.grandTichuMatch.duration);
     expect(find.byType(TichuOutOverlay), findsNothing);
     expect(find.text('GAME'), findsOneWidget);
     expect(find.text('Your team wins the game!'), findsOneWidget);

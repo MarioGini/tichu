@@ -135,18 +135,21 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     if (!firstOut && !match) return;
 
     final outId = finishOrder.first;
-    final call = switch (snapshot.scoreState.tichuCalls[outId]) {
-      TichuCall.tichu => 'TICHU',
-      TichuCall.grandTichu => 'GRAND TICHU',
-      TichuCall.none || null => null,
+    final call = snapshot.scoreState.tichuCalls[outId] ?? TichuCall.none;
+    final celebration = switch ((call, match)) {
+      (TichuCall.tichu, false) => Celebration.tichu,
+      (TichuCall.grandTichu, false) => Celebration.grandTichu,
+      (TichuCall.none, false) => null,
+      (TichuCall.none, true) => Celebration.match,
+      (TichuCall.tichu, true) => Celebration.tichuMatch,
+      (TichuCall.grandTichu, true) => Celebration.grandTichuMatch,
     };
-    final label = match ? [?call, 'MATCH'].join(' ') : call;
-    if (label == null) return;
+    if (celebration == null) return;
     final isPositive = _isOurTeamPlayer(snapshot, outId);
     setState(() {
       // A running Tichu overlay turns into the Tichu match one.
       if (_tichuOutEvent == null) _tichuOutEventId++;
-      _tichuOutEvent = (label: label, isPositive: isPositive);
+      _tichuOutEvent = (celebration: celebration, isPositive: isPositive);
     });
     _tichuOutDone ??= Completer<void>();
   }

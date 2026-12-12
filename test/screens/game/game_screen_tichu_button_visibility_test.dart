@@ -1,33 +1,31 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/screens/game/game_screen.dart';
+import 'package:tichu/game/turn/tichu_data.dart';
 
-import '../../utils/test_game_fixtures.dart';
-import '../../utils/test_game_match_service.dart';
+import '../../utils/test_table.dart';
 
 void main() {
   testWidgets('shows and enables Tichu while eligible even off-turn', (
     tester,
   ) async {
-    final backend = FakeGameMatchService();
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: GameScreen(
-          matchService: backend,
-          sessionHandle: backend.sessionHandle,
-        ),
+    // The left opponent leads; the person has not played a card yet.
+    final backend = await TestTable.start(
+      tester,
+      TablePosition(
+        hands: [
+          [
+            Card(CardFace.two, CardColor.red),
+            Card(CardFace.three, CardColor.blue),
+          ],
+          [Card(CardFace.seven, CardColor.black)],
+          [Card(CardFace.eight, CardColor.black)],
+          [Card(CardFace.nine, CardColor.black)],
+        ],
+        toMove: 1,
       ),
+      opponentDelaySeconds: 5,
     );
-
-    backend.emit(
-      buildPlayerSnapshot(
-        currentPlayerId: testOpponentLeftId,
-        canCallTichu: true,
-      ),
-    );
-    await tester.pump();
 
     final tichuButtonFinder = find.widgetWithText(OutlinedButton, 'Tichu');
     expect(tichuButtonFinder, findsOneWidget);

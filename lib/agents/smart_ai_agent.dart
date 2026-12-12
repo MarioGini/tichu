@@ -309,6 +309,7 @@ class SmartAiAgent extends PlayerAgent {
 
     return wishStrategy.selectWish(
       snapshot,
+      playerId,
       hand,
       deck,
       preferredFace: preferredWish,

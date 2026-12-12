@@ -44,7 +44,6 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   Timer? _autoConfirmTimer;
   Timer? _autoPassTimer;
   bool _ownActionInFlight = false;
-  final math.Random _autoPassRandom = math.Random();
   bool _schupfAckPending = false;
 
   bool _grandTichuSelectNo = true;

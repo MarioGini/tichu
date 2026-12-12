@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -58,13 +56,5 @@ void main() {
         isFalse,
       );
     });
-  });
-
-  test('autoPassDelay stays between 0.8 and 1.4 seconds', () {
-    final random = Random(1);
-    for (var i = 0; i < 200; i++) {
-      final ms = autoPassDelay(random).inMilliseconds;
-      expect(ms, inInclusiveRange(800, 1400));
-    }
   });
 }

@@ -53,17 +53,12 @@ void main() {
         trick: TichuTurn(TurnType.single, [Card(CardFace.ace, CardColor.red)]),
       );
 
-      await tester.pump(const Duration(milliseconds: 700));
-      expect(backend.actions.whereType<PassAction>(), isEmpty);
-
-      await tester.pump(const Duration(milliseconds: 800));
+      await tester.pump(Duration.zero);
       expect(backend.actions.whereType<PassAction>(), hasLength(1));
     },
   );
 
-  testWidgets('passes after the delay when holding too few cards', (
-    tester,
-  ) async {
+  testWidgets('passes right away when holding too few cards', (tester) async {
     final backend = await _start(
       tester,
       hand: [
@@ -73,10 +68,7 @@ void main() {
       trick: _straight,
     );
 
-    await tester.pump(const Duration(milliseconds: 700));
-    expect(backend.actions.whereType<PassAction>(), isEmpty);
-
-    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump(Duration.zero);
     expect(backend.actions.whereType<PassAction>(), hasLength(1));
   });
 
@@ -91,9 +83,7 @@ void main() {
     expect(backend.actions.whereType<PassAction>(), isEmpty);
   });
 
-  testWidgets('a pass by hand during the delay is not followed by another', (
-    tester,
-  ) async {
+  testWidgets('a pass by hand is not followed by another', (tester) async {
     final backend = await _start(
       tester,
       hand: [

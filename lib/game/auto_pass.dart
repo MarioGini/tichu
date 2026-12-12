@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// When the game passes for the human player on their own.
@@ -37,10 +35,3 @@ bool holdsTooFewCards(TichuTurn trick, int handSize) => switch (trick.type) {
   TurnType.straight ||
   TurnType.bomb => handSize < 4 && handSize < trick.cards.length,
 };
-
-/// How long to wait before an automatic pass: 0.8 to 1.4 s, more often near
-/// the middle, so its timing does not stand out from a pass by hand.
-Duration autoPassDelay(Random random) => Duration(
-  milliseconds: (random.nextDouble() * 300 + random.nextDouble() * 300 + 800)
-      .floor(),
-);

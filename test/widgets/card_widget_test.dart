@@ -10,15 +10,10 @@ void main() {
     ),
   );
 
-  testWidgets('formats phoenix 10.5 as 10+', (tester) async {
+  testWidgets('shows no value over a played phoenix', (tester) async {
     await tester.pumpWidget(buildWidget(const Card.phoenix(10.5)));
 
-    expect(find.text('10+'), findsOneWidget);
-  });
-
-  testWidgets('formats phoenix 11.5 as J+', (tester) async {
-    await tester.pumpWidget(buildWidget(const Card.phoenix(11.5)));
-
-    expect(find.text('J+'), findsOneWidget);
+    expect(find.byType(CardValueChip), findsNothing);
+    expect(find.text('10+'), findsNothing);
   });
 }

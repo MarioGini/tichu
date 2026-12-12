@@ -142,7 +142,6 @@ class _HomeScreenState extends State<HomeScreen> {
           displayName: _displayName,
           gameName: result.gameName,
           targetScore: result.targetScore,
-          preferredTeam: result.preferredTeam,
           visibility: result.visibility,
         ),
       );

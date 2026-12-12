@@ -5,13 +5,11 @@ import 'package:tichu/game/game_session.dart';
 class CreateGameResult {
   final String gameName;
   final int targetScore;
-  final int preferredTeam;
   final GameLobbyVisibility visibility;
 
   const CreateGameResult({
     required this.gameName,
     required this.targetScore,
-    required this.preferredTeam,
     required this.visibility,
   });
 }
@@ -32,7 +30,6 @@ class _CreateGameDialogState extends State<CreateGameDialog> {
     text: "${widget.displayName}'s Game",
   );
   int _targetScore = 1000;
-  int _preferredTeam = 0;
   GameLobbyVisibility _visibility = GameLobbyVisibility.public;
 
   @override
@@ -90,20 +87,6 @@ class _CreateGameDialogState extends State<CreateGameDialog> {
                 ),
               const SizedBox(height: 20),
               Text(
-                'Team preference',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: 8),
-              _ChoiceTiles<int>(
-                options: const [
-                  _Choice(value: 0, label: 'Team 1'),
-                  _Choice(value: 1, label: 'Team 2'),
-                ],
-                selected: _preferredTeam,
-                onSelected: (value) => setState(() => _preferredTeam = value),
-              ),
-              const SizedBox(height: 20),
-              Text(
                 'Match length',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
@@ -135,7 +118,6 @@ class _CreateGameDialogState extends State<CreateGameDialog> {
               CreateGameResult(
                 gameName: _gameNameController.text.trim(),
                 targetScore: _targetScore,
-                preferredTeam: _preferredTeam,
                 visibility: _visibility,
               ),
             );

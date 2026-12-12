@@ -57,11 +57,13 @@ class GameScreen extends StatefulWidget {
     required this._matchService,
     required this._sessionHandle,
     this._initialOpponentDelaySeconds = 1.0,
+    this._initialAutoPassMode = AutoPassMode.on,
     this.historyStore,
   });
   final GameMatchService _matchService;
   final GameSessionHandle _sessionHandle;
   final double _initialOpponentDelaySeconds;
+  final AutoPassMode _initialAutoPassMode;
 
   /// Where finished rounds go for the profile's stats; defaults to
   /// [SharedPreferencesGameHistoryStore].
@@ -92,6 +94,7 @@ class _GameScreenState extends _GameScreenStateBase
     // Move hints come from the same bot the app plays against.
     _suggestionAgent = AppBots.current.build(_humanId) as SmartAiAgent;
     _opponentDelaySeconds = widget._initialOpponentDelaySeconds;
+    _autoPassMode = widget._initialAutoPassMode;
     _historyStore = widget.historyStore ?? SharedPreferencesGameHistoryStore();
     unawaited(_initializeMatch());
   }

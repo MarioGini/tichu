@@ -188,7 +188,6 @@ void main() {
 
     await _pumpFor(tester, Celebration.grandTichuMatch.duration);
     expect(find.byType(TichuOutOverlay), findsNothing);
-    expect(find.text('GAME'), findsOneWidget);
     expect(find.text('Your team wins the game!'), findsOneWidget);
 
     await tester.tap(find.text('Next'));

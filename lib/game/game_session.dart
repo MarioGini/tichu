@@ -138,7 +138,7 @@ class GameLobbyListEntry {
 /// Lobby and session lifecycle contract for multiplayer-capable backends.
 ///
 /// This sits above live gameplay. A cloud implementation should use this for
-/// table creation, seat claims, readiness, reconnect, and match start.
+/// table creation, seat claims, reconnect, and match start.
 abstract interface class GameSessionService {
   Future<GameSessionHandle> createLobby(CreateGameLobbyRequest request);
 

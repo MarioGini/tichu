@@ -176,11 +176,6 @@ class TestTable {
         automatedDisplayName: 'Bot $seat',
       );
     }
-    await table.setReadyState(
-      lobby.lobbyId,
-      accessToken: lobby.accessToken,
-      isReady: true,
-    );
     final seats = await table
         .watchLobby(lobby.lobbyId, accessToken: lobby.accessToken)
         .first;

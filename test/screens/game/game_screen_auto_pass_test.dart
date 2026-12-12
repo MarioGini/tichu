@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -22,6 +23,7 @@ Future<TestTable> _start(
   WidgetTester tester, {
   required List<Card> hand,
   required TichuTurn trick,
+  AutoPassMode mode = AutoPassMode.on,
 }) => TestTable.start(
   tester,
   TablePosition(
@@ -34,6 +36,7 @@ Future<TestTable> _start(
     trick: trick.cards,
   ),
   opponentDelaySeconds: 5,
+  autoPassMode: mode,
 );
 
 void main() {
@@ -46,15 +49,26 @@ void main() {
         trick: TichuTurn(TurnType.single, [Card(CardFace.ace, CardColor.red)]),
       );
 
-      await tester.pump(const Duration(milliseconds: 700));
-      expect(backend.actions.whereType<PassAction>(), isEmpty);
-
-      await tester.pump(const Duration(milliseconds: 800));
+      await tester.pump(Duration.zero);
       expect(backend.actions.whereType<PassAction>(), hasLength(1));
     },
   );
 
-  testWidgets('passes after the delay when holding too few cards', (
+  testWidgets('passes right away when holding too few cards', (tester) async {
+    final backend = await _start(
+      tester,
+      hand: [
+        Card(CardFace.two, CardColor.green),
+        Card(CardFace.three, CardColor.green),
+      ],
+      trick: _straight,
+    );
+
+    await tester.pump(Duration.zero);
+    expect(backend.actions.whereType<PassAction>(), hasLength(1));
+  });
+
+  testWidgets('limited passes after a delay like a pass by hand', (
     tester,
   ) async {
     final backend = await _start(
@@ -64,6 +78,7 @@ void main() {
         Card(CardFace.three, CardColor.green),
       ],
       trick: _straight,
+      mode: AutoPassMode.limited,
     );
 
     await tester.pump(const Duration(milliseconds: 700));
@@ -84,9 +99,7 @@ void main() {
     expect(backend.actions.whereType<PassAction>(), isEmpty);
   });
 
-  testWidgets('a pass by hand during the delay is not followed by another', (
-    tester,
-  ) async {
+  testWidgets('a pass by hand is not followed by another', (tester) async {
     final backend = await _start(
       tester,
       hand: [

@@ -34,10 +34,14 @@ void main() {
       ),
     );
 
-    // The Mah Jong is the only card left, so it is played with a wish.
+    // The Mah Jong is the only card left, so it is played with a wish; the
+    // left opponent still holds the seven.
     final action = await schupfAgent.selectTurn(
       aiSnapshot(
         myHand: [Card(CardFace.mahJong, CardColor.special)],
+        otherHands: {
+          leftId: [schupfed, ...defaultHand()],
+        },
         deck: emptyDeck(),
       ),
     );

@@ -202,18 +202,6 @@ class CardWidget extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (_showOverlayChip)
-                  Positioned(
-                    bottom: 4 * sizeScale,
-                    left: 0,
-                    right: 0,
-                    child: Center(
-                      child: CardValueChip(
-                        text: _phoenixValueLabel,
-                        scale: sizeScale * 0.85,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -221,24 +209,6 @@ class CardWidget extends StatelessWidget {
       ),
     );
   }
-
-  bool get _showOverlayChip => card.face == CardFace.phoenix && card.value > 0;
-
-  String get _phoenixValueLabel {
-    final v = card.value;
-    if (v % 1 == 0.5) {
-      return '${_rankLabel(v.floor())}+';
-    }
-    return _rankLabel(v.round());
-  }
-
-  String _rankLabel(int value) => switch (value) {
-    11 => 'J',
-    12 => 'Q',
-    13 => 'K',
-    14 => 'A',
-    _ => value.toString(),
-  };
 
   String _cardLabel(Card card) => switch (card.face) {
     CardFace.mahJong => 'MJ',

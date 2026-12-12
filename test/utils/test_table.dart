@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_session.dart';
@@ -155,6 +156,7 @@ class TestTable {
     TablePosition position, {
     Map<int, List<List<Card>>> scripts = const {},
     double opponentDelaySeconds = 0,
+    AutoPassMode autoPassMode = AutoPassMode.on,
   }) async {
     final engine = _TestEngine(position);
     final seatOf = <String, int>{};
@@ -201,6 +203,7 @@ class TestTable {
           matchService: table,
           sessionHandle: lobby.copyWith(matchId: started.matchId),
           initialOpponentDelaySeconds: opponentDelaySeconds,
+          initialAutoPassMode: autoPassMode,
         ),
       ),
     );

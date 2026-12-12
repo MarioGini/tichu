@@ -45,10 +45,15 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
       _autoPassTimer = null;
       return;
     }
-    // Already counting down for this turn.
+    // Already scheduled for this turn.
     if (_autoPassTimer?.isActive ?? false) return;
 
-    _autoPassTimer = Timer(autoPassDelay(_autoPassRandom), () {
+    // On passes right away (outside the current sync), Limited after a
+    // delay like a pass by hand.
+    final delay = _autoPassMode == AutoPassMode.on
+        ? Duration.zero
+        : autoPassDelay(_autoPassRandom);
+    _autoPassTimer = Timer(delay, () {
       _autoPassTimer = null;
       if (!mounted) return;
       final current = _snapshot;

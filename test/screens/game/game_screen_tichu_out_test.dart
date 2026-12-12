@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
 import 'package:tichu/screens/game/widgets/tichu_celebration_overlay.dart';
@@ -200,7 +201,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: GameScreen(
-          initialOpponentDelaySeconds: 0.001,
+          options: const GameOptions(opponentDelaySeconds: 0.001),
+          optionsStore: InMemoryGameOptionsStore(),
           matchService: backend,
           sessionHandle: backend.sessionHandle,
         ),

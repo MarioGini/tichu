@@ -44,10 +44,8 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   CardFace? _defaultWishFaceFromSchupf;
   int _defaultWishRoundNumber = 0;
   String? _lastAutoConfirmKey;
-  late double _opponentDelaySeconds;
-  AutoPassMode _autoPassMode = AutoPassMode.on;
-  bool _soundEnabled = SoundEffects.enabled;
-  bool _aiSuggestionEnabled = true;
+  late GameOptions _options;
+  late final GameOptionsStore _optionsStore;
   bool _aiSuggestionSelectionOwned = false;
   Card? _schupfToLeft;
   Card? _schupfToPartner;
@@ -71,6 +69,13 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   final FocusNode _keyboardFocusNode = FocusNode();
   late final SmartAiAgent _suggestionAgent;
   int _aiSuggestionRequestId = 0;
+
+  /// Applies [options] now and keeps them for the next game.
+  void _updateOptions(GameOptions options) {
+    setState(() => _options = options);
+    SoundEffects.enabled = options.soundEnabled;
+    unawaited(_optionsStore.save(options));
+  }
 
   @override
   void dispose() {
@@ -122,7 +127,9 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   void _requestKeyboardFocus();
   TichuTurn? _resolveSelectedTurn(PlayerSnapshot snapshot);
   int? _resolveSelfSeat(PlayerSnapshot? snapshot);
-  Future<void> _setAutomatedActionDelay(Duration delay);
+
+  /// Lets the bots wait [GameOptions.opponentDelaySeconds] between moves.
+  Future<void> _applyOpponentDelay();
   void _setSchupfSlot(SchupfSlot slot, Card card);
   bool _shouldShowGrandTichuDecision(PlayerSnapshot snapshot);
   Future<void> _showOptionsDialog();

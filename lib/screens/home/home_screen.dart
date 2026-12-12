@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_session.dart';
+import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/home/widgets/home_dialogs.dart';
 import 'package:tichu/screens/home/widgets/home_start_panel.dart';
@@ -17,12 +18,20 @@ import 'package:tichu/services/multiplayer/solo_match.dart';
 import 'package:tichu/widgets/card_widget.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this._multiplayerBackend, this.accountService});
+  const HomeScreen({
+    super.key,
+    this._multiplayerBackend,
+    this.accountService,
+    this.optionsStore = const SharedPreferencesGameOptionsStore(),
+  });
 
   final MultiplayerBackend? _multiplayerBackend;
 
   /// Remembers this device's player; defaults to [createAccountService].
   final AccountService? accountService;
+
+  /// The in-game options the games start with and save to.
+  final GameOptionsStore optionsStore;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -186,12 +195,15 @@ class _HomeScreenState extends State<HomeScreen> {
         _multiplayerBackend,
         displayName: _displayName,
       );
+      final options = await widget.optionsStore.load();
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => GameScreen(
             matchService: _multiplayerBackend.matchService,
             sessionHandle: handle,
+            options: options,
+            optionsStore: widget.optionsStore,
           ),
         ),
       );
@@ -214,6 +226,7 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => LobbyScreen(
           multiplayerBackend: _multiplayerBackend,
           sessionHandle: sessionHandle,
+          optionsStore: widget.optionsStore,
         ),
       ),
     );

@@ -14,6 +14,7 @@ import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 import 'package:tichu/game/turn_rules_adapter.dart';
+import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/table_authority.dart';
@@ -197,8 +198,11 @@ class TestTable {
         home: GameScreen(
           matchService: table,
           sessionHandle: lobby.copyWith(matchId: started.matchId),
-          initialOpponentDelaySeconds: opponentDelaySeconds,
-          initialAutoPassMode: autoPassMode,
+          options: GameOptions(
+            opponentDelaySeconds: opponentDelaySeconds,
+            autoPassMode: autoPassMode,
+          ),
+          optionsStore: InMemoryGameOptionsStore(),
         ),
       ),
     );

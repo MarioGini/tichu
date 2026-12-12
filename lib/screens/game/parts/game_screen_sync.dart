@@ -18,6 +18,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
     setState(() {
       _gameId = matchId;
     });
+    await _applyOpponentDelay();
   }
 
   /// A remote host that stops answering is reported (the watch goes on and
@@ -171,7 +172,10 @@ mixin _GameScreenSync on _GameScreenStateBase {
   }
 
   @override
-  Future<void> _setAutomatedActionDelay(Duration delay) async {
+  Future<void> _applyOpponentDelay() async {
+    final delay = Duration(
+      milliseconds: (_options.opponentDelaySeconds * 1000).round(),
+    );
     final gameId = _gameId;
     if (gameId != null && _matchService is AdjustableAutomatedActionDelay) {
       final delayService = _matchService as AdjustableAutomatedActionDelay;

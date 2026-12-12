@@ -19,6 +19,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 import 'package:tichu/profile/game_history.dart';
 import 'package:tichu/profile/game_history_store.dart';
+import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
 import 'package:tichu/screens/game/widgets/bomb_overlay.dart';
 import 'package:tichu/screens/game/widgets/game_board.dart';
@@ -57,14 +58,19 @@ class GameScreen extends StatefulWidget {
     super.key,
     required this._matchService,
     required this._sessionHandle,
-    this._initialOpponentDelaySeconds = 1.0,
-    this._initialAutoPassMode = AutoPassMode.on,
+    this.options = const GameOptions(),
+    this.optionsStore,
     this.historyStore,
   });
   final GameMatchService _matchService;
   final GameSessionHandle _sessionHandle;
-  final double _initialOpponentDelaySeconds;
-  final AutoPassMode _initialAutoPassMode;
+
+  /// The options the game starts with, as [optionsStore] last saved them.
+  final GameOptions options;
+
+  /// Where changes in the options dialog are saved for the next game;
+  /// defaults to [SharedPreferencesGameOptionsStore].
+  final GameOptionsStore? optionsStore;
 
   /// Where finished rounds go for the profile's stats; defaults to
   /// [SharedPreferencesGameHistoryStore].
@@ -94,8 +100,10 @@ class _GameScreenState extends _GameScreenStateBase
     _selfSeat = _sessionHandle.seat;
     // Move hints come from the same bot the app plays against.
     _suggestionAgent = AppBots.current.build(_humanId) as SmartAiAgent;
-    _opponentDelaySeconds = widget._initialOpponentDelaySeconds;
-    _autoPassMode = widget._initialAutoPassMode;
+    _options = widget.options;
+    _optionsStore =
+        widget.optionsStore ?? const SharedPreferencesGameOptionsStore();
+    SoundEffects.enabled = _options.soundEnabled;
     _historyStore = widget.historyStore ?? SharedPreferencesGameHistoryStore();
     unawaited(_initializeMatch());
   }

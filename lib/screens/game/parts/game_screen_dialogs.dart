@@ -7,16 +7,14 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
     await showDialog<void>(
       context: context,
       builder: (context) => OptionsDialog(
-        aiSuggestionEnabled: _aiSuggestionEnabled,
-        opponentDelay: _opponentDelaySeconds,
-        autoPassMode: _autoPassMode,
-        soundEnabled: _soundEnabled,
+        aiSuggestionEnabled: _options.aiSuggestionEnabled,
+        opponentDelay: _options.opponentDelaySeconds,
+        autoPassMode: _options.autoPassMode,
+        soundEnabled: _options.soundEnabled,
         gameId: _gameId,
         showKeyboardShortcuts: _hasKeyboard,
         onAiSuggestionChanged: (value) {
-          setState(() {
-            _aiSuggestionEnabled = value;
-          });
+          _updateOptions(_options.copyWith(aiSuggestionEnabled: value));
           if (!value) {
             _clearAiSuggestionSelection();
             return;
@@ -26,24 +24,16 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
           unawaited(_maybeApplyAiSuggestion(snapshot));
         },
         onOpponentDelayChanged: (value) {
-          setState(() {
-            _opponentDelaySeconds = value;
-          });
-          final delayMs = (value * 1000).round();
-          unawaited(_setAutomatedActionDelay(Duration(milliseconds: delayMs)));
+          _updateOptions(_options.copyWith(opponentDelaySeconds: value));
+          unawaited(_applyOpponentDelay());
         },
         onAutoPassChanged: (value) {
-          setState(() {
-            _autoPassMode = value;
-          });
+          _updateOptions(_options.copyWith(autoPassMode: value));
           final snapshot = _snapshot;
           if (snapshot != null) _maybeAutoPass(snapshot);
         },
         onSoundChanged: (value) {
-          setState(() {
-            _soundEnabled = value;
-          });
-          SoundEffects.enabled = value;
+          _updateOptions(_options.copyWith(soundEnabled: value));
         },
       ),
     );

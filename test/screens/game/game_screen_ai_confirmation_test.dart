@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 
 import '../../utils/test_game_fixtures.dart';
@@ -16,7 +17,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: GameScreen(
-          initialOpponentDelaySeconds: 0.001,
+          options: const GameOptions(opponentDelaySeconds: 0.001),
+          optionsStore: InMemoryGameOptionsStore(),
           matchService: backend,
           sessionHandle: backend.sessionHandle,
         ),
@@ -60,7 +62,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: GameScreen(
-          initialOpponentDelaySeconds: 0.001,
+          options: const GameOptions(opponentDelaySeconds: 0.001),
+          optionsStore: InMemoryGameOptionsStore(),
           matchService: backend,
           sessionHandle: backend.sessionHandle,
         ),

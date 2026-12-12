@@ -25,7 +25,6 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
       if (gameResult != null) {
         await _showCelebrationBeforeSummary(
           message: gameResult.message,
-          label: 'GAME',
           isPositive: gameResult.isPositive,
         );
         if (!mounted) return;
@@ -75,7 +74,6 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
 
   Future<void> _showCelebrationBeforeSummary({
     required String message,
-    required String label,
     required bool isPositive,
   }) async {
     if (!mounted) return;
@@ -86,11 +84,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
         transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
         pageBuilder: (context, animation, secondaryAnimation) =>
-            TichuCelebrationOverlay(
-              message: message,
-              label: label,
-              isPositive: isPositive,
-            ),
+            TichuCelebrationOverlay(message: message, isPositive: isPositive),
       ),
     );
   }

@@ -46,3 +46,6 @@ Duration autoPassDelay(Random random) => Duration(
   milliseconds: (random.nextDouble() * 300 + random.nextDouble() * 300 + 800)
       .floor(),
 );
+
+/// How long the hand keeps its turn highlight after an auto-pass.
+const Duration autoPassHighlightDuration = Duration(milliseconds: 500);

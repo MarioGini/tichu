@@ -54,6 +54,11 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   Timer? _autoConfirmTimer;
   Timer? _autoPassTimer;
   final math.Random _autoPassRandom = math.Random();
+
+  /// Whether the hand keeps its turn highlight just after an auto-pass, and
+  /// the timer that ends it.
+  bool _autoPassHighlight = false;
+  Timer? _autoPassHighlightTimer;
   bool _ownActionInFlight = false;
   bool _schupfAckPending = false;
 
@@ -91,6 +96,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
     }
     _autoConfirmTimer?.cancel();
     _autoPassTimer?.cancel();
+    _autoPassHighlightTimer?.cancel();
     _keyboardFocusNode.dispose();
     super.dispose();
   }

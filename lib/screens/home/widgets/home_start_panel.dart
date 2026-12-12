@@ -49,11 +49,6 @@ class HomeStartPanel extends StatelessWidget {
             fontSize: compact ? 30 : 40,
           ),
         ),
-        Text(
-          'The climbing card game for four',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white60),
-        ),
         SizedBox(height: compact ? 12 : 24),
         TextField(
           controller: nameController,

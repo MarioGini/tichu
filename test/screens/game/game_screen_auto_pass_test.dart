@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/screens/game/widgets/player_hand_area.dart';
 
 import '../../utils/test_table.dart';
 
@@ -112,5 +113,45 @@ void main() {
     await tester.tap(find.widgetWithText(ElevatedButton, 'Pass'));
     await tester.pump(const Duration(seconds: 2));
     expect(backend.actions.whereType<PassAction>(), hasLength(1));
+  });
+
+  testWidgets('the hand keeps its turn highlight briefly after an auto-pass', (
+    tester,
+  ) async {
+    final backend = await _start(
+      tester,
+      hand: [Card(CardFace.two, CardColor.green)],
+      trick: TichuTurn(TurnType.single, [Card(CardFace.ace, CardColor.red)]),
+    );
+    bool handActive() =>
+        tester.widget<PlayerHandArea>(find.byType(PlayerHandArea)).isActive;
+
+    await tester.pump(Duration.zero);
+    await tester.pump();
+    expect(backend.actions.whereType<PassAction>(), hasLength(1));
+    expect(handActive(), isTrue);
+
+    await tester.pump(autoPassHighlightDuration);
+    expect(handActive(), isFalse);
+  });
+
+  testWidgets('a pass by hand ends the highlight at once', (tester) async {
+    await _start(
+      tester,
+      hand: [
+        Card(CardFace.two, CardColor.green),
+        Card(CardFace.three, CardColor.green),
+      ],
+      trick: _straight,
+      mode: AutoPassMode.limited,
+    );
+
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Pass'));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester.widget<PlayerHandArea>(find.byType(PlayerHandArea)).isActive,
+      isFalse,
+    );
   });
 }

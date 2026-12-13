@@ -8,6 +8,11 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   late final GameSessionHandle _sessionHandle;
   late final GamePlayController _playController = GamePlayController();
   late final GameHistoryStore _historyStore;
+  late final ClientLog _clientLog;
+
+  /// The last auto-pass log entry, so repeated views of one decision are
+  /// logged once.
+  String? _lastAutoPassLog;
   StreamSubscription<GameMatchView>? _matchSubscription;
   PlayerSnapshot? _snapshot;
   int? _selfSeat;

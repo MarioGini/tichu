@@ -24,7 +24,7 @@ mixin _GameScreenSeats on _GameScreenStateBase {
           (snapshot?.currentPlayerId == _humanId || _autoPassHighlight),
       isFinished: flags.isFinished(_humanId),
       finishPosition: flags.finishPositionFor(_humanId),
-      showPoints: flags.showPlayInfo,
+      showPoints: flags.showPlayerPoints,
       humanScore: flags.roundPointsFor(_humanId),
       humanName: _playerForRelativeSeat(snapshot, 0)?.name,
       humanTichu: flags.humanTichu,
@@ -72,7 +72,7 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       isBot: player?.type == PlayerType.automated,
       isOurTeam: isOurTeam,
       teamScore: flags.roundPointsFor(playerId),
-      showPoints: flags.showPlayInfo,
+      showPoints: flags.showPlayerPoints,
       pill: pill,
     );
   }

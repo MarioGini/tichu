@@ -22,6 +22,11 @@ class _TableFlags {
 
   /// Points, turn indicators and turn actions are shown together.
   bool get showPlayInfo => isPlayPhase && !pendingReceipts;
+
+  /// Each player's points: during play, and on the finished table until
+  /// the round summary.
+  bool get showPlayerPoints =>
+      showPlayInfo || (scoreState?.roundComplete ?? false);
   bool get humanTichu =>
       humanCall == TichuCall.tichu || humanCall == TichuCall.grandTichu;
   bool get humanGrandTichu => humanCall == TichuCall.grandTichu;

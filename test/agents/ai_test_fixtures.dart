@@ -57,6 +57,7 @@ GameSnapshot aiSnapshot({
   TichuTurn? lastPlayedTurn,
   Map<String, List<SchupfReceipt>>? schupfReceipts,
   int roundNumber = 1,
+  List<GamePlayer>? players,
 }) {
   final hands = <String, List<Card>>{
     aiTestSelfId: myHand,
@@ -72,7 +73,7 @@ GameSnapshot aiSnapshot({
 
   return GameSnapshot(
     gameId: 'ai-test-game',
-    players: aiTestPlayers,
+    players: players ?? aiTestPlayers,
     hands: hands,
     deck: deck ?? aiEmptyDeck(),
     trickPoints: 0,

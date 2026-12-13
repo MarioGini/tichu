@@ -39,7 +39,8 @@ abstract final class AppBots {
 
   /// Short description of the current bots, stored in game records.
   static String describe() => current.play != null
-      ? 'play: ${ShippedBots.playPolicyAsset}; schupf: ${ShippedBots.schupfAsset}; '
+      ? 'play: ${ShippedBots.playPolicyAsset}; '
+            'schupf: ${current.ruleSchupf ? 'rule 2+HC Odd' : ShippedBots.schupfAsset}; '
             '${current.endgameSearch != null ? 'endgame search; ' : ''}'
             '${value != null ? 'value: ${ShippedBots.valueAsset}; ' : ''}'
             'calls, dragon: heuristic'
@@ -72,14 +73,12 @@ abstract final class AppBots {
     // seconds on a phone.
     final (
       play,
-      schupf,
       beliefBytes,
       valueData,
       transformerKernel,
       kernelBytes,
     ) = await (
       _loadAsset(ShippedBots.playPolicyAsset),
-      _loadAsset(ShippedBots.schupfAsset),
       _loadAsset(ShippedBots.beliefAsset),
       search ? _loadAsset(ShippedBots.valueAsset) : Future<ByteData?>.value(),
       // The web: the value net's encoder on its wasm SIMD kernel.
@@ -90,7 +89,7 @@ abstract final class AppBots {
       kIsWeb ? fetchWasmKernel() : Future<Uint8List?>.value(),
     ).wait;
     // Loading must never stop the app from starting.
-    if (play == null || schupf == null || beliefBytes == null) return;
+    if (play == null || beliefBytes == null) return;
     if (search && valueData == null) return;
     final valueBytes = valueData?.buffer.asUint8List();
     final encoder = transformerKernel == null
@@ -107,8 +106,10 @@ abstract final class AppBots {
     );
     current = BotConfig(
       play: LoadedNet.fromBytes(play.buffer.asUint8List()),
-      schupf: LoadedNet.fromBytes(schupf.buffer.asUint8List()),
-      schupfExtended: ShippedBots.schupfExtended,
+      // Passes by tichuengine.com's 2+HC Odd rule, not with
+      // ShippedBots.schupfAsset (not loaded); the search reads the
+      // partner's promise. Beat v11 with schupf v5 53.0 % (+47 a match).
+      ruleSchupf: true,
       // Float32 SIMD (NEON on phones, SSE on desktop): ~3x faster, as
       // in the headless duels that evaluated these bots. On the web
       // Float32x4 is emulated and slower, so the web keeps float64.

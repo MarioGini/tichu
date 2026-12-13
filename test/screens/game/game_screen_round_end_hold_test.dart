@@ -40,29 +40,20 @@ Future<FakeGameMatchService> _endRound(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('the finished table stays up before the round summary', (
+  testWidgets('the finished table stays up until "Continue to score"', (
     tester,
   ) async {
     await _endRound(tester);
     expect(find.byType(RoundEndHoldButton), findsOne);
+
+    // No timer: the table waits for the player.
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
     expect(find.byType(RoundSummaryScreen), findsNothing);
 
-    await tester.pump(roundEndTableHold ~/ 2);
-    expect(find.byType(RoundSummaryScreen), findsNothing);
-
-    await tester.pump(roundEndTableHold);
+    await tester.tap(find.text('Continue to score'));
     await tester.pumpAndSettle();
     expect(find.byType(RoundEndHoldButton), findsNothing);
-    expect(find.byType(RoundSummaryScreen), findsOne);
-  });
-
-  testWidgets('"Show score" opens the round summary right away', (
-    tester,
-  ) async {
-    await _endRound(tester);
-    await tester.tap(find.text('Show score'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(RoundSummaryScreen), findsOne);
   });
 }

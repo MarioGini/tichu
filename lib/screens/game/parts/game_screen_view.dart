@@ -223,7 +223,8 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (_roundEndHold != null) RoundEndHoldButton(onDone: _endRoundEndHold),
+        if (_roundEndHold != null)
+          RoundEndHoldButton(onPressed: _endRoundEndHold),
         if (showGrandTichuDecision)
           GrandTichuBanner(
             selectNo: _grandTichuSelectNo,

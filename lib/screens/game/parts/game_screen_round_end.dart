@@ -21,8 +21,9 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
       await _tichuOutDone?.future;
       if (!mounted) return;
 
-      // The finished table stays up for a moment: the last plays (often
-      // quick ones by bots, once this player is out) stay readable.
+      // The finished table stays up until the player continues: the last
+      // plays (often quick ones by bots, once this player is out) stay
+      // readable.
       if (!_newRoundStarted(_snapshot)) {
         final hold = Completer<void>();
         setState(() => _roundEndHold = hold);
@@ -81,8 +82,8 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     if (route.isActive) Navigator.of(context).removeRoute(route);
   }
 
-  /// Lets the round summary come: the hold ran out or the player pressed
-  /// "Show score" (or the next round is dealt).
+  /// Lets the round summary come: the player pressed "Continue to score"
+  /// (or the next round is dealt).
   @override
   void _endRoundEndHold() {
     final hold = _roundEndHold;

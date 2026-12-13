@@ -29,7 +29,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   bool _roundCompleteAcknowledged = true;
 
   /// While the finished round's table is held up before the round summary
-  /// (see [RoundEndHoldButton]); completes when the summary may come.
+  /// until the player presses "Continue to score" ([RoundEndHoldButton]).
   Completer<void>? _roundEndHold;
 
   /// The round summary on screen; it stays up after "Start next round"

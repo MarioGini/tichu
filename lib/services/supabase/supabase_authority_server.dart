@@ -90,7 +90,7 @@ class SupabaseAuthorityServer {
       await _writeError(request.response, HttpStatus.badRequest, '$error');
     } on FormatException catch (error) {
       await _writeError(request.response, HttpStatus.badRequest, '$error');
-    } on Object catch (error) {
+    } on Exception catch (error) {
       await _writeError(
         request.response,
         HttpStatus.internalServerError,

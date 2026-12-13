@@ -57,7 +57,7 @@ abstract base class _SupabaseServiceBase {
       }
 
       return _normalizeMap(row['payload']);
-    } on Object catch (_) {
+    } on Exception catch (_) {
       return null;
     }
   }
@@ -115,7 +115,7 @@ abstract base class _SupabaseServiceBase {
           return;
         }
         await emitIfChanged(await loadFallbackValue());
-      } on Object catch (error, stackTrace) {
+      } on Exception catch (error, stackTrace) {
         if (!controller.isClosed) {
           controller.addError(error, stackTrace);
         }
@@ -187,10 +187,16 @@ abstract base class _SupabaseServiceBase {
     controller.onListen = () {
       heartbeatTimer = Timer.periodic(
         const Duration(seconds: 15),
-        (_) => invokeVoid('heartbeat', body: heartbeatBody).catchError((_) {}),
+        (_) => invokeVoid(
+          'heartbeat',
+          body: heartbeatBody,
+        ).catchError((Object _) {}, test: (e) => e is Exception),
       );
       unawaited(
-        invokeVoid('heartbeat', body: heartbeatBody).catchError((_) {}),
+        invokeVoid(
+          'heartbeat',
+          body: heartbeatBody,
+        ).catchError((Object _) {}, test: (e) => e is Exception),
       );
       subscription = source().listen(
         controller.add,

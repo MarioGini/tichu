@@ -27,7 +27,7 @@ Future<void> main() async {
   try {
     final multiplayerBackend = await createConfiguredMultiplayerBackend();
     runApp(MyApp(multiplayerBackend: multiplayerBackend));
-  } on Object catch (error) {
+  } on Exception catch (error) {
     runApp(_BootstrapErrorApp(error: error));
   }
 }

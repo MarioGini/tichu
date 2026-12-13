@@ -152,7 +152,7 @@ class ObserveController extends ChangeNotifier {
       // Let the snapshot stream deliver the state the body produced.
       await Future<void>.delayed(Duration.zero);
       _error = null;
-    } on Object catch (error) {
+    } on Exception catch (error) {
       _error = error;
     } finally {
       _busy = false;

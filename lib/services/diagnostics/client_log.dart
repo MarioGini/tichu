@@ -2,10 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tichu/app_version.dart';
 import 'package:tichu/services/supabase/supabase_app_client.dart';
 
 /// Diagnostics from this device about a match, e.g. each auto-pass
-/// decision, for finding bugs that only show on a player's device.
+/// decision, for finding bugs that only show on a player's device. Each
+/// device logs `match-open` when it opens a match, and every entry names
+/// the device's build ([appVersion]).
 abstract interface class ClientLog {
   void add(
     String kind, {
@@ -55,7 +58,11 @@ class SupabaseClientLog implements ClientLog {
       'match_id': matchId,
       'player_id': playerId,
       'kind': kind,
-      'data': {...data, 'at': DateTime.now().toUtc().toIso8601String()},
+      'data': {
+        ...data,
+        'at': DateTime.now().toUtc().toIso8601String(),
+        'app': appVersion,
+      },
     });
     _timer ??= Timer(batchDelay, () => unawaited(_flush()));
   }

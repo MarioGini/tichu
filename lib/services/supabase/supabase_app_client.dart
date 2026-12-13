@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tichu/services/configuration_exception.dart';
 
 const _url = String.fromEnvironment('SUPABASE_URL');
 const _anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
@@ -21,7 +22,9 @@ Future<SupabaseClient> appSupabaseClient() =>
 
 Future<SupabaseClient> _connect() async {
   if (!supabaseConfigured) {
-    throw StateError('Supabase requires SUPABASE_URL and SUPABASE_ANON_KEY.');
+    throw const ConfigurationException(
+      'Supabase requires SUPABASE_URL and SUPABASE_ANON_KEY.',
+    );
   }
   await Supabase.initialize(url: _url, publishableKey: _anonKey);
   final client = Supabase.instance.client;

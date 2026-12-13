@@ -619,7 +619,7 @@ class _SaveQueue {
       try {
         await save();
         // A failing store must never break the game.
-      } on Object catch (error) {
+      } on Exception catch (error) {
         failure = error;
       }
       done(failure);

@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/services/configuration_exception.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/transport/dto/match_dto.dart' as match_dto;
 import 'package:tichu/services/transport/dto/session_dto.dart' as session_dto;
@@ -42,7 +43,7 @@ class SupabaseMultiplayerConfig {
     );
 
     if (url.isEmpty || anonKey.isEmpty) {
-      throw StateError(
+      throw const ConfigurationException(
         'Supabase backend requires SUPABASE_URL and SUPABASE_ANON_KEY.',
       );
     }

@@ -109,6 +109,7 @@ jobs:
           --no-wasm-dry-run --no-web-resources-cdn
           --dart-define=SUPABASE_URL="$SUPABASE_URL"
           --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+          --dart-define=TICHU_COMMIT="$GITHUB_SHA"
       - if: matrix.target == 'web'
         uses: actions/upload-pages-artifact@v5
         with:

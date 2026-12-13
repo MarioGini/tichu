@@ -14,17 +14,28 @@ class PlayerAccount {
     this.isAnonymous = true,
   });
 
+  /// Throws a [FormatException] when [json] is not an account.
   factory PlayerAccount.fromJson(Map<String, Object?> json) {
-    final id = json['id']! as String;
-    if (id.replaceAll('-', '').length < 4) {
-      throw FormatException('account id too short: $id');
+    if (json case {
+      'id': final String id,
+      'displayName': final String displayName,
+      'createdAt': final String createdAt,
+    }) {
+      if (id.replaceAll('-', '').length < 4) {
+        throw FormatException('account id too short: $id');
+      }
+      return PlayerAccount(
+        id: id,
+        displayName: displayName,
+        createdAt: DateTime.parse(createdAt),
+        isAnonymous: switch (json['isAnonymous']) {
+          final bool isAnonymous => isAnonymous,
+          null => true,
+          final other => throw FormatException('isAnonymous: $other'),
+        },
+      );
     }
-    return PlayerAccount(
-      id: id,
-      displayName: json['displayName']! as String,
-      createdAt: DateTime.parse(json['createdAt']! as String),
-      isAnonymous: json['isAnonymous'] as bool? ?? true,
-    );
+    throw FormatException('not an account: $json');
   }
 
   static const String defaultDisplayName = 'Player';

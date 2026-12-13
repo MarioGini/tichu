@@ -232,6 +232,25 @@ void main() {
     expect(autoPass.map((e) => e['event']), contains('fire'));
   });
 
+  testWidgets('logs the opened match with its seat', (tester) async {
+    final log = _RecordingClientLog();
+    await TestTable.start(
+      tester,
+      TablePosition(
+        hands: [
+          [Card(CardFace.king, CardColor.green)],
+          [Card(CardFace.seven, CardColor.black)],
+          [Card(CardFace.eight, CardColor.black)],
+          [Card(CardFace.nine, CardColor.black)],
+        ],
+      ),
+      opponentDelaySeconds: 5,
+      clientLog: log,
+    );
+
+    expect(log.entries.first, {'kind': 'match-open', 'seat': 0});
+  });
+
   testWidgets('logs the playable cards when it does not pass', (tester) async {
     final log = _RecordingClientLog();
     await TestTable.start(

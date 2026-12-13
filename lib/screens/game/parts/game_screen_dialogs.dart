@@ -81,7 +81,7 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
         await _submitGameAction(
           GiveDragonAction(playerId: _humanId, targetPlayerId: selectedTarget),
         );
-      } on Object catch (error) {
+      } on Exception catch (error) {
         _showSnack(error.toString());
       }
     });
@@ -156,7 +156,7 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
       await _submitGameAction(
         GrandTichuDecisionAction(playerId: _humanId, call: call),
       );
-    } on Object catch (error) {
+    } on Exception catch (error) {
       _showSnack(error.toString());
     } finally {
       _grandTichuDialogOpen = false;
@@ -204,7 +204,7 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
         _schupfToPartner = null;
         _schupfToRight = null;
       });
-    } on Object catch (error) {
+    } on Exception catch (error) {
       _showSnack(error.toString());
     }
   }

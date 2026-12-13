@@ -1,3 +1,4 @@
+import 'package:tichu/app_version.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/round_log.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -209,6 +210,8 @@ class GameRecord {
     ...summaryJson(),
     'targetScore': targetScore,
     'bots': ?botDescription,
+    // The build of the device that wrote the record (the host).
+    'app': appVersion,
     'notation': 'lib/game/record/round_log.dart',
     'teams': {
       'teamOne': [

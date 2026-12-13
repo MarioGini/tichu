@@ -133,6 +133,9 @@ class GameLobbyListEntry {
     required this.occupiedSeats,
     this.totalSeats = 4,
   });
+
+  /// Whether no seat is left to join.
+  bool get isFull => occupiedSeats >= totalSeats;
 }
 
 /// Lobby and session lifecycle contract for multiplayer-capable backends.

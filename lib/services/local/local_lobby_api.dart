@@ -6,7 +6,8 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
   Future<List<GameLobbyListEntry>> listGames() async => <GameLobbyListEntry>[
     for (final lobby in _lobbies.values)
       if (lobby.visibility == GameLobbyVisibility.public &&
-          lobby.state == GameLobbyState.assembling)
+          lobby.state == GameLobbyState.assembling &&
+          !_listEntry(lobby).isFull)
         _listEntry(lobby),
   ];
 
@@ -16,8 +17,9 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
     hostDisplayName: _hostDisplayName(lobby),
     targetScore: lobby.targetScore,
     visibility: lobby.visibility,
+    // Locked seats cannot be joined either.
     occupiedSeats: lobby.seats
-        .where((s) => s.state == GameLobbySeatState.occupied)
+        .where((s) => s.state != GameLobbySeatState.open)
         .length,
   );
 

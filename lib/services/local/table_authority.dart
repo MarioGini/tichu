@@ -284,6 +284,10 @@ class TableAuthority extends _LocalTableBase
     );
   }
 
+  /// The id of each lobby that changed or closed, as it happens: its
+  /// listing may be out of date.
+  Stream<String> get lobbyChanges => _lobbyChanges.stream;
+
   /// Ids of the lobbies that are open (not closed).
   Iterable<String> get lobbyIds => _lobbies.keys;
 
@@ -304,9 +308,4 @@ class TableAuthority extends _LocalTableBase
 
   /// Whether [joinCode] belongs to a lobby of this authority.
   bool hasJoinCode(String joinCode) => _lobbyIdByJoinCode.containsKey(joinCode);
-
-  void dispose() {
-    _heartbeatSweepTimer?.cancel();
-    _heartbeatSweepTimer = null;
-  }
 }

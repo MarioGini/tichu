@@ -245,6 +245,7 @@ extension _LobbyHelpers on _LocalTableBase {
     );
     _lobbies.remove(lobby.lobbyId);
     _lobbyIdByJoinCode.remove(lobby.joinCode);
+    if (!_lobbyChanges.isClosed) _lobbyChanges.add(lobby.lobbyId);
     await _projectionStore.deleteLobbyState(
       lobby.lobbyId,
       matchId: lobby.matchId,

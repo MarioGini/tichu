@@ -411,6 +411,32 @@ void main() {
     expect(answer.to, 'intruder', reason: "the seat is the intruder's");
   });
 
+  test('a full game is not listed', () async {
+    final handle = await createGame();
+    await _eventually(
+      guest.sessionService.listGames,
+      (games) => games.isNotEmpty,
+    );
+    for (var i = 0; i < 3; i++) {
+      await addBot(handle, await openSeatOf(handle));
+    }
+    // Before the next refresh of the listings (every 15 s).
+    await _eventually(guest.sessionService.listGames, (games) => games.isEmpty);
+  });
+
+  test('a game leaves the list as soon as its host leaves', () async {
+    final handle = await createGame();
+    await _eventually(
+      guest.sessionService.listGames,
+      (games) => games.isNotEmpty,
+    );
+    await host.sessionService.leaveLobby(
+      handle.lobbyId,
+      accessToken: handle.accessToken,
+    );
+    await _eventually(guest.sessionService.listGames, (games) => games.isEmpty);
+  });
+
   test('a host leaving its lobby closes it for the guests', () async {
     final handle = await createGame();
     final code = await joinCodeOf(handle);

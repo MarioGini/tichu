@@ -16,6 +16,7 @@ import 'package:tichu/theme/team_colors.dart';
 import 'package:tichu/widgets/card_widget.dart';
 import 'package:tichu/widgets/game_gradient_background.dart';
 import 'package:tichu/widgets/overlapping_card_row.dart';
+import 'package:tichu/widgets/player_state_frame.dart';
 
 part 'observe_widgets.dart';
 

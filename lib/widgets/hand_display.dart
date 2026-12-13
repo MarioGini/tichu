@@ -165,7 +165,7 @@ class HandDisplay extends StatelessWidget {
                   border: Border.all(color: Colors.greenAccent),
                 ),
                 child: Text(
-                  'Out #$finishPosition',
+                  finishPlaceLabel(finishPosition!),
                   style: Theme.of(context).textTheme.labelLarge
                       ?.copyWith(color: Colors.greenAccent),
                 ),

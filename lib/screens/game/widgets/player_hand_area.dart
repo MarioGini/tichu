@@ -24,6 +24,7 @@ class PlayerHandArea extends StatelessWidget {
     required this.finishPosition,
     required this.showPoints,
     required this.humanScore,
+    this.humanName,
     required this.humanTichu,
     required this.humanGrandTichu,
     required this.isSchupfActive,
@@ -57,6 +58,9 @@ class PlayerHandArea extends StatelessWidget {
   final int? finishPosition;
   final bool showPoints;
   final int humanScore;
+
+  /// The local player's name, for the initial on their played-out tile.
+  final String? humanName;
   final bool humanTichu;
   final bool humanGrandTichu;
 
@@ -162,7 +166,8 @@ class PlayerHandArea extends StatelessWidget {
                   tichuDeclared: humanTichu,
                   grandTichuDeclared: humanGrandTichu,
                   finishPosition: finishPosition,
-                  icon: Icons.person,
+                  isBot: false,
+                  avatarName: humanName,
                   isOurTeam: true,
                   teamScore: humanScore,
                   showPoints: showPoints,

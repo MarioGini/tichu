@@ -22,5 +22,7 @@ void main() {
     expect(human.single.playerId, handle.playerId);
     expect(human.single.seat, handle.seat);
     expect(bots, hasLength(3));
+    // Each bot gets its own name.
+    expect(bots.map((s) => s.displayName), ['Alice', 'Bob', 'Carol']);
   });
 }

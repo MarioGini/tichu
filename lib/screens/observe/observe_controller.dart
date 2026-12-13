@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:tichu/agents/app_bots.dart';
+import 'package:tichu/game/bot_names.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
@@ -98,7 +99,7 @@ class ObserveController extends ChangeNotifier {
       for (var seat = 0; seat < 4; seat++)
         GamePlayer(
           id: 'bot_${seat + 1}',
-          name: 'Bot ${seat + 1}',
+          name: botName(seat),
           seat: seat,
           type: PlayerType.automated,
         ),

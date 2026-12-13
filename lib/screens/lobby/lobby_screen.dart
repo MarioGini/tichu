@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/game/bot_names.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/profile/game_options.dart';
@@ -129,6 +130,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
     ];
     if (openSeats.isEmpty) return;
 
+    // Seated players keep their names; new bots take the next free ones.
+    final taken = [for (final seat in lobby.seats) seat.displayName];
     await _runLobbyAction(() async {
       for (final seat in openSeats) {
         await _sessionService.claimSeat(
@@ -136,10 +139,16 @@ class _LobbyScreenState extends State<LobbyScreen> {
           accessToken: widget.sessionHandle.accessToken,
           seat: seat.seat,
           type: PlayerType.automated,
-          automatedDisplayName: 'Bot ${seat.seat + 1}',
+          automatedDisplayName: _takeBotName(taken),
         );
       }
     });
+  }
+
+  static String _takeBotName(List<String?> taken) {
+    final name = nextBotName(taken);
+    taken.add(name);
+    return name;
   }
 
   Future<void> _startMatch() async {

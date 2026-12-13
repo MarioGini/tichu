@@ -41,6 +41,8 @@ void main() {
       awaitingRoundAcknowledgement: [testHumanId, testOpponentPartnerId],
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue to score'));
+    await tester.pumpAndSettle();
     expect(find.byType(RoundSummaryScreen), findsOne);
 
     await tester.tap(find.text('Start next round'));

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/app_version.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/profile/game_history.dart';
@@ -29,6 +30,8 @@ void main() {
     expect(find.text('Mario'), findsOneWidget);
     expect(find.textContaining('Guest account #3F9A'), findsOneWidget);
     expect(find.textContaining('No games yet'), findsOneWidget);
+    // `dev` without TICHU_COMMIT.
+    expect(find.text('App build $appBuildLabel'), findsOneWidget);
   });
 
   testWidgets('the profile shows stats and recent games', (tester) async {

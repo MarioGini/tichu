@@ -26,15 +26,17 @@ Future<GameSessionHandle> startSoloMatch(
   final lobby = await service
       .watchLobby(handle.lobbyId, accessToken: handle.accessToken)
       .first;
-  var bots = 0;
+  final taken = [for (final seat in lobby.seats) seat.displayName];
   for (final seat in lobby.seats) {
     if (seat.state == GameLobbySeatState.open) {
+      final name = nextBotName(taken);
+      taken.add(name);
       await service.claimSeat(
         handle.lobbyId,
         accessToken: handle.accessToken,
         seat: seat.seat,
         type: PlayerType.automated,
-        automatedDisplayName: botName(bots++),
+        automatedDisplayName: name,
       );
     }
   }

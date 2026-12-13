@@ -130,14 +130,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
     ];
     if (openSeats.isEmpty) return;
 
-    // Bots already seated keep their names; new ones take the next ones.
-    var bots = lobby.seats
-        .where(
-          (seat) =>
-              seat.state == GameLobbySeatState.occupied &&
-              seat.type == PlayerType.automated,
-        )
-        .length;
+    // Seated players keep their names; new bots take the next free ones.
+    final taken = [for (final seat in lobby.seats) seat.displayName];
     await _runLobbyAction(() async {
       for (final seat in openSeats) {
         await _sessionService.claimSeat(
@@ -145,10 +139,16 @@ class _LobbyScreenState extends State<LobbyScreen> {
           accessToken: widget.sessionHandle.accessToken,
           seat: seat.seat,
           type: PlayerType.automated,
-          automatedDisplayName: botName(bots++),
+          automatedDisplayName: _takeBotName(taken),
         );
       }
     });
+  }
+
+  static String _takeBotName(List<String?> taken) {
+    final name = nextBotName(taken);
+    taken.add(name);
+    return name;
   }
 
   Future<void> _startMatch() async {

@@ -24,6 +24,12 @@ Future<FakeGameMatchService> _endRound(WidgetTester tester) async {
     buildPlayerSnapshot(
       scoreState: ScoreState.initial().copyWith(
         roundComplete: true,
+        playerRoundPoints: {
+          testHumanId: 35,
+          testOpponentLeftId: 20,
+          testOpponentPartnerId: 15,
+          testOpponentRightId: 30,
+        },
         finishOrder: [
           testHumanId,
           testOpponentLeftId,
@@ -55,5 +61,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(RoundEndHoldButton), findsNothing);
     expect(find.byType(RoundSummaryScreen), findsOne);
+  });
+
+  testWidgets("the finished table still shows each player's points", (
+    tester,
+  ) async {
+    await _endRound(tester);
+    expect(find.byType(RoundEndHoldButton), findsOne);
+    for (final points in [35, 20, 15, 30]) {
+      expect(find.textContaining('$points pts'), findsWidgets);
+    }
   });
 }

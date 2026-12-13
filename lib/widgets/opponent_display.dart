@@ -107,17 +107,25 @@ class OpponentDisplay extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleSmall
                       ?.copyWith(color: Colors.white, height: 1.1),
                 ),
-                Text(
-                  finishPosition != null
-                      ? finishPlaceLabel(finishPosition!)
-                      : showPoints
-                      ? '$teamScore pts'
-                      : '$cardCount cards',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: finishPosition != null
-                        ? Colors.greenAccent
-                        : Colors.white60,
+                // A finished seat keeps its points next to its place.
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      if (finishPosition != null)
+                        TextSpan(
+                          text: finishPlaceLabel(finishPosition!),
+                          style: const TextStyle(color: Colors.greenAccent),
+                        ),
+                      if (finishPosition != null && showPoints)
+                        const TextSpan(text: ' · '),
+                      if (showPoints)
+                        TextSpan(text: '$teamScore pts')
+                      else if (finishPosition == null)
+                        TextSpan(text: '$cardCount cards'),
+                    ],
                   ),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: Colors.white60),
                 ),
               ],
             ),

@@ -28,8 +28,9 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   int _lastDialogRoundNumber = 0;
   bool _roundCompleteAcknowledged = true;
 
-  /// While the finished round's table is held up before the round summary
-  /// until the player presses "Continue to score" ([RoundEndHoldButton]).
+  /// Set while the finished round's table stays up before the round
+  /// summary; completed when the player presses "Continue to score"
+  /// ([RoundEndHoldButton]).
   Completer<void>? _roundEndHold;
 
   /// The round summary on screen; it stays up after "Start next round"

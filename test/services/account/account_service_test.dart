@@ -37,8 +37,12 @@ void main() {
       '{"id": 5, "displayName": "A", "createdAt": "2026-01-01"}',
       '{"displayName": "A", "createdAt": "2026-01-01"}',
       '{"id": "3f9a-1234", "displayName": "A", "createdAt": "never"}',
-      '{"id": "3f9a-1234", "displayName": "A", '
-          '"createdAt": "2026-01-01", "isAnonymous": "yes"}',
+      jsonEncode({
+        'id': '3f9a-1234',
+        'displayName': 'A',
+        'createdAt': '2026-01-01',
+        'isAnonymous': 'yes',
+      }),
     ]) {
       test('replaces a corrupt stored account: $stored', () async {
         SharedPreferences.setMockInitialValues({

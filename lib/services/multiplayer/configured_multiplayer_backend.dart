@@ -1,3 +1,4 @@
+import 'package:tichu/services/configuration_exception.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/peer/joined_games_store.dart';
 import 'package:tichu/services/peer/peer_multiplayer_backend.dart';
@@ -33,7 +34,7 @@ Future<MultiplayerBackend> createConfiguredMultiplayerBackend() async {
       final client = await appSupabaseClient();
       return SupabaseMultiplayerBackend(config: config, client: client);
     default:
-      throw StateError(
+      throw const ConfigurationException(
         'Unknown TICHU_BACKEND value: $backendId. Use peer, local or supabase.',
       );
   }

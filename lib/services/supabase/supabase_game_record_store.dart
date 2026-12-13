@@ -65,7 +65,7 @@ class SupabaseGameRecordStore implements GameRecordStore {
       }
       lastError = null;
       lastSavedAt = DateTime.now();
-    } on Object catch (error) {
+    } on Exception catch (error) {
       lastError = error;
       rethrow;
     }

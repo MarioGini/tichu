@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -61,84 +62,87 @@ abstract final class AppBots {
   static Future<void>? _loading;
 
   /// Loads the bots, once: later calls return the same future, which
-  /// completes when they are ready (it never fails: see [_load]).
+  /// completes when they are ready. A net that cannot be loaded (e.g. its
+  /// download failed) leaves the heuristic bots.
   static Future<void> load() => _loading ??= _load();
 
   static Future<void> _load() async {
-    try {
-      const search = ShippedBots.useEndgameSearch;
-      // All at once: one after the other, the round trips added up to
-      // seconds on a phone.
-      final (
-        play,
-        schupf,
-        beliefBytes,
-        valueData,
-        transformerKernel,
-        kernelBytes,
-      ) = await (
-        rootBundle.load(ShippedBots.playPolicyAsset),
-        rootBundle.load(ShippedBots.schupfAsset),
-        rootBundle.load(ShippedBots.beliefAsset),
-        search
-            ? rootBundle.load(ShippedBots.valueAsset)
-            : Future<ByteData?>.value(),
-        // The web: the value net's encoder on its wasm SIMD kernel.
-        kIsWeb && search
-            ? fetchWasmTransformerKernel()
-            : Future<Uint8List?>.value(),
-        // The web: the play net's wasm SIMD kernel (`web_kernel/`).
-        kIsWeb ? fetchWasmKernel() : Future<Uint8List?>.value(),
-      ).wait;
-      final valueBytes = valueData?.buffer.asUint8List();
-      final encoder = transformerKernel == null
-          ? null
-          : await loadWasmTransformerEncoder(transformerKernel);
-      value = valueBytes == null
-          ? null
-          : loadLeafEvaluator(valueBytes, encoder: encoder);
-      final playScorer = kernelBytes == null
-          ? null
-          : await loadWasmScorer(kernelBytes);
-      belief = BeliefModel(
-        LoadedNet.fromBytes(beliefBytes.buffer.asUint8List()).network,
+    const search = ShippedBots.useEndgameSearch;
+    // All at once: one after the other, the round trips added up to
+    // seconds on a phone.
+    final (
+      play,
+      schupf,
+      beliefBytes,
+      valueData,
+      transformerKernel,
+      kernelBytes,
+    ) = await (
+      _loadAsset(ShippedBots.playPolicyAsset),
+      _loadAsset(ShippedBots.schupfAsset),
+      _loadAsset(ShippedBots.beliefAsset),
+      search ? _loadAsset(ShippedBots.valueAsset) : Future<ByteData?>.value(),
+      // The web: the value net's encoder on its wasm SIMD kernel.
+      kIsWeb && search
+          ? fetchWasmTransformerKernel()
+          : Future<Uint8List?>.value(),
+      // The web: the play net's wasm SIMD kernel (`web_kernel/`).
+      kIsWeb ? fetchWasmKernel() : Future<Uint8List?>.value(),
+    ).wait;
+    // Loading must never stop the app from starting.
+    if (play == null || schupf == null || beliefBytes == null) return;
+    if (search && valueData == null) return;
+    final valueBytes = valueData?.buffer.asUint8List();
+    final encoder = transformerKernel == null
+        ? null
+        : await loadWasmTransformerEncoder(transformerKernel);
+    value = valueBytes == null
+        ? null
+        : loadLeafEvaluator(valueBytes, encoder: encoder);
+    final playScorer = kernelBytes == null
+        ? null
+        : await loadWasmScorer(kernelBytes);
+    belief = BeliefModel(
+      LoadedNet.fromBytes(beliefBytes.buffer.asUint8List()).network,
+    );
+    current = BotConfig(
+      play: LoadedNet.fromBytes(play.buffer.asUint8List()),
+      schupf: LoadedNet.fromBytes(schupf.buffer.asUint8List()),
+      schupfExtended: ShippedBots.schupfExtended,
+      // Float32 SIMD (NEON on phones, SSE on desktop): ~3x faster, as
+      // in the headless duels that evaluated these bots. On the web
+      // Float32x4 is emulated and slower, so the web keeps float64.
+      simdInference: !kIsWeb,
+      // The web: float32 x4 in the wasm kernel (dart2js emulates
+      // Float32x4); float64 in Dart where the browser lacks wasm SIMD.
+      playScorer: playScorer,
+      endgameSearch: search ? ShippedBots.valueSearch : null,
+    );
+    // Not awaited: the app must not wait for the workers. A browser may
+    // kill a web worker before it reports ready (phones, for memory),
+    // which kept the loading screen up for good.
+    if (search) {
+      unawaited(
+        startSearchWorkers(
+          current,
+          SearchWorkerAssets(
+            playNet: play.buffer.asUint8List(),
+            kernel: playScorer == null ? null : kernelBytes,
+            valueNet: valueBytes,
+            transformerKernel: transformerKernel,
+          ),
+          value: value,
+        ).then((workers) => searchWorkers = workers),
       );
-      current = BotConfig(
-        play: LoadedNet.fromBytes(play.buffer.asUint8List()),
-        schupf: LoadedNet.fromBytes(schupf.buffer.asUint8List()),
-        schupfExtended: ShippedBots.schupfExtended,
-        // Float32 SIMD (NEON on phones, SSE on desktop): ~3x faster, as
-        // in the headless duels that evaluated these bots. On the web
-        // Float32x4 is emulated and slower, so the web keeps float64.
-        simdInference: !kIsWeb,
-        // The web: float32 x4 in the wasm kernel (dart2js emulates
-        // Float32x4); float64 in Dart where the browser lacks wasm SIMD.
-        playScorer: playScorer,
-        endgameSearch: search ? ShippedBots.valueSearch : null,
-      );
-      // Not awaited: the app must not wait for the workers. A browser may
-      // kill a web worker before it reports ready (phones, for memory),
-      // which kept the loading screen up for good.
-      if (search) {
-        unawaited(
-          startSearchWorkers(
-            current,
-            SearchWorkerAssets(
-              playNet: play.buffer.asUint8List(),
-              kernel: playScorer == null ? null : kernelBytes,
-              valueNet: valueBytes,
-              transformerKernel: transformerKernel,
-            ),
-            value: value,
-          ).then((workers) => searchWorkers = workers),
-        );
-      }
-      // Loading must never stop the app from starting.
-    } on Object {
-      belief = null;
-      value = null;
-      searchWorkers = null;
-      current = BotConfig.heuristic;
     }
   }
+
+  /// The asset [key], or null when it cannot be loaded: missing, or a
+  /// download that failed on the web. As [PlatformAssetBundle.load], which
+  /// reports that with a [FlutterError], an [Error] the app does not catch.
+  static Future<ByteData?> _loadAsset(String key) async =>
+      ServicesBinding.instance.defaultBinaryMessenger.send(
+        'flutter/assets',
+        ByteData.sublistView(utf8.encode(Uri(path: Uri.encodeFull(key)).path)),
+      );
 }

@@ -60,12 +60,13 @@ class LocalAccountService implements AccountService {
 
   static PlayerAccount? _decode(String? raw) {
     if (raw == null) return null;
+    // A corrupt entry is replaced by a new account rather than crashing.
     try {
-      return PlayerAccount.fromJson(
-        Map<String, Object?>.from(jsonDecode(raw) as Map),
-      );
-    } on Object catch (_) {
-      // A corrupt entry is replaced by a new account rather than crashing.
+      return switch (jsonDecode(raw)) {
+        final Map<String, Object?> json => PlayerAccount.fromJson(json),
+        _ => null,
+      };
+    } on FormatException {
       return null;
     }
   }
@@ -148,7 +149,7 @@ class SupabaseAccountService implements AccountService {
       }
       lastError = null;
       return await local.save(account);
-    } on Object catch (error) {
+    } on Exception catch (error) {
       // Offline or misconfigured: keep playing with the device account.
       lastError = error;
       return device;
@@ -171,7 +172,7 @@ class SupabaseAccountService implements AccountService {
         await prefs.remove(pendingNameKey);
       }
       lastError = null;
-    } on Object catch (error) {
+    } on Exception catch (error) {
       lastError = error;
     }
     return account;

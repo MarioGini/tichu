@@ -52,12 +52,12 @@ class SoundEffects {
         await player.stop();
         try {
           await player.play(AssetSource(relativeAssetPath));
-        } on Object {
+        } on Exception {
           await player.play(AssetSource(assetPath));
         }
         return;
       }
-    } on Object catch (_) {
+    } on Exception catch (_) {
       // Ignore and fall back to system sound.
     }
 
@@ -69,7 +69,7 @@ class SoundEffects {
       try {
         final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
         _assetManifest = manifest.listAssets().toSet();
-      } on Object {
+      } on Exception {
         _assetManifest = <String>{};
       }
     }
@@ -88,7 +88,7 @@ class SoundEffects {
         _player = player;
       }
       return _player;
-    } on Object {
+    } on Exception {
       _audioSupported = false;
       return null;
     }

@@ -31,6 +31,25 @@ void main() {
       },
     );
 
+    for (final stored in [
+      'not json',
+      '[1, 2]',
+      '{"id": 5, "displayName": "A", "createdAt": "2026-01-01"}',
+      '{"displayName": "A", "createdAt": "2026-01-01"}',
+      '{"id": "3f9a-1234", "displayName": "A", "createdAt": "never"}',
+      '{"id": "3f9a-1234", "displayName": "A", '
+          '"createdAt": "2026-01-01", "isAnonymous": "yes"}',
+    ]) {
+      test('replaces a corrupt stored account: $stored', () async {
+        SharedPreferences.setMockInitialValues({
+          LocalAccountService.storageKey: stored,
+        });
+        final account = await LocalAccountService().load();
+        expect(account.displayName, PlayerAccount.defaultDisplayName);
+        expect(account.id, isNot('3f9a-1234'));
+      });
+    }
+
     test('renames and keeps the id', () async {
       final service = LocalAccountService();
       final before = await service.load();
@@ -72,11 +91,11 @@ void main() {
       final local = LocalAccountService();
       final service = SupabaseAccountService(
         local: local,
-        client: () => Future.error(StateError('offline')),
+        client: () => Future.error(Exception('offline')),
       );
       final account = await service.load();
       expect(account, await local.load());
-      expect(service.lastError, isA<StateError>());
+      expect(service.lastError, isA<Exception>());
 
       final renamed = await service.updateDisplayName('Anna');
       expect(renamed.displayName, 'Anna');
@@ -87,7 +106,7 @@ void main() {
   test('an offline rename is marked pending for the next sync', () async {
     final service = SupabaseAccountService(
       local: LocalAccountService(),
-      client: () => Future.error(StateError('offline')),
+      client: () => Future.error(Exception('offline')),
     );
     await service.updateDisplayName('Mario');
     final prefs = await SharedPreferences.getInstance();
@@ -99,7 +118,7 @@ void main() {
   test('load and rename run one at a time, in call order', () async {
     final service = SupabaseAccountService(
       local: LocalAccountService(),
-      client: () => Future.error(StateError('offline')),
+      client: () => Future.error(Exception('offline')),
     );
     final loading = service.load();
     final renaming = service.updateDisplayName('Anna');

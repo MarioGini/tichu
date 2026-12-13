@@ -185,7 +185,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
     });
     try {
       await action();
-    } on Object catch (error) {
+    } on Exception catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('$error')));

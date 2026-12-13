@@ -72,7 +72,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
         _selectedIndexes.clear();
         _aiSuggestionSelectionOwned = false;
       });
-    } on Object catch (error) {
+    } on Exception catch (error) {
       _showSnack(error.toString());
     }
   }
@@ -111,7 +111,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
         _selectedIndexes.clear();
         _aiSuggestionSelectionOwned = false;
       });
-    } on Object catch (error) {
+    } on Exception catch (error) {
       _showSnack(error.toString());
     }
   }
@@ -125,7 +125,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
 
     try {
       await _submitGameAction(ConfirmOpponentTurnAction(playerId: _humanId));
-    } on Object catch (error) {
+    } on Exception catch (error) {
       _showSnack(error.toString());
     }
   }
@@ -141,7 +141,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
         _selectedIndexes.clear();
         _aiSuggestionSelectionOwned = false;
       });
-    } on Object catch (error) {
+    } on Exception catch (error) {
       final gameId = _gameId;
       if (gameId != null) {
         _clientLog.add(
@@ -165,7 +165,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
     if (!snapshot.canCallTichu && !canDeclarePrePlay) return;
     try {
       await _submitGameAction(CallTichuAction(playerId: _humanId));
-    } on Object catch (error) {
+    } on Exception catch (error) {
       _showSnack(error.toString());
     }
   }
@@ -180,7 +180,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
     });
     try {
       await _submitGameAction(AcknowledgeSchupfAction(playerId: _humanId));
-    } on Object catch (error) {
+    } on Exception catch (error) {
       if (mounted) {
         setState(() {
           _schupfAckPending = false;

@@ -105,7 +105,7 @@ class _HomeScreenState extends State<HomeScreen> {
         // Typing before the account loaded wins over the stored name.
         if (!_nameEdited) _displayNameController.text = account.displayName;
       });
-    } on Object catch (_) {
+    } on Exception catch (_) {
       // No storage (e.g. in tests): play on with the name in the field.
     }
   }
@@ -122,7 +122,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final account = await _accountService.updateDisplayName(_displayName);
       if (mounted) setState(() => _account = account);
-    } on Object catch (_) {}
+    } on Exception catch (_) {}
   }
 
   Future<void> _refreshGames() async {
@@ -133,7 +133,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _games = games;
         });
       }
-    } on Object catch (_) {}
+    } on Exception catch (_) {}
   }
 
   Future<void> _showCreateGameDialog() async {
@@ -256,7 +256,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       await AppBots.load();
       await action();
-    } on Object catch (error) {
+    } on Exception catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('$error')));

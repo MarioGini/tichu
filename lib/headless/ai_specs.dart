@@ -7,6 +7,7 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
+import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 
@@ -26,10 +27,16 @@ import 'package:tichu/agents/tichu_ai.dart';
 ///   transformer play net at PATH (`rl/play_train.py`) chooses the plays
 ///   and is the search's prior; the rollouts keep v10's play net.
 ///
+/// Each takes `schupf=rule`: it passes with the hand-written
+/// [RuleSchupfStrategy] (2+HC Odd, Odd Left) instead of schupf v5, and its
+/// search reads the partner's promise (`schupf=net`, the default, keeps
+/// v5).
+///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
-    'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N]';
+    'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
+    '(each with [:|,]schupf=rule|net)';
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
@@ -44,9 +51,17 @@ TichuAi loadAi(
   void Function(SearchedDecision decision)? onSearched,
 }) {
   final (name, options) = _split(spec);
+  final ruleSchupf = switch (options['schupf']) {
+    null || 'net' => false,
+    'rule' => true,
+    final other => throw FormatException(
+      '$spec: schupf=$other (known: rule, net)',
+    ),
+  };
   BotConfig shipped(EndgameSearch search) => BotConfig(
     play: _net(ShippedBots.playPolicyAsset),
     schupf: _net(ShippedBots.schupfAsset),
+    ruleSchupf: ruleSchupf,
     schupfExtended: ShippedBots.schupfExtended,
     simdInference: simd,
     playScorer: playScorer,
@@ -63,10 +78,10 @@ TichuAi loadAi(
 
   switch (name) {
     case 'heuristic':
-      _expectOptions(spec, options, const {});
-      return BotAi(spec, BotConfig.heuristic);
+      _expectOptions(spec, options, const {'schupf'});
+      return BotAi(spec, BotConfig(ruleSchupf: ruleSchupf));
     case 'v10':
-      _expectOptions(spec, options, const {});
+      _expectOptions(spec, options, const {'schupf'});
       return BotAi(
         spec,
         shipped(ShippedBots.endgameSearch),
@@ -74,7 +89,7 @@ TichuAi loadAi(
         onSearched: onSearched,
       );
     case 'v11':
-      _expectOptions(spec, options, const {});
+      _expectOptions(spec, options, const {'schupf'});
       return _valueSearch(
         spec,
         shipped(ShippedBots.valueSearch),
@@ -90,6 +105,7 @@ TichuAi loadAi(
         'leaf',
         'cards',
         'budget',
+        'schupf',
       });
       final value = options['value'];
       if (value == null) {

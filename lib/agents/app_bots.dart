@@ -39,7 +39,8 @@ abstract final class AppBots {
 
   /// Short description of the current bots, stored in game records.
   static String describe() => current.play != null
-      ? 'play: ${ShippedBots.playPolicyAsset}; schupf: ${ShippedBots.schupfAsset}; '
+      ? 'play: ${ShippedBots.playPolicyAsset}; '
+            'schupf: ${current.ruleSchupf ? 'rule 2+HC Odd' : ShippedBots.schupfAsset}; '
             '${current.endgameSearch != null ? 'endgame search; ' : ''}'
             '${value != null ? 'value: ${ShippedBots.valueAsset}; ' : ''}'
             'calls, dragon: heuristic'

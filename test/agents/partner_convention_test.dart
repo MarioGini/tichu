@@ -219,6 +219,27 @@ void main() {
     );
     expect(conventionAccept(state, actor.id, _convention), isNull);
     roundLog.removeLast();
+    // An even card promises none: the worlds give the partner none (bar
+    // the one the actor passed them).
+    final none = conventionAccept(state, actor.id, _convention)!;
+    var noneKept = 0;
+    for (var i = 0; i < 40; i++) {
+      final deal = dealUnseen(state, actor.id, random, accept: none);
+      final high = PartnerConvention.highCards(deal[partner]!) - (gift ? 1 : 0);
+      if (high == 0) noneKept++;
+    }
+    expect(noneKept, greaterThan(36));
+    // A human partner does not know the convention: no promise.
+    final withHuman = state.copy();
+    final seat = withHuman.players.indexWhere((p) => p.id == partner);
+    final bot = withHuman.players[seat];
+    withHuman.players[seat] = GamePlayer(
+      id: bot.id,
+      name: bot.name,
+      seat: bot.seat,
+      type: PlayerType.human,
+    );
+    expect(conventionAccept(withHuman, actor.id, _convention), isNull);
     // A Grand Tichu call in the team switches the convention off.
     calls[partner] = TichuCall.grandTichu;
     expect(conventionAccept(state, actor.id, _convention), isNull);

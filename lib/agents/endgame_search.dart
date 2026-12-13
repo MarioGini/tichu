@@ -13,6 +13,7 @@ import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
+import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
@@ -373,7 +374,9 @@ Deal dealUnseen(
 /// High cards the opponents passed the partner are unknown and counted as
 /// the partner's own. When the cards the partner already played break an
 /// upper bound (an opponent must have passed them a high card), the promise
-/// cannot be read any more and there is no filter.
+/// cannot be read any more and there is no filter. Neither is there for a
+/// human partner: people do not know the bots' convention, so their pass
+/// promises nothing.
 bool Function(Deal deal)? conventionAccept(
   GameEngineState state,
   String actorId,
@@ -384,6 +387,7 @@ bool Function(Deal deal)? conventionAccept(
   final partner = state.players.firstWhere(
     (p) => p.seat == (actor.seat + 2) % 4,
   );
+  if (partner.type != PlayerType.automated) return null;
   final calls = state.scoreTracker.state.tichuCalls;
   if (!convention.appliesTo(
     calls[partner.id] ?? TichuCall.none,

@@ -11,6 +11,7 @@ import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
+import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
@@ -72,6 +73,11 @@ class BotConfig {
   /// [EndgameSearch.partnerConvention].
   final PartnerConvention partnerConvention;
 
+  /// Pass with the hand-written [RuleSchupfStrategy] (tichuengine.com's
+  /// 2+HC Odd and Odd Left conventions) instead of [schupf] or the
+  /// heuristic; the team's search reads the partner's promise.
+  final bool ruleSchupf;
+
   /// Heuristic rules used for everything not covered by a learned net.
   final HeuristicOptions heuristicOptions;
 
@@ -109,6 +115,7 @@ class BotConfig {
     this.schupf,
     this.schupfExtended = false,
     this.partnerConvention = PartnerConvention.none,
+    this.ruleSchupf = false,
     this.belief,
     this.calls = const DefaultTichuCallStrategy(),
     this.callMargin = 0,
@@ -141,6 +148,7 @@ class BotConfig {
     schupf: schupf,
     schupfExtended: schupfExtended,
     partnerConvention: partnerConvention,
+    ruleSchupf: ruleSchupf,
     belief: belief,
     calls: calls,
     callMargin: callMargin,
@@ -166,6 +174,10 @@ class BotConfig {
     return BeliefModel(belief.network);
   }
 
+  /// The convention this bot's passes keep and its search reads.
+  PartnerConvention get convention =>
+      ruleSchupf ? RuleSchupfStrategy.convention : partnerConvention;
+
   /// The pure heuristic bot.
   static const heuristic = BotConfig();
 
@@ -174,13 +186,15 @@ class BotConfig {
     final play = this.play;
     final schupf = this.schupf;
     final playStrategy = this.playStrategy;
+    final convention = this.convention;
+    final search = convention == PartnerConvention.none
+        ? endgameSearch
+        : endgameSearch?.copyWith(partnerConvention: convention);
     return SmartAiAgent(
       playerId,
       options: heuristicOptions,
       // The search needs the play net's moves to improve on.
-      endgameSearch: play == null && playStrategy == null
-          ? null
-          : endgameSearch,
+      endgameSearch: play == null && playStrategy == null ? null : search,
       playSelectionStrategy: playStrategy != null
           ? playStrategy(playerId)
           : (play == null
@@ -207,7 +221,9 @@ class BotConfig {
               fallback: calls,
               margin: callMargin,
             ),
-      schupfStrategy: schupf == null
+      schupfStrategy: ruleSchupf
+          ? RuleSchupfStrategy(calls: calls)
+          : schupf == null
           ? DefaultSchupfStrategy(calls: calls)
           : NnSchupfStrategy(
               network: schupf.network,

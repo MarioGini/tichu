@@ -8,19 +8,17 @@
 
 ## Supabase data (no approval prompts)
 
-- Never use the Supabase MCP tools (`execute_sql` etc.) to read data: they
-  ask Mario for approval on every call. The prompt comes from the Supabase
-  connector's tool policy on claude.ai (`decision_reason_rule_source:
-  "mcpServerPolicy"` in the session events), which overrides allow rules in
-  `.claude/settings.json` and auto mode: adding more allow rules there does
-  not help (tried three times). Read tables with `curl` against the
-  REST API instead; the session proxy injects the credentials, so it needs
-  no key and no approval:
+- The Supabase MCP tools (`execute_sql` etc.) run without approval only
+  because their connector on claude.ai (claude.ai/customize/connectors) is
+  set to always allow. If they start asking again, that connector policy is
+  the cause (`decision_reason_rule_source: "mcpServerPolicy"` in the session
+  events): it overrides allow rules in `.claude/settings.json` and auto
+  mode, so adding allow rules there does not help (tried three times). Ask
+  Mario to re-allow the tool there.
+- Fallback that never asks: read tables with `curl` against the REST API;
+  the session proxy injects the credentials:
   `curl -s "https://fujbfizzxdxufetszvbe.supabase.co/rest/v1/tichu_client_logs?select=*&match_id=eq.<id>&order=id" -H "apikey: dummy"`
-  (PostgREST filters: `eq.`, `gt.`, `order=`, `limit=`; tables:
-  `tichu_game_records`, `tichu_round_records`, `tichu_client_logs`,
-  `tichu_hosted_games`, `tichu_profiles`).
-- Only schema changes (migrations) still need the MCP tools; ask first.
+  (PostgREST filters: `eq.`, `gt.`, `order=`, `limit=`).
 
 ## Git
 

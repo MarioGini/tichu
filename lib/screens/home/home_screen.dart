@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/agents/app_bots.dart';
+import 'package:tichu/app_version.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
@@ -281,124 +282,146 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final wide =
-                constraints.maxWidth > constraints.maxHeight &&
-                constraints.maxWidth >= 640;
-            final start = HomeStartPanel(
-              key: _startPanelKey,
-              compact: wide,
-              nameController: _displayNameController,
-              onNameChanged: _onNameChanged,
-              account: _account,
-              showSolo: _multiplayerBackend.supportsAutomatedSeats,
-              canAct: _canAct,
-              isBusy: _isBusy,
-              onPlaySolo: () => unawaited(_playSolo()),
-              onObserve: () => unawaited(_observe()),
-              onCreate: () => unawaited(_showCreateGameDialog()),
-            );
-            final profile = IconButton(
-              tooltip: 'Profile & stats',
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => ProfileScreen(account: _account),
-                ),
-              ),
-              icon: const Icon(Icons.account_circle_outlined, size: 30),
-            );
-            final games = OpenGamesPanel(
-              publicGames: [
-                for (final game in _games)
-                  if (!_yourGames.any((own) => own.lists(game))) game,
-              ],
-              yourGames: _yourGames,
-              onRejoin: (game) => unawaited(_rejoin(game)),
-              canJoin: _canAct,
-              onRefresh: () => unawaited(_refreshGames()),
-              onJoin: (entry) => unawaited(_joinGame(entry)),
-              onJoinPrivate: () => unawaited(_showJoinPrivateDialog()),
-            );
-            if (wide) {
-              // Landscape: start actions left, open games right.
-              return Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1000),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: start,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              profile,
-                              Expanded(child: games),
-                            ],
-                          ),
-                        ),
-                      ],
+        child: Stack(
+          children: [
+            Positioned.fill(child: _buildLayout()),
+            // Which build this is, e.g. to see that a device reloaded.
+            const Positioned(right: 8, bottom: 4, child: _BuildLabel()),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildLayout() => LayoutBuilder(
+    builder: (context, constraints) {
+      final wide =
+          constraints.maxWidth > constraints.maxHeight &&
+          constraints.maxWidth >= 640;
+      final start = HomeStartPanel(
+        key: _startPanelKey,
+        compact: wide,
+        nameController: _displayNameController,
+        onNameChanged: _onNameChanged,
+        account: _account,
+        showSolo: _multiplayerBackend.supportsAutomatedSeats,
+        canAct: _canAct,
+        isBusy: _isBusy,
+        onPlaySolo: () => unawaited(_playSolo()),
+        onObserve: () => unawaited(_observe()),
+        onCreate: () => unawaited(_showCreateGameDialog()),
+      );
+      final profile = IconButton(
+        tooltip: 'Profile & stats',
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ProfileScreen(account: _account),
+          ),
+        ),
+        icon: const Icon(Icons.account_circle_outlined, size: 30),
+      );
+      final games = OpenGamesPanel(
+        publicGames: [
+          for (final game in _games)
+            if (!_yourGames.any((own) => own.lists(game))) game,
+        ],
+        yourGames: _yourGames,
+        onRejoin: (game) => unawaited(_rejoin(game)),
+        canJoin: _canAct,
+        onRefresh: () => unawaited(_refreshGames()),
+        onJoin: (entry) => unawaited(_joinGame(entry)),
+        onJoinPrivate: () => unawaited(_showJoinPrivateDialog()),
+      );
+      if (wide) {
+        // Landscape: start actions left, open games right.
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1000),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: start,
+                      ),
                     ),
                   ),
-                ),
-              );
-            }
-            final Widget portrait;
-            if (constraints.maxHeight < 560) {
-              // Short screens: scroll, with a fixed-height games list.
-              portrait = SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
+                  Expanded(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        start,
-                        const SizedBox(height: 16),
-                        SizedBox(height: 240, child: games),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            } else {
-              portrait = Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        start,
-                        const SizedBox(height: 16),
+                        profile,
                         Expanded(child: games),
                       ],
                     ),
                   ),
-                ),
-              );
-            }
-            return Stack(
-              children: [
-                portrait,
-                Positioned(top: 4, right: 4, child: profile),
-              ],
-            );
-          },
-        ),
-      ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+      final Widget portrait;
+      if (constraints.maxHeight < 560) {
+        // Short screens: scroll, with a fixed-height games list.
+        portrait = SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  start,
+                  const SizedBox(height: 16),
+                  SizedBox(height: 240, child: games),
+                ],
+              ),
+            ),
+          ),
+        );
+      } else {
+        portrait = Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  start,
+                  const SizedBox(height: 16),
+                  Expanded(child: games),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+      return Stack(
+        children: [
+          portrait,
+          Positioned(top: 4, right: 4, child: profile),
+        ],
+      );
+    },
+  );
+}
+
+/// The app's build ([appVersion]), small and faint; taps go through.
+class _BuildLabel extends StatelessWidget {
+  const _BuildLabel();
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: Text(
+      'build ${appVersion.length > 7 ? appVersion.substring(0, 7) : appVersion}',
+      style: Theme.of(context).textTheme.labelSmall
+          ?.copyWith(color: Colors.white.withValues(alpha: 0.35)),
     ),
   );
 }

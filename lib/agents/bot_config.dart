@@ -11,6 +11,7 @@ import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
+import 'package:tichu/agents/rule_schupf_reading.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
@@ -78,6 +79,11 @@ class BotConfig {
   /// heuristic; the team's search reads the partner's promise.
   final bool ruleSchupf;
 
+  /// With [ruleSchupf]: the search also reads the opponents' passes as the
+  /// rule's (every bot at the table passes by it, as in the app; humans'
+  /// passes are never read). Without it, only the partner's.
+  final bool readOpponentPasses;
+
   /// Heuristic rules used for everything not covered by a learned net.
   final HeuristicOptions heuristicOptions;
 
@@ -116,6 +122,7 @@ class BotConfig {
     this.schupfExtended = false,
     this.partnerConvention = PartnerConvention.none,
     this.ruleSchupf = false,
+    this.readOpponentPasses = false,
     this.belief,
     this.calls = const DefaultTichuCallStrategy(),
     this.callMargin = 0,
@@ -149,6 +156,7 @@ class BotConfig {
     schupfExtended: schupfExtended,
     partnerConvention: partnerConvention,
     ruleSchupf: ruleSchupf,
+    readOpponentPasses: readOpponentPasses,
     belief: belief,
     calls: calls,
     callMargin: callMargin,
@@ -189,7 +197,14 @@ class BotConfig {
     final convention = this.convention;
     final search = convention == PartnerConvention.none
         ? endgameSearch
-        : endgameSearch?.copyWith(partnerConvention: convention);
+        : endgameSearch?.copyWith(
+            partnerConvention: convention,
+            ruleSchupfReading: !ruleSchupf
+                ? RuleSchupfReading.none
+                : readOpponentPasses
+                ? RuleSchupfReading.table
+                : RuleSchupfReading.partner,
+          );
     return SmartAiAgent(
       playerId,
       options: heuristicOptions,

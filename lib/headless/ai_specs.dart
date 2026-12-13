@@ -29,14 +29,15 @@ import 'package:tichu/agents/tichu_ai.dart';
 ///
 /// Each takes `schupf=rule`: it passes with the hand-written
 /// [RuleSchupfStrategy] (2+HC Odd, Odd Left) instead of schupf v5, and its
-/// search reads the partner's promise (`schupf=net`, the default, keeps
-/// v5).
+/// search reads the partner's pass as the rule's; `schupf=rule-table` reads
+/// the opponents' passes too (only right when they pass by the rule as
+/// well); `schupf=net`, the default, keeps v5.
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
-    '(each with [:|,]schupf=rule|net)';
+    '(each with [:|,]schupf=rule|rule-table|net)';
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
@@ -53,15 +54,17 @@ TichuAi loadAi(
   final (name, options) = _split(spec);
   final ruleSchupf = switch (options['schupf']) {
     null || 'net' => false,
-    'rule' => true,
+    'rule' || 'rule-table' => true,
     final other => throw FormatException(
-      '$spec: schupf=$other (known: rule, net)',
+      '$spec: schupf=$other (known: rule, rule-table, net)',
     ),
   };
+  final readOpponentPasses = options['schupf'] == 'rule-table';
   BotConfig shipped(EndgameSearch search) => BotConfig(
     play: _net(ShippedBots.playPolicyAsset),
     schupf: _net(ShippedBots.schupfAsset),
     ruleSchupf: ruleSchupf,
+    readOpponentPasses: readOpponentPasses,
     schupfExtended: ShippedBots.schupfExtended,
     simdInference: simd,
     playScorer: playScorer,
@@ -79,7 +82,13 @@ TichuAi loadAi(
   switch (name) {
     case 'heuristic':
       _expectOptions(spec, options, const {'schupf'});
-      return BotAi(spec, BotConfig(ruleSchupf: ruleSchupf));
+      return BotAi(
+        spec,
+        BotConfig(
+          ruleSchupf: ruleSchupf,
+          readOpponentPasses: readOpponentPasses,
+        ),
+      );
     case 'v10':
       _expectOptions(spec, options, const {'schupf'});
       return BotAi(

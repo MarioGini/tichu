@@ -8,6 +8,7 @@ import 'package:tichu/agents/match_utility.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
+import 'package:tichu/agents/rule_schupf_reading.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/engine.dart';
@@ -97,8 +98,13 @@ class EndgameSearch {
   /// partner's high-card promise ([conventionAccept]).
   final PartnerConvention partnerConvention;
 
+  /// Whose passes the worlds must also fit as `RuleSchupfStrategy`'s
+  /// choices ([ruleSchupfAccept]): bots that pass by that rule.
+  final RuleSchupfReading ruleSchupfReading;
+
   const EndgameSearch({
     this.partnerConvention = PartnerConvention.none,
+    this.ruleSchupfReading = RuleSchupfReading.none,
     this.halvingBudget = 0,
     this.priorWeight = 0,
     this.minZ = 0,
@@ -137,8 +143,10 @@ class EndgameSearch {
     int? leafAfter,
     bool? matchUtility,
     PartnerConvention? partnerConvention,
+    RuleSchupfReading? ruleSchupfReading,
   }) => EndgameSearch(
     partnerConvention: partnerConvention ?? this.partnerConvention,
+    ruleSchupfReading: ruleSchupfReading ?? this.ruleSchupfReading,
     halvingBudget: halvingBudget ?? this.halvingBudget,
     priorWeight: priorWeight ?? this.priorWeight,
     minZ: minZ ?? this.minZ,
@@ -166,7 +174,8 @@ class EndgameSearch {
       'minBetterWorlds: $minBetterWorlds, bombStrata: $bombStrata, '
       'expectedValue: $expectedValue, halvingBudget: $halvingBudget, '
       'priorWeight: $priorWeight, minZ: $minZ, leafAfter: $leafAfter, '
-      'matchUtility: $matchUtility, partnerConvention: $partnerConvention)';
+      'matchUtility: $matchUtility, partnerConvention: $partnerConvention, '
+      'ruleSchupfReading: $ruleSchupfReading)';
 }
 
 /// The decision rule: index of the action to play given rollout values
@@ -413,6 +422,18 @@ bool Function(Deal deal)? conventionAccept(
   );
 }
 
+/// The deals [config]'s search accepts as worlds for [actorId]: those
+/// that keep the partner's promise ([conventionAccept]) and fit the passes
+/// it reads as the rule's ([ruleSchupfAccept]); null = every deal.
+bool Function(Deal deal)? worldAccept(
+  GameEngineState state,
+  String actorId,
+  EndgameSearch config,
+) => bothAccept(
+  conventionAccept(state, actorId, config.partnerConvention),
+  ruleSchupfAccept(state, actorId, config.ruleSchupfReading),
+);
+
 /// Plays worlds out somewhere else (the app: worker isolates or web
 /// workers that hold the rollout bots and the value net). [rollOut]
 /// returns what [EndgameSearcher.rollOutWorlds] returns for the same
@@ -598,11 +619,7 @@ class EndgameSearcher implements DecisionSearch {
       final holders = config.beliefWorlds && belief != null
           ? belief!.holderProbabilities(snapshot, playerId)
           : null;
-      final accept = conventionAccept(
-        state,
-        playerId,
-        config.partnerConvention,
-      );
+      final accept = worldAccept(state, playerId, config);
       final (deals, weights) = config.bombStrata
           ? _bombStrataDeals(state, playerId, random, holders, config, accept)
           : (
@@ -679,7 +696,7 @@ class EndgameSearcher implements DecisionSearch {
         ? belief!.holderProbabilities(snapshot, playerId)
         : null;
     final deals = <Deal>[];
-    final accept = conventionAccept(state, playerId, config.partnerConvention);
+    final accept = worldAccept(state, playerId, config);
     final value = this.value;
     final leafAfter = config.leafAfter;
     if (leafAfter != null && value == null) {

@@ -5,6 +5,7 @@ import 'package:tichu/agents/endgame_solver.dart';
 import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/match_utility.dart';
+import 'package:tichu/agents/matched_dealer.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
@@ -19,6 +20,9 @@ import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/utils/bomb_utils.dart';
+
+export 'package:tichu/agents/matched_dealer.dart'
+    show Deal, MatchedDealer, UnseenCards, WorldSampler;
 
 /// Settings of the decision-time endgame search (see [EndgameSearcher]).
 class EndgameSearch {
@@ -47,6 +51,10 @@ class EndgameSearch {
   /// Re-deal the worlds with the searcher's card-location model
   /// ([EndgameSearcher.belief]) instead of uniformly.
   final bool beliefWorlds;
+
+  /// How [beliefWorlds] deals from the belief: card by card (the shipped
+  /// default) or matched to its marginals ([MatchedDealer]).
+  final WorldSampler sampler;
 
   /// A deviation must be strictly better than the policy's move in at
   /// least this many worlds. With 1 (the shipped rule) a single world with
@@ -112,6 +120,7 @@ class EndgameSearch {
     this.solveBudget = 20000,
     this.solveMaxCards = 12,
     this.beliefWorlds = false,
+    this.sampler = WorldSampler.sequential,
     this.minBetterWorlds = 1,
     this.bombStrata = false,
     this.bombProbes = 256,
@@ -127,6 +136,7 @@ class EndgameSearch {
     int? solveBudget,
     int? solveMaxCards,
     bool? beliefWorlds,
+    WorldSampler? sampler,
     int? minBetterWorlds,
     bool? bombStrata,
     int? bombProbes,
@@ -152,6 +162,7 @@ class EndgameSearch {
     solveBudget: solveBudget ?? this.solveBudget,
     solveMaxCards: solveMaxCards ?? this.solveMaxCards,
     beliefWorlds: beliefWorlds ?? this.beliefWorlds,
+    sampler: sampler ?? this.sampler,
     minBetterWorlds: minBetterWorlds ?? this.minBetterWorlds,
     bombStrata: bombStrata ?? this.bombStrata,
     bombProbes: bombProbes ?? this.bombProbes,
@@ -166,7 +177,8 @@ class EndgameSearch {
       'minBetterWorlds: $minBetterWorlds, bombStrata: $bombStrata, '
       'expectedValue: $expectedValue, halvingBudget: $halvingBudget, '
       'priorWeight: $priorWeight, minZ: $minZ, leafAfter: $leafAfter, '
-      'matchUtility: $matchUtility, partnerConvention: $partnerConvention)';
+      'matchUtility: $matchUtility, partnerConvention: $partnerConvention, '
+      'beliefWorlds: $beliefWorlds, sampler: ${sampler.name})';
 }
 
 /// The decision rule: index of the action to play given rollout values
@@ -249,18 +261,17 @@ GameEngineState redealWorld(
   return world;
 }
 
-/// The other players' hands in one re-deal of the unseen cards (a world
-/// is the state with these hands).
-typedef Deal = Map<String, List<Card>>;
-
 /// The hands of the other players in a re-deal of [state] as
-/// [redealWorld] makes it, without copying the state.
+/// [redealWorld] makes it, without copying the state. With [dealer] (built
+/// for the same state and actor) the pool is dealt by it instead of by
+/// [holders].
 Deal dealUnseen(
   GameEngineState state,
   String actorId,
   Random random, {
   bool canonicalPool = true,
   List<List<double>>? holders,
+  MatchedDealer? dealer,
   bool Function(Deal deal)? accept,
   int tries = 64,
 }) {
@@ -277,51 +288,20 @@ Deal dealUnseen(
         random,
         canonicalPool: canonicalPool,
         holders: holders,
+        dealer: dealer,
       );
       if (accept(deal)) return deal;
     }
     return deal;
   }
-  final actor = state.players.firstWhere((p) => p.id == actorId);
-  String idAt(int offset) =>
-      state.players.firstWhere((p) => p.seat == (actor.seat + offset) % 4).id;
-  final pass = state.completedSchupfSelections[actorId];
-  final pinned = <String, List<Card>>{};
-  if (pass != null) {
-    for (final (offset, card) in [
-      (1, pass.toLeft),
-      (2, pass.toPartner),
-      (3, pass.toRight),
-    ]) {
-      final id = idAt(offset);
-      final hand = state.hands[id] ?? const <Card>[];
-      final i = hand.indexWhere(
-        (c) => c.face == card.face && c.color == card.color,
-      );
-      if (i >= 0) (pinned[id] ??= []).add(hand[i]);
-    }
-  }
-  final others = [
-    for (final p in state.players)
-      if (p.id != actorId && (state.hands[p.id]?.isNotEmpty ?? false)) p.id,
-  ];
-  final pool = <Card>[];
-  for (final id in others) {
-    final keep = pinned[id] ?? const <Card>[];
-    for (final c in state.hands[id]!) {
-      if (!keep.any((k) => identical(k, c))) pool.add(c);
-    }
-  }
-  if (canonicalPool) {
-    pool.sort((a, b) => cardSlot(a).compareTo(cardSlot(b)));
-  }
-  pool.shuffle(random);
+  if (dealer != null) return dealer.deal(random);
+  final unseen = UnseenCards.of(state, actorId, canonicalPool: canonicalPool);
+  final others = unseen.others;
+  final pinned = unseen.pinned;
+  final pool = unseen.pool..shuffle(random);
   if (holders != null) {
-    final room = <String, int>{
-      for (final id in others)
-        id: state.hands[id]!.length - (pinned[id]?.length ?? 0),
-    };
-    final rel = <String, int>{idAt(1): 0, idAt(2): 1, idAt(3): 2};
+    final room = {...unseen.room};
+    final rel = unseen.relative;
     final dealt = <String, List<Card>>{
       for (final id in others) id: [...?pinned[id]],
     };
@@ -598,13 +578,22 @@ class EndgameSearcher implements DecisionSearch {
       final holders = config.beliefWorlds && belief != null
           ? belief!.holderProbabilities(snapshot, playerId)
           : null;
+      final dealer = _dealer(state, playerId, holders, config);
       final accept = conventionAccept(
         state,
         playerId,
         config.partnerConvention,
       );
       final (deals, weights) = config.bombStrata
-          ? _bombStrataDeals(state, playerId, random, holders, config, accept)
+          ? _bombStrataDeals(
+              state,
+              playerId,
+              random,
+              holders,
+              dealer,
+              config,
+              accept,
+            )
           : (
               [
                 for (var w = 0; w < config.worlds; w++)
@@ -613,6 +602,7 @@ class EndgameSearcher implements DecisionSearch {
                     playerId,
                     random,
                     holders: holders,
+                    dealer: dealer,
                     accept: accept,
                   ),
               ],
@@ -678,6 +668,7 @@ class EndgameSearcher implements DecisionSearch {
     final holders = config.beliefWorlds && belief != null
         ? belief!.holderProbabilities(snapshot, playerId)
         : null;
+    final dealer = _dealer(state, playerId, holders, config);
     final deals = <Deal>[];
     final accept = conventionAccept(state, playerId, config.partnerConvention);
     final value = this.value;
@@ -712,7 +703,14 @@ class EndgameSearcher implements DecisionSearch {
       final last = worlds.isEmpty ? -1 : worlds.reduce(max);
       while (deals.length <= last) {
         deals.add(
-          dealUnseen(state, playerId, random, holders: holders, accept: accept),
+          dealUnseen(
+            state,
+            playerId,
+            random,
+            holders: holders,
+            dealer: dealer,
+            accept: accept,
+          ),
         );
       }
       rollouts += worlds.length * which.length;
@@ -869,6 +867,17 @@ class EndgameSearcher implements DecisionSearch {
     return points;
   }
 
+  /// The [MatchedDealer] for [EndgameSearch.sampler] (null: deal card by
+  /// card from [holders], or uniformly without them).
+  static MatchedDealer? _dealer(
+    GameEngineState state,
+    String playerId,
+    List<List<double>>? holders,
+    EndgameSearch config,
+  ) => holders != null && config.sampler == WorldSampler.matched
+      ? MatchedDealer(state, playerId, holders)
+      : null;
+
   /// Deals in two strata, with and without a bomb in another player's
   /// hand, about half each, and their weights: the bomb probability
   /// (share of [EndgameSearch.bombProbes] re-deals with a bomb) spread
@@ -879,6 +888,7 @@ class EndgameSearcher implements DecisionSearch {
     String playerId,
     Random random,
     List<List<double>>? holders,
+    MatchedDealer? dealer,
     EndgameSearch config,
     bool Function(Deal deal)? accept,
   ) {
@@ -890,6 +900,7 @@ class EndgameSearcher implements DecisionSearch {
         playerId,
         random,
         holders: holders,
+        dealer: dealer,
         accept: accept,
       );
       (hands.values.any(hasBombInHand) ? bomb : plain).add(hands);

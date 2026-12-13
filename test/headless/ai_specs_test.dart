@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/shipped_bots.dart';
@@ -60,6 +61,32 @@ void main() {
     expect(ai.search!.belief, isNotNull);
     expect(ai.bot.ruleSchupf, isTrue);
     expect(() => loadAi('heuristic:belief=x'), throwsFormatException);
+  });
+
+  test('sampler= picks how the search deals its worlds', () {
+    expect(
+      (loadAi('v11') as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.sequential,
+    );
+    final ai = loadAi('v11:sampler=matched') as BotAi;
+    expect(
+      ai.bot.endgameSearch.toString(),
+      ShippedBots.valueSearch
+          .copyWith(sampler: WorldSampler.matched)
+          .toString(),
+    );
+    expect(
+      (loadAi(
+        'v11:schupf=rule,sampler=matched',
+      ) as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.matched,
+    );
+    expect(
+      (loadAi('v10:sampler=matched') as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.matched,
+    );
+    expect(() => loadAi('v11:sampler=exact'), throwsFormatException);
+    expect(() => loadAi('heuristic:sampler=matched'), throwsFormatException);
   });
 
   test('bad specs are refused', () {

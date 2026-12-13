@@ -1,0 +1,263 @@
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/bot_config.dart';
+import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/nn/belief_model.dart';
+import 'package:tichu/agents/shipped_bots.dart';
+import 'package:tichu/agents/smart_ai_agent.dart';
+import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/game/engine.dart';
+import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/engine/engine_impl.dart';
+import 'package:tichu/game/turn/tichu_data.dart';
+
+const _players = [
+  GamePlayer(id: 'p1', name: 'P1', seat: 0, type: PlayerType.automated),
+  GamePlayer(id: 'p2', name: 'P2', seat: 1, type: PlayerType.automated),
+  GamePlayer(id: 'p3', name: 'P3', seat: 2, type: PlayerType.automated),
+  GamePlayer(id: 'p4', name: 'P4', seat: 3, type: PlayerType.automated),
+];
+
+/// On-turn states of heuristic games, one per actor hand size in [sizes].
+Future<List<GameEngineState>> _states(Set<int> sizes) async {
+  final engine = GameEngineImpl(random: Random(11));
+  final state = engine.createGame(
+    gameId: 'dealer_test',
+    players: _players,
+    targetScore: 100000,
+  );
+  engine.startGame(state);
+  final agents = {for (final p in _players) p.id: SmartAiAgent(p.id)};
+  final out = <GameEngineState>[];
+  final todo = {...sizes};
+  for (var steps = 0; todo.isNotEmpty && steps < 20000; steps++) {
+    if (state.scoreTracker.state.roundComplete) {
+      engine.startNewRound(state);
+      continue;
+    }
+    final request = AgentDecisions.next(engine, state)!;
+    final snap = engine.buildSnapshot(state);
+    if (request is TurnRequest) {
+      final size = state.hands[request.playerId]!.length;
+      final others = state.players.where(
+        (p) => p.id != request.playerId && state.hands[p.id]!.isNotEmpty,
+      );
+      if (others.length == 3 && todo.remove(size)) out.add(state.copy());
+    }
+    final action = await AgentDecisions.resolve(
+      request,
+      agents[request.playerId]!,
+      snap,
+      state,
+    );
+    if (action != null) engine.applyAction(state, action);
+  }
+  return out;
+}
+
+/// Each pool card's frequency with each player over [n] deals, `[i][k]`
+/// with k the belief's column (0 left, 1 partner, 2 right).
+List<List<double>> _frequencies(
+  UnseenCards unseen,
+  int n,
+  Deal Function(Random random) deal,
+) {
+  final index = {for (final (i, c) in unseen.pool.indexed) cardSlot(c): i};
+  final counts = [for (final _ in unseen.pool) List<double>.filled(3, 0)];
+  final random = Random(5);
+  for (var t = 0; t < n; t++) {
+    deal(random).forEach((id, hand) {
+      for (final c in hand) {
+        final i = index[cardSlot(c)];
+        if (i != null) counts[i][unseen.relative[id]!] += 1 / n;
+      }
+    });
+  }
+  return counts;
+}
+
+/// The belief for each pool card over the players with room, normalized.
+List<List<double>> _belief(UnseenCards unseen, List<List<double>> holders) => [
+  for (final c in unseen.pool)
+    () {
+      final row = [
+        for (var k = 0; k < 3; k++)
+          if (unseen.others.any(
+            (id) => unseen.relative[id] == k && unseen.room[id]! > 0,
+          ))
+            holders[cardSlot(c)][k] + 1e-3
+          else
+            0.0,
+      ];
+      final z = row.reduce((a, b) => a + b);
+      return [for (final x in row) x / z];
+    }(),
+];
+
+/// The dealer's target in the belief's columns.
+List<List<double>> _target(MatchedDealer dealer) {
+  final ids = [
+    for (final id in dealer.unseen.others)
+      if (dealer.unseen.room[id]! > 0) id,
+  ];
+  return [
+    for (final row in dealer.target)
+      () {
+        final out = [0.0, 0.0, 0.0];
+        for (final (j, id) in ids.indexed) {
+          out[dealer.unseen.relative[id]!] = row[j];
+        }
+        return out;
+      }(),
+  ];
+}
+
+(double, double) _error(List<List<double>> a, List<List<double>> b) {
+  var sum = 0.0;
+  var worst = 0.0;
+  var count = 0;
+  for (var i = 0; i < a.length; i++) {
+    for (var k = 0; k < 3; k++) {
+      final d = (a[i][k] - b[i][k]).abs();
+      sum += d;
+      worst = max(worst, d);
+      count++;
+    }
+  }
+  return (sum / count, worst);
+}
+
+void main() {
+  late List<GameEngineState> states;
+  late BeliefModel belief;
+
+  setUpAll(() async {
+    states = await _states({14, 12, 10, 8, 6, 4});
+    expect(states, hasLength(6));
+    belief = BeliefModel(
+      LoadedNet.fromBytes(File(ShippedBots.beliefAsset).readAsBytesSync())
+          .network,
+    );
+  });
+
+  test('the fit keeps the hand sizes and matches the target exactly', () {
+    for (final state in states) {
+      final id = state.players[state.currentPlayerIndex].id;
+      final holders = belief.holderProbabilities(
+        GameEngineImpl().buildSnapshot(state),
+        id,
+      );
+      final dealer = MatchedDealer(state, id, holders);
+      expect(dealer.fitError, lessThan(1e-3));
+      final target = _target(dealer);
+      for (final row in target) {
+        expect(row.reduce((a, b) => a + b), closeTo(1, 1e-9));
+      }
+      for (final other in dealer.unseen.others) {
+        final k = dealer.unseen.relative[other]!;
+        expect(
+          target.fold<double>(0, (s, row) => s + row[k]),
+          closeTo(dealer.unseen.room[other]!, 1e-6),
+        );
+      }
+      final (mean, worst) = _error([
+        for (final row in dealer.marginals())
+          () {
+            final out = [0.0, 0.0, 0.0];
+            final ids = [
+              for (final o in dealer.unseen.others)
+                if (dealer.unseen.room[o]! > 0) o,
+            ];
+            for (final (j, o) in ids.indexed) {
+              out[dealer.unseen.relative[o]!] = row[j];
+            }
+            return out;
+          }(),
+      ], target);
+      expect(mean, lessThan(1e-4));
+      expect(worst, lessThan(1e-3));
+      final random = Random(3);
+      for (var t = 0; t < 50; t++) {
+        final deal = dealUnseen(state, id, random, dealer: dealer);
+        final dealt = <String>[];
+        final unseen = <String>[];
+        for (final p in state.players) {
+          if (p.id == id) {
+            expect(deal.containsKey(id), isFalse);
+            continue;
+          }
+          expect(
+            deal[p.id] ?? const <Card>[],
+            hasLength(state.hands[p.id]!.length),
+          );
+          dealt.addAll((deal[p.id] ?? const <Card>[]).map(_name));
+          unseen.addAll(state.hands[p.id]!.map(_name));
+        }
+        expect(dealt..sort(), unseen..sort());
+      }
+    }
+  });
+
+  test('the same seed deals the same worlds', () {
+    final state = states.first;
+    final id = state.players[state.currentPlayerIndex].id;
+    final holders = belief.holderProbabilities(
+      GameEngineImpl().buildSnapshot(state),
+      id,
+    );
+    final a = MatchedDealer(state, id, holders).deal(Random(9));
+    final b = MatchedDealer(state.copy(), id, holders).deal(Random(9));
+    for (final id in a.keys) {
+      expect(a[id]!.map(_name), b[id]!.map(_name));
+    }
+  });
+
+  test('matched deals follow the fitted belief, sequential ones do not', () {
+    // Measured (30000 deals, mean / worst |frequency - target| over the
+    // pool cards and players): sequential 0.007-0.018 / 0.020-0.060,
+    // matched 0.002 / 0.005-0.010 (sampling noise). The belief v1 net's
+    // own marginals miss the hand sizes by up to 1.4 cards per player, so
+    // both stay 0.013-0.057 / 0.03-0.11 from the raw belief.
+    const n = 10000;
+    final rows = <String>[];
+    var seqTarget = 0.0;
+    var matchedTarget = 0.0;
+    for (final state in states) {
+      final id = state.players[state.currentPlayerIndex].id;
+      final holders = belief.holderProbabilities(
+        GameEngineImpl().buildSnapshot(state),
+        id,
+      );
+      final dealer = MatchedDealer(state, id, holders);
+      final unseen = dealer.unseen;
+      final target = _target(dealer);
+      final matched = _frequencies(unseen, n, dealer.deal);
+      final seq = _frequencies(
+        unseen,
+        n,
+        (r) => dealUnseen(state, id, r, holders: holders),
+      );
+      final (st, stw) = _error(seq, target);
+      final (mt, mtw) = _error(matched, target);
+      final (bt, btw) = _error(_belief(unseen, holders), target);
+      rows.add(
+        'hand ${state.hands[id]!.length} pool ${unseen.pool.length}: '
+        'sequential ${st.toStringAsFixed(3)}/${stw.toStringAsFixed(3)} '
+        'matched ${mt.toStringAsFixed(3)}/${mtw.toStringAsFixed(3)} '
+        'belief ${bt.toStringAsFixed(3)}/${btw.toStringAsFixed(3)}',
+      );
+      seqTarget += st;
+      matchedTarget += mt;
+      // Noise of 10000 deals: about 0.004 per frequency on average.
+      expect(mt, lessThan(0.006));
+      expect(mtw, lessThan(0.025));
+    }
+    printOnFailure(rows.join('\n'));
+    expect(seqTarget, greaterThan(2 * matchedTarget));
+  });
+}
+
+String _name(Card c) => '${c.face.name}-${c.color.name}';

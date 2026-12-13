@@ -1,0 +1,168 @@
+// Renders the game screen with a realistic table (you, a human partner and
+// two bots) in a few round states, portrait and landscape, to check the
+// seat avatars and badges:
+//
+//   flutter test tool/ui_preview/seat_scenes_preview_test.dart --update-goldens
+//
+// Output: tool/ui_preview/out/seats_<device>_<scene>.png (git-ignored).
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:tichu/game/game_snapshot.dart';
+import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/screens/game/game_screen.dart';
+import 'package:tichu/theme/app_theme.dart';
+
+import '../../test/utils/test_game_fixtures.dart';
+import '../../test/utils/test_game_match_service.dart';
+import 'phone_screens_test.dart' show fullHand, loadFonts;
+
+List<GamePlayer> _table({required bool humanPartner}) => [
+  const GamePlayer(
+    id: testHumanId,
+    name: 'Mario',
+    seat: 0,
+    type: PlayerType.human,
+  ),
+  const GamePlayer(
+    id: testOpponentLeftId,
+    name: 'Alice',
+    seat: 1,
+    type: PlayerType.automated,
+  ),
+  GamePlayer(
+    id: testOpponentPartnerId,
+    name: humanPartner ? 'Lena' : 'Carol',
+    seat: 2,
+    type: humanPartner ? PlayerType.human : PlayerType.automated,
+  ),
+  const GamePlayer(
+    id: testOpponentRightId,
+    name: 'Bob',
+    seat: 3,
+    type: PlayerType.automated,
+  ),
+];
+
+final _pairOfEights = TichuTurn(TurnType.pair, [
+  Card(CardFace.eight, CardColor.red),
+  Card(CardFace.eight, CardColor.green),
+]);
+
+const devices = <String, (Size, double)>{
+  'portrait': (Size(412, 915), 2.625),
+  'landscape': (Size(915, 412), 2.625),
+};
+
+void main() {
+  setUpAll(loadFonts);
+
+  final scenes = <String, PlayerSnapshot Function()>{
+    // Alice to play; partner Lena called Tichu.
+    '1_mid_round': () => buildPlayerSnapshot(
+      players: _table(humanPartner: true),
+      currentPlayerId: testOpponentLeftId,
+      hand: fullHand.sublist(0, 8),
+      opponentCardCounts: const {
+        testOpponentLeftId: 9,
+        testOpponentPartnerId: 4,
+        testOpponentRightId: 11,
+      },
+      lastPlayedBy: testOpponentRightId,
+      lastPlayedTurn: _pairOfEights,
+      deck: DeckState(_pairOfEights, CardFace.none),
+      trickPoints: 15,
+      scoreState: ScoreState.initial().copyWith(
+        teamOneTotal: 340,
+        teamTwoTotal: 285,
+        roundNumber: 4,
+        tichuCalls: const {testOpponentPartnerId: TichuCall.tichu},
+      ),
+    ),
+    // Lena went out first, Bob second; your turn.
+    '2_players_out': () => buildPlayerSnapshot(
+      players: _table(humanPartner: true),
+      currentPlayerId: testHumanId,
+      hand: fullHand.sublist(0, 5),
+      opponentCardCounts: const {
+        testOpponentLeftId: 6,
+        testOpponentPartnerId: 0,
+        testOpponentRightId: 0,
+      },
+      scoreState: ScoreState.initial().copyWith(
+        teamOneTotal: 340,
+        teamTwoTotal: 285,
+        roundNumber: 4,
+        finishOrder: const [testOpponentPartnerId, testOpponentRightId],
+        tichuCalls: const {testOpponentPartnerId: TichuCall.tichu},
+        playerRoundPoints: const {
+          testOpponentPartnerId: 25,
+          testOpponentRightId: 10,
+          testOpponentLeftId: 5,
+          testHumanId: 20,
+        },
+      ),
+    ),
+    // Solo game: you went out first, three bots left.
+    '3_you_out_vs_bots': () => buildPlayerSnapshot(
+      players: _table(humanPartner: false),
+      currentPlayerId: testOpponentRightId,
+      hand: const [],
+      opponentCardCounts: const {
+        testOpponentLeftId: 7,
+        testOpponentPartnerId: 3,
+        testOpponentRightId: 12,
+      },
+      scoreState: ScoreState.initial().copyWith(
+        teamOneTotal: 120,
+        teamTwoTotal: 80,
+        roundNumber: 2,
+        finishOrder: const [testHumanId],
+        tichuCalls: const {
+          testHumanId: TichuCall.tichu,
+          testOpponentRightId: TichuCall.grandTichu,
+        },
+      ),
+    ),
+  };
+
+  for (final device in devices.entries) {
+    for (final scene in scenes.entries) {
+      testWidgets('${device.key} ${scene.key}', (tester) async {
+        final (size, dpr) = device.value;
+        tester.view
+          ..physicalSize = size * dpr
+          ..devicePixelRatio = dpr;
+        addTearDown(tester.view.reset);
+
+        final backend = FakeGameMatchService();
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: ThemeMode.dark,
+            home: GameScreen(
+              matchService: backend,
+              sessionHandle: backend.sessionHandle,
+            ),
+          ),
+        );
+        backend.emit(scene.value());
+        await tester.pump();
+        await tester.runAsync(() async {
+          for (final element in find.byType(Image).evaluate()) {
+            final widget = element.widget as Image;
+            await precacheImage(widget.image, element);
+          }
+        });
+        await tester.pump(const Duration(milliseconds: 300));
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('out/seats_${device.key}_${scene.key}.png'),
+        );
+      });
+    }
+  }
+}

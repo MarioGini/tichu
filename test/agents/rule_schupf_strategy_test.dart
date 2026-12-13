@@ -6,6 +6,7 @@ import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/partner_convention.dart';
+import 'package:tichu/agents/rule_schupf_reading.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/game_types.dart';
@@ -323,6 +324,17 @@ void main() {
     final agent = rule.build(aiTestSelfId) as SmartAiAgent;
     expect(agent.schupfStrategy, isA<RuleSchupfStrategy>());
     expect(agent.endgameSearch!.partnerConvention, _convention);
+    expect(agent.endgameSearch!.ruleSchupfReading, RuleSchupfReading.partner);
+    // Blind: the rule's pass, nothing read.
+    final blind = BotConfig(
+      play: play,
+      ruleSchupf: true,
+      ruleSchupfReading: RuleSchupfReading.none,
+      endgameSearch: search,
+    ).build(aiTestSelfId) as SmartAiAgent;
+    expect(blind.schupfStrategy, isA<RuleSchupfStrategy>());
+    expect(blind.endgameSearch!.partnerConvention, PartnerConvention.none);
+    expect(blind.endgameSearch!.ruleSchupfReading, RuleSchupfReading.none);
     final net = BotConfig(play: play, endgameSearch: search);
     expect(net.convention, PartnerConvention.none);
     expect(

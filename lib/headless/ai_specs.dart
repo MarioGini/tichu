@@ -7,6 +7,7 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
+import 'package:tichu/agents/rule_schupf_reading.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/tichu_ai.dart';
@@ -31,13 +32,15 @@ import 'package:tichu/agents/tichu_ai.dart';
 /// [RuleSchupfStrategy] (2+HC Odd, Odd Left) instead of schupf v5, and its
 /// search reads the partner's pass as the rule's; `schupf=rule-table` reads
 /// the opponents' passes too (only right when they pass by the rule as
-/// well); `schupf=net`, the default, keeps v5.
+/// well), `schupf=rule-blind` reads nothing; `schupf=net`, the default,
+/// keeps v5. And `oracle=1` (research only, it cheats): the search plays
+/// in the true deal instead of guessed worlds.
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
-    '(each with [:|,]schupf=rule|rule-table|net)';
+    '(each with [:|,]schupf=rule|rule-table|rule-blind|net, oracle=0|1)';
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
@@ -54,22 +57,31 @@ TichuAi loadAi(
   final (name, options) = _split(spec);
   final ruleSchupf = switch (options['schupf']) {
     null || 'net' => false,
-    'rule' || 'rule-table' => true,
+    'rule' || 'rule-table' || 'rule-blind' => true,
     final other => throw FormatException(
-      '$spec: schupf=$other (known: rule, rule-table, net)',
+      '$spec: schupf=$other (known: rule, rule-table, rule-blind, net)',
     ),
   };
-  final readOpponentPasses = options['schupf'] == 'rule-table';
+  final reading = switch (options['schupf']) {
+    'rule-table' => RuleSchupfReading.table,
+    'rule-blind' => RuleSchupfReading.none,
+    _ => RuleSchupfReading.partner,
+  };
+  final oracle = switch (options['oracle']) {
+    null || '0' => false,
+    '1' => true,
+    final other => throw FormatException('$spec: oracle=$other (0 or 1)'),
+  };
   BotConfig shipped(EndgameSearch search) => BotConfig(
     play: _net(ShippedBots.playPolicyAsset),
     schupf: _net(ShippedBots.schupfAsset),
     ruleSchupf: ruleSchupf,
-    readOpponentPasses: readOpponentPasses,
+    ruleSchupfReading: reading,
     schupfExtended: ShippedBots.schupfExtended,
     simdInference: simd,
     playScorer: playScorer,
     schupfScorer: schupfScorer,
-    endgameSearch: search,
+    endgameSearch: oracle ? search.copyWith(oracleWorlds: true) : search,
   );
   BeliefModel belief() => BeliefModel(_net(ShippedBots.beliefAsset).network);
   int option(String key, int fallback) {
@@ -81,16 +93,13 @@ TichuAi loadAi(
 
   switch (name) {
     case 'heuristic':
-      _expectOptions(spec, options, const {'schupf'});
+      _expectOptions(spec, options, const {'schupf', 'oracle'});
       return BotAi(
         spec,
-        BotConfig(
-          ruleSchupf: ruleSchupf,
-          readOpponentPasses: readOpponentPasses,
-        ),
+        BotConfig(ruleSchupf: ruleSchupf, ruleSchupfReading: reading),
       );
     case 'v10':
-      _expectOptions(spec, options, const {'schupf'});
+      _expectOptions(spec, options, const {'schupf', 'oracle'});
       return BotAi(
         spec,
         shipped(ShippedBots.endgameSearch),
@@ -98,7 +107,7 @@ TichuAi loadAi(
         onSearched: onSearched,
       );
     case 'v11':
-      _expectOptions(spec, options, const {'schupf'});
+      _expectOptions(spec, options, const {'schupf', 'oracle'});
       return _valueSearch(
         spec,
         shipped(ShippedBots.valueSearch),
@@ -115,6 +124,7 @@ TichuAi loadAi(
         'cards',
         'budget',
         'schupf',
+        'oracle',
       });
       final value = options['value'];
       if (value == null) {

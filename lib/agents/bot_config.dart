@@ -79,10 +79,13 @@ class BotConfig {
   /// heuristic; the team's search reads the partner's promise.
   final bool ruleSchupf;
 
-  /// With [ruleSchupf]: the search also reads the opponents' passes as the
-  /// rule's (every bot at the table passes by it, as in the app; humans'
-  /// passes are never read). Without it, only the partner's.
-  final bool readOpponentPasses;
+  /// With [ruleSchupf]: whose passes the search reads as the rule's (the
+  /// partner's 2+HC Odd promise and choice; with
+  /// [RuleSchupfReading.table] the opponents' too, right when every bot at
+  /// the table passes by it, as in the app; humans are never read).
+  /// [RuleSchupfReading.none] passes by the rule but reads nothing (an
+  /// experiment: what the pass alone is worth).
+  final RuleSchupfReading ruleSchupfReading;
 
   /// Heuristic rules used for everything not covered by a learned net.
   final HeuristicOptions heuristicOptions;
@@ -122,7 +125,7 @@ class BotConfig {
     this.schupfExtended = false,
     this.partnerConvention = PartnerConvention.none,
     this.ruleSchupf = false,
-    this.readOpponentPasses = false,
+    this.ruleSchupfReading = RuleSchupfReading.partner,
     this.belief,
     this.calls = const DefaultTichuCallStrategy(),
     this.callMargin = 0,
@@ -156,7 +159,7 @@ class BotConfig {
     schupfExtended: schupfExtended,
     partnerConvention: partnerConvention,
     ruleSchupf: ruleSchupf,
-    readOpponentPasses: readOpponentPasses,
+    ruleSchupfReading: ruleSchupfReading,
     belief: belief,
     calls: calls,
     callMargin: callMargin,
@@ -182,9 +185,12 @@ class BotConfig {
     return BeliefModel(belief.network);
   }
 
-  /// The convention this bot's passes keep and its search reads.
-  PartnerConvention get convention =>
-      ruleSchupf ? RuleSchupfStrategy.convention : partnerConvention;
+  /// The convention this bot's search reads from its partner's pass.
+  PartnerConvention get convention => !ruleSchupf
+      ? partnerConvention
+      : ruleSchupfReading == RuleSchupfReading.none
+      ? PartnerConvention.none
+      : RuleSchupfStrategy.convention;
 
   /// The pure heuristic bot.
   static const heuristic = BotConfig();
@@ -199,11 +205,9 @@ class BotConfig {
         ? endgameSearch
         : endgameSearch?.copyWith(
             partnerConvention: convention,
-            ruleSchupfReading: !ruleSchupf
-                ? RuleSchupfReading.none
-                : readOpponentPasses
-                ? RuleSchupfReading.table
-                : RuleSchupfReading.partner,
+            ruleSchupfReading: ruleSchupf
+                ? ruleSchupfReading
+                : RuleSchupfReading.none,
           );
     return SmartAiAgent(
       playerId,

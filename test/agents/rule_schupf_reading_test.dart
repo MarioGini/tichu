@@ -107,6 +107,12 @@ void main() {
       if (action != null) engine.applyAction(state, action);
     }
     expect(ruleSchupfAccept(state, 'p1', RuleSchupfReading.table), isNull);
+    // The oracle's world is the true deal.
+    final truth = trueDeal(state, 'p1');
+    expect(truth.keys, unorderedEquals(['p2', 'p3', 'p4']));
+    for (final id in truth.keys) {
+      expect(truth[id], state.hands[id]);
+    }
     expect(ruleSchupfAccept(state, 'p1', RuleSchupfReading.none), isNull);
   });
 }

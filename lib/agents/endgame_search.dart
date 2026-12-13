@@ -102,7 +102,14 @@ class EndgameSearch {
   /// choices ([ruleSchupfAccept]): bots that pass by that rule.
   final RuleSchupfReading ruleSchupfReading;
 
+  /// Research only (headless `oracle=1`): every world is the true deal,
+  /// so the search knows where every card is. Its result against the same
+  /// search over guessed worlds bounds what card-location knowledge is
+  /// worth to it. Never in the app: it cheats.
+  final bool oracleWorlds;
+
   const EndgameSearch({
+    this.oracleWorlds = false,
     this.partnerConvention = PartnerConvention.none,
     this.ruleSchupfReading = RuleSchupfReading.none,
     this.halvingBudget = 0,
@@ -144,7 +151,9 @@ class EndgameSearch {
     bool? matchUtility,
     PartnerConvention? partnerConvention,
     RuleSchupfReading? ruleSchupfReading,
+    bool? oracleWorlds,
   }) => EndgameSearch(
+    oracleWorlds: oracleWorlds ?? this.oracleWorlds,
     partnerConvention: partnerConvention ?? this.partnerConvention,
     ruleSchupfReading: ruleSchupfReading ?? this.ruleSchupfReading,
     halvingBudget: halvingBudget ?? this.halvingBudget,
@@ -175,7 +184,7 @@ class EndgameSearch {
       'expectedValue: $expectedValue, halvingBudget: $halvingBudget, '
       'priorWeight: $priorWeight, minZ: $minZ, leafAfter: $leafAfter, '
       'matchUtility: $matchUtility, partnerConvention: $partnerConvention, '
-      'ruleSchupfReading: $ruleSchupfReading)';
+      'ruleSchupfReading: $ruleSchupfReading, oracleWorlds: $oracleWorlds)';
 }
 
 /// The decision rule: index of the action to play given rollout values
@@ -422,6 +431,13 @@ bool Function(Deal deal)? conventionAccept(
   );
 }
 
+/// The other players' true hands: the only world of an
+/// [EndgameSearch.oracleWorlds] search.
+Deal trueDeal(GameEngineState state, String actorId) => {
+  for (final p in state.players)
+    if (p.id != actorId) p.id: List.of(state.hands[p.id] ?? const <Card>[]),
+};
+
 /// The deals [config]'s search accepts as worlds for [actorId]: those
 /// that keep the partner's promise ([conventionAccept]) and fit the passes
 /// it reads as the rule's ([ruleSchupfAccept]); null = every deal.
@@ -625,13 +641,16 @@ class EndgameSearcher implements DecisionSearch {
           : (
               [
                 for (var w = 0; w < config.worlds; w++)
-                  dealUnseen(
-                    state,
-                    playerId,
-                    random,
-                    holders: holders,
-                    accept: accept,
-                  ),
+                  if (config.oracleWorlds)
+                    trueDeal(state, playerId)
+                  else
+                    dealUnseen(
+                      state,
+                      playerId,
+                      random,
+                      holders: holders,
+                      accept: accept,
+                    ),
               ],
               null,
             );
@@ -729,7 +748,15 @@ class EndgameSearcher implements DecisionSearch {
       final last = worlds.isEmpty ? -1 : worlds.reduce(max);
       while (deals.length <= last) {
         deals.add(
-          dealUnseen(state, playerId, random, holders: holders, accept: accept),
+          config.oracleWorlds
+              ? trueDeal(state, playerId)
+              : dealUnseen(
+                  state,
+                  playerId,
+                  random,
+                  holders: holders,
+                  accept: accept,
+                ),
         );
       }
       rollouts += worlds.length * which.length;

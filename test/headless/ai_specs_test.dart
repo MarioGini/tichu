@@ -54,6 +54,14 @@ void main() {
     expect(agent.endgameSearch, isNotNull);
   });
 
+  test('belief=: the search weights its worlds with that belief net', () {
+    final ai =
+        loadAi('v11:schupf=rule,belief=${ShippedBots.beliefAsset}') as BotAi;
+    expect(ai.search!.belief, isNotNull);
+    expect(ai.bot.ruleSchupf, isTrue);
+    expect(() => loadAi('heuristic:belief=x'), throwsFormatException);
+  });
+
   test('bad specs are refused', () {
     expect(() => loadAi('v99'), throwsFormatException);
     expect(() => loadAi('v10:leaf=3'), throwsFormatException);

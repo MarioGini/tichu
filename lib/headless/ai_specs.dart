@@ -30,13 +30,14 @@ import 'package:tichu/agents/tichu_ai.dart';
 /// Each takes `schupf=rule`: it passes with the hand-written
 /// [RuleSchupfStrategy] (2+HC Odd, Odd Left) instead of schupf v5, and its
 /// search reads the partner's promise (`schupf=net`, the default, keeps
-/// v5).
+/// v5). The searching AIs take `belief=PATH`: the belief net at PATH
+/// weights the search's worlds instead of [ShippedBots.beliefAsset].
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
-    '(each with [:|,]schupf=rule|net)';
+    '(each with [:|,]schupf=rule|net, all but heuristic with belief=PATH)';
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
@@ -68,7 +69,8 @@ TichuAi loadAi(
     schupfScorer: schupfScorer,
     endgameSearch: search,
   );
-  BeliefModel belief() => BeliefModel(_net(ShippedBots.beliefAsset).network);
+  BeliefModel belief() =>
+      BeliefModel(_net(options['belief'] ?? ShippedBots.beliefAsset).network);
   int option(String key, int fallback) {
     final text = options[key];
     if (text == null) return fallback;
@@ -81,7 +83,7 @@ TichuAi loadAi(
       _expectOptions(spec, options, const {'schupf'});
       return BotAi(spec, BotConfig(ruleSchupf: ruleSchupf));
     case 'v10':
-      _expectOptions(spec, options, const {'schupf'});
+      _expectOptions(spec, options, const {'schupf', 'belief'});
       return BotAi(
         spec,
         shipped(ShippedBots.endgameSearch),
@@ -89,7 +91,7 @@ TichuAi loadAi(
         onSearched: onSearched,
       );
     case 'v11':
-      _expectOptions(spec, options, const {'schupf'});
+      _expectOptions(spec, options, const {'schupf', 'belief'});
       return _valueSearch(
         spec,
         shipped(ShippedBots.valueSearch),
@@ -106,6 +108,7 @@ TichuAi loadAi(
         'cards',
         'budget',
         'schupf',
+        'belief',
       });
       final value = options['value'];
       if (value == null) {

@@ -105,6 +105,7 @@ Future<void> main(List<String> args) async {
     schupfScorer: schupfScorer,
     style: config.style,
     schupfExtended: config.schupfExtended,
+    ruleSchupf: config.schupfRule,
     partnerConvention: config.partnerConvention,
     belief: await _loadNet(config.beliefNetPath),
     calls: config.calls,
@@ -125,6 +126,7 @@ Future<void> main(List<String> args) async {
     schupfScorer: schupfScorer,
     style: config.opponentStyle,
     schupfExtended: config.opponentSchupfExtended,
+    ruleSchupf: config.opponentSchupfRule,
     partnerConvention: config.opponentPartnerConvention,
   );
   final opponentFactory = opponentConfig

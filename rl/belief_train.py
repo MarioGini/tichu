@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from qnet import QNetwork, export_safetensors, select_device
+from qnet import QNetwork, export_safetensors, load_mlp, select_device
 from schema import SPEC, STATE_FEATURE_COUNT
 from training import Objective, Schedule, fit, load_rows
 
@@ -63,6 +63,8 @@ def main() -> None:
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--batch", type=int, default=1024)
     p.add_argument("--val-files", type=int, default=2)
+    p.add_argument("--init", default="", help="start from this belief net (e.g. resume from --output)")
+    p.add_argument("--compare", default="", help="also score this belief net on the held-out rows")
     args = p.parse_args()
     device = select_device()
     # s stays float16 until each batch: 10 M rows are 7.5 GB.
@@ -70,7 +72,15 @@ def main() -> None:
     print(f"{nfiles} files: {len(tr['h'])} train / {len(va['h'])} held-out positions", flush=True)
     base = held_out_nll(baseline_logp, va["s"], va["h"])
     print(f"uniform re-deal: {base:.4f} nats per unseen card (3-way uniform {math.log(3):.4f})", flush=True)
-    model = QNetwork(STATE_FEATURE_COUNT, [int(x) for x in args.hidden.split(",")], OUTPUTS).to(device)
+    if args.compare:
+        other = load_mlp(Path(args.compare)).to(device).eval()
+        with torch.no_grad():
+            v = held_out_nll(other, va["s"], va["h"])
+        print(f"{args.compare}: {v:.4f} nats per unseen card ({100 * (1 - v / base):.1f} % below the uniform re-deal)")
+    if args.init:
+        model = load_mlp(Path(args.init)).to(device)
+    else:
+        model = QNetwork(STATE_FEATURE_COUNT, [int(x) for x in args.hidden.split(",")], OUTPUTS).to(device)
 
     def loss(idx: torch.Tensor) -> torch.Tensor:
         total, n = nll(model(tr["s"][idx].float()), tr["h"][idx])

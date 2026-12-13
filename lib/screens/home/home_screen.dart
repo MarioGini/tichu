@@ -186,6 +186,8 @@ class _HomeScreenState extends State<HomeScreen> {
       );
       await _openLobby(handle);
     });
+    // E.g. the game filled up meanwhile: show the list as it is now.
+    unawaited(_refreshGames());
   }
 
   Future<void> _playSolo() async {

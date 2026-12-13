@@ -32,6 +32,11 @@ class PeerHost {
     this.pushRepeatDelay = const Duration(milliseconds: 1500),
   }) {
     _inboxSubscription = _network.inbox.listen(_onMessage);
+    // Seats taken, bots added, the host leaving: the list shows it at once,
+    // not at the next refresh.
+    _lobbyChangesSubscription = _authority.lobbyChanges.listen((lobbyId) {
+      if (_hostedLobbyIds.contains(lobbyId)) _schedulePublish();
+    });
     _sweepTimer = Timer.periodic(
       const Duration(seconds: 5),
       (_) => _expireWatches(),
@@ -65,6 +70,7 @@ class PeerHost {
   final Duration pushRepeatDelay;
 
   late final StreamSubscription<Map<String, dynamic>> _inboxSubscription;
+  late final StreamSubscription<String> _lobbyChangesSubscription;
   late final Timer _sweepTimer;
   late final Timer _publishTimer;
 
@@ -102,6 +108,7 @@ class PeerHost {
     _publishTimer.cancel();
     _publishDebounce?.cancel();
     await _inboxSubscription.cancel();
+    await _lobbyChangesSubscription.cancel();
     for (final forward in _forwards.values) {
       await forward.cancel();
     }
@@ -409,8 +416,12 @@ class PeerHost {
           if (code != null) await _directory.unhost(code);
           continue;
         }
+        // A full game cannot be joined, so it is not listed until a seat
+        // opens again.
         final listed =
-            open && info.listing.visibility == GameLobbyVisibility.public;
+            open &&
+            info.listing.visibility == GameLobbyVisibility.public &&
+            !info.listing.isFull;
         final listing = jsonEncode([
           info.joinCode,
           listed,

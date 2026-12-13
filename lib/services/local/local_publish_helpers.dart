@@ -171,6 +171,7 @@ extension _PublishHelpers on _LocalTableBase {
     if (!lobby.lobbyEvents.isClosed) {
       lobby.lobbyEvents.add(null);
     }
+    if (!_lobbyChanges.isClosed) _lobbyChanges.add(lobby.lobbyId);
     unawaited(
       _projectionStore.replaceLobbyViews(lobby.lobbyId, [
         for (final participant in lobby.participantsByPlayerId.values)

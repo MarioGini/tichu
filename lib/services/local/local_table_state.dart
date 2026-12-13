@@ -31,5 +31,15 @@ abstract class _LocalTableBase {
   final Map<String, String> _lobbyIdByJoinCode = {};
   int _nextPlayerId = 0;
 
+  /// The id of each lobby that changed or closed, as it happens.
+  final StreamController<String> _lobbyChanges =
+      StreamController<String>.broadcast(sync: true);
+
   void sweepHeartbeats();
+
+  void dispose() {
+    _heartbeatSweepTimer?.cancel();
+    _heartbeatSweepTimer = null;
+    unawaited(_lobbyChanges.close());
+  }
 }

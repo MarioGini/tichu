@@ -22,7 +22,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
 export 'package:tichu/agents/matched_dealer.dart'
-    show Deal, MatchedDealer, UnseenCards, WorldSampler;
+    show Deal, MatchedDealer, StructureFilter, UnseenCards, WorldSampler;
 
 /// Settings of the decision-time endgame search (see [EndgameSearcher]).
 class EndgameSearch {
@@ -53,7 +53,8 @@ class EndgameSearch {
   final bool beliefWorlds;
 
   /// How [beliefWorlds] deals from the belief: card by card (the shipped
-  /// default) or matched to its marginals ([MatchedDealer]).
+  /// default), matched to its marginals ([MatchedDealer]), or matched and
+  /// filtered by the net's structure heads ([StructureFilter]).
   final WorldSampler sampler;
 
   /// A deviation must be strictly better than the policy's move in at
@@ -575,14 +576,12 @@ class EndgameSearcher implements DecisionSearch {
       };
       final team = current.seat % 2;
       final random = Random(searchSeed(state, playerId));
-      final holders = config.beliefWorlds && belief != null
-          ? belief!.holderProbabilities(snapshot, playerId)
-          : null;
-      final dealer = _dealer(state, playerId, holders, config);
-      final accept = conventionAccept(
+      final (:holders, :dealer, :accept) = _dealing(
         state,
+        snapshot,
         playerId,
-        config.partnerConvention,
+        config,
+        random,
       );
       final (deals, weights) = config.bombStrata
           ? _bombStrataDeals(
@@ -665,12 +664,14 @@ class EndgameSearcher implements DecisionSearch {
       _ => null,
     };
     final random = Random(searchSeed(state, playerId));
-    final holders = config.beliefWorlds && belief != null
-        ? belief!.holderProbabilities(snapshot, playerId)
-        : null;
-    final dealer = _dealer(state, playerId, holders, config);
+    final (:holders, :dealer, :accept) = _dealing(
+      state,
+      snapshot,
+      playerId,
+      config,
+      random,
+    );
     final deals = <Deal>[];
-    final accept = conventionAccept(state, playerId, config.partnerConvention);
     final value = this.value;
     final leafAfter = config.leafAfter;
     if (leafAfter != null && value == null) {
@@ -867,16 +868,45 @@ class EndgameSearcher implements DecisionSearch {
     return points;
   }
 
-  /// The [MatchedDealer] for [EndgameSearch.sampler] (null: deal card by
-  /// card from [holders], or uniformly without them).
-  static MatchedDealer? _dealer(
-    GameEngineState state,
-    String playerId,
+  /// How a decision deals its worlds: the belief's holder probabilities
+  /// (null: uniformly), the [MatchedDealer] for [EndgameSearch.sampler]
+  /// (null: card by card), and the test a deal must pass: the partner's
+  /// promise ([conventionAccept]) and, for [WorldSampler.structured], the
+  /// belief's structure heads ([StructureFilter], seeded from [random]).
+  ({
     List<List<double>>? holders,
+    MatchedDealer? dealer,
+    bool Function(Deal deal)? accept,
+  })
+  _dealing(
+    GameEngineState state,
+    GameSnapshot snapshot,
+    String playerId,
     EndgameSearch config,
-  ) => holders != null && config.sampler == WorldSampler.matched
-      ? MatchedDealer(state, playerId, holders)
-      : null;
+    Random random,
+  ) {
+    final promise = conventionAccept(state, playerId, config.partnerConvention);
+    final belief = this.belief;
+    if (!config.beliefWorlds || belief == null) {
+      return (holders: null, dealer: null, accept: promise);
+    }
+    final (holders, structure) = belief.predict(snapshot, playerId);
+    if (config.sampler == WorldSampler.sequential) {
+      return (holders: holders, dealer: null, accept: promise);
+    }
+    final dealer = MatchedDealer(state, playerId, holders);
+    if (config.sampler == WorldSampler.matched || structure == null) {
+      return (holders: holders, dealer: dealer, accept: promise);
+    }
+    final filter = StructureFilter(dealer, structure, random);
+    return (
+      holders: holders,
+      dealer: dealer,
+      accept: promise == null
+          ? filter.accept
+          : (deal) => promise(deal) && filter.accept(deal),
+    );
+  }
 
   /// Deals in two strata, with and without a bomb in another player's
   /// hand, about half each, and their weights: the bomb probability

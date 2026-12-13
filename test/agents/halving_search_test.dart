@@ -249,6 +249,28 @@ void main() {
       );
     });
 
+    test('structured belief worlds: legal, deterministic', () async {
+      await checkLegalAndDeterministic(
+        const EndgameSearch(
+          maxCards: 14,
+          maxActions: 10,
+          halvingBudget: 24,
+          beliefWorlds: true,
+          sampler: WorldSampler.structured,
+        ),
+        belief: BeliefModel(
+          Mlp(
+            layerSizes: [
+              stateFeatureCount,
+              8,
+              56 * 3 + BeliefStructure.outputCount,
+            ],
+            seed: 4,
+          ),
+        ),
+      );
+    });
+
     test('truncated rollouts with the value transformer', () async {
       await checkLegalAndDeterministic(
         const EndgameSearch(

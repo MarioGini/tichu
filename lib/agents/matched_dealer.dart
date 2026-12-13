@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -21,6 +22,11 @@ enum WorldSampler {
   /// [MatchedDealer]: each card lands with each player as often as the
   /// belief says (after fitting the belief to the hand sizes).
   matched,
+
+  /// [matched], then rejection by the belief net's structure heads
+  /// ([StructureFilter]): who holds a bomb and how many high cards. Plain
+  /// [matched] with a net without the heads.
+  structured,
 }
 
 /// What an actor cannot see in a state: the other players who hold
@@ -337,4 +343,137 @@ class MatchedDealer {
     }
     return dealt;
   }
+}
+
+/// The whole-hand features the structure heads predict ([BeliefStructure]),
+/// of one hand: four of a kind, straight flush, high cards (0..6).
+(bool, bool, int) handStructure(List<Card> hand) {
+  final held = List<bool>.filled(CardKnowledge.slotCount, false);
+  for (final card in hand) {
+    final slot = cardSlot(card);
+    if (slot >= 0) held[slot] = true;
+  }
+  var four = false;
+  for (var rank = 0; rank < 13 && !four; rank++) {
+    four = held[rank] && held[13 + rank] && held[26 + rank] && held[39 + rank];
+  }
+  var flush = false;
+  for (var colour = 0; colour < 4 && !flush; colour++) {
+    var run = 0;
+    for (var rank = 0; rank < 13 && !flush; rank++) {
+      run = held[colour * 13 + rank] ? run + 1 : 0;
+      flush = run >= 5;
+    }
+  }
+  var high = 0;
+  for (final slot in _highSlots) {
+    if (held[slot]) high++;
+  }
+  return (four, flush, high);
+}
+
+/// The four Aces, the Phoenix and the Dragon.
+const _highSlots = [12, 25, 38, 51, 54, 55];
+
+/// Rejection by the belief's structure heads: accepts a deal with
+/// probability proportional to `Π a[feature][value]` over each player's
+/// four of a kind, straight flush and high-card count, with the factors
+/// `a` raked (iterative proportional fitting on `probes` deals of the
+/// dealer) so that the accepted deals' features follow the heads, as far
+/// as the probes show them. Product factors are the maximum-entropy
+/// correction: the per-card marginals move only as far as the features
+/// need.
+class StructureFilter {
+  final Map<String, int> _relative;
+  final List<String> _ids;
+
+  /// `_factor[f][v]`, f = 3 * player + (0 four, 1 flush, 2 high).
+  final List<List<double>> _factor;
+  double _cap = 1;
+
+  /// Share of the probes accepted (the expected acceptance rate).
+  double acceptance = 1;
+
+  final Random _random;
+
+  StructureFilter(
+    MatchedDealer dealer,
+    BeliefStructure structure,
+    Random random, {
+    int probes = 256,
+    int iterations = 30,
+  }) : _relative = dealer.unseen.relative,
+       _ids = [...dealer.unseen.others],
+       _factor = [],
+       _random = Random(random.nextInt(1 << 30)) {
+    final targets = <List<double>>[];
+    for (final id in _ids) {
+      final k = _relative[id]!;
+      final four = structure.fourOfAKind[k];
+      final flush = structure.straightFlush[k];
+      targets
+        ..add([1 - four, four])
+        ..add([1 - flush, flush])
+        ..add(structure.highCards[k]);
+    }
+    for (final t in targets) {
+      _factor.add(List<double>.filled(t.length, 1));
+    }
+    final levels = [
+      for (var p = 0; p < probes; p++) _levels(dealer.deal(_random)),
+    ];
+    for (var it = 0; it < iterations; it++) {
+      for (var f = 0; f < _factor.length; f++) {
+        final mass = List<double>.filled(_factor[f].length, 0);
+        var total = 0.0;
+        for (final row in levels) {
+          final w = _weightOf(row);
+          mass[row[f]] += w;
+          total += w;
+        }
+        // Values the probes never show keep their factor; the others share
+        // the target mass of the values the probes can reach.
+        var reach = 0.0;
+        for (var v = 0; v < mass.length; v++) {
+          if (mass[v] > 0) reach += targets[f][v];
+        }
+        if (reach <= 0) continue;
+        for (var v = 0; v < mass.length; v++) {
+          if (mass[v] > 0) {
+            _factor[f][v] *= targets[f][v] / reach / (mass[v] / total);
+          }
+        }
+      }
+    }
+    var sum = 0.0;
+    _cap = 0;
+    for (final row in levels) {
+      final w = _weightOf(row);
+      sum += w;
+      _cap = max(_cap, w);
+    }
+    acceptance = _cap > 0 ? sum / probes / _cap : 1;
+  }
+
+  List<int> _levels(Deal deal) => [
+    for (final id in _ids)
+      ...() {
+        final (four, flush, high) = handStructure(deal[id] ?? const <Card>[]);
+        return [if (four) 1 else 0, if (flush) 1 else 0, high];
+      }(),
+  ];
+
+  double _weightOf(List<int> levels) {
+    var w = 1.0;
+    for (var f = 0; f < levels.length; f++) {
+      w *= _factor[f][levels[f]];
+    }
+    return w;
+  }
+
+  /// The deal's relative weight (1 = as often as the dealer deals it).
+  double weight(Deal deal) => _weightOf(_levels(deal));
+
+  /// Keeps [deal] with probability [weight] over the largest probe weight.
+  bool accept(Deal deal) => _random.nextDouble() * _cap < weight(deal);
 }

@@ -3,9 +3,11 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/bot_config.dart';
-import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/matched_dealer.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
+import 'package:tichu/agents/nn/feature_encoder.dart';
+import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
@@ -258,6 +260,200 @@ void main() {
     printOnFailure(rows.join('\n'));
     expect(seqTarget, greaterThan(2 * matchedTarget));
   });
+
+  test('handStructure finds bombs and counts high cards', () {
+    Card c(CardFace face, CardColor colour) => Card(face, colour);
+    final four = [
+      for (final colour in [
+        CardColor.black,
+        CardColor.blue,
+        CardColor.green,
+        CardColor.red,
+      ])
+        c(CardFace.seven, colour),
+      c(CardFace.ace, CardColor.red),
+      Card(CardFace.dragon, CardColor.special),
+    ];
+    expect(handStructure(four), (true, false, 2));
+    final flush = [
+      for (final face in [
+        CardFace.ten,
+        CardFace.jack,
+        CardFace.queen,
+        CardFace.king,
+        CardFace.ace,
+      ])
+        c(face, CardColor.green),
+      Card(CardFace.phoenix, CardColor.special),
+    ];
+    expect(handStructure(flush), (false, true, 2));
+    expect(handStructure(flush.sublist(1)), (false, false, 2));
+    expect(
+      handStructure([...flush.sublist(0, 4), c(CardFace.ace, CardColor.red)]),
+      (false, false, 1),
+    );
+  });
+
+  test('the structure filter moves the features to the heads', () {
+    // Heads that a tilted deal distribution realizes (the dealer's deals
+    // weighted by 3^(partner's high cards) and x4 for a four of a kind on
+    // the left), so the features are consistent with each other: the
+    // accepted deals follow them.
+    final state = states.first;
+    final id = state.players[state.currentPlayerIndex].id;
+    final holders = belief.holderProbabilities(
+      GameEngineImpl().buildSnapshot(state),
+      id,
+    );
+    final dealer = MatchedDealer(state, id, holders);
+    final rel = dealer.unseen.relative;
+    double tilt(Deal deal) {
+      var w = 1.0;
+      deal.forEach((o, hand) {
+        final (four, _, high) = handStructure(hand);
+        if (rel[o] == 1) w *= pow(3, high);
+        if (rel[o] == 0 && four) w *= 4;
+      });
+      return w;
+    }
+
+    final random = Random(8);
+    final pool = [for (var t = 0; t < 20000; t++) dealer.deal(random)];
+    final weights = [for (final d in pool) tilt(d)];
+    final target = _weighted(dealer, pool, weights);
+    final structure = BeliefStructure(
+      fourOfAKind: target.$1,
+      straightFlush: target.$2,
+      highCards: target.$3,
+    );
+    final filter = StructureFilter(dealer, structure, Random(2), probes: 1024);
+    expect(filter.acceptance, greaterThan(0.05));
+    const n = 4000;
+    final before = _features(dealer, n, dealer.deal, random);
+    final after = _features(
+      dealer,
+      n,
+      (r) => dealUnseen(
+        state,
+        id,
+        r,
+        dealer: dealer,
+        accept: filter.accept,
+        tries: 10000,
+      ),
+      random,
+    );
+    printOnFailure('target $target\nbefore $before\nafter $after');
+    double distance((List<double>, List<double>, List<List<double>>) a) {
+      var d = 0.0;
+      for (var k = 0; k < 3; k++) {
+        d = max(d, (a.$1[k] - target.$1[k]).abs());
+        for (var v = 0; v < 7; v++) {
+          d = max(d, (a.$3[k][v] - target.$3[k][v]).abs());
+        }
+      }
+      return d;
+    }
+
+    expect(distance(before), greaterThan(0.1));
+    expect(distance(after), lessThan(0.03));
+  });
+
+  test('heads equal to the dealer rates leave the deals alone', () {
+    final state = states[2];
+    final id = state.players[state.currentPlayerIndex].id;
+    final holders = belief.holderProbabilities(
+      GameEngineImpl().buildSnapshot(state),
+      id,
+    );
+    final dealer = MatchedDealer(state, id, holders);
+    final (four, flush, high) = _features(dealer, 4000, dealer.deal, Random(4));
+    final filter = StructureFilter(
+      dealer,
+      BeliefStructure(fourOfAKind: four, straightFlush: flush, highCards: high),
+      Random(2),
+      probes: 1024,
+    );
+    expect(filter.acceptance, greaterThan(0.5));
+  });
+
+  test('a belief net with structure heads predicts them', () {
+    final state = states.first;
+    final id = state.players[state.currentPlayerIndex].id;
+    final snapshot = GameEngineImpl().buildSnapshot(state);
+    final plain = BeliefModel(
+      Mlp(layerSizes: [stateFeatureCount, 8, 56 * 3], seed: 1),
+    );
+    expect(plain.hasStructure, isFalse);
+    expect(plain.predict(snapshot, id).$2, isNull);
+    final heads = BeliefModel(
+      Mlp(
+        layerSizes: [
+          stateFeatureCount,
+          8,
+          56 * 3 + BeliefStructure.outputCount,
+        ],
+        seed: 1,
+      ),
+    );
+    expect(heads.hasStructure, isTrue);
+    final (holders, structure) = heads.predict(snapshot, id);
+    expect(holders, hasLength(56));
+    expect(structure, isNotNull);
+    for (var k = 0; k < 3; k++) {
+      expect(structure!.fourOfAKind[k], inInclusiveRange(0, 1));
+      expect(structure.straightFlush[k], inInclusiveRange(0, 1));
+      expect(structure.highCards[k], hasLength(7));
+      expect(structure.highCards[k].reduce((a, b) => a + b), closeTo(1, 1e-6));
+    }
+  });
 }
 
 String _name(Card c) => '${c.face.name}-${c.color.name}';
+
+/// Per belief column: the share of [n] deals in which that player holds a
+/// four of a kind, a straight flush, and the distribution of their
+/// high-card count.
+(List<double>, List<double>, List<List<double>>) _features(
+  MatchedDealer dealer,
+  int n,
+  Deal Function(Random random) deal,
+  Random random,
+) {
+  final four = [0.0, 0.0, 0.0];
+  final flush = [0.0, 0.0, 0.0];
+  final high = [for (var k = 0; k < 3; k++) List<double>.filled(7, 0)];
+  for (var t = 0; t < n; t++) {
+    deal(random).forEach((id, hand) {
+      final k = dealer.unseen.relative[id]!;
+      final (f, s, h) = handStructure(hand);
+      if (f) four[k] += 1 / n;
+      if (s) flush[k] += 1 / n;
+      high[k][h] += 1 / n;
+    });
+  }
+  return (four, flush, high);
+}
+
+/// [_features] of [deals] weighted by [weights].
+(List<double>, List<double>, List<List<double>>) _weighted(
+  MatchedDealer dealer,
+  List<Deal> deals,
+  List<double> weights,
+) {
+  final total = weights.reduce((a, b) => a + b);
+  final four = [0.0, 0.0, 0.0];
+  final flush = [0.0, 0.0, 0.0];
+  final high = [for (var k = 0; k < 3; k++) List<double>.filled(7, 0)];
+  for (final (i, deal) in deals.indexed) {
+    final w = weights[i] / total;
+    deal.forEach((id, hand) {
+      final k = dealer.unseen.relative[id]!;
+      final (f, s, h) = handStructure(hand);
+      if (f) four[k] += w;
+      if (s) flush[k] += w;
+      high[k][h] += w;
+    });
+  }
+  return (four, flush, high);
+}

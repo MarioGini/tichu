@@ -85,6 +85,12 @@ void main() {
       (loadAi('v10:sampler=matched') as BotAi).bot.endgameSearch!.sampler,
       WorldSampler.matched,
     );
+    expect(
+      (loadAi(
+        'value-search:value=$_testNet,sampler=structured',
+      ) as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.structured,
+    );
     expect(() => loadAi('v11:sampler=exact'), throwsFormatException);
     expect(() => loadAi('heuristic:sampler=matched'), throwsFormatException);
   });

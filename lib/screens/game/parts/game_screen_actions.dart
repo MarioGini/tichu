@@ -5,26 +5,27 @@ mixin _GameScreenActions on _GameScreenStateBase {
   void _toggleSelect(int index) {
     final snapshot = _snapshot;
     setState(() {
-      final suggestionShown = _aiSuggestionSelectionOwned;
       _aiSuggestionSelectionOwned = false;
       // A keyboard cursor follows the card picked by mouse or touch.
       if (_handCursorIndex != null) _handCursorIndex = index;
       if (_selectedIndexes.contains(index)) {
         _selectedIndexes.remove(index);
-      } else if (suggestionShown && snapshot != null) {
-        // A card picked outside the suggested play replaces it rather than
-        // turning it into an invalid mix.
-        final retargeted = _playController.retargetSuggestedSelection(
+      } else if (snapshot == null) {
+        _selectedIndexes.add(index);
+      } else {
+        // Following a trick, a tapped card picks the whole play it belongs
+        // to rather than turning the selection into an invalid mix.
+        final next = _playController.selectionAfterTap(
           snapshot: snapshot,
+          humanId: _humanId,
           hand: _hand,
-          suggested: _selectedIndexes,
+          selected: _selectedIndexes,
           tapped: index,
+          schupfAckPending: _schupfAckPending,
         );
         _selectedIndexes
           ..clear()
-          ..addAll(retargeted);
-      } else {
-        _selectedIndexes.add(index);
+          ..addAll(next);
       }
     });
     _requestKeyboardFocus();

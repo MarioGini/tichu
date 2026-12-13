@@ -21,6 +21,15 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
       await _tichuOutDone?.future;
       if (!mounted) return;
 
+      // The finished table stays up for a moment: the last plays (often
+      // quick ones by bots, once this player is out) stay readable.
+      if (!_newRoundStarted(_snapshot)) {
+        final hold = Completer<void>();
+        setState(() => _roundEndHold = hold);
+        await hold.future;
+        if (!mounted) return;
+      }
+
       // The game result last: it follows from this round's events.
       if (gameResult != null) {
         await _showCelebrationBeforeSummary(
@@ -64,10 +73,22 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
   /// showing the finished round's table.
   @override
   void _closeRoundSummaryOnNewRound(PlayerSnapshot snapshot) {
+    if (!_newRoundStarted(snapshot)) return;
+    _endRoundEndHold();
     final route = _roundSummaryRoute;
-    if (route == null || !_newRoundStarted(snapshot)) return;
+    if (route == null) return;
     _roundSummaryRoute = null;
     if (route.isActive) Navigator.of(context).removeRoute(route);
+  }
+
+  /// Lets the round summary come: the hold ran out or the player pressed
+  /// "Show score" (or the next round is dealt).
+  @override
+  void _endRoundEndHold() {
+    final hold = _roundEndHold;
+    if (hold == null) return;
+    setState(() => _roundEndHold = null);
+    hold.complete();
   }
 
   /// Whether [snapshot] is of a round after the last one summarized.

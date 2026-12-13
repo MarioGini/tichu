@@ -28,6 +28,10 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   int _lastDialogRoundNumber = 0;
   bool _roundCompleteAcknowledged = true;
 
+  /// While the finished round's table is held up before the round summary
+  /// (see [RoundEndHoldButton]); completes when the summary may come.
+  Completer<void>? _roundEndHold;
+
   /// The round summary on screen; it stays up after "Start next round"
   /// until the next round is dealt (see [_closeRoundSummaryOnNewRound]).
   Route<void>? _roundSummaryRoute;
@@ -144,6 +148,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   void _maybeShowDragonGiveDialog(PlayerSnapshot snapshot);
   void _maybeShowRoundCompleteDialog(PlayerSnapshot snapshot);
   void _closeRoundSummaryOnNewRound(PlayerSnapshot snapshot);
+  void _endRoundEndHold();
   void _maybeShowTichuOut(
     List<String> previousFinishOrder,
     PlayerSnapshot snapshot,

@@ -110,6 +110,9 @@ abstract final class AppBots {
       play: LoadedNet.fromBytes(play.buffer.asUint8List()),
       schupf: LoadedNet.fromBytes(schupf.buffer.asUint8List()),
       schupfExtended: ShippedBots.schupfExtended,
+      // Passes by tichuengine.com's 2+HC Odd rule; the search reads the
+      // partner's promise. Beat v11 with schupf v5 53.0 % (+47 a match).
+      ruleSchupf: true,
       // Float32 SIMD (NEON on phones, SSE on desktop): ~3x faster, as
       // in the headless duels that evaluated these bots. On the web
       // Float32x4 is emulated and slower, so the web keeps float64.

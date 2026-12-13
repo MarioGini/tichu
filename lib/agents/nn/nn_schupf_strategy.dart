@@ -7,7 +7,6 @@ import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -198,20 +197,7 @@ class NnSchupfStrategy implements SchupfStrategy {
     }
     final pre = network.firstLayerPreActivation(base);
     final slots = [for (final c in hand) cardSlot(c)];
-    final table = TableRelationships(snapshot, playerId);
-    final calls = snapshot.scoreState.tichuCalls;
-    final partnerCall = calls[table.partnerId] ?? TichuCall.none;
-    // A human partner does not read the convention: no signal for them.
-    final partnerIsBot = snapshot.players.any(
-      (p) => p.id == table.partnerId && p.type == PlayerType.automated,
-    );
-    final useConvention =
-        partnerIsBot &&
-        convention.appliesTo(calls[playerId] ?? TichuCall.none, partnerCall);
     final candidates = SchupfFeatures.candidates(hand, extended: extended);
-    if (useConvention) {
-      candidates.addAll(_conformingExtras(hand, candidates));
-    }
     final columns = Int32List(candidates.length * 3);
     for (var i = 0; i < candidates.length; i++) {
       final (l, p, r) = candidates[i];
@@ -222,6 +208,13 @@ class NnSchupfStrategy implements SchupfStrategy {
     final values = Float64List(candidates.length);
     _scorer.scoreColumns(pre, columns, 3, candidates.length, values);
 
+    final table = TableRelationships(snapshot, playerId);
+    final calls = snapshot.scoreState.tichuCalls;
+    final partnerCall = calls[table.partnerId] ?? TichuCall.none;
+    final useConvention = convention.appliesTo(
+      calls[playerId] ?? TichuCall.none,
+      partnerCall,
+    );
     // A partner who called Grand Tichu gets our strongest card (not the
     // Dog), whatever the net prefers: such deals are rare in its training
     // data and it undervalues the high cards for them. It is always a
@@ -258,33 +251,5 @@ class NnSchupfStrategy implements SchupfStrategy {
       toPartner: hand[bestP],
       toRight: hand[bestR],
     );
-  }
-
-  /// Passes that keep [convention] with partner cards outside
-  /// [candidates] (whose partner cards may all break it): each other card
-  /// of [hand], with the opponent cards of the first candidate it conforms
-  /// with (the net scores them all).
-  List<(int, int, int)> _conformingExtras(
-    List<Card> hand,
-    List<(int, int, int)> candidates,
-  ) {
-    final partnerCards = {for (final (_, p, _) in candidates) p};
-    final extras = <int, (int, int, int)>{};
-    for (var p = 0; p < hand.length; p++) {
-      if (partnerCards.contains(p)) continue;
-      for (final (l, _, r) in candidates) {
-        if (l != p &&
-            r != p &&
-            convention.conforms(
-              hand,
-              hand[p],
-              toOpponents: [hand[l], hand[r]],
-            )) {
-          extras[p] = (l, p, r);
-          break;
-        }
-      }
-    }
-    return extras.values.toList();
   }
 }

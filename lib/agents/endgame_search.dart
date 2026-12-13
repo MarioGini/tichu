@@ -8,7 +8,6 @@ import 'package:tichu/agents/match_utility.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
-import 'package:tichu/agents/rule_schupf_reading.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/engine.dart';
@@ -98,20 +97,8 @@ class EndgameSearch {
   /// partner's high-card promise ([conventionAccept]).
   final PartnerConvention partnerConvention;
 
-  /// Whose passes the worlds must also fit as `RuleSchupfStrategy`'s
-  /// choices ([ruleSchupfAccept]): bots that pass by that rule.
-  final RuleSchupfReading ruleSchupfReading;
-
-  /// Research only (headless `oracle=1`): every world is the true deal,
-  /// so the search knows where every card is. Its result against the same
-  /// search over guessed worlds bounds what card-location knowledge is
-  /// worth to it. Never in the app: it cheats.
-  final bool oracleWorlds;
-
   const EndgameSearch({
-    this.oracleWorlds = false,
     this.partnerConvention = PartnerConvention.none,
-    this.ruleSchupfReading = RuleSchupfReading.none,
     this.halvingBudget = 0,
     this.priorWeight = 0,
     this.minZ = 0,
@@ -150,12 +137,8 @@ class EndgameSearch {
     int? leafAfter,
     bool? matchUtility,
     PartnerConvention? partnerConvention,
-    RuleSchupfReading? ruleSchupfReading,
-    bool? oracleWorlds,
   }) => EndgameSearch(
-    oracleWorlds: oracleWorlds ?? this.oracleWorlds,
     partnerConvention: partnerConvention ?? this.partnerConvention,
-    ruleSchupfReading: ruleSchupfReading ?? this.ruleSchupfReading,
     halvingBudget: halvingBudget ?? this.halvingBudget,
     priorWeight: priorWeight ?? this.priorWeight,
     minZ: minZ ?? this.minZ,
@@ -183,8 +166,7 @@ class EndgameSearch {
       'minBetterWorlds: $minBetterWorlds, bombStrata: $bombStrata, '
       'expectedValue: $expectedValue, halvingBudget: $halvingBudget, '
       'priorWeight: $priorWeight, minZ: $minZ, leafAfter: $leafAfter, '
-      'matchUtility: $matchUtility, partnerConvention: $partnerConvention, '
-      'ruleSchupfReading: $ruleSchupfReading, oracleWorlds: $oracleWorlds)';
+      'matchUtility: $matchUtility, partnerConvention: $partnerConvention)';
 }
 
 /// The decision rule: index of the action to play given rollout values
@@ -431,25 +413,6 @@ bool Function(Deal deal)? conventionAccept(
   );
 }
 
-/// The other players' true hands: the only world of an
-/// [EndgameSearch.oracleWorlds] search.
-Deal trueDeal(GameEngineState state, String actorId) => {
-  for (final p in state.players)
-    if (p.id != actorId) p.id: List.of(state.hands[p.id] ?? const <Card>[]),
-};
-
-/// The deals [config]'s search accepts as worlds for [actorId]: those
-/// that keep the partner's promise ([conventionAccept]) and fit the passes
-/// it reads as the rule's ([ruleSchupfAccept]); null = every deal.
-bool Function(Deal deal)? worldAccept(
-  GameEngineState state,
-  String actorId,
-  EndgameSearch config,
-) => bothAccept(
-  conventionAccept(state, actorId, config.partnerConvention),
-  ruleSchupfAccept(state, actorId, config.ruleSchupfReading),
-);
-
 /// Plays worlds out somewhere else (the app: worker isolates or web
 /// workers that hold the rollout bots and the value net). [rollOut]
 /// returns what [EndgameSearcher.rollOutWorlds] returns for the same
@@ -635,22 +598,23 @@ class EndgameSearcher implements DecisionSearch {
       final holders = config.beliefWorlds && belief != null
           ? belief!.holderProbabilities(snapshot, playerId)
           : null;
-      final accept = worldAccept(state, playerId, config);
+      final accept = conventionAccept(
+        state,
+        playerId,
+        config.partnerConvention,
+      );
       final (deals, weights) = config.bombStrata
           ? _bombStrataDeals(state, playerId, random, holders, config, accept)
           : (
               [
                 for (var w = 0; w < config.worlds; w++)
-                  if (config.oracleWorlds)
-                    trueDeal(state, playerId)
-                  else
-                    dealUnseen(
-                      state,
-                      playerId,
-                      random,
-                      holders: holders,
-                      accept: accept,
-                    ),
+                  dealUnseen(
+                    state,
+                    playerId,
+                    random,
+                    holders: holders,
+                    accept: accept,
+                  ),
               ],
               null,
             );
@@ -715,7 +679,7 @@ class EndgameSearcher implements DecisionSearch {
         ? belief!.holderProbabilities(snapshot, playerId)
         : null;
     final deals = <Deal>[];
-    final accept = worldAccept(state, playerId, config);
+    final accept = conventionAccept(state, playerId, config.partnerConvention);
     final value = this.value;
     final leafAfter = config.leafAfter;
     if (leafAfter != null && value == null) {
@@ -748,15 +712,7 @@ class EndgameSearcher implements DecisionSearch {
       final last = worlds.isEmpty ? -1 : worlds.reduce(max);
       while (deals.length <= last) {
         deals.add(
-          config.oracleWorlds
-              ? trueDeal(state, playerId)
-              : dealUnseen(
-                  state,
-                  playerId,
-                  random,
-                  holders: holders,
-                  accept: accept,
-                ),
+          dealUnseen(state, playerId, random, holders: holders, accept: accept),
         );
       }
       rollouts += worlds.length * which.length;

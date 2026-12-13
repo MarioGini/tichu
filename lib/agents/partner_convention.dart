@@ -15,9 +15,6 @@ enum HighCardPromise {
 
   /// At most one high card in the passer's hand after the schupf.
   atMostOne,
-
-  /// Exactly one high card in the passer's hand after the schupf.
-  one,
 }
 
 /// A partner-passing convention: the card passed to the partner signals the
@@ -40,51 +37,17 @@ enum HighCardPromise {
 /// partner: an odd card promises 2 or more high cards, an even card at
 /// most one (2+HC Odd lost 43.5 % without retrained nets, largely by
 /// handing over a lone Ace or Dragon).
-///
-/// [ternary] promises 0, 1 or 2+ high cards kept by the card's face alone
-/// ([ternaryPromise]), so a lone high card can stay in the hand. As
-/// tichuengine.com's Ternary, its meanings were derived from the trade
-/// net: our schupf v5 on 29,472 passes, each face given the meaning that
-/// costs v5's best conforming pass the least (3.9 points per pass by v5's
-/// values, against 4.9 for 2+HC Odd).
 enum PartnerConvention {
   none,
   twoHighCardsOdd,
-  parity,
-  ternary;
+  parity;
 
-  /// The convention named [name] (`none`, `2hc-odd`, `parity`,
-  /// `ternary`), or null.
+  /// The convention named [name] (`none`, `2hc-odd`), or null.
   static PartnerConvention? tryParse(String name) => switch (name) {
     'none' => none,
     '2hc-odd' => twoHighCardsOdd,
     'parity' => parity,
-    'ternary' => ternary,
     _ => null,
-  };
-
-  /// The high cards [ternary] promises by the face of the card passed:
-  /// 0 for the Mah Jong, 8, 9 and Q; 1 for 3 to 7, 10, J, the Phoenix and
-  /// the Dragon; 2+ for the 2, K, an Ace and the Dog.
-  static HighCardPromise ternaryPromise(Card card) => switch (card.face) {
-    CardFace.mahJong ||
-    CardFace.eight ||
-    CardFace.nine ||
-    CardFace.queen => HighCardPromise.zero,
-    CardFace.three ||
-    CardFace.four ||
-    CardFace.five ||
-    CardFace.six ||
-    CardFace.seven ||
-    CardFace.ten ||
-    CardFace.jack ||
-    CardFace.phoenix ||
-    CardFace.dragon => HighCardPromise.one,
-    CardFace.two ||
-    CardFace.king ||
-    CardFace.ace ||
-    CardFace.dog ||
-    CardFace.none => HighCardPromise.twoOrMore,
   };
 
   /// Aces, Phoenix and Dragon.
@@ -134,12 +97,6 @@ enum PartnerConvention {
   }) {
     if (this == none) return true;
     final high = highCards(hand) - highCards(toOpponents);
-    if (this == ternary) {
-      return keeps(
-        ternaryPromise(toPartner),
-        high - (isHighCard(toPartner) ? 1 : 0),
-      );
-    }
     if (this == parity) {
       return !isHighCard(toPartner) && isOdd(toPartner) == (high >= 2);
     }
@@ -152,7 +109,6 @@ enum PartnerConvention {
   /// after the schupf.
   HighCardPromise promise(Card fromPartner) {
     if (this == none) return HighCardPromise.none;
-    if (this == ternary) return ternaryPromise(fromPartner);
     if (this == parity) {
       if (isHighCard(fromPartner)) return HighCardPromise.none;
       return isOdd(fromPartner)
@@ -171,7 +127,7 @@ enum PartnerConvention {
       switch (promise) {
         HighCardPromise.none || HighCardPromise.twoOrMore => true,
         HighCardPromise.zero => highCardsSeen == 0,
-        HighCardPromise.atMostOne || HighCardPromise.one => highCardsSeen <= 1,
+        HighCardPromise.atMostOne => highCardsSeen <= 1,
       };
 
   /// Whether a partner who kept [highCardsKept] high cards in the schupf
@@ -182,6 +138,5 @@ enum PartnerConvention {
         HighCardPromise.zero => highCardsKept == 0,
         HighCardPromise.twoOrMore => highCardsKept >= 2,
         HighCardPromise.atMostOne => highCardsKept <= 1,
-        HighCardPromise.one => highCardsKept == 1,
       };
 }

@@ -11,7 +11,6 @@ import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
-import 'package:tichu/agents/rule_schupf_reading.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
@@ -79,14 +78,6 @@ class BotConfig {
   /// heuristic; the team's search reads the partner's promise.
   final bool ruleSchupf;
 
-  /// With [ruleSchupf]: whose passes the search reads as the rule's (the
-  /// partner's 2+HC Odd promise and choice; with
-  /// [RuleSchupfReading.table] the opponents' too, right when every bot at
-  /// the table passes by it, as in the app; humans are never read).
-  /// [RuleSchupfReading.none] passes by the rule but reads nothing (an
-  /// experiment: what the pass alone is worth).
-  final RuleSchupfReading ruleSchupfReading;
-
   /// Heuristic rules used for everything not covered by a learned net.
   final HeuristicOptions heuristicOptions;
 
@@ -125,7 +116,6 @@ class BotConfig {
     this.schupfExtended = false,
     this.partnerConvention = PartnerConvention.none,
     this.ruleSchupf = false,
-    this.ruleSchupfReading = RuleSchupfReading.partner,
     this.belief,
     this.calls = const DefaultTichuCallStrategy(),
     this.callMargin = 0,
@@ -159,7 +149,6 @@ class BotConfig {
     schupfExtended: schupfExtended,
     partnerConvention: partnerConvention,
     ruleSchupf: ruleSchupf,
-    ruleSchupfReading: ruleSchupfReading,
     belief: belief,
     calls: calls,
     callMargin: callMargin,
@@ -185,12 +174,9 @@ class BotConfig {
     return BeliefModel(belief.network);
   }
 
-  /// The convention this bot's search reads from its partner's pass.
-  PartnerConvention get convention => !ruleSchupf
-      ? partnerConvention
-      : ruleSchupfReading == RuleSchupfReading.none
-      ? PartnerConvention.none
-      : RuleSchupfStrategy.convention;
+  /// The convention this bot's passes keep and its search reads.
+  PartnerConvention get convention =>
+      ruleSchupf ? RuleSchupfStrategy.convention : partnerConvention;
 
   /// The pure heuristic bot.
   static const heuristic = BotConfig();
@@ -203,12 +189,7 @@ class BotConfig {
     final convention = this.convention;
     final search = convention == PartnerConvention.none
         ? endgameSearch
-        : endgameSearch?.copyWith(
-            partnerConvention: convention,
-            ruleSchupfReading: ruleSchupf
-                ? ruleSchupfReading
-                : RuleSchupfReading.none,
-          );
+        : endgameSearch?.copyWith(partnerConvention: convention);
     return SmartAiAgent(
       playerId,
       options: heuristicOptions,

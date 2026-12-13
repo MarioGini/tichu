@@ -7,6 +7,7 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
+import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/rule_schupf_reading.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
@@ -33,14 +34,17 @@ import 'package:tichu/agents/tichu_ai.dart';
 /// search reads the partner's pass as the rule's; `schupf=rule-table` reads
 /// the opponents' passes too (only right when they pass by the rule as
 /// well), `schupf=rule-blind` reads nothing; `schupf=net`, the default,
-/// keeps v5. And `oracle=1` (research only, it cheats): the search plays
+/// keeps v5; with it, `convention=ternary` (or `2hc-odd`, `parity`) makes
+/// v5 pass its best candidate that keeps that partner convention and the
+/// search read the partner's promise. And `oracle=1` (research only, it cheats): the search plays
 /// in the true deal instead of guessed worlds.
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
-    '(each with [:|,]schupf=rule|rule-table|rule-blind|net, oracle=0|1)';
+    '(each with [:|,]schupf=rule|rule-table|rule-blind|net, '
+    'convention=ternary|2hc-odd|parity, oracle=0|1)';
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
@@ -67,6 +71,17 @@ TichuAi loadAi(
     'rule-blind' => RuleSchupfReading.none,
     _ => RuleSchupfReading.partner,
   };
+  final conventionName = options['convention'];
+  final convention = conventionName == null
+      ? PartnerConvention.none
+      : PartnerConvention.tryParse(conventionName) ??
+            (throw FormatException(
+              '$spec: convention=$conventionName '
+              '(known: 2hc-odd, parity, ternary)',
+            ));
+  if (ruleSchupf && conventionName != null) {
+    throw FormatException('$spec: schupf=rule has its own convention');
+  }
   final oracle = switch (options['oracle']) {
     null || '0' => false,
     '1' => true,
@@ -77,6 +92,7 @@ TichuAi loadAi(
     schupf: _net(ShippedBots.schupfAsset),
     ruleSchupf: ruleSchupf,
     ruleSchupfReading: reading,
+    partnerConvention: convention,
     schupfExtended: ShippedBots.schupfExtended,
     simdInference: simd,
     playScorer: playScorer,
@@ -93,13 +109,13 @@ TichuAi loadAi(
 
   switch (name) {
     case 'heuristic':
-      _expectOptions(spec, options, const {'schupf', 'oracle'});
+      _expectOptions(spec, options, const {'schupf', 'oracle', 'convention'});
       return BotAi(
         spec,
         BotConfig(ruleSchupf: ruleSchupf, ruleSchupfReading: reading),
       );
     case 'v10':
-      _expectOptions(spec, options, const {'schupf', 'oracle'});
+      _expectOptions(spec, options, const {'schupf', 'oracle', 'convention'});
       return BotAi(
         spec,
         shipped(ShippedBots.endgameSearch),
@@ -107,7 +123,7 @@ TichuAi loadAi(
         onSearched: onSearched,
       );
     case 'v11':
-      _expectOptions(spec, options, const {'schupf', 'oracle'});
+      _expectOptions(spec, options, const {'schupf', 'oracle', 'convention'});
       return _valueSearch(
         spec,
         shipped(ShippedBots.valueSearch),
@@ -125,6 +141,7 @@ TichuAi loadAi(
         'budget',
         'schupf',
         'oracle',
+        'convention',
       });
       final value = options['value'];
       if (value == null) {

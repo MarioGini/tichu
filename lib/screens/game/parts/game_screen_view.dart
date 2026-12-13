@@ -190,6 +190,8 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
     final lastPlayedBy = snapshot?.lastPlayedBy;
     if (_trickCards.isNotEmpty && lastPlayedBy != null) {
       trickLabel = 'Played by ${nameOf(lastPlayedBy)}';
+    } else if (snapshot != null && _dogOnTable(snapshot)) {
+      trickLabel = 'Dog: lead to ${nameOf(snapshot.currentPlayerId)}';
     }
     var dragonLabel = '';
     final dragonTarget = snapshot?.lastDragonGiveTo;

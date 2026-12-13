@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/app_version.dart';
 import 'package:tichu/profile/game_history.dart';
 import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/services/account/player_account.dart';
@@ -114,6 +115,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const SizedBox(height: 8),
                       for (final game in games) _GameTile(game: game),
                     ],
+                    const SizedBox(height: 24),
+                    const _BuildInfo(),
                   ],
                 ),
               },
@@ -168,6 +171,20 @@ class _ProfileHeader extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Which build of the app this is ([appBuildLabel]), e.g. to see that a
+/// device runs the latest deploy.
+class _BuildInfo extends StatelessWidget {
+  const _BuildInfo();
+
+  @override
+  Widget build(BuildContext context) => Text(
+    'App build $appBuildLabel',
+    textAlign: TextAlign.center,
+    style: Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: Colors.white38),
+  );
 }
 
 class _EmptyHistory extends StatelessWidget {

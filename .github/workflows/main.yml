@@ -94,6 +94,21 @@ jobs:
         run: node web_kernel/check.mjs web/mlp_kernel_relaxed.wasm web/mlp_kernel.wasm
       - if: matrix.target == 'web'
         run: node web_kernel/check_transformer.mjs web/transformer_kernel.wasm
+      # The pull request of the build, shown on the profile page: the one
+      # checked, or on develop the one merged ("Merge pull request #N ..."
+      # or a squash merge's "... (#N)"); empty for other pushes.
+      - if: matrix.target == 'web'
+        id: pr
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          number="$PR_NUMBER"
+          if [ -z "$number" ]; then
+            subject="$(printf '%s\n' "$HEAD_MESSAGE" | head -n 1)"
+            number="$(printf '%s' "$subject" | sed -nE 's/^Merge pull request #([0-9]+).*/\1/p; s/.*\(#([0-9]+)\)$/\1/p' | head -n 1)"
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
       - if: matrix.target == 'web'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL || 'https://fujbfizzxdxufetszvbe.supabase.co' }}
@@ -110,6 +125,7 @@ jobs:
           --dart-define=SUPABASE_URL="$SUPABASE_URL"
           --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
           --dart-define=TICHU_COMMIT="$GITHUB_SHA"
+          --dart-define=TICHU_PR="${{ steps.pr.outputs.number }}"
       - if: matrix.target == 'web'
         uses: actions/upload-pages-artifact@v5
         with:

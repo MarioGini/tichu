@@ -33,8 +33,9 @@ import 'package:tichu/game/turn/utils/bomb_utils.dart';
 ///   a low card with a hand that goes out first.
 ///
 /// When no card keeps the promise (e.g. no even card), the pass breaks it
-/// (rare); the partner's search then stops reading it once the cards
-/// played contradict it.
+/// (rare). The partner's search notices only a broken upper bound (more
+/// high cards played than "zero" or "one" allows), so it reads a broken
+/// "two or more" for the whole round.
 class RuleSchupfStrategy implements SchupfStrategy {
   /// The call thresholds that decide whether the hand goes out first.
   final DefaultTichuCallStrategy calls;

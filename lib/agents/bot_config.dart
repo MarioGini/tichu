@@ -71,6 +71,8 @@ class BotConfig {
   /// Partner-passing convention of the learned schupf (needs [schupf]);
   /// the team's search reads its partner's promise via
   /// [EndgameSearch.partnerConvention].
+  /// Ignored with [ruleSchupf], which keeps its own convention. A
+  /// convention other than none replaces [endgameSearch]'s own.
   final PartnerConvention partnerConvention;
 
   /// Pass with the hand-written [RuleSchupfStrategy] (tichuengine.com's

@@ -47,6 +47,10 @@ class OpponentDisplay extends StatelessWidget {
 
   static const double _maxNameWidth = 80;
 
+  /// Width of a square tile's content, the same for every seat, so a badge
+  /// never makes one tile's avatar and name smaller than the others'.
+  static const double _tileContentWidth = 96;
+
   /// Draw a wide, low seat pill that fills the given box (phone landscape)
   /// instead of a square tile.
   final bool pill;
@@ -105,7 +109,7 @@ class OpponentDisplay extends StatelessWidget {
                 ),
                 Text(
                   finishPosition != null
-                      ? 'Out #$finishPosition'
+                      ? finishPlaceLabel(finishPosition!)
                       : showPoints
                       ? '$teamScore pts'
                       : '$cardCount cards',
@@ -130,48 +134,56 @@ class OpponentDisplay extends StatelessWidget {
 
   // ───── shared building blocks ─────
 
-  Widget _tileContent(BuildContext context, ColorScheme colorScheme) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      _avatar(size: 34),
-      const SizedBox(height: 2),
-      // A long name is cut off rather than shrinking the whole tile.
-      ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: _maxNameWidth),
-        child: Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.titleSmall
-              ?.copyWith(color: Colors.white),
-        ),
-      ),
-      // Points and Tichu badge share one row; the finish position sits on
-      // the avatar badge, so finished tiles stay as compact as live ones.
-      if (showPoints || tichuDeclared || grandTichuDeclared)
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (showPoints)
-                Text(
-                  '$teamScore pts',
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: Colors.white60),
+  Widget _tileContent(BuildContext context, ColorScheme colorScheme) =>
+      SizedBox(
+        width: _tileContentWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _avatar(size: 34),
+            const SizedBox(height: 2),
+            // A long name is cut off rather than shrinking the whole tile.
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _maxNameWidth),
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(color: Colors.white),
+              ),
+            ),
+            // Points and Tichu badge share one row; the finish position sits on
+            // the avatar badge, so finished tiles stay as compact as live ones.
+            if (showPoints || tichuDeclared || grandTichuDeclared)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (showPoints)
+                        Text(
+                          '$teamScore pts',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: Colors.white60),
+                        ),
+                      if (showPoints && (tichuDeclared || grandTichuDeclared))
+                        const SizedBox(width: 6),
+                      _tichuBadge(context, isHorizontal: true, compact: true),
+                    ],
+                  ),
                 ),
-              if (showPoints && (tichuDeclared || grandTichuDeclared))
-                const SizedBox(width: 6),
-              _tichuBadge(context, isHorizontal: true, compact: true),
-            ],
-          ),
+              ),
+            if (isFinished && finishPosition == null)
+              _statusPill(context, colorScheme),
+          ],
         ),
-      if (isFinished && finishPosition == null)
-        _statusPill(context, colorScheme),
-    ],
-  );
+      );
 
-  /// Round avatar (robot or initial) with a card-count badge.
+  /// Round avatar (robot or initial) with a corner badge: a small card
+  /// with the number of cards left, or once out a medal with the place.
   Widget _avatar({required double size}) {
     final ringColor = isFinished
         ? Colors.greenAccent
@@ -179,15 +191,16 @@ class OpponentDisplay extends StatelessWidget {
         ? Colors.amber
         : Colors.white24;
     final teamColor = TeamColors.of(isOurTeam: isOurTeam);
+    final badge = _cornerBadge();
     return SizedBox(
-      width: size + 8,
-      height: size + 4,
+      width: size + 12,
+      height: size + 6,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
           Positioned(
             left: 0,
-            top: 2,
+            top: 0,
             child: Container(
               width: size,
               height: size,
@@ -217,37 +230,53 @@ class OpponentDisplay extends StatelessWidget {
                     ),
             ),
           ),
-          Positioned(
-            right: 0,
-            bottom: 0,
-            child: Container(
-              constraints: const BoxConstraints(minWidth: 20),
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: finishPosition != null
-                    ? Colors.greenAccent
-                    : cardCount == 0
-                    ? Colors.white24
-                    : Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                boxShadow: const [
-                  BoxShadow(color: Colors.black38, blurRadius: 3),
-                ],
-              ),
-              child: Text(
-                finishPosition != null ? '#$finishPosition' : '$cardCount',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFF0B3B2A),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  height: 1.2,
-                ),
-              ),
-            ),
-          ),
+          if (badge != null) Positioned(right: 0, bottom: 0, child: badge),
         ],
       ),
+    );
+  }
+
+  static const _badgeText = TextStyle(
+    color: Color(0xFF0B3B2A),
+    fontSize: 11,
+    fontWeight: FontWeight.w800,
+    height: 1,
+  );
+
+  /// The place medal once out, else a card with the cards left; nothing
+  /// for an empty hand that has no place (yet).
+  Widget? _cornerBadge() {
+    final place = finishPosition;
+    if (place != null) {
+      return Container(
+        key: const ValueKey('finish-medal'),
+        width: 20,
+        height: 20,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: finishPlaceColor(place),
+          shape: BoxShape.circle,
+          border: Border.all(color: const Color(0xFF0B3B2A), width: 1.5),
+          boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3)],
+        ),
+        child: Text('$place', style: _badgeText),
+      );
+    }
+    if (cardCount == 0) return null;
+    // Upright like a playing card, so the number reads as "cards left".
+    return Container(
+      key: const ValueKey('card-count'),
+      constraints: const BoxConstraints(minWidth: 16),
+      height: 21,
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: const Color(0xFF0B3B2A), width: 1.5),
+        boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3)],
+      ),
+      child: Text('$cardCount', style: _badgeText),
     );
   }
 

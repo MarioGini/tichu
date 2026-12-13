@@ -196,7 +196,7 @@ class _SeatPanel extends StatelessWidget {
                     ),
                   if (place >= 0)
                     Text(
-                      'Out #${place + 1}',
+                      finishPlaceLabel(place + 1),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: Colors.lightGreenAccent,
                       ),

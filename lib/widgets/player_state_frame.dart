@@ -28,8 +28,25 @@ BoxDecoration buildPlayerStateFrameDecoration({
 Widget buildPlayerOutLabel(BuildContext context, int finishPosition) => Padding(
   padding: const EdgeInsets.only(top: 6),
   child: Text(
-    'Out #$finishPosition',
+    finishPlaceLabel(finishPosition),
     style: Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: Colors.greenAccent),
   ),
 );
+
+/// How a finish position reads: "1st out", "2nd out", ...
+String finishPlaceLabel(int finishPosition) =>
+    '${switch (finishPosition) {
+      1 => '1st',
+      2 => '2nd',
+      3 => '3rd',
+      _ => '${finishPosition}th',
+    }} out';
+
+/// Medal colour of a finish position: gold, silver, bronze, then plain.
+Color finishPlaceColor(int finishPosition) => switch (finishPosition) {
+  1 => const Color(0xFFFFD54F),
+  2 => const Color(0xFFCFD8DC),
+  3 => const Color(0xFFE0A872),
+  _ => Colors.white54,
+};

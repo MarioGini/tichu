@@ -5,6 +5,7 @@ import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/screens/shared/table_seats.dart';
 import 'package:tichu/theme/team_colors.dart';
+import 'package:tichu/widgets/player_initial.dart';
 
 /// The four seats around a table, as in the game: the local player (or
 /// seat 1 before they sit down) at the bottom, the partner opposite at the
@@ -229,15 +230,25 @@ class LobbySeatCard extends StatelessWidget {
           ),
           Row(
             children: [
-              Icon(
-                isOpen
-                    ? Icons.event_seat_outlined
-                    : seat.type == PlayerType.automated
-                    ? Icons.smart_toy_outlined
-                    : Icons.person,
-                size: 20,
-                color: Colors.white70,
-              ),
+              if (isOpen || seat.type == PlayerType.automated)
+                Icon(
+                  isOpen ? Icons.event_seat_outlined : Icons.smart_toy,
+                  size: 20,
+                  color: Colors.white70,
+                )
+              else
+                CircleAvatar(
+                  radius: 10,
+                  backgroundColor: theme.colorScheme.secondary,
+                  foregroundColor: Colors.black87,
+                  child: Text(
+                    playerInitial(_seatPrimaryLabel(seat)),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(

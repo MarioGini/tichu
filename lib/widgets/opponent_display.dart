@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart' hide Card;
 
 import 'package:tichu/theme/team_colors.dart';
+import 'package:tichu/widgets/player_initial.dart';
 import 'package:tichu/widgets/player_state_frame.dart';
 
 class OpponentDisplay extends StatelessWidget {
@@ -15,11 +16,12 @@ class OpponentDisplay extends StatelessWidget {
     required this.tichuDeclared,
     required this.grandTichuDeclared,
     required this.finishPosition,
-    required this.icon,
+    required this.isBot,
     required this.isOurTeam,
     required this.teamScore,
     this.showPoints = true,
     this.pill = false,
+    this.avatarName,
   });
 
   final String name;
@@ -29,7 +31,14 @@ class OpponentDisplay extends StatelessWidget {
   final bool tichuDeclared;
   final bool grandTichuDeclared;
   final int? finishPosition;
-  final IconData icon;
+
+  /// Bots all share the robot avatar; people show their initial, as on
+  /// their profile.
+  final bool isBot;
+
+  /// The name whose initial a person's avatar shows; defaults to [name]
+  /// (the local player's tile is labelled "You").
+  final String? avatarName;
 
   /// Tints the avatar in the team's colour ([TeamColors]).
   final bool isOurTeam;
@@ -162,7 +171,7 @@ class OpponentDisplay extends StatelessWidget {
     ],
   );
 
-  /// Round avatar with the seat icon and a card-count badge.
+  /// Round avatar (robot or initial) with a card-count badge.
   Widget _avatar({required double size}) {
     final ringColor = isFinished
         ? Colors.greenAccent
@@ -194,7 +203,18 @@ class OpponentDisplay extends StatelessWidget {
                 ),
                 border: Border.all(color: ringColor, width: isActive ? 2 : 1),
               ),
-              child: Icon(icon, size: size * 0.55, color: teamColor),
+              alignment: Alignment.center,
+              child: isBot
+                  ? Icon(Icons.smart_toy, size: size * 0.6, color: teamColor)
+                  : Text(
+                      playerInitial(avatarName ?? name),
+                      style: TextStyle(
+                        color: teamColor,
+                        fontSize: size * 0.5,
+                        fontWeight: FontWeight.w800,
+                        height: 1,
+                      ),
+                    ),
             ),
           ),
           Positioned(

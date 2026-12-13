@@ -26,6 +26,7 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       finishPosition: flags.finishPositionFor(_humanId),
       showPoints: flags.showPlayInfo,
       humanScore: flags.roundPointsFor(_humanId),
+      humanName: _playerForRelativeSeat(snapshot, 0)?.name,
       humanTichu: flags.humanTichu,
       humanGrandTichu: flags.humanGrandTichu,
       isSchupfActive: flags.isSchupfActive,
@@ -53,7 +54,6 @@ mixin _GameScreenSeats on _GameScreenStateBase {
     required GamePlayer? player,
     required String fallbackName,
     required bool isOurTeam,
-    required IconData icon,
     bool pill = false,
   }) {
     final playerId = player?.id;
@@ -69,7 +69,7 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       tichuDeclared: call == TichuCall.tichu || call == TichuCall.grandTichu,
       grandTichuDeclared: call == TichuCall.grandTichu,
       finishPosition: flags.finishPositionFor(playerId),
-      icon: icon,
+      isBot: player?.type == PlayerType.automated,
       isOurTeam: isOurTeam,
       teamScore: flags.roundPointsFor(playerId),
       showPoints: flags.showPlayInfo,

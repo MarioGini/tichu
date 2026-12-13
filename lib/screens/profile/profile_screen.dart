@@ -6,6 +6,7 @@ import 'package:tichu/profile/game_history.dart';
 import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/services/account/player_account.dart';
 import 'package:tichu/widgets/game_gradient_background.dart';
+import 'package:tichu/widgets/player_initial.dart';
 
 /// The player's profile: name, guest account and stats of the games played
 /// on this device.
@@ -206,7 +207,7 @@ class _ProfileHeader extends StatelessWidget {
           backgroundColor: theme.colorScheme.secondary,
           foregroundColor: Colors.black87,
           child: Text(
-            name.characters.first.toUpperCase(),
+            playerInitial(name),
             style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
           ),
         ),

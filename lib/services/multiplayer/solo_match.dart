@@ -1,3 +1,4 @@
+import 'package:tichu/game/bot_names.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
@@ -25,6 +26,7 @@ Future<GameSessionHandle> startSoloMatch(
   final lobby = await service
       .watchLobby(handle.lobbyId, accessToken: handle.accessToken)
       .first;
+  var bots = 0;
   for (final seat in lobby.seats) {
     if (seat.state == GameLobbySeatState.open) {
       await service.claimSeat(
@@ -32,7 +34,7 @@ Future<GameSessionHandle> startSoloMatch(
         accessToken: handle.accessToken,
         seat: seat.seat,
         type: PlayerType.automated,
-        automatedDisplayName: 'Bot ${seat.seat + 1}',
+        automatedDisplayName: botName(bots++),
       );
     }
   }

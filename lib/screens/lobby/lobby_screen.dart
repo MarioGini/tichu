@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/game/bot_names.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/profile/game_options.dart';
@@ -129,6 +130,14 @@ class _LobbyScreenState extends State<LobbyScreen> {
     ];
     if (openSeats.isEmpty) return;
 
+    // Bots already seated keep their names; new ones take the next ones.
+    var bots = lobby.seats
+        .where(
+          (seat) =>
+              seat.state == GameLobbySeatState.occupied &&
+              seat.type == PlayerType.automated,
+        )
+        .length;
     await _runLobbyAction(() async {
       for (final seat in openSeats) {
         await _sessionService.claimSeat(
@@ -136,7 +145,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
           accessToken: widget.sessionHandle.accessToken,
           seat: seat.seat,
           type: PlayerType.automated,
-          automatedDisplayName: 'Bot ${seat.seat + 1}',
+          automatedDisplayName: botName(bots++),
         );
       }
     });

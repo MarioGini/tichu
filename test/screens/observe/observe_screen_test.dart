@@ -24,7 +24,7 @@ void main() {
     await tester.pump();
 
     expect(controller.step, ObserveStep.move);
-    for (final name in ['Bot 1', 'Bot 2', 'Bot 3', 'Bot 4']) {
+    for (final name in ['Alice', 'Bob', 'Carol', 'Dave']) {
       expect(find.text(name), findsOneWidget);
     }
     expect(

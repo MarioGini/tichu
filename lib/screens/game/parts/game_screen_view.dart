@@ -113,7 +113,6 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                   player: partnerPlayer,
                   fallbackName: 'Partner',
                   isOurTeam: true,
-                  icon: Icons.psychology_alt,
                   pill: landscape,
                 ),
                 topPendingSlot: _buildPendingSlot(
@@ -126,7 +125,6 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                   player: leftPlayer,
                   fallbackName: 'Left Opponent',
                   isOurTeam: false,
-                  icon: Icons.memory,
                   pill: landscape,
                 ),
                 leftPendingSlot: _buildPendingSlot(
@@ -142,7 +140,6 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                   player: rightPlayer,
                   fallbackName: 'Right Opponent',
                   isOurTeam: false,
-                  icon: Icons.smart_toy_outlined,
                   pill: landscape,
                 ),
                 // Nothing is played before the play phase: no empty box.

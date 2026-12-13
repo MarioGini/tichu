@@ -9,7 +9,7 @@ void main() {
   group('GamePlayController', () {
     final controller = GamePlayController();
 
-    group('retargetSuggestedSelection', () {
+    group('selectionAfterTap', () {
       Card c(CardFace face, CardColor color) => Card(face, color);
       final phoenix = Card(CardFace.phoenix, CardColor.special);
 
@@ -19,6 +19,25 @@ void main() {
             hand: hand,
             deck: DeckState(trick, CardFace.none),
           );
+
+      Set<int> tap(
+        PlayerSnapshot snapshot,
+        List<Card> hand,
+        Set<int> selected,
+        int tapped,
+      ) => controller.selectionAfterTap(
+        snapshot: snapshot,
+        humanId: testHumanId,
+        hand: hand,
+        selected: selected,
+        tapped: tapped,
+        schupfAckPending: false,
+      );
+
+      final lowPair = TichuTurn(TurnType.pair, [
+        c(CardFace.four, CardColor.black),
+        c(CardFace.four, CardColor.red),
+      ]);
 
       test('a tapped card replaces a suggested single', () {
         final hand = [
@@ -31,12 +50,7 @@ void main() {
           hand,
         );
 
-        final selection = controller.retargetSuggestedSelection(
-          snapshot: snapshot,
-          hand: hand,
-          suggested: {0},
-          tapped: 2,
-        );
+        final selection = tap(snapshot, hand, {0}, 2);
 
         expect(selection, {2});
       });
@@ -56,12 +70,7 @@ void main() {
           hand,
         );
 
-        final selection = controller.retargetSuggestedSelection(
-          snapshot: snapshot,
-          hand: hand,
-          suggested: {0, 1},
-          tapped: 3,
-        );
+        final selection = tap(snapshot, hand, {0, 1}, 3);
 
         expect(selection, {2, 3});
       });
@@ -81,12 +90,7 @@ void main() {
           hand,
         );
 
-        final selection = controller.retargetSuggestedSelection(
-          snapshot: snapshot,
-          hand: hand,
-          suggested: {0, 1},
-          tapped: 2,
-        );
+        final selection = tap(snapshot, hand, {0, 1}, 2);
 
         expect(selection, {2, 3});
       });
@@ -105,12 +109,7 @@ void main() {
           hand,
         );
 
-        final selection = controller.retargetSuggestedSelection(
-          snapshot: snapshot,
-          hand: hand,
-          suggested: {0, 1},
-          tapped: 2,
-        );
+        final selection = tap(snapshot, hand, {0, 1}, 2);
 
         expect(selection, {2});
       });
@@ -130,14 +129,122 @@ void main() {
           hand,
         );
 
-        final selection = controller.retargetSuggestedSelection(
-          snapshot: snapshot,
-          hand: hand,
-          suggested: {2, 3},
-          tapped: 0,
-        );
+        final selection = tap(snapshot, hand, {2, 3}, 0);
 
         expect(selection, {0});
+      });
+
+      test('a tap on an empty selection picks the pair', () {
+        final hand = [
+          c(CardFace.five, CardColor.red),
+          c(CardFace.nine, CardColor.blue),
+          c(CardFace.nine, CardColor.green),
+        ];
+
+        expect(tap(following(lowPair, hand), hand, {}, 1), {1, 2});
+      });
+
+      test('a natural pair is preferred over the Phoenix', () {
+        final hand = [
+          c(CardFace.nine, CardColor.blue),
+          phoenix,
+          c(CardFace.nine, CardColor.green),
+        ];
+
+        expect(tap(following(lowPair, hand), hand, {}, 0), {0, 2});
+      });
+
+      test('another card of the selected rank is added for a bomb', () {
+        final hand = [
+          c(CardFace.nine, CardColor.blue),
+          c(CardFace.nine, CardColor.green),
+          c(CardFace.nine, CardColor.red),
+        ];
+
+        expect(tap(following(lowPair, hand), hand, {0, 1}, 2), {0, 1, 2});
+      });
+
+      test('a selection that is not a play yet is extended', () {
+        final hand = [
+          c(CardFace.five, CardColor.red),
+          c(CardFace.nine, CardColor.blue),
+          c(CardFace.nine, CardColor.green),
+        ];
+
+        expect(tap(following(lowPair, hand), hand, {0}, 1), {0, 1});
+      });
+
+      test('a tap when leading adds the card', () {
+        final hand = [
+          c(CardFace.nine, CardColor.blue),
+          c(CardFace.nine, CardColor.green),
+        ];
+        final snapshot = following(TichuTurn(TurnType.empty, const []), hand);
+
+        expect(tap(snapshot, hand, {}, 0), {0});
+      });
+
+      test("a tap on another player's turn adds the card", () {
+        final hand = [
+          c(CardFace.nine, CardColor.blue),
+          c(CardFace.nine, CardColor.green),
+        ];
+        final snapshot = buildPlayerSnapshot(
+          currentPlayerId: 'someone-else',
+          hand: hand,
+          deck: DeckState(lowPair, CardFace.none),
+        );
+
+        expect(tap(snapshot, hand, {}, 0), {0});
+      });
+
+      test('a card above the selected straight slides it up', () {
+        final hand = [
+          c(CardFace.three, CardColor.red),
+          c(CardFace.four, CardColor.blue),
+          c(CardFace.five, CardColor.green),
+          c(CardFace.six, CardColor.black),
+          c(CardFace.seven, CardColor.red),
+          c(CardFace.eight, CardColor.blue),
+        ];
+        final snapshot = following(
+          TichuTurn(TurnType.straight, [
+            c(CardFace.two, CardColor.red),
+            c(CardFace.three, CardColor.blue),
+            c(CardFace.four, CardColor.green),
+            c(CardFace.five, CardColor.black),
+            c(CardFace.six, CardColor.red),
+          ]),
+          hand,
+        );
+
+        expect(tap(snapshot, hand, {}, 0), {0, 1, 2, 3, 4});
+        expect(tap(snapshot, hand, {0, 1, 2, 3, 4}, 5), {1, 2, 3, 4, 5});
+      });
+
+      test("a card of another pair switches the full house's pair", () {
+        final hand = [
+          c(CardFace.three, CardColor.red),
+          c(CardFace.three, CardColor.blue),
+          c(CardFace.three, CardColor.green),
+          c(CardFace.five, CardColor.black),
+          c(CardFace.five, CardColor.red),
+          c(CardFace.nine, CardColor.blue),
+          c(CardFace.nine, CardColor.green),
+        ];
+        final snapshot = following(
+          TichuTurn(TurnType.fullHouse, [
+            c(CardFace.two, CardColor.red),
+            c(CardFace.two, CardColor.blue),
+            c(CardFace.two, CardColor.green),
+            c(CardFace.four, CardColor.black),
+            c(CardFace.four, CardColor.red),
+          ]),
+          hand,
+        );
+
+        expect(tap(snapshot, hand, {}, 3), {0, 1, 2, 3, 4});
+        expect(tap(snapshot, hand, {0, 1, 2, 3, 4}, 6), {0, 1, 2, 5, 6});
       });
     });
 

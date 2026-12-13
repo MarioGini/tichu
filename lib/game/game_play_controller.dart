@@ -143,50 +143,83 @@ class GamePlayController {
       turn.cards.any((card) => card.face == CardFace.mahJong);
 
   /// The selection after the player taps the card at [tapped], which is not
-  /// part of the suggested play at [suggested]: the tapped card replaces the
-  /// suggestion instead of being added to it.
+  /// selected yet.
   ///
-  /// A suggested single, pair or triple becomes the same kind of play in the
-  /// tapped card's rank (filled up with the Phoenix if the rank is short), so
-  /// tapping a card of another pair switches to that pair. When that play
-  /// cannot be made or played, and for any other suggestion, only the tapped
-  /// card is selected.
-  Set<int> retargetSuggestedSelection({
+  /// While the player follows a trick, a tap on an empty selection, or on a
+  /// selection that is already a play that beats the trick (such as a
+  /// suggested play), selects the best play of the trick's kind that holds
+  /// the tapped card: tapping a card of another pair switches to that pair,
+  /// a card above the selected straight slides the straight up, and so on.
+  /// Plays without the Phoenix come first, then the lowest, then the one that
+  /// keeps most of the selection. Without such a play only the tapped card is
+  /// selected. A tap on a card of the rank the selection consists of adds it
+  /// instead, so a bomb can still be picked card by card; so does any tap
+  /// when leading, or while the selection is not yet a play.
+  Set<int> selectionAfterTap({
     required PlayerSnapshot snapshot,
+    required String humanId,
     required List<Card> hand,
-    required Set<int> suggested,
+    required Set<int> selected,
     required int tapped,
+    required bool schupfAckPending,
   }) {
-    final tappedCard = hand[tapped];
-    final suggestedCards = [for (final index in suggested) hand[index]];
-    final size = suggestedCards.length;
-    final faces = {
-      for (final card in suggestedCards)
-        if (card.face != CardFace.phoenix) card.face,
-    };
-    if (size < 2 ||
-        size > 3 ||
-        faces.length != 1 ||
-        tappedCard.color == CardColor.special) {
-      return {tapped};
+    final added = {...selected, tapped};
+    final trick = snapshot.deck.turn.type;
+    final following =
+        trick != TurnType.none &&
+        trick != TurnType.empty &&
+        trick != TurnType.dog;
+    if (!following ||
+        !_isPlayTurnForHuman(snapshot, humanId, schupfAckPending)) {
+      return added;
+    }
+    if (selected.isNotEmpty) {
+      final current = resolveSelectedTurn(
+        snapshot: snapshot,
+        selectedCards: [for (final index in selected) hand[index]],
+        hand: hand,
+      );
+      if (current == null) return added;
+      final face = hand[tapped].face;
+      if (selected.every((index) => hand[index].face == face)) return added;
     }
 
-    final picked = <int>{tapped};
-    for (var i = 0; i < hand.length && picked.length < size; i++) {
-      if (hand[i].face == tappedCard.face) picked.add(i);
+    Set<int>? best;
+    late int bestPhoenixes;
+    late double bestValue;
+    late int bestKept;
+    for (final turn in _turnRules.legalTurns(snapshot.deck, hand)) {
+      if (turn.type != trick) continue;
+      final indices = cardIndicesInHand(hand, turn.cards);
+      if (indices.length != turn.cards.length || !indices.contains(tapped)) {
+        continue;
+      }
+      final cards = [for (final index in indices) hand[index]];
+      final applied = _turnRules.tryApplyTurn(
+        snapshot.deck,
+        cards,
+        CardFace.none,
+        hand: hand,
+      );
+      if (applied.turn == TichuTurn.invalid()) continue;
+      final phoenixes = cards
+          .where((card) => card.face == CardFace.phoenix)
+          .length;
+      final kept = indices.intersection(selected).length;
+      final better =
+          best == null ||
+          phoenixes < bestPhoenixes ||
+          (phoenixes == bestPhoenixes &&
+              (turn.value < bestValue ||
+                  (turn.value == bestValue && kept > bestKept)));
+      if (better) {
+        best = indices;
+        bestPhoenixes = phoenixes;
+        bestValue = turn.value;
+        bestKept = kept;
+      }
     }
-    if (picked.length < size) {
-      final phoenix = hand.indexWhere((card) => card.face == CardFace.phoenix);
-      if (phoenix >= 0) picked.add(phoenix);
-    }
-    if (picked.length != size) return {tapped};
-
-    final turn = resolveSelectedTurn(
-      snapshot: snapshot,
-      selectedCards: [for (final index in picked) hand[index]],
-      hand: hand,
-    );
-    return turn == null ? {tapped} : picked;
+    return best ?? {tapped};
   }
 
   /// Maps cards to their hand indices (first match, no duplicates).

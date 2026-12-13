@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/app_version.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/game_record.dart';
 import 'package:tichu/game/record/round_log.dart';
@@ -27,6 +28,8 @@ void main() {
     expect(loaded!['id'], record.id);
     expect(loaded['mode'], 'play');
     expect(loaded['format'], 3);
+    // The build that wrote it; `dev` without TICHU_COMMIT.
+    expect(loaded['app'], appVersion);
     expect((loaded['log']! as List).single, '^2');
     expect(await store.load('missing'), isNull);
   });

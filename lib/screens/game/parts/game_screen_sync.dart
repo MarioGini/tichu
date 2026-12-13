@@ -11,6 +11,13 @@ mixin _GameScreenSync on _GameScreenStateBase {
       throw StateError('Session handle does not have an active matchId.');
     }
 
+    // Which build each device runs, e.g. a guest that did not reload.
+    _clientLog.add(
+      'match-open',
+      matchId: matchId,
+      playerId: _humanId,
+      data: {'seat': _sessionHandle.seat},
+    );
     _matchSubscription = _matchService
         .watchMatch(matchId, accessToken: _sessionHandle.accessToken)
         .listen(_handleMatchView, onError: _handleMatchError);

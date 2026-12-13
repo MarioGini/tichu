@@ -52,6 +52,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
 
   @override
   void _maybeAutoPass(PlayerSnapshot snapshot) {
+    _logAutoPass('check', snapshot);
     if (!_shouldAutoPass(snapshot)) {
       _autoPassTimer?.cancel();
       _autoPassTimer = null;
@@ -69,7 +70,9 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
       _autoPassTimer = null;
       if (!mounted) return;
       final current = _snapshot;
-      if (current == null || !_shouldAutoPass(current)) return;
+      if (current == null) return;
+      _logAutoPass('fire', current);
+      if (!_shouldAutoPass(current)) return;
       _holdAutoPassHighlight();
       unawaited(_pass());
     });
@@ -84,6 +87,52 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
       _autoPassHighlightTimer = null;
       if (mounted) setState(() => _autoPassHighlight = false);
     });
+  }
+
+  /// Logs why auto-pass does or does not pass ([event] 'check' on a view,
+  /// 'fire' when its timer runs out), while the player is to answer a
+  /// trick; for finding why it did not pass on someone's device.
+  void _logAutoPass(String event, PlayerSnapshot snapshot) {
+    final gameId = _gameId;
+    if (gameId == null) return;
+    if (snapshot.phase != GamePhase.play) return;
+    if (snapshot.currentPlayerId != _humanId) return;
+    if (snapshot.deck.turn.cards.isEmpty) return;
+    final legal = _playController.firstPlayable(
+      snapshot: snapshot,
+      humanId: _humanId,
+      hand: _hand,
+      schupfAckPending: _schupfAckPending,
+    );
+    final data = <String, Object?>{
+      'event': event,
+      'pass': _shouldAutoPass(snapshot),
+      'mode': _options.autoPassMode.name,
+      'celebrating': _celebrating,
+      'roundComplete': snapshot.scoreState.roundComplete,
+      'ownMoveInFlight': _ownMoveInFlight,
+      'canPass': _canPass(snapshot),
+      'canPlayAny': _canPlayAny(snapshot),
+      'legal': legal == null ? null : cardLabels(legal),
+      'hand': cardLabels(_hand),
+      'trick': cardLabels(snapshot.deck.turn.cards),
+      'trickType': snapshot.deck.turn.type.name,
+      'wish': snapshot.deck.wish.name,
+      'schupfAckPending': _schupfAckPending,
+      'schupfReceipts': snapshot.schupfReceipts.length,
+      'awaitingConfirmation': snapshot.opponentAwaitingConfirmation,
+      'dragonGiveBy': snapshot.pendingDragonGiveBy,
+      'round': snapshot.scoreState.roundNumber,
+    };
+    final key = data.toString();
+    if (key == _lastAutoPassLog) return;
+    _lastAutoPassLog = key;
+    _clientLog.add(
+      'auto-pass',
+      matchId: gameId,
+      playerId: _humanId,
+      data: {...data, 'revision': _matchRevision},
+    );
   }
 
   /// Whether the game passes for the player now. Checked again on every

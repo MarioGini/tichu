@@ -14,6 +14,7 @@ import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_view_hands.dart';
+import 'package:tichu/game/record/game_record.dart' show cardLabels;
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
@@ -34,6 +35,7 @@ import 'package:tichu/screens/game/widgets/tichu_out_overlay.dart';
 import 'package:tichu/screens/game/widgets/top_bar_button.dart';
 import 'package:tichu/screens/game/widgets/wish_dialog.dart';
 import 'package:tichu/screens/shared/table_seats.dart';
+import 'package:tichu/services/diagnostics/client_log.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 import 'package:tichu/services/sound_effects.dart';
 import 'package:tichu/widgets/action_bar.dart';
@@ -61,6 +63,7 @@ class GameScreen extends StatefulWidget {
     this.options = const GameOptions(),
     this.optionsStore,
     this.historyStore,
+    this.clientLog,
   });
   final GameMatchService _matchService;
   final GameSessionHandle _sessionHandle;
@@ -75,6 +78,10 @@ class GameScreen extends StatefulWidget {
   /// Where finished rounds go for the profile's stats; defaults to
   /// [SharedPreferencesGameHistoryStore].
   final GameHistoryStore? historyStore;
+
+  /// Where the screen's diagnostics go (each auto-pass decision); defaults
+  /// to [createDefaultClientLog].
+  final ClientLog? clientLog;
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -105,6 +112,7 @@ class _GameScreenState extends _GameScreenStateBase
         widget.optionsStore ?? const SharedPreferencesGameOptionsStore();
     SoundEffects.enabled = _options.soundEnabled;
     _historyStore = widget.historyStore ?? SharedPreferencesGameHistoryStore();
+    _clientLog = widget.clientLog ?? createDefaultClientLog();
     unawaited(_initializeMatch());
   }
 

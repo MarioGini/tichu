@@ -63,25 +63,35 @@ class GamePlayController {
     required String humanId,
     required List<Card> hand,
     required bool schupfAckPending,
+  }) =>
+      firstPlayable(
+        snapshot: snapshot,
+        humanId: humanId,
+        hand: hand,
+        schupfAckPending: schupfAckPending,
+      ) !=
+      null;
+
+  /// The first legal play in [hand], or null (see [canPlayAny]).
+  List<Card>? firstPlayable({
+    required PlayerSnapshot snapshot,
+    required String humanId,
+    required List<Card> hand,
+    required bool schupfAckPending,
   }) {
     if (!_isPlayTurnForHuman(snapshot, humanId, schupfAckPending)) {
-      return false;
+      return null;
     }
-
-    final legalTurns = _turnRules.legalTurns(snapshot.deck, hand);
-    for (final turn in legalTurns) {
+    for (final turn in _turnRules.legalTurns(snapshot.deck, hand)) {
       final updated = _turnRules.tryApplyTurn(
         snapshot.deck,
         turn.cards,
         CardFace.none,
         hand: hand,
       );
-      if (updated.turn != TichuTurn.invalid()) {
-        return true;
-      }
+      if (updated.turn != TichuTurn.invalid()) return turn.cards;
     }
-
-    return false;
+    return null;
   }
 
   bool canPass({

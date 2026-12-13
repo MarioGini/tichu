@@ -17,6 +17,7 @@ import 'package:tichu/game/turn/wish_logic.dart';
 import 'package:tichu/game/turn_rules_adapter.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
+import 'package:tichu/services/diagnostics/client_log.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/table_authority.dart';
 
@@ -163,6 +164,7 @@ class TestTable {
     double opponentDelaySeconds = 0,
     AutoPassMode autoPassMode = AutoPassMode.on,
     Duration? replyDelay,
+    ClientLog? clientLog,
   }) async {
     final engine = _TestEngine(position);
     final seatOf = <String, int>{};
@@ -210,6 +212,7 @@ class TestTable {
             autoPassMode: autoPassMode,
           ),
           optionsStore: InMemoryGameOptionsStore(),
+          clientLog: clientLog,
         ),
       ),
     );

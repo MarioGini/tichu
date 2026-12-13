@@ -31,6 +31,10 @@ class GameMatchView {
   final int selfSeat;
   final int revision;
   final bool roundAcknowledgementRequired;
+
+  /// The players at the table who have not yet pressed "Start next round"
+  /// after the round summary (empty when no acknowledgement is pending).
+  final List<String> awaitingRoundAcknowledgement;
   final PlayerSnapshot snapshot;
 
   const GameMatchView({
@@ -40,6 +44,7 @@ class GameMatchView {
     required this.selfSeat,
     required this.revision,
     required this.roundAcknowledgementRequired,
+    this.awaitingRoundAcknowledgement = const [],
     required this.snapshot,
   });
 }

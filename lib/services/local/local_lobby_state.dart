@@ -140,11 +140,16 @@ class _LocalMatchState {
     required this.matchId,
     required this.snapshot,
     required this.revision,
-    required this.roundAcknowledgementRequired,
+    required this.awaitingRoundAcknowledgement,
   });
 
   final String matchId;
   final GameSnapshot snapshot;
   final int revision;
-  final bool roundAcknowledgementRequired;
+
+  /// The players still to press "Start next round".
+  final List<String> awaitingRoundAcknowledgement;
+
+  bool get roundAcknowledgementRequired =>
+      awaitingRoundAcknowledgement.isNotEmpty;
 }

@@ -47,8 +47,9 @@ extension _PublishHelpers on _LocalTableBase {
       matchId: matchId,
       snapshot: snapshot,
       revision: ++lobby.revision,
-      roundAcknowledgementRequired:
-          lobby.pendingAcknowledgementPlayerIds.isNotEmpty,
+      awaitingRoundAcknowledgement: List.unmodifiable(
+        lobby.pendingAcknowledgementPlayerIds,
+      ),
     );
     lobby.latestMatchState = event;
     lobby.matchEvents.add(event);
@@ -99,6 +100,7 @@ extension _PublishHelpers on _LocalTableBase {
       selfSeat: selfSeat,
       revision: event.revision,
       roundAcknowledgementRequired: event.roundAcknowledgementRequired,
+      awaitingRoundAcknowledgement: event.awaitingRoundAcknowledgement,
       snapshot: snapshot,
     );
   }

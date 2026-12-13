@@ -61,6 +61,31 @@ void main() {
 
     expect(find.text('The host of this game is not answering.'), findsOne);
     expect(find.byType(RoundSummaryScreen), findsOne);
+    // It can be tried again.
+    expect(find.text('Start next round'), findsOne);
+  });
+
+  testWidgets('after Start next round the summary waits for the others', (
+    tester,
+  ) async {
+    var presses = 0;
+    await showSummary(
+      tester,
+      onStartNextRound: () async => presses++,
+      onBackHome: () {},
+    );
+
+    await tester.tap(find.text('Start next round'));
+    await tester.pump();
+
+    // Still the summary, not the finished round's table; the button waits
+    // (the game screen closes the summary when the next round is dealt).
+    expect(presses, 1);
+    expect(find.byType(RoundSummaryScreen), findsOne);
+    expect(find.text('Waiting for other players…'), findsOne);
+    await tester.tap(find.text('Waiting for other players…'));
+    await tester.pump();
+    expect(presses, 1);
   });
 
   testWidgets('the game can be left from the summary', (tester) async {

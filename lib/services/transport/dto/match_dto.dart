@@ -52,6 +52,7 @@ class GameMatchViewDto {
   final int selfSeat;
   final int revision;
   final bool roundAcknowledgementRequired;
+  final List<String> awaitingRoundAcknowledgement;
   final PlayerSnapshotDto snapshot;
 
   const GameMatchViewDto({
@@ -61,6 +62,7 @@ class GameMatchViewDto {
     required this.selfSeat,
     required this.revision,
     required this.roundAcknowledgementRequired,
+    required this.awaitingRoundAcknowledgement,
     required this.snapshot,
   });
 
@@ -71,6 +73,7 @@ class GameMatchViewDto {
     selfSeat: view.selfSeat,
     revision: view.revision,
     roundAcknowledgementRequired: view.roundAcknowledgementRequired,
+    awaitingRoundAcknowledgement: view.awaitingRoundAcknowledgement,
     snapshot: PlayerSnapshotDto.fromDomain(view.snapshot),
   );
 
@@ -83,6 +86,12 @@ class GameMatchViewDto {
         revision: (json['revision'] as num).toInt(),
         roundAcknowledgementRequired:
             json['roundAcknowledgementRequired'] as bool? ?? false,
+        // Absent from hosts of earlier versions.
+        awaitingRoundAcknowledgement: [
+          for (final id
+              in json['awaitingRoundAcknowledgement'] as List? ?? const [])
+            id as String,
+        ],
         snapshot: PlayerSnapshotDto.fromJson(
           Map<String, dynamic>.from(json['snapshot'] as Map),
         ),
@@ -95,6 +104,7 @@ class GameMatchViewDto {
     'selfSeat': selfSeat,
     'revision': revision,
     'roundAcknowledgementRequired': roundAcknowledgementRequired,
+    'awaitingRoundAcknowledgement': awaitingRoundAcknowledgement,
     'snapshot': snapshot.toJson(),
   };
 
@@ -105,6 +115,7 @@ class GameMatchViewDto {
     selfSeat: selfSeat,
     revision: revision,
     roundAcknowledgementRequired: roundAcknowledgementRequired,
+    awaitingRoundAcknowledgement: awaitingRoundAcknowledgement,
     snapshot: snapshot.toDomain(),
   );
 }

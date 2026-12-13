@@ -85,6 +85,30 @@ void main() {
     expect(await nextRoundStarted(), isTrue);
   });
 
+  test('every view names the players still to acknowledge', () async {
+    await setUpTable();
+    Future<List<String>> awaiting() async =>
+        (await viewOf(handles.last)).awaitingRoundAcknowledgement;
+    expect(await awaiting(), unorderedEquals(handles.map((h) => h.playerId)));
+
+    await acknowledge(handles[1]);
+    expect(
+      await awaiting(),
+      unorderedEquals([
+        handles[0].playerId,
+        handles[2].playerId,
+        handles[3].playerId,
+      ]),
+    );
+
+    // A player who leaves is no longer waited for, and no longer named.
+    await service.leaveMatch(matchId, accessToken: handles[0].accessToken);
+    expect(
+      await awaiting(),
+      unorderedEquals([handles[2].playerId, handles[3].playerId]),
+    );
+  });
+
   test('a player who leaves at the round end is not waited for', () async {
     await setUpTable();
     for (final handle in handles.skip(1)) {

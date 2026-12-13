@@ -8,6 +8,11 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   late final GameSessionHandle _sessionHandle;
   late final GamePlayController _playController = GamePlayController();
   late final GameHistoryStore _historyStore;
+  late final ClientLog _clientLog;
+
+  /// The last auto-pass log entry, so repeated views of one decision are
+  /// logged once.
+  String? _lastAutoPassLog;
   StreamSubscription<GameMatchView>? _matchSubscription;
   PlayerSnapshot? _snapshot;
   int? _selfSeat;
@@ -22,6 +27,16 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   String? _gameId;
   int _lastDialogRoundNumber = 0;
   bool _roundCompleteAcknowledged = true;
+
+  /// The round summary on screen; it stays up after "Start next round"
+  /// until the next round is dealt (see [_closeRoundSummaryOnNewRound]).
+  Route<void>? _roundSummaryRoute;
+
+  /// Names of the other players who have not pressed "Start next round"
+  /// yet, for the waiting round summary.
+  final ValueNotifier<List<String>> _awaitingNextRound = ValueNotifier(
+    const [],
+  );
 
   /// The Tichu caller who just went out first; shown until its overlay ends.
   ({Celebration celebration, bool isPositive})? _tichuOutEvent;
@@ -104,6 +119,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
     _autoPassTimer?.cancel();
     _autoPassHighlightTimer?.cancel();
     _keyboardFocusNode.dispose();
+    _awaitingNextRound.dispose();
     super.dispose();
   }
 
@@ -127,6 +143,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   void _maybeAutoSelectFinisher(PlayerSnapshot snapshot);
   void _maybeShowDragonGiveDialog(PlayerSnapshot snapshot);
   void _maybeShowRoundCompleteDialog(PlayerSnapshot snapshot);
+  void _closeRoundSummaryOnNewRound(PlayerSnapshot snapshot);
   void _maybeShowTichuOut(
     List<String> previousFinishOrder,
     PlayerSnapshot snapshot,

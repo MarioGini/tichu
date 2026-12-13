@@ -4,6 +4,7 @@ import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/widgets/player_hand_area.dart';
+import 'package:tichu/services/diagnostics/client_log.dart';
 
 import '../../utils/test_table.dart';
 
@@ -39,6 +40,19 @@ Future<TestTable> _start(
   opponentDelaySeconds: 5,
   autoPassMode: mode,
 );
+
+/// Keeps what the screen logs.
+class _RecordingClientLog implements ClientLog {
+  final List<Map<String, Object?>> entries = [];
+
+  @override
+  void add(
+    String kind, {
+    required String matchId,
+    required String playerId,
+    required Map<String, Object?> data,
+  }) => entries.add({'kind': kind, ...data});
+}
 
 void main() {
   testWidgets(
@@ -191,4 +205,53 @@ void main() {
       expect(backend.actions.whereType<PassAction>(), hasLength(1));
     },
   );
+
+  testWidgets('logs why it passes or not', (tester) async {
+    final log = _RecordingClientLog();
+    await TestTable.start(
+      tester,
+      TablePosition(
+        hands: [
+          [Card(CardFace.two, CardColor.green)],
+          [Card(CardFace.seven, CardColor.black)],
+          [Card(CardFace.eight, CardColor.black)],
+          [Card(CardFace.nine, CardColor.black)],
+        ],
+        trick: [Card(CardFace.ace, CardColor.red)],
+      ),
+      opponentDelaySeconds: 5,
+      clientLog: log,
+    );
+    await tester.pump(Duration.zero);
+
+    final autoPass = log.entries.where((e) => e['kind'] == 'auto-pass');
+    expect(autoPass.first, containsPair('event', 'check'));
+    expect(autoPass.first, containsPair('pass', true));
+    expect(autoPass.first, containsPair('canPlayAny', false));
+    expect(autoPass.first, containsPair('mode', 'on'));
+    expect(autoPass.map((e) => e['event']), contains('fire'));
+  });
+
+  testWidgets('logs the playable cards when it does not pass', (tester) async {
+    final log = _RecordingClientLog();
+    await TestTable.start(
+      tester,
+      TablePosition(
+        hands: [
+          [Card(CardFace.king, CardColor.green)],
+          [Card(CardFace.seven, CardColor.black)],
+          [Card(CardFace.eight, CardColor.black)],
+          [Card(CardFace.nine, CardColor.black)],
+        ],
+        trick: [Card(CardFace.ten, CardColor.red)],
+      ),
+      opponentDelaySeconds: 5,
+      clientLog: log,
+    );
+    await tester.pump(Duration.zero);
+
+    final entry = log.entries.firstWhere((e) => e['kind'] == 'auto-pass');
+    expect(entry, containsPair('pass', false));
+    expect(entry['legal'], isNotEmpty);
+  });
 }

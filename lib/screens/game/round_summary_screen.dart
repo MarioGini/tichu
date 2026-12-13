@@ -1,15 +1,21 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/theme/team_colors.dart';
 import 'package:tichu/widgets/game_gradient_background.dart';
 
-class RoundSummaryScreen extends StatelessWidget {
+/// The scores after a round. "Start next round" tells the table this player
+/// is ready; the summary then waits, with the button disabled, until the
+/// game screen closes it when the next round is dealt (after every player
+/// at the table pressed it).
+class RoundSummaryScreen extends StatefulWidget {
   const RoundSummaryScreen({
     super.key,
     required this.scoreState,
     required this.onBackHome,
     this.localTeam = 0,
     this.onStartNextRound,
+    this.awaitingPlayers,
   });
 
   final ScoreState scoreState;
@@ -19,8 +25,55 @@ class RoundSummaryScreen extends StatelessWidget {
   final int localTeam;
   final Future<void> Function()? onStartNextRound;
 
+  /// Names of the other players who have not pressed "Start next round"
+  /// yet; named while this player waits for them.
+  final ValueListenable<List<String>>? awaitingPlayers;
+
+  @override
+  State<RoundSummaryScreen> createState() => _RoundSummaryScreenState();
+}
+
+class _RoundSummaryScreenState extends State<RoundSummaryScreen> {
+  /// Whether this player pressed "Start next round" and the others have not
+  /// all done so yet.
+  bool _waiting = false;
+
+  Future<void> _startNextRound() async {
+    final startNextRound = widget.onStartNextRound;
+    if (startNextRound == null) return;
+    setState(() => _waiting = true);
+    try {
+      await startNextRound();
+    } on Exception catch (error) {
+      // E.g. the host stopped answering: say so, and let the player try
+      // again (Leave game leaves).
+      if (!mounted) return;
+      setState(() => _waiting = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
+  Widget _waitingLabel() {
+    Widget label(List<String> names) => Text(
+      names.isEmpty
+          ? 'Waiting for other players…'
+          : 'Waiting for ${_joinNames(names)}…',
+      overflow: TextOverflow.ellipsis,
+    );
+    final awaiting = widget.awaitingPlayers;
+    if (awaiting == null) return label(const []);
+    return ValueListenableBuilder(
+      valueListenable: awaiting,
+      builder: (context, names, _) => label(names),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final scoreState = widget.scoreState;
+    final localTeam = widget.localTeam;
+    final onBackHome = widget.onBackHome;
     final isMatchComplete = scoreState.gameComplete;
     final winningTeam = scoreState.winningTeam;
     final winnerLabel = switch (winningTeam) {
@@ -73,32 +126,26 @@ class RoundSummaryScreen extends StatelessWidget {
                           SizedBox(
                             width: double.infinity,
                             child: FilledButton(
-                              onPressed: () async {
-                                if (isMatchComplete) {
-                                  onBackHome();
-                                  return;
-                                }
-                                final startNextRound = onStartNextRound;
-                                if (startNextRound == null) return;
-                                try {
-                                  await startNextRound();
-                                } on Exception catch (error) {
-                                  // E.g. the host stopped answering: say
-                                  // so, and stay here (Back leaves).
-                                  if (!context.mounted) return;
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('$error')),
-                                  );
-                                  return;
-                                }
-                                if (!context.mounted) return;
-                                Navigator.of(context).pop();
-                              },
-                              child: Text(
-                                isMatchComplete
-                                    ? 'Back to home'
-                                    : 'Start next round',
-                              ),
+                              onPressed: isMatchComplete
+                                  ? onBackHome
+                                  : (_waiting ? null : _startNextRound),
+                              child: isMatchComplete
+                                  ? const Text('Back to home')
+                                  : _waiting
+                                  ? Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const SizedBox.square(
+                                          dimension: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Flexible(child: _waitingLabel()),
+                                      ],
+                                    )
+                                  : const Text('Start next round'),
                             ),
                           ),
                           if (!isMatchComplete) ...[
@@ -232,3 +279,8 @@ class _ScoreSummaryCell extends StatelessWidget {
     child: Text(text, style: style, textAlign: TextAlign.center),
   );
 }
+
+/// "Joana", "Joana and Ben", "Joana, Ben and Lea".
+String _joinNames(List<String> names) => names.length < 2
+    ? names.join()
+    : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';

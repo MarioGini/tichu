@@ -43,6 +43,7 @@ class FakeGameMatchService
     PlayerSnapshot snapshot, {
     int revision = 1,
     bool roundAcknowledgementRequired = false,
+    List<String> awaitingRoundAcknowledgement = const [],
     int? selfSeat,
   }) {
     final resolvedSelfSeat =
@@ -55,6 +56,7 @@ class FakeGameMatchService
       selfSeat: resolvedSelfSeat,
       revision: revision,
       roundAcknowledgementRequired: roundAcknowledgementRequired,
+      awaitingRoundAcknowledgement: awaitingRoundAcknowledgement,
       snapshot: snapshot,
     );
     final dto = match_dto.GameMatchViewDto.fromDomain(view);

@@ -142,6 +142,15 @@ mixin _GameScreenActions on _GameScreenStateBase {
         _aiSuggestionSelectionOwned = false;
       });
     } on Object catch (error) {
+      final gameId = _gameId;
+      if (gameId != null) {
+        _clientLog.add(
+          'pass-failed',
+          matchId: gameId,
+          playerId: _humanId,
+          data: {'error': '$error', 'revision': _matchRevision},
+        );
+      }
       _showSnack(error.toString());
     }
   }

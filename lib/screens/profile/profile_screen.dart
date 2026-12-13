@@ -79,6 +79,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         title: const Text('Profile'),
         backgroundColor: Colors.transparent,
         actions: [
+          const _BuildInfo(),
           if (games != null && games.isNotEmpty)
             IconButton(
               tooltip: 'Reset stats',
@@ -98,26 +99,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Text('Could not load your games: $error'),
                 ),
                 (null, _) => const Center(child: CircularProgressIndicator()),
-                (final List<GameHistoryEntry> games, _) => ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    _ProfileHeader(account: widget.account),
-                    const SizedBox(height: 16),
-                    if (games.isEmpty)
-                      const _EmptyHistory()
-                    else ...[
-                      _StatsGrid(stats: ProfileStats.of(games)),
-                      const SizedBox(height: 20),
-                      Text(
-                        'Recent games',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      for (final game in games) _GameTile(game: game),
-                    ],
-                    const SizedBox(height: 24),
-                    const _BuildInfo(),
-                  ],
+                (final List<GameHistoryEntry> games, _) => _ProfileBody(
+                  account: widget.account,
+                  games: games,
                 ),
               },
             ),
@@ -126,6 +110,83 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
   }
+}
+
+/// Header and stats above the past games. The games scroll in their own
+/// list so the page keeps its size however many games there are; on short
+/// screens the whole page scrolls and the games list keeps a fixed height.
+class _ProfileBody extends StatelessWidget {
+  const _ProfileBody({required this.account, required this.games});
+
+  final PlayerAccount? account;
+  final List<GameHistoryEntry> games;
+
+  /// Below this height the header and stats leave too little room for the
+  /// games, so the page scrolls as a whole.
+  static const _minSplitHeight = 560.0;
+
+  /// The games list's height when the whole page scrolls.
+  static const _compactGamesHeight = 320.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = [
+      _ProfileHeader(account: account),
+      const SizedBox(height: 16),
+      if (games.isEmpty)
+        const _EmptyHistory()
+      else ...[
+        _StatsGrid(stats: ProfileStats.of(games)),
+        const SizedBox(height: 20),
+        Text('Recent games', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+      ],
+    ];
+    if (games.isEmpty) {
+      return ListView(padding: const EdgeInsets.all(16), children: top);
+    }
+    final list = _GameList(games: games);
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          constraints.maxHeight >= _minSplitHeight
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...top,
+                  Expanded(child: list),
+                ],
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                ...top,
+                SizedBox(height: _compactGamesHeight, child: list),
+              ],
+            ),
+    );
+  }
+}
+
+/// The past games, newest first, in a list of their own.
+class _GameList extends StatelessWidget {
+  const _GameList({required this.games});
+
+  final List<GameHistoryEntry> games;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(12),
+    child: Scrollbar(
+      child: ListView.builder(
+        padding: const EdgeInsets.only(bottom: 8),
+        itemCount: games.length,
+        itemBuilder: (context, index) => _GameTile(game: games[index]),
+      ),
+    ),
+  );
 }
 
 class _ProfileHeader extends StatelessWidget {
@@ -179,11 +240,15 @@ class _BuildInfo extends StatelessWidget {
   const _BuildInfo();
 
   @override
-  Widget build(BuildContext context) => Text(
-    'App build $appBuildLabel',
-    textAlign: TextAlign.center,
-    style: Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: Colors.white38),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    child: Center(
+      child: Text(
+        'App build $appBuildLabel',
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: Colors.white38),
+      ),
+    ),
   );
 }
 

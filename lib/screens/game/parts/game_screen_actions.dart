@@ -42,10 +42,21 @@ mixin _GameScreenActions on _GameScreenStateBase {
     final snapshot = _snapshot;
     if (snapshot == null || _selectedIndexes.isEmpty) return;
 
-    final selectedTurn = _resolveSelectedTurn(snapshot);
+    var selectedTurn = _resolveSelectedTurn(snapshot);
     if (selectedTurn == null) {
       _showSnack('Selected cards do not form a valid play.');
       return;
+    }
+
+    final readings = _playController.fullHouseReadings(
+      snapshot: snapshot,
+      selectedCards: _selectedCards(),
+      hand: _hand,
+    );
+    if (readings.length > 1) {
+      final chosen = await _promptPhoenixFullHouse(readings);
+      if (!mounted || chosen == null) return;
+      selectedTurn = chosen;
     }
 
     var inputWish = CardFace.none;

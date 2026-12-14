@@ -33,8 +33,8 @@ import 'package:tichu/headless/external_ai.dart';
 ///
 /// Each takes `schupf=rule|net`: it passes with the hand-written
 /// [RuleSchupfStrategy] (2+HC Odd, Fuegi's opponent order; its search
-/// reads the partner's promise) or with schupf v5. By default the AI's
-/// own: v11 and value-search pass by the rule, v10 and heuristic do not. The searching
+/// reads the partner's promise) or with schupf v5. By default the AI's own: v11 and
+/// value-search pass by the rule, v10 and heuristic do not. The searching
 /// AIs take `belief=PATH`: the belief net at PATH
 /// weights the search's worlds instead of [ShippedBots.beliefAsset], and
 /// `sampler=sequential|matched|structured`: how the search deals its worlds

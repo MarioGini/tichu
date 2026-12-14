@@ -40,7 +40,7 @@ List<TichuTurn> generateLegalTurns(DeckState deck, List<Card> hand) {
       );
     case TurnType.fullHouse:
       turns.addAll(
-        getFullHouses(handCopy).where((turn) => validTurn(deck.turn, turn)),
+        _botFullHouses(handCopy).where((turn) => validTurn(deck.turn, turn)),
       );
     case TurnType.bomb:
       turns.addAll(
@@ -61,6 +61,15 @@ List<TichuTurn> generateLegalTurns(DeckState deck, List<Card> hand) {
   return turns;
 }
 
+/// The full houses of [hand], each set of cards once: of two pairs and a
+/// Phoenix only the higher reading, which beats everything the lower one
+/// does (a person may still choose the lower one, see
+/// `GamePlayController.fullHouseReadings`).
+List<TichuTurn> _botFullHouses(List<Card> hand) => [
+  for (final turn in getFullHouses(hand))
+    if (!isLowerPhoenixReading(turn)) turn,
+];
+
 List<TichuTurn> _generateAnyTurns(List<Card> hand) {
   final turns = <TichuTurn>[];
 
@@ -69,7 +78,7 @@ List<TichuTurn> _generateAnyTurns(List<Card> hand) {
   turns.addAll(_generateTriplets(hand, null));
   turns.addAll(_generateAnyStraights(hand));
   turns.addAll(_generateAnyPairStraights(hand));
-  turns.addAll(getFullHouses(List<Card>.from(hand)));
+  turns.addAll(_botFullHouses(List<Card>.from(hand)));
   turns.addAll(getBombs(List<Card>.from(hand)));
 
   return turns;

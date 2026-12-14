@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
+import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -8,59 +9,41 @@ import 'ai_test_fixtures.dart';
 void main() {
   const strategy = DefaultTichuCallStrategy();
 
-  test('grand tichu needs strength 5 in the first eight cards', () async {
-    Card card(CardFace f, [CardColor c = CardColor.red]) => Card(f, c);
-    final fillers = [
-      card(CardFace.two),
-      card(CardFace.three, CardColor.blue),
-      card(CardFace.five, CardColor.green),
-      card(CardFace.seven, CardColor.black),
+  Card card(CardFace f, [CardColor c = CardColor.red]) => Card(f, c);
+  final dragon = card(CardFace.dragon, CardColor.special);
+  final phoenix = card(CardFace.phoenix, CardColor.special);
+
+  test('no call of either kind when the partner called Grand Tichu', () async {
+    // Dragon, Phoenix, three Aces, two Kings, two Queens, 2-6.
+    final strong = [
+      dragon,
+      phoenix,
+      for (final c in [CardColor.red, CardColor.blue, CardColor.green])
+        card(CardFace.ace, c),
+      card(CardFace.king),
+      card(CardFace.king, CardColor.blue),
+      card(CardFace.queen),
+      card(CardFace.queen, CardColor.blue),
+      for (final f in [
+        CardFace.two,
+        CardFace.three,
+        CardFace.four,
+        CardFace.five,
+        CardFace.six,
+      ])
+        card(f, CardColor.black),
     ];
-    Future<bool> call(List<Card> strong) => strategy.shouldCallGrandTichu(
-      aiSnapshot(myHand: [...strong, ...fillers].take(8).toList()),
-      aiTestSelfId,
+    final partnerGrand = aiSnapshot(
+      myHand: strong,
+      tichuCalls: {aiTestPartnerId: TichuCall.grandTichu},
     );
-    // Phoenix + two aces = 5.
     expect(
-      await call([
-        card(CardFace.phoenix, CardColor.special),
-        card(CardFace.ace),
-        card(CardFace.ace, CardColor.blue),
-        card(CardFace.nine),
-      ]),
-      isTrue,
-    );
-    // The Dog costs one: 4.
-    expect(
-      await call([
-        card(CardFace.phoenix, CardColor.special),
-        card(CardFace.ace),
-        card(CardFace.ace, CardColor.blue),
-        card(CardFace.dog, CardColor.special),
-      ]),
+      await strategy.shouldCallGrandTichu(partnerGrand, aiTestSelfId),
       isFalse,
     );
+    expect(await strategy.shouldCallTichu(partnerGrand, aiTestSelfId), isFalse);
     expect(
-      DefaultTichuCallStrategy.grandStrength([
-        card(CardFace.dragon, CardColor.special),
-        card(CardFace.ace),
-        card(CardFace.king),
-        card(CardFace.queen),
-        card(CardFace.queen, CardColor.blue),
-      ]),
-      closeTo(5, 1e-9),
-    );
-    // A bomb counts 2: bomb + Ace stays below, bomb + Dragon calls.
-    final bomb = [
-      for (final c in CardColor.values.where((c) => c != CardColor.special))
-        card(CardFace.eight, c),
-    ];
-    expect(
-      DefaultTichuCallStrategy.grandStrength([...bomb, card(CardFace.ace)]),
-      closeTo(3, 1e-9),
-    );
-    expect(
-      await call([...bomb, card(CardFace.dragon, CardColor.special)]),
+      await strategy.shouldCallTichu(aiSnapshot(myHand: strong), aiTestSelfId),
       isTrue,
     );
   });

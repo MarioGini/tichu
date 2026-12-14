@@ -37,6 +37,45 @@ class GamePlayController {
     return selectedTurn;
   }
 
+  /// The plays [selectedCards] make when they are two pairs and the
+  /// Phoenix, which joins either pair (K K 5 5 + Phoenix: K K K 5 5 or
+  /// 5 5 5 K K), as far as they can be played now, the higher one first.
+  /// Empty for any other selection; one play when only one can be played.
+  List<TichuTurn> fullHouseReadings({
+    required PlayerSnapshot snapshot,
+    required List<Card> selectedCards,
+    required List<Card> hand,
+  }) {
+    if (selectedCards.length != 5) return const [];
+    final phoenix = selectedCards
+        .where((card) => card.face == CardFace.phoenix)
+        .length;
+    final others = [
+      for (final card in selectedCards)
+        if (card.face != CardFace.phoenix) card,
+    ];
+    final values = others.map((card) => card.value).toSet();
+    if (phoenix != 1 ||
+        values.length != 2 ||
+        values.any((v) => others.where((c) => c.value == v).length != 2)) {
+      return const [];
+    }
+    final readings = <TichuTurn>[];
+    for (final value in values.toList()..sort((a, b) => b.compareTo(a))) {
+      final cards = [...others, Card.phoenix(value)];
+      final turn = _turnRules.detectTurn(cards);
+      if (turn.type != TurnType.fullHouse) continue;
+      final updated = _turnRules.tryApplyTurn(
+        snapshot.deck,
+        cards,
+        CardFace.none,
+        hand: hand,
+      );
+      if (updated.turn != TichuTurn.invalid()) readings.add(turn);
+    }
+    return readings;
+  }
+
   bool canPlaySelected({
     required PlayerSnapshot snapshot,
     required String humanId,

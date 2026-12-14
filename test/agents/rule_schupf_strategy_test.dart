@@ -105,11 +105,15 @@ void main() {
     });
 
     test('two high cards: passes the highest odd card', () async {
+      // Not a Tichu hand (it does not go out first).
       final hand = [
         _c(CardFace.ace),
         _c(CardFace.dragon, CardColor.special),
         _c(CardFace.two),
         _c(CardFace.three),
+        _c(CardFace.four),
+        _c(CardFace.six),
+        _c(CardFace.eight),
         _c(CardFace.queen),
         _c(CardFace.king),
       ];

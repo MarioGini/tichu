@@ -279,7 +279,11 @@ class _Bridge {
     : lines = StreamIterator(
         process.stdout.transform(utf8.decoder).transform(const LineSplitter()),
       ) {
-    unawaited(stderr.addStream(process.stderr));
+    // Line by line, so our own warnings can still go to stderr.
+    process.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(stderr.writeln);
   }
 
   static Future<_Bridge> start(

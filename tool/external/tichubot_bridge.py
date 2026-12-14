@@ -54,6 +54,7 @@ class Table(Protocol):
     grand_tichu_calls: list[int]
     tichu_calls: list[int]
     played_by: list[list[str]]
+    wish: str
 
     def next_player(self, *, dog: bool, player: int) -> None:
         """Move the turn on from ``player``."""
@@ -172,6 +173,8 @@ class Bridge:
             return {}
         seat = field_int(req, "seat")
         if op == "decide":
+            if req.get("kind") == "play" and "trick" in req:
+                self.check_mirror(seat, req)
             return self.decide(str(req.get("kind")), seat)
         self.event(str(op), seat, req)
         return {}
@@ -259,8 +262,29 @@ class Bridge:
             msg = f"seat {seat} does not hold {move}"
             raise BridgeError(msg)
         t.play(seat, move, ORDER[wish] if wish is not None else "")
+        if wish is not None:
+            # The app's rule: a wish stands even when the Mah Jong's own play
+            # holds that rank (TichuBot's engine clears it at once).
+            t.wish = ORDER[wish]
         # play_round's rule; the app's own choice replaces it when it comes.
         self.pending_dragon = (seat + 1) % SEATS if move == ["Dr"] else None
+
+    def check_mirror(self, seat: int, req: dict[str, object]) -> None:
+        """Check TichuBot's trick and wish against the app's (``req``) before ``seat`` plays."""
+        t = self.expect_turn(seat)
+        ours = sorted(card_index(c) for c in t.trick[-1]) if t.trick else []
+        theirs = sorted(card_index(c) for c in field_cards(req.get("trick")))
+        if theirs == [card_index("Hu")]:
+            theirs = []  # the Dog leaves the lead open
+        wish = req.get("wish")
+        app_wish = ORDER[wish] if isinstance(wish, int) else ""
+        if ours != theirs or t.wish != app_wish:
+            msg = (
+                f"mirror diverged before seat {seat} plays: app trick {theirs} wish {app_wish!r}, "
+                f"TichuBot trick {ours} wish {t.wish!r} (owner {t.trick_owner}, finished {t.finish}, "
+                f"hand sizes {[len(h) for h in t.cards]})"
+            )
+            raise BridgeError(msg)
 
     def decide(self, kind: str, seat: int) -> Answer:
         """Return the model's decision of ``kind`` for ``seat``."""
@@ -280,12 +304,14 @@ class Bridge:
                 action = self.agent.play(self.expect_turn(seat), seat)
                 if action.combo_type == 0:
                     return {"pass": True}
+                cards = [CARD_ORDER[i] for i in action.cards]
                 wish = action.mahjong_wish
-                return {
-                    "cards": [card_index(CARD_ORDER[i]) for i in action.cards],
-                    # Rank index 1 is the Mah Jong itself: no wish.
-                    "wish": wish if wish >= LOWEST_RANK else None,
-                }
+                # Rank index 1 is the Mah Jong itself: no wish. A wish for a
+                # rank this play holds is met at once in TichuBot's engine, so
+                # it means no wish; the app would keep it open.
+                if wish < LOWEST_RANK or ORDER[wish] in {c[1:] for c in cards}:
+                    wish = None
+                return {"cards": [card_index(c) for c in cards], "wish": wish}
             case "dragon":
                 return {"to": (seat + 1) % SEATS}
         msg = f"unknown decision {kind!r}"

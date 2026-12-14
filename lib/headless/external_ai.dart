@@ -164,8 +164,10 @@ class _ExternalPlayer implements AiPlayer {
     GameEngineState state,
   ) async {
     final seat = state.players.firstWhere((p) => p.id == playerId).seat;
-    Future<Map<String, Object?>> ask(String kind) =>
-        ai._call({'op': 'decide', 'kind': kind, 'seat': seat});
+    Future<Map<String, Object?>> ask(
+      String kind, [
+      Map<String, Object?> view = const {},
+    ]) => ai._call({'op': 'decide', 'kind': kind, 'seat': seat, ...view});
     final hand = snapshot.hands[playerId]!;
 
     switch (request) {
@@ -215,7 +217,18 @@ class _ExternalPlayer implements AiPlayer {
             (await ask('tichu'))['call']! as bool) {
           return CallTichuAction(playerId: playerId);
         }
-        return _play(await ask('play'), snapshot.deck, hand);
+        // Our trick and wish, for the bridge to check its mirror against.
+        final deck = snapshot.deck;
+        return _play(
+          await ask('play', {
+            'trick': [for (final c in deck.turn.cards) cardIndex(c)],
+            'wish': deck.wish == CardFace.none
+                ? null
+                : Card.getValue(deck.wish).toInt(),
+          }),
+          deck,
+          hand,
+        );
     }
   }
 

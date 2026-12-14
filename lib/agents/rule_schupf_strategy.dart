@@ -17,12 +17,15 @@ import 'package:tichu/game/turn/utils/bomb_utils.dart';
 ///   card, the Mah Jong or a card of a bomb); among equal ranks a rank held
 ///   once goes first. If an opponent called (Grand) Tichu and the partner
 ///   did not, that opponent gets the Dog instead of the higher one.
-/// - **Odd Left**: the lowest odd card goes left and the lowest even card
-///   right (normal cards up to [parityMaxRank], not of a bomb). Both
-///   partners do this, so an opponent gets an odd card from one and an
-///   even card from the other, never the same rank twice. Without an odd
-///   or an even card up to that rank, the two lowest cards go, the odd one
-///   (or the lower) left.
+/// - **Left and right** by Aaron Fuegi's opponent convention
+///   (scv.bu.edu/~aarondf/Games/Tichu/tichu_pass.txt): of the two opponent
+///   cards, the one farther right in 3 5 7 9 J K A Q 10 8 6 4 2 goes to the
+///   right opponent (an odd and an even card: the even one, Jacks and Kings
+///   odd, Aces and Queens even; two even cards: the lower; two odd cards:
+///   the higher), and of a split pair the card of the alphabetically later
+///   suit (Red, Green, Blue, Black). With both partners doing this they pass
+///   one opponent the same card less often (9.4 % against 15.4 % at random,
+///   by Fuegi's count).
 /// - **Partner**, 2+HC Odd (high cards: Aces, Phoenix, Dragon):
 ///   - exactly one high card: pass it;
 ///   - none: pass the highest even card (Q, 10, 8, ...);
@@ -99,18 +102,15 @@ class RuleSchupfStrategy implements SchupfStrategy {
     );
     remaining.remove(toPartner);
 
+    final junk = _lowestNormal(remaining, bombCards, dogTo == null ? 2 : 1);
     final Card toLeft;
     final Card toRight;
     if (dogTo != null) {
-      final junk = _lowestNormal(remaining, bombCards, 1).single;
-      (toLeft, toRight) = dogTarget == leftId ? (dogTo, junk) : (junk, dogTo);
+      (toLeft, toRight) = dogTarget == leftId
+          ? (dogTo, junk.single)
+          : (junk.single, dogTo);
     } else {
-      (toLeft, toRight) =
-          _byParity(remaining, bombCards) ??
-          oddLeft(
-            _lowestNormal(remaining, bombCards, 2)[0],
-            _lowestNormal(remaining, bombCards, 2)[1],
-          );
+      (toLeft, toRight) = leftRight(junk[0], junk[1]);
     }
     return SchupfAction(
       playerId: playerId,
@@ -120,33 +120,42 @@ class RuleSchupfStrategy implements SchupfStrategy {
     );
   }
 
-  /// The highest rank passed to keep Odd Left's parity: a lower card of
-  /// the wrong parity is not worth keeping a Jack or more.
-  static const parityMaxRank = 10;
+  /// Fuegi's rank order: the card of the two farther right goes to the
+  /// right opponent. The Dog and the Mah Jong (passed only from a hand of
+  /// specials) count as farther left than all.
+  static const List<CardFace> passOrder = [
+    CardFace.three,
+    CardFace.five,
+    CardFace.seven,
+    CardFace.nine,
+    CardFace.jack,
+    CardFace.king,
+    CardFace.ace,
+    CardFace.queen,
+    CardFace.ten,
+    CardFace.eight,
+    CardFace.six,
+    CardFace.four,
+    CardFace.two,
+  ];
 
-  /// Odd Left by parity: (the lowest odd card, the lowest even card) of
-  /// [cards]' normal cards up to [parityMaxRank] not of a bomb (a rank held
-  /// once first), or null when one parity has none.
-  static (Card, Card)? _byParity(List<Card> cards, Set<Card> bombCards) {
-    final candidates = _lowestNormal(cards, bombCards, cards.length).where(
-      (c) => _isNormal(c) && !bombCards.contains(c) && c.value <= parityMaxRank,
-    );
-    final odd = candidates.where(PartnerConvention.isOdd).firstOrNull;
-    final even = candidates
-        .where((c) => !PartnerConvention.isOdd(c))
-        .firstOrNull;
-    return odd == null || even == null ? null : (odd, even);
-  }
+  /// Fuegi's split-pair order: the later suit alphabetically goes right.
+  static const List<CardColor> _suitOrder = [
+    CardColor.black,
+    CardColor.blue,
+    CardColor.green,
+    CardColor.red,
+  ];
 
-  /// Opponent convention Odd Left for the opponent cards [a] and [b]:
-  /// (left, right), the smallest odd card left, the smallest even card
-  /// right.
-  static (Card, Card) oddLeft(Card a, Card b) {
-    final (low, high) = a.value <= b.value ? (a, b) : (b, a);
-    // Both odd: the lower one left; both even: the lower one right; one
-    // of each: the odd one left. In every case that is decided by the lower
-    // card's parity.
-    return PartnerConvention.isOdd(low) ? (low, high) : (high, low);
+  /// The opponent cards [a] and [b] as (left, right) by [passOrder]; a
+  /// split pair by suit.
+  static (Card, Card) leftRight(Card a, Card b) {
+    int place(Card c) => passOrder.indexOf(c.face);
+    final byRank = place(a).compareTo(place(b));
+    final aRight = byRank != 0
+        ? byRank > 0
+        : _suitOrder.indexOf(a.color) > _suitOrder.indexOf(b.color);
+    return aRight ? (b, a) : (a, b);
   }
 
   Card _partnerCard({

@@ -187,7 +187,7 @@ void main() {
   });
 
   group('RuleSchupfStrategy, opponents', () {
-    test('the two lowest cards, Odd Left', () async {
+    test('the two lowest cards, by the pass order', () async {
       final hand = [
         for (final (i, f) in [
           CardFace.two,
@@ -213,86 +213,41 @@ void main() {
       expect(pass.toRight.face, CardFace.two);
     });
 
-    test('Odd Left by parity: the lowest odd card left, even right', () async {
-      // The two lowest are both even (2, 2): the 5 goes left, so the
-      // partner's even card is the only one the left opponent gets.
-      final hand = [
-        for (final (i, f) in [
-          CardFace.two,
-          CardFace.two,
-          CardFace.four,
-          CardFace.five,
-          CardFace.six,
-          CardFace.seven,
-          CardFace.eight,
-          CardFace.nine,
-          CardFace.ten,
-          CardFace.jack,
-          CardFace.queen,
-          CardFace.king,
-          CardFace.king,
-          CardFace.ace,
-        ].indexed)
-          Card(f, CardColor.values[i % 4]),
-      ];
-      final pass = await _strategy.selectSchupfCards(
-        aiSnapshot(myHand: hand),
-        aiTestSelfId,
-      );
-      expect(pass.toPartner.face, CardFace.ace);
-      expect(pass.toLeft.face, CardFace.five);
-      expect(pass.toRight.face, CardFace.two);
-    });
-
-    test('Odd Left falls back to the two lowest without an odd card '
-        'up to a ten', () async {
-      final hand = [
-        for (final (i, f) in [
-          CardFace.two,
-          CardFace.four,
-          CardFace.six,
-          CardFace.eight,
-          CardFace.ten,
-          CardFace.jack,
-          CardFace.queen,
-          CardFace.queen,
-          CardFace.king,
-          CardFace.king,
-          CardFace.ace,
-          CardFace.ace,
-          CardFace.dragon,
-          CardFace.phoenix,
-        ].indexed)
-          Card(
-            f,
-            f == CardFace.dragon || f == CardFace.phoenix
-                ? CardColor.special
-                : CardColor.values[i % 4],
-          ),
-      ];
-      final pass = await _strategy.selectSchupfCards(
-        aiSnapshot(myHand: hand),
-        aiTestSelfId,
-      );
-      expect(pass.toLeft.face, CardFace.four);
-      expect(pass.toRight.face, CardFace.two);
-    });
-
-    test('Odd Left orders by the lower card', () {
+    test("left and right by Fuegi's order 3 5 7 9 J K A Q 10 8 6 4 2", () {
       (CardFace, CardFace) order(CardFace a, CardFace b) {
-        final (l, r) = RuleSchupfStrategy.oddLeft(_c(a), _c(b));
+        final (l, r) = RuleSchupfStrategy.leftRight(_c(a), _c(b));
         return (l.face, r.face);
       }
 
+      // Two odd cards: the higher right.
       expect(order(CardFace.three, CardFace.five), (
         CardFace.three,
         CardFace.five,
       ));
-      expect(order(CardFace.four, CardFace.two), (CardFace.four, CardFace.two));
+      // Two even cards: the lower right.
+      expect(order(CardFace.two, CardFace.four), (CardFace.four, CardFace.two));
+      // An odd and an even card: the even one right.
       expect(order(CardFace.four, CardFace.three), (
         CardFace.three,
         CardFace.four,
       ));
+      // Jacks and Kings odd, Aces and Queens even.
+      expect(order(CardFace.queen, CardFace.jack), (
+        CardFace.jack,
+        CardFace.queen,
+      ));
+      expect(order(CardFace.ace, CardFace.king), (CardFace.king, CardFace.ace));
+    });
+
+    test('a split pair: the later suit alphabetically goes right', () {
+      final black = _c(CardFace.two);
+      final red = _c(CardFace.two, CardColor.red);
+      final green = _c(CardFace.two, CardColor.green);
+      final blue = _c(CardFace.two, CardColor.blue);
+      expect(RuleSchupfStrategy.leftRight(red, black), (black, red));
+      expect(RuleSchupfStrategy.leftRight(green, red), (green, red));
+      expect(RuleSchupfStrategy.leftRight(blue, green), (blue, green));
+      expect(RuleSchupfStrategy.leftRight(black, blue), (black, blue));
     });
 
     test('an opponent who called Tichu gets the Dog', () async {

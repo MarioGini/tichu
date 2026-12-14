@@ -10,7 +10,6 @@ import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/tichu_ai.dart';
-import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/headless/external_ai.dart';
 
 /// The AIs a duel can name (`headless --ai=SPEC --opponent-ai=SPEC`):
@@ -33,9 +32,9 @@ import 'package:tichu/headless/external_ai.dart';
 ///   the search uses.
 ///
 /// Each takes `schupf=rule|net`: it passes with the hand-written
-/// [RuleSchupfStrategy] (2+HC Odd, Odd Left; its search reads the
-/// partner's promise) or with schupf v5. By default the AI's own: v11 and
-/// value-search pass by the rule, v10 and heuristic do not. The searching
+/// [RuleSchupfStrategy] (2+HC Odd, Fuegi's opponent order; its search
+/// reads the partner's promise) or with schupf v5. By default the AI's
+/// own: v11 and value-search pass by the rule, v10 and heuristic do not. The searching
 /// AIs take `belief=PATH`: the belief net at PATH
 /// weights the search's worlds instead of [ShippedBots.beliefAsset], and
 /// `sampler=sequential|matched|structured`: how the search deals its worlds
@@ -55,10 +54,9 @@ import 'package:tichu/headless/external_ai.dart';
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
-    '(each with [:|,]schupf=rule|net and calls=off, all but heuristic '
-    'with belief=PATH '
+    '(each with [:|,]schupf=rule|net, all but heuristic with belief=PATH '
     'and sampler=sequential|matched|structured) | '
-    'dave-orr[:bot=NAME] | tichubot[:model=NAME][,calls=off] (external bots)';
+    'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
@@ -82,16 +80,6 @@ TichuAi loadAi(
       '$spec: schupf=$other (known: rule, net)',
     ),
   };
-  // calls=off: no Grand Tichu or Tichu calls (experiments on card play).
-  final calls = switch (options['calls']) {
-    null => const DefaultTichuCallStrategy(),
-    'off' => const DefaultTichuCallStrategy(
-      tichuThreshold: double.infinity,
-      tichuThresholdVsCall: double.infinity,
-      grandTichuThreshold: double.infinity,
-    ),
-    final other => throw FormatException('$spec: calls=$other (known: off)'),
-  };
   final sampler = switch (options['sampler']) {
     null => null,
     'sequential' => WorldSampler.sequential,
@@ -112,14 +100,12 @@ TichuAi loadAi(
         search: withSampler,
         simdInference: simd,
         playScorer: playScorer,
-        calls: calls,
       );
     }
     return BotConfig(
       play: play,
       schupf: _net(ShippedBots.schupfAsset),
       schupfExtended: ShippedBots.schupfExtended,
-      calls: calls,
       simdInference: simd,
       playScorer: playScorer,
       schupfScorer: schupfScorer,
@@ -138,18 +124,10 @@ TichuAi loadAi(
 
   switch (name) {
     case 'heuristic':
-      _expectOptions(spec, options, const {'schupf', 'calls'});
-      return BotAi(
-        spec,
-        BotConfig(ruleSchupf: ruleSchupf ?? false, calls: calls),
-      );
+      _expectOptions(spec, options, const {'schupf'});
+      return BotAi(spec, BotConfig(ruleSchupf: ruleSchupf ?? false));
     case 'v10':
-      _expectOptions(spec, options, const {
-        'schupf',
-        'calls',
-        'belief',
-        'sampler',
-      });
+      _expectOptions(spec, options, const {'schupf', 'belief', 'sampler'});
       return BotAi(
         spec,
         shipped(ShippedBots.endgameSearch, rule: false),
@@ -157,12 +135,7 @@ TichuAi loadAi(
         onSearched: onSearched,
       );
     case 'v11':
-      _expectOptions(spec, options, const {
-        'schupf',
-        'calls',
-        'belief',
-        'sampler',
-      });
+      _expectOptions(spec, options, const {'schupf', 'belief', 'sampler'});
       return _valueSearch(
         spec,
         shipped(ShippedBots.valueSearch, rule: ShippedBots.ruleSchupf),
@@ -179,7 +152,6 @@ TichuAi loadAi(
         'cards',
         'budget',
         'schupf',
-        'calls',
         'belief',
         'sampler',
       });
@@ -214,7 +186,7 @@ TichuAi loadAi(
         workingDirectory: dir,
       );
     case 'tichubot':
-      _expectOptions(spec, options, const {'model', 'calls'});
+      _expectOptions(spec, options, const {'model'});
       final dir = '${_externalDir()}/TichuBot';
       return ExternalAi(
         spec,
@@ -223,7 +195,6 @@ TichuAi loadAi(
           File('tool/external/tichubot_bridge.py').absolute.path,
           '--model',
           options['model'] ?? 'ppo_r4_2800',
-          if (options['calls'] == 'off') '--no-calls',
         ],
         workingDirectory: dir,
       );

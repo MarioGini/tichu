@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use tichu_engine::bot::Bot;
 use tichu_engine::bots::by_name;
 use tichu_engine::engine::{Action, GameState, Pending};
-use tichu_engine::types::{Card, PassInfo, Phase, Seat, Settings, TichuCall, MAH_JONG};
+use tichu_engine::types::{Card, Combo, PassInfo, Phase, Seat, Settings, TichuCall, MAH_JONG};
 
 struct Bridge {
     bot_name: String,
@@ -54,6 +54,22 @@ fn sorted_indices(cards: &[Card]) -> Vec<usize> {
     let mut v: Vec<usize> = cards.iter().map(|c| c.index()).collect();
     v.sort_unstable();
     v
+}
+
+/// The legal plays as the app reads them. A Phoenix can make one set of
+/// cards two plays here (K K 5 5 + Phoenix as K K K 5 5 or 5 5 5 K K); the
+/// app always takes the higher one, so only that one is kept.
+fn app_readings(plays: Vec<Combo>) -> Vec<Combo> {
+    let mut kept: Vec<Combo> = Vec::with_capacity(plays.len());
+    for c in plays {
+        let same = |k: &&mut Combo| k.kind == c.kind && sorted_indices(&k.cards) == sorted_indices(&c.cards);
+        match kept.iter_mut().find(same) {
+            Some(k) if c.rank > k.rank => *k = c,
+            Some(_) => {}
+            None => kept.push(c),
+        }
+    }
+    kept
 }
 
 /// The seed for a game's bots, from its id (the same in both seatings of
@@ -137,9 +153,7 @@ impl Bridge {
                 let s = seat(req)?;
                 self.expect_turn(s)?;
                 let wanted = sorted_indices(&cards(&req["cards"])?);
-                let combo = self
-                    .state
-                    .legal_plays(s)
+                let combo = app_readings(self.state.legal_plays(s))
                     .into_iter()
                     .find(|c| sorted_indices(&c.cards) == wanted)
                     .ok_or_else(|| format!("seat {s} played {wanted:?}, not legal in this engine"))?;
@@ -223,7 +237,7 @@ impl Bridge {
             }
             "play" => {
                 self.expect_turn(s)?;
-                let mut plays = self.state.legal_plays(s);
+                let mut plays = app_readings(self.state.legal_plays(s));
                 // The app's wish rule: while the wish can be met, every play,
                 // a bomb too, holds the wished rank (this engine lets any
                 // bomb through).

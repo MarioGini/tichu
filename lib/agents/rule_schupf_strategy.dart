@@ -17,9 +17,12 @@ import 'package:tichu/game/turn/utils/bomb_utils.dart';
 ///   card, the Mah Jong or a card of a bomb); among equal ranks a rank held
 ///   once goes first. If an opponent called (Grand) Tichu and the partner
 ///   did not, that opponent gets the Dog instead of the higher one.
-/// - **Odd Left**: of the two opponent cards the smallest odd one goes
-///   left and the smallest even one right (both partners do this, so an
-///   opponent rarely gets the same rank twice).
+/// - **Odd Left**: the lowest odd card goes left and the lowest even card
+///   right (normal cards up to [parityMaxRank], not of a bomb). Both
+///   partners do this, so an opponent gets an odd card from one and an
+///   even card from the other, never the same rank twice. Without an odd
+///   or an even card up to that rank, the two lowest cards go, the odd one
+///   (or the lower) left.
 /// - **Partner**, 2+HC Odd (high cards: Aces, Phoenix, Dragon):
 ///   - exactly one high card: pass it;
 ///   - none: pass the highest even card (Q, 10, 8, ...);
@@ -96,15 +99,18 @@ class RuleSchupfStrategy implements SchupfStrategy {
     );
     remaining.remove(toPartner);
 
-    final junk = _lowestNormal(remaining, bombCards, dogTo == null ? 2 : 1);
     final Card toLeft;
     final Card toRight;
     if (dogTo != null) {
-      (toLeft, toRight) = dogTarget == leftId
-          ? (dogTo, junk.single)
-          : (junk.single, dogTo);
+      final junk = _lowestNormal(remaining, bombCards, 1).single;
+      (toLeft, toRight) = dogTarget == leftId ? (dogTo, junk) : (junk, dogTo);
     } else {
-      (toLeft, toRight) = oddLeft(junk[0], junk[1]);
+      (toLeft, toRight) =
+          _byParity(remaining, bombCards) ??
+          oddLeft(
+            _lowestNormal(remaining, bombCards, 2)[0],
+            _lowestNormal(remaining, bombCards, 2)[1],
+          );
     }
     return SchupfAction(
       playerId: playerId,
@@ -112,6 +118,24 @@ class RuleSchupfStrategy implements SchupfStrategy {
       toPartner: toPartner,
       toRight: toRight,
     );
+  }
+
+  /// The highest rank passed to keep Odd Left's parity: a lower card of
+  /// the wrong parity is not worth keeping a Jack or more.
+  static const parityMaxRank = 10;
+
+  /// Odd Left by parity: (the lowest odd card, the lowest even card) of
+  /// [cards]' normal cards up to [parityMaxRank] not of a bomb (a rank held
+  /// once first), or null when one parity has none.
+  static (Card, Card)? _byParity(List<Card> cards, Set<Card> bombCards) {
+    final candidates = _lowestNormal(cards, bombCards, cards.length).where(
+      (c) => _isNormal(c) && !bombCards.contains(c) && c.value <= parityMaxRank,
+    );
+    final odd = candidates.where(PartnerConvention.isOdd).firstOrNull;
+    final even = candidates
+        .where((c) => !PartnerConvention.isOdd(c))
+        .firstOrNull;
+    return odd == null || even == null ? null : (odd, even);
   }
 
   /// Opponent convention Odd Left for the opponent cards [a] and [b]:

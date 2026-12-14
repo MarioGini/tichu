@@ -150,9 +150,10 @@ def load(model: str) -> tuple[Agent, PreRoundTichu]:
 class Bridge:
     """One table's round in TichuBot's engine, and the model's decisions there."""
 
-    def __init__(self, agent: Agent, pre_round_tichu: PreRoundTichu) -> None:
-        """Play with ``agent``; ``pre_round_tichu`` builds TichuBot's tables."""
+    def __init__(self, agent: Agent, pre_round_tichu: PreRoundTichu, *, calls: bool = True) -> None:
+        """Play with ``agent``; ``pre_round_tichu`` builds TichuBot's tables; ``calls=False``: never call."""
         self.agent = agent
+        self.calls = calls
         self.pre_round_tichu = pre_round_tichu
         self.hands: list[list[str]] = [[] for _ in range(SEATS)]
         self.grand = [0] * SEATS
@@ -291,14 +292,15 @@ class Bridge:
         match kind:
             case "grand":
                 view = self.pre_round_tichu([h[:8] for h in self.hands], [0] * SEATS, [0] * SEATS)
-                return {"call": bool(self.agent.grand(view, seat))}
+                return {"call": self.calls and bool(self.agent.grand(view, seat))}
             case "schupf":
                 view = self.pre_round_tichu(self.hands, self.grand, self.early_tichu)
                 left, partner, right = self.agent.schupf(view, seat)
                 return {"left": card_index(left), "partner": card_index(partner), "right": card_index(right)}
             case "tichu":
                 t = self.expect_turn(seat)
-                allowed = not t.grand_tichu_calls[seat] and not t.tichu_calls[seat] and not t.played_by[seat]
+                called = t.grand_tichu_calls[seat] or t.tichu_calls[seat]
+                allowed = self.calls and not called and not t.played_by[seat]
                 return {"call": bool(allowed and self.agent.tichu(t, seat))}
             case "play":
                 action = self.agent.play(self.expect_turn(seat), seat)
@@ -322,11 +324,12 @@ def main() -> None:
     """Answer the runner's requests, one JSON line each, until stdin closes."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", default="ppo_r4_2800", help="a TichuBot entrant (default: its strongest model)")
+    parser.add_argument("--no-calls", action="store_true", help="never call Grand Tichu or Tichu (experiments)")
     args = parser.parse_args()
     answers = sys.stdout
     # stdout carries the answers only: anything TichuBot prints goes to stderr.
     with contextlib.redirect_stdout(sys.stderr):
-        bridge = Bridge(*load(args.model))
+        bridge = Bridge(*load(args.model), calls=not args.no_calls)
         for line in sys.stdin:
             if not line.strip():
                 continue

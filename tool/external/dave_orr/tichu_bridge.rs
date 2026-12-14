@@ -223,7 +223,15 @@ impl Bridge {
             }
             "play" => {
                 self.expect_turn(s)?;
-                let plays = self.state.legal_plays(s);
+                let mut plays = self.state.legal_plays(s);
+                // The app's wish rule: while the wish can be met, every play,
+                // a bomb too, holds the wished rank (this engine lets any
+                // bomb through).
+                if let Some(w) = self.state.wish {
+                    if plays.iter().any(|c| c.contains_rank(w)) {
+                        plays.retain(|c| c.contains_rank(w));
+                    }
+                }
                 let can_pass = self.state.can_pass(s);
                 let view = self.state.view(s);
                 match self.bots[s].play(&view, &plays, can_pass) {

@@ -213,6 +213,71 @@ void main() {
       expect(pass.toRight.face, CardFace.two);
     });
 
+    test('Odd Left by parity: the lowest odd card left, even right', () async {
+      // The two lowest are both even (2, 2): the 5 goes left, so the
+      // partner's even card is the only one the left opponent gets.
+      final hand = [
+        for (final (i, f) in [
+          CardFace.two,
+          CardFace.two,
+          CardFace.four,
+          CardFace.five,
+          CardFace.six,
+          CardFace.seven,
+          CardFace.eight,
+          CardFace.nine,
+          CardFace.ten,
+          CardFace.jack,
+          CardFace.queen,
+          CardFace.king,
+          CardFace.king,
+          CardFace.ace,
+        ].indexed)
+          Card(f, CardColor.values[i % 4]),
+      ];
+      final pass = await _strategy.selectSchupfCards(
+        aiSnapshot(myHand: hand),
+        aiTestSelfId,
+      );
+      expect(pass.toPartner.face, CardFace.ace);
+      expect(pass.toLeft.face, CardFace.five);
+      expect(pass.toRight.face, CardFace.two);
+    });
+
+    test('Odd Left falls back to the two lowest without an odd card '
+        'up to a ten', () async {
+      final hand = [
+        for (final (i, f) in [
+          CardFace.two,
+          CardFace.four,
+          CardFace.six,
+          CardFace.eight,
+          CardFace.ten,
+          CardFace.jack,
+          CardFace.queen,
+          CardFace.queen,
+          CardFace.king,
+          CardFace.king,
+          CardFace.ace,
+          CardFace.ace,
+          CardFace.dragon,
+          CardFace.phoenix,
+        ].indexed)
+          Card(
+            f,
+            f == CardFace.dragon || f == CardFace.phoenix
+                ? CardColor.special
+                : CardColor.values[i % 4],
+          ),
+      ];
+      final pass = await _strategy.selectSchupfCards(
+        aiSnapshot(myHand: hand),
+        aiTestSelfId,
+      );
+      expect(pass.toLeft.face, CardFace.four);
+      expect(pass.toRight.face, CardFace.two);
+    });
+
     test('Odd Left orders by the lower card', () {
       (CardFace, CardFace) order(CardFace a, CardFace b) {
         final (l, r) = RuleSchupfStrategy.oddLeft(_c(a), _c(b));

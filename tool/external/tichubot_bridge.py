@@ -138,6 +138,8 @@ def parse_request(line: str) -> dict[str, object]:
 
 def load(model: str) -> tuple[Agent, PreRoundTichu]:
     """Load ``model`` with its own schupf, Tichu and Grand Tichu heads, and TichuBot's table builder."""
+    # One thread: the runner shards over the cores, one bridge per shard.
+    importlib.import_module("torch").set_num_threads(1)
     tournament = importlib.import_module("tichubot.scripts.tournament")
     preprocess = importlib.import_module("tichubot.data.preprocess")
     agent, _, _ = tournament.build_agent(model, "cpu")

@@ -10,6 +10,7 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -218,8 +219,8 @@ class _ExternalPlayer implements AiPlayer {
     }
   }
 
-  /// Our action for the bridge's play [answer]: the legal turn with the
-  /// same cards (our engine gives the Phoenix its value), or a pass.
+  /// Our action for the bridge's play [answer]: its cards as a legal
+  /// turn here, or a pass.
   GameAction _play(
     Map<String, Object?> answer,
     DeckState deck,
@@ -232,6 +233,23 @@ class _ExternalPlayer implements AiPlayer {
       return PassAction(playerId: playerId);
     }
     final wanted = [for (final i in answer['cards']! as List) i as int]..sort();
+    final turn = _legalTurn(wanted, deck, hand);
+    final wish = answer['wish'] as int?;
+    return PlayTurnAction(
+      playerId: playerId,
+      cards: List<Card>.from(turn.cards),
+      inputWish: wish == null
+          ? CardFace.none
+          : CardFace.values.firstWhere(
+              (f) => f != CardFace.phoenix && Card.getValue(f) == wish,
+            ),
+    );
+  }
+
+  /// [wanted] as a legal turn: the move generator's (which gives the
+  /// Phoenix its value on the trick), else the same cards in other suits
+  /// (the generator lists one choice of suits per shape).
+  TichuTurn _legalTurn(List<int> wanted, DeckState deck, List<Card> hand) {
     final legal = LegalPlayGuard.filterMoveGeneratorTurns(
       deck: deck,
       hand: hand,
@@ -239,34 +257,32 @@ class _ExternalPlayer implements AiPlayer {
     );
     for (final turn in legal) {
       final cards = [for (final c in turn.cards) cardIndex(c)]..sort();
-      if (_sameList(cards, wanted)) {
-        final wish = answer['wish'] as int?;
-        return PlayTurnAction(
-          playerId: playerId,
-          cards: List<Card>.from(turn.cards),
-          inputWish: wish == null
-              ? CardFace.none
-              : CardFace.values.firstWhere(
-                  (f) => f != CardFace.phoenix && Card.getValue(f) == wish,
-                ),
-        );
+      if (cards.length == wanted.length &&
+          Iterable<int>.generate(cards.length)
+              .every((i) => cards[i] == wanted[i])) {
+        return turn;
       }
     }
-    throw ExternalBotException('played $wanted, not legal here');
+    final TichuTurn turn;
+    try {
+      turn = getTurn([for (final i in wanted) _cardFrom(hand, i)]);
+    } on Exception {
+      throw ExternalBotException('played $wanted, no combination');
+    }
+    if (!LegalPlayGuard.isStrictlyLegalTurn(
+      deck: deck,
+      hand: hand,
+      turn: turn,
+    )) {
+      throw ExternalBotException('played $wanted, not legal here');
+    }
+    return turn;
   }
 
   Card _cardFrom(List<Card> hand, int index) => hand.firstWhere(
     (c) => cardIndex(c) == index,
-    orElse: () => throw ExternalBotException('passed card $index not held'),
+    orElse: () => throw ExternalBotException('card $index not held'),
   );
-
-  static bool _sameList(List<int> a, List<int> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
 }
 
 /// The bridge process: requests in on stdin, answers out on stdout, its
@@ -317,6 +333,8 @@ class _Bridge {
 
   Future<void> close() async {
     await process.stdin.close();
+    // The exit code waits for stdout to be drained.
+    await lines.cancel();
     await process.exitCode;
   }
 }

@@ -147,6 +147,15 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
   }
 
   @override
+  Future<TichuTurn?> _promptPhoenixFullHouse(List<TichuTurn> readings) {
+    if (!mounted) return Future.value();
+    return showDialog<TichuTurn>(
+      context: context,
+      builder: (context) => PhoenixFullHouseDialog(readings: readings),
+    );
+  }
+
+  @override
   Future<void> _submitGrandTichuDecision(bool call) async {
     final snapshot = _snapshot;
     if (snapshot == null) return;

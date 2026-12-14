@@ -172,6 +172,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     });
   }
 
+  @override
   List<Card> _selectedCards() {
     final selected = <Card>[];
     for (var i = 0; i < _hand.length; i++) {

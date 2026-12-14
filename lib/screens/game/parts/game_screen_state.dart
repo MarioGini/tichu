@@ -159,8 +159,10 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   Future<void> _playSelected();
   GamePlayer? _playerForRelativeSeat(PlayerSnapshot? snapshot, int seatOffset);
   Future<CardFace?> _promptWish({CardFace? defaultWish});
+  Future<TichuTurn?> _promptPhoenixFullHouse(List<TichuTurn> readings);
   void _requestKeyboardFocus();
   TichuTurn? _resolveSelectedTurn(PlayerSnapshot snapshot);
+  List<Card> _selectedCards();
   int? _resolveSelfSeat(PlayerSnapshot? snapshot);
 
   /// Lets the bots wait [GameOptions.opponentDelaySeconds] between moves.

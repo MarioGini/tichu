@@ -181,7 +181,20 @@ TichuTurn checkForQuartet(List<Card> cards) {
 TichuTurn checkFives(List<Card> cards) {
   var possibleTurn = TichuTurn.invalid();
 
-  final fullHouses = getFullHouses(List<Card>.from(cards));
+  var fullHouses = getFullHouses(List<Card>.from(cards));
+  // A Phoenix that already has a value (two pairs + Phoenix, where the
+  // player chose which pair it joins) keeps it; otherwise the higher
+  // reading.
+  final assigned = cards
+      .where((card) => card.face == CardFace.phoenix)
+      .map((card) => card.value)
+      .where((value) => value != Card.getValue(CardFace.phoenix));
+  if (assigned.isNotEmpty) {
+    final chosen = fullHouses
+        .where((turn) => phoenixValueIn(turn) == assigned.first)
+        .toList();
+    if (chosen.isNotEmpty) fullHouses = chosen;
+  }
   if (fullHouses.isNotEmpty) {
     var best = fullHouses.first;
     for (var i = 1; i < fullHouses.length; i++) {

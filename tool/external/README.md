@@ -40,7 +40,8 @@ Rules of the match, the same for both sides:
   exchange;
 - TichuBot gives the Dragon to its left opponent, as in its own arena.
 
-Rule differences the bridges translate (both had abandoned games before):
+Rule differences the bridges translate (both had abandoned games before;
+the full list is in [RULES.md](RULES.md)):
 
 - **Mah Jong wish met by the Mah Jong's own straight.** TichuBot's engine
   clears the wish when the straight that holds the Mah Jong also holds the

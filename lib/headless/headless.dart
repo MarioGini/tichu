@@ -34,6 +34,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/turn_handler.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 import 'package:tichu/headless/ai_specs.dart';
+import 'package:tichu/headless/external_ai.dart';
 import 'package:tichu/headless/native_mlp_kernel.dart';
 import 'package:tichu/headless/native_transformer_kernel.dart';
 import 'package:tichu/headless/play_rows.dart';
@@ -229,11 +230,13 @@ Future<void> main(List<String> args) async {
         ? null
         : (playerId, seat) => aiAt(seat).player(playerId),
     onRoundEnd: playRows?.endRound,
+    observers: [...?ais?.whereType<TableObserver>().toSet()],
   );
 
   try {
     await simulator.run();
   } finally {
+    // The rows first: closing a bridge that died can throw.
     if (playRowsSink != null) {
       await playRowsSink.flush();
       await playRowsSink.close();
@@ -242,6 +245,9 @@ Future<void> main(List<String> args) async {
     if (outputSink != null) {
       await outputSink.flush();
       await outputSink.close();
+    }
+    for (final observer in simulator.observers) {
+      await observer.close();
     }
   }
 }

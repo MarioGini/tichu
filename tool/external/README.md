@@ -1,0 +1,69 @@
+# External bots
+
+Duplicate duels against Tichu bots from other projects, in the headless
+runner (`--ai=` / `--opponent-ai=`, `lib/headless/ai_specs.dart`):
+
+| spec | bot | licence |
+|---|---|---|
+| `dave-orr[:bot=NAME]` | [dave-orr/Tichu-ai](https://github.com/dave-orr/Tichu-ai), default `best` (net + search over guessed deals + learned calls), the bot of tichu.squidbox.com | none published: for private evaluation only |
+| `tichubot[:model=NAME]` | [yDiffraction/TichuBot](https://github.com/yDiffraction/TichuBot), default `ppo_r4_2800` (PPO self-play, its strongest) | BSD 2-Clause |
+
+Their code is not in this repository. `tool/external/setup.sh` checks out
+the commits the bridges were written against under `build/external` (or
+`$TICHU_EXTERNAL_DIR`), builds Dave Orr's engine with our bridge
+(`dave_orr/tichu_bridge.rs`, needs cargo) and installs TichuBot with its
+weights in its own venv (needs uv).
+
+```sh
+tool/external/setup.sh
+rl/.venv/bin/python rl/duel.py --a="--ai=v11" --b="--opponent-ai=dave-orr" --deals=200
+rl/.venv/bin/python rl/duel.py --a="--ai=v11" --b="--opponent-ai=tichubot" --deals=200
+```
+
+## How it works
+
+Our engine is the referee. `ExternalAi` (`lib/headless/external_ai.dart`)
+starts the bridge and tells it every deal and every applied action; the
+bridge replays them in the other project's engine, and when one of the
+bot's seats must decide, it asks the bot there, from that seat's view, and
+answers with the move. A move our rules forbid, or one of ours the other
+engine refuses (the rule sets differ in corners), abandons the game:
+headless writes `"abandoned"` in its summary row and `rl/duel.py` drops
+both seatings of that deal and reports how many.
+
+Rules of the match, the same for both sides:
+
+- no bombs out of turn (our bots never throw them; Dave Orr's engine
+  offers them, the bridge never does), bombs on one's own turn are fine;
+- Small Tichu is offered to the external bot before each of its turns
+  until it plays its first card; neither bridge's bot calls before the
+  exchange;
+- TichuBot gives the Dragon to its left opponent, as in its own arena.
+
+Rule differences the bridges translate (both had abandoned games before;
+the full list is in [RULES.md](RULES.md)):
+
+- **Mah Jong wish met by the Mah Jong's own straight.** TichuBot's engine
+  clears the wish when the straight that holds the Mah Jong also holds the
+  wished rank; ours keeps it open. The TichuBot bridge sends such a wish to
+  the bot as none and keeps our open wish in its own mirror.
+- **Bombs while a wish can be met.** Dave Orr's engine lets any bomb
+  through; ours requires a play with the wished rank, bombs included. The
+  Rust bridge filters the bot's legal plays to those holding the wished
+  rank.
+
+## Results
+
+Duplicate duels, 200 deals × 2 seatings, deal seed 4242, `rl/duel.py`;
+win rate and margin (points per game) are v11's, ± one standard error.
+
+| opponent | v11 wins | v11 margin | abandoned |
+|---|---|---|---|
+| TichuBot `ppo_r4_2800` | 35.8% ± 2.3 | −209 ± 31 | 0 |
+| TichuBot, before the wish fix | 32.6% ± 2.1 | −224 ± 28 | 8 |
+| dave-orr `best`, before the wish fix | 61.0% ± 2.4 | +411 ± 42 | 14 |
+
+Almost all of the gap to TichuBot (about 23 points per round) comes from
+Tichu calls: TichuBot gains about +30 per round from its calls, v11 +6.5;
+card points without calls are even. On identical hands where both called
+Tichu, TichuBot made 84% of its calls and v11 60%.

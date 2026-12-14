@@ -6,6 +6,8 @@ rl/.venv/bin/python rl/test_belief_train.py
 
 from __future__ import annotations
 
+import copy
+
 import torch
 
 from belief_train import HIGH_CLASSES, OUTPUTS, STRUCTURE, held_out_nll, structure_labels, structure_loss, widen_outputs
@@ -55,6 +57,7 @@ def test_widened_net_keeps_the_marginals_and_the_loss_is_finite() -> None:
     """The structure outputs follow the 168 marginals, which stay what they were."""
     torch.manual_seed(1)
     net = QNetwork(10, [8], OUTPUTS)
+    narrow = copy.deepcopy(net)  # widen_outputs changes net in place
     x = torch.randn(4, 10)
     before = net(x).detach()
     wide = widen_outputs(net, OUTPUTS + STRUCTURE)
@@ -68,7 +71,7 @@ def test_widened_net_keeps_the_marginals_and_the_loss_is_finite() -> None:
     assert torch.isclose(ce, torch.tensor(4 * 3 * float(torch.log(torch.tensor(float(HIGH_CLASSES))))), atol=1e-2)
     assert float(se) >= 0
     with torch.no_grad():
-        assert held_out_nll(wide, x, h) == held_out_nll(net, x, h)
+        assert held_out_nll(wide, x, h) == held_out_nll(narrow, x, h)
 
 
 if __name__ == "__main__":

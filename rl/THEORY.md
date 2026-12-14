@@ -157,7 +157,7 @@ How it maps:
   *the policy sees the belief.* DouZero+ feeds the predicted opponent
   hands into Q; tichuengine's policy and value nets take the belief
   predictions as input. Our belief net only shapes the search worlds, and
-  the play net never sees it. Since `tichu_belief_v1` is a function of the
+  the play net never sees it. Since the belief net (`tichu_belief_v2`) is a function of the
   state features alone, its outputs can be computed for every cached
   training row in Python. That makes the change a pure `data_upgrade.py`
   step: no replay, and all old data is kept (the lesson of v9 → v10).
@@ -171,7 +171,7 @@ How it maps:
 | Search shape | ~20 sampled roots, a tree per root, sequential halving at the shared root, value-net leaves | depth 1: 8 worlds × ≤ 7 actions, full rollouts with the net |
 | Budget | VOI / knowledge gradient, paired Δ ± σ | fixed grid, unanimity + margin 10 |
 | Leaf | value net on the true state | full rollout to the end of the round |
-| Belief | recurrent, marginals **and** hand structure, consistent sampler matching all of them | per-card marginals (`tichu_belief_v1`), sampled card by card |
+| Belief | recurrent, marginals **and** hand structure, consistent sampler matching all of them | per-card marginals (`tichu_belief_v1`), sampled card by card (v11 now: `tichu_belief_v2` with structure heads, structured sampler) |
 | Objective | match-win probability | round points |
 | Calls | gate → probe → search | heuristic (`DefaultTichuCallStrategy`) |
 | Schupf | value-net-scored slates + partner/opponent conventions with inference | schupf net v5 over candidates, no convention |
@@ -245,7 +245,7 @@ shipped):
 ```bash
 rl/.venv/bin/python rl/duel.py --deals=600 \
   --a="--nn-policy=assets/bots/tichu_q_v10.safetensors --schupf-net=assets/bots/tichu_schupf_v5.safetensors --schupf-extended \
-       --endgame-search --endgame-solve --belief-net=assets/bots/tichu_belief_v1.safetensors --endgame-belief \
+       --endgame-search --endgame-solve --belief-net=assets/bots/tichu_belief_v2.safetensors --endgame-belief \
        --endgame-max-cards=14 --endgame-max-actions=12 --endgame-halving=96 --endgame-margin=5 --endgame-min-z=1 \
        --value-net=rl/outputs/value/value.safetensors --endgame-leaf-after=8" \
   --b="--opponent-policy=assets/bots/tichu_q_v10.safetensors --opponent-schupf-net=assets/bots/tichu_schupf_v5.safetensors \
@@ -343,7 +343,7 @@ unless noted). Keep the step only if it gains.
    `belief` state group:
    - per opponent and partner: P(holds each high card), expected high
      cards, P(bomb);
-   - computed by `tichu_belief_v1` from the state features in Dart and,
+   - computed by the belief net (`tichu_belief_v2`) from the state features in Dart and,
      for the caches, in `data_upgrade.py`.
 
    Retrain the play net on all rebuilt data with the rollout loop. Gate:

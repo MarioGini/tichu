@@ -25,7 +25,10 @@ import 'package:tichu/agents/tichu_ai.dart';
 ///   its rollouts cut after `leaf` actions, `budget` rollouts per decision
 ///   (defaults: v11's, [ShippedBots.valueSearch]). With `play=PATH` the
 ///   transformer play net at PATH (`rl/play_train.py`) chooses the plays
-///   and is the search's prior; the rollouts keep v10's play net.
+///   and is the search's prior; the rollouts keep v10's play net. Its
+///   inputs take the card locations of the belief net at
+///   `play-belief=PATH` (the one it was trained with; default: the
+///   search's belief).
 ///
 /// Each takes `schupf=rule`: it passes with the hand-written
 /// [RuleSchupfStrategy] (2+HC Odd, Odd Left) instead of schupf v5, and its
@@ -40,7 +43,8 @@ import 'package:tichu/agents/tichu_ai.dart';
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
-    'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
+    'value-search:value=PATH[,play=PATH[,play-belief=PATH]][,leaf=N]'
+    '[,cards=N][,budget=N] '
     '(each with [:|,]schupf=rule|net, all but heuristic with belief=PATH '
     'and sampler=sequential|matched|structured)';
 
@@ -123,6 +127,7 @@ TichuAi loadAi(
         'budget',
         'schupf',
         'belief',
+        'play-belief',
         'sampler',
       });
       final value = options['value'];
@@ -146,6 +151,10 @@ TichuAi loadAi(
         ),
         valuePath: value,
         playPath: options['play'],
+        playBelief: switch (options['play-belief']) {
+          final String path => BeliefModel(_net(path).network),
+          null => null,
+        },
         belief: belief(),
         transformerEncoder: transformerEncoder,
         onSearched: onSearched,
@@ -157,12 +166,14 @@ TichuAi loadAi(
 
 /// The value search: [search]'s bots, its rollouts finished by the value
 /// net at [valuePath]; with [playPath] the transformer play net there
-/// chooses the plays (the rollouts keep [search]'s play net).
+/// chooses the plays (the rollouts keep [search]'s play net), with
+/// [playBelief]'s card locations as inputs ([belief] when null).
 TichuAi _valueSearch(
   String spec,
   BotConfig search, {
   required String valuePath,
   String? playPath,
+  BeliefModel? playBelief,
   required BeliefModel belief,
   TokenEncoderFactory? transformerEncoder,
   void Function(SearchedDecision decision)? onSearched,
@@ -171,7 +182,7 @@ TichuAi _valueSearch(
       ? null
       : PlayTransformer.fromSafetensorsBytes(
           File(playPath).readAsBytesSync(),
-          belief: belief,
+          belief: playBelief ?? belief,
           encoder: transformerEncoder,
         );
   return BotAi(

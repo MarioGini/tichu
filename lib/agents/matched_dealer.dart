@@ -391,7 +391,12 @@ class StructureFilter {
   final List<List<double>> _factor;
   double _cap = 1;
 
-  /// Share of the probes accepted (the expected acceptance rate).
+  /// Share of the probes accepted (the expected acceptance rate). Never 0:
+  /// a factor drops to 0 only for a value whose feature has another value
+  /// the probes show with a positive target, so some probes keep weight.
+  /// With belief v2 on 84 states of heuristic games: median 0.26, 6 %
+  /// below 1/32, where `dealUnseen`'s 64 tries often end on a rejected
+  /// deal, which it keeps.
   double acceptance = 1;
 
   final Random _random;

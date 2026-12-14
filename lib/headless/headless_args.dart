@@ -771,6 +771,12 @@ _HeadlessConfig _parseArgs(List<String> args) {
   if (ai == null && opponentAi != null) {
     reject('--opponent-ai needs --ai');
   }
+  if (ai != null && (schupfRule || opponentSchupfRule)) {
+    reject(
+      '--ai brings its own schupf: use schupf=rule in the AI spec, not '
+      '--schupf-rule or --opponent-schupf-rule',
+    );
+  }
   if (ai == null && playRowsPath != null) {
     reject('--play-rows needs --ai');
   }

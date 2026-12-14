@@ -163,7 +163,10 @@ Future<void> main(List<String> args) async {
     // The AIs make every decision (_HeadlessSimulator.aiPlayer).
     agentFactory = plainFactory = (playerId, seat) =>
         throw StateError('--ai seats play through their AI');
-  } else if (opponentPolicy != null || opponentSchupf != null || config.mixed) {
+  } else if (opponentPolicy != null ||
+      opponentSchupf != null ||
+      config.opponentSchupfRule ||
+      config.mixed) {
     plainFactory = (playerId, seat) => seat.isEven != config.swapTeams
         ? policyConfig.build(playerId)
         : opponentConfig.build(playerId);

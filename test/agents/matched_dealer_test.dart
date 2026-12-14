@@ -220,9 +220,9 @@ void main() {
   test('matched deals follow the fitted belief, sequential ones do not', () {
     // Measured (30000 deals, mean / worst |frequency - target| over the
     // pool cards and players): sequential 0.007-0.018 / 0.020-0.060,
-    // matched 0.002 / 0.005-0.010 (sampling noise). The belief v1 net's
-    // own marginals miss the hand sizes by up to 1.4 cards per player, so
-    // both stay 0.013-0.057 / 0.03-0.11 from the raw belief.
+    // matched 0.002 / 0.005-0.010 (sampling noise), both measured with
+    // belief v1, whose own marginals missed the hand sizes by up to 1.4
+    // cards per player (0.013-0.057 / 0.03-0.11 from the raw belief).
     const n = 10000;
     final rows = <String>[];
     var seqTarget = 0.0;

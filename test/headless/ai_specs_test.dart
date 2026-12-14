@@ -53,6 +53,17 @@ void main() {
     final agent = ai.bot.build('p1') as SmartAiAgent;
     expect(agent.playSelectionStrategy, isA<TransformerPlayStrategy>());
     expect(agent.endgameSearch, isNotNull);
+    expect(
+      loadAi(
+        'value-search:value=$_testNet,play=$_testPlayNet,'
+        'play-belief=${ShippedBots.beliefAsset}',
+      ),
+      isA<BotAi>(),
+    );
+    expect(
+      () => loadAi('v11:play-belief=${ShippedBots.beliefAsset}'),
+      throwsFormatException,
+    );
   });
 
   test('belief=: the search weights its worlds with that belief net', () {

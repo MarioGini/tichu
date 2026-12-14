@@ -277,7 +277,8 @@ class BeliefQNetwork(nn.Module):
     def with_belief(self, s: torch.Tensor) -> torch.Tensor:
         """Append the belief's holder probabilities to the states."""
         logits = cast("torch.Tensor", self.belief(s))
-        p = torch.softmax(logits.view(len(s), 56, 3), -1).reshape(len(s), BELIEF_COUNT)
+        # The marginals come first; a net with structure heads has more outputs.
+        p = torch.softmax(logits[:, :BELIEF_COUNT].reshape(len(s), 56, 3), -1).reshape(len(s), BELIEF_COUNT)
         return torch.cat([s, p], 1)
 
     @override
@@ -290,7 +291,7 @@ def load_belief_net(path: Path) -> QNetwork:
     """Load a belief net (``belief_train.py``)."""
     net = load_mlp(path)
     sizes = layer_sizes(net)
-    if sizes[0] != ACTION_OFFSET or sizes[-1] != BELIEF_COUNT:
+    if sizes[0] != ACTION_OFFSET or sizes[-1] < BELIEF_COUNT:
         msg = f"{path}: belief net layer sizes {sizes}"
         raise ValueError(msg)
     return net.eval()

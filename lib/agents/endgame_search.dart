@@ -52,9 +52,10 @@ class EndgameSearch {
   /// ([EndgameSearcher.belief]) instead of uniformly.
   final bool beliefWorlds;
 
-  /// How [beliefWorlds] deals from the belief: card by card (the shipped
-  /// default), matched to its marginals ([MatchedDealer]), or matched and
-  /// filtered by the net's structure heads ([StructureFilter]).
+  /// How [beliefWorlds] deals from the belief: card by card (the default,
+  /// v10's), matched to its marginals ([MatchedDealer]), or matched and
+  /// filtered by the net's structure heads ([StructureFilter]; the app's,
+  /// `ShippedBots.valueSearch`).
   final WorldSampler sampler;
 
   /// A deviation must be strictly better than the policy's move in at

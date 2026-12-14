@@ -274,7 +274,11 @@ class _ExternalPlayer implements AiPlayer {
       hand: hand,
       turn: turn,
     )) {
-      throw ExternalBotException('played $wanted, not legal here');
+      throw ExternalBotException(
+        'played $wanted, not legal here (trick ${deck.turn.type.name} '
+        '${[for (final c in deck.turn.cards) cardIndex(c)]}, wish '
+        '${deck.wish.name}, hand ${[for (final c in hand) cardIndex(c)]})',
+      );
     }
     return turn;
   }

@@ -15,6 +15,7 @@ import argparse
 import json
 import math
 import shlex
+import sys
 import tempfile
 from pathlib import Path
 
@@ -44,6 +45,7 @@ def _read_side(
             row = json.loads(line)
             if row.get("abandoned"):
                 abandoned.add(int(row["episode"]))
+                print(f"abandoned episode {row['episode']} (A on team {a_team}): {row['abandoned']}", file=sys.stderr)
                 continue
             t1 = int(row.get("team_one_total", 0))
             t2 = int(row.get("team_two_total", 0))

@@ -293,6 +293,34 @@ void main() {
     }
   });
 
+  test(
+    '--ai refuses the schupf-rule flags (its spec has schupf=rule)',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'tichu_headless_ai_schupf_rule_',
+      );
+      final output = File('${tempDir.path}/out.jsonl');
+
+      try {
+        for (final flag in ['--schupf-rule', '--opponent-schupf-rule']) {
+          await headless.main([
+            '--seed=5',
+            '--episodes=1',
+            '--ai=heuristic',
+            flag,
+            '--output=${output.path}',
+          ]);
+          expect(exitCode, 64, reason: flag);
+          expect(output.existsSync(), isFalse);
+          exitCode = 0;
+        }
+      } finally {
+        exitCode = 0;
+        await tempDir.delete(recursive: true);
+      }
+    },
+  );
+
   test('headless summary output writes one line per match', () async {
     final tempDir = await Directory.systemTemp.createTemp(
       'tichu_headless_summary_',

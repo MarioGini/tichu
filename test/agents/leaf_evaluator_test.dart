@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
+import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -114,9 +115,7 @@ void main() {
     // Any other file is an MLP for the value model, which checks its
     // shape: the belief net is not a value net.
     expect(
-      () => loadLeafEvaluator(
-        File('assets/bots/tichu_belief_v1.safetensors').readAsBytesSync(),
-      ),
+      () => loadLeafEvaluator(File(ShippedBots.beliefAsset).readAsBytesSync()),
       throwsArgumentError,
     );
   });

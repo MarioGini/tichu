@@ -30,6 +30,11 @@ class _HeadlessConfig {
   final StyleBias opponentStyle;
   final bool schupfExtended;
 
+  /// `--schupf-rule` / `--opponent-schupf-rule`: pass with the hand-written
+  /// rule (`BotConfig.ruleSchupf`) instead of the schupf net.
+  final bool schupfRule;
+  final bool opponentSchupfRule;
+
   /// The policy team's heuristic call thresholds (`--tichu-threshold`,
   /// `--tichu-threshold-vs-call`, `--grand-threshold`).
   final DefaultTichuCallStrategy calls;
@@ -116,6 +121,8 @@ class _HeadlessConfig {
     required this.style,
     required this.opponentStyle,
     required this.schupfExtended,
+    this.schupfRule = false,
+    this.opponentSchupfRule = false,
     required this.partnerConvention,
     required this.calls,
     required this.opponentPartnerConvention,
@@ -184,6 +191,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var style = StyleBias.none;
   var opponentStyle = StyleBias.none;
   var schupfExtended = false;
+  var schupfRule = false;
+  var opponentSchupfRule = false;
   var partnerConvention = PartnerConvention.none;
   var tichuThreshold = DefaultTichuCallStrategy.strengthThreshold;
   var tichuThresholdVsCall = DefaultTichuCallStrategy.strengthThresholdVsCall;
@@ -635,6 +644,14 @@ _HeadlessConfig _parseArgs(List<String> args) {
         continue;
       }
     }
+    if (arg == '--schupf-rule') {
+      schupfRule = true;
+      continue;
+    }
+    if (arg == '--opponent-schupf-rule') {
+      opponentSchupfRule = true;
+      continue;
+    }
     if (arg == '--schupf-extended') {
       schupfExtended = true;
       continue;
@@ -754,6 +771,12 @@ _HeadlessConfig _parseArgs(List<String> args) {
   if (ai == null && opponentAi != null) {
     reject('--opponent-ai needs --ai');
   }
+  if (ai != null && (schupfRule || opponentSchupfRule)) {
+    reject(
+      '--ai brings its own schupf: use schupf=rule in the AI spec, not '
+      '--schupf-rule or --opponent-schupf-rule',
+    );
+  }
   if (ai == null && playRowsPath != null) {
     reject('--play-rows needs --ai');
   }
@@ -855,6 +878,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
     style: style,
     opponentStyle: opponentStyle,
     schupfExtended: schupfExtended,
+    schupfRule: schupfRule,
+    opponentSchupfRule: opponentSchupfRule,
     partnerConvention: partnerConvention,
     calls: DefaultTichuCallStrategy(
       tichuThreshold: tichuThreshold,
@@ -925,6 +950,7 @@ void _printUsage() {
   );
   stdout.writeln(
     '       [--schupf-extended] [--opponent-schupf-extended]  '
+    '[--schupf-rule] [--opponent-schupf-rule]  '
     '(schupf candidates: partner may get a weak card)',
   );
   stdout.writeln(

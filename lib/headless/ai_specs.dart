@@ -25,18 +25,28 @@ import 'package:tichu/agents/tichu_ai.dart';
 ///   its rollouts cut after `leaf` actions, `budget` rollouts per decision
 ///   (defaults: v11's, [ShippedBots.valueSearch]). With `play=PATH` the
 ///   transformer play net at PATH (`rl/play_train.py`) chooses the plays
-///   and is the search's prior; the rollouts keep v10's play net.
+///   and is the search's prior; the rollouts keep v10's play net. Its
+///   inputs take the card locations of the belief net at
+///   `play-belief=PATH` (the one it was trained with; default: the
+///   search's belief).
 ///
 /// Each takes `schupf=rule`: it passes with the hand-written
 /// [RuleSchupfStrategy] (2+HC Odd, Odd Left) instead of schupf v5, and its
 /// search reads the partner's promise (`schupf=net`, the default, keeps
-/// v5).
+/// v5). The searching AIs take `belief=PATH`: the belief net at PATH
+/// weights the search's worlds instead of [ShippedBots.beliefAsset], and
+/// `sampler=sequential|matched|structured`: how the search deals its worlds
+/// from the belief ([EndgameSearch.sampler]; by default the AI's own: v11's
+/// is `structured`, v10's `sequential`; `structured` needs a belief net
+/// with structure heads, else it is `matched`).
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
-    'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
-    '(each with [:|,]schupf=rule|net)';
+    'value-search:value=PATH[,play=PATH[,play-belief=PATH]][,leaf=N]'
+    '[,cards=N][,budget=N] '
+    '(each with [:|,]schupf=rule|net, all but heuristic with belief=PATH '
+    'and sampler=sequential|matched|structured)';
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
@@ -58,6 +68,15 @@ TichuAi loadAi(
       '$spec: schupf=$other (known: rule, net)',
     ),
   };
+  final sampler = switch (options['sampler']) {
+    null => null,
+    'sequential' => WorldSampler.sequential,
+    'matched' => WorldSampler.matched,
+    'structured' => WorldSampler.structured,
+    final other => throw FormatException(
+      '$spec: sampler=$other (known: sequential, matched, structured)',
+    ),
+  };
   BotConfig shipped(EndgameSearch search) => BotConfig(
     play: _net(ShippedBots.playPolicyAsset),
     schupf: _net(ShippedBots.schupfAsset),
@@ -66,9 +85,10 @@ TichuAi loadAi(
     simdInference: simd,
     playScorer: playScorer,
     schupfScorer: schupfScorer,
-    endgameSearch: search,
+    endgameSearch: search.copyWith(sampler: sampler),
   );
-  BeliefModel belief() => BeliefModel(_net(ShippedBots.beliefAsset).network);
+  BeliefModel belief() =>
+      BeliefModel(_net(options['belief'] ?? ShippedBots.beliefAsset).network);
   int option(String key, int fallback) {
     final text = options[key];
     if (text == null) return fallback;
@@ -81,7 +101,7 @@ TichuAi loadAi(
       _expectOptions(spec, options, const {'schupf'});
       return BotAi(spec, BotConfig(ruleSchupf: ruleSchupf));
     case 'v10':
-      _expectOptions(spec, options, const {'schupf'});
+      _expectOptions(spec, options, const {'schupf', 'belief', 'sampler'});
       return BotAi(
         spec,
         shipped(ShippedBots.endgameSearch),
@@ -89,7 +109,7 @@ TichuAi loadAi(
         onSearched: onSearched,
       );
     case 'v11':
-      _expectOptions(spec, options, const {'schupf'});
+      _expectOptions(spec, options, const {'schupf', 'belief', 'sampler'});
       return _valueSearch(
         spec,
         shipped(ShippedBots.valueSearch),
@@ -106,6 +126,9 @@ TichuAi loadAi(
         'cards',
         'budget',
         'schupf',
+        'belief',
+        'play-belief',
+        'sampler',
       });
       final value = options['value'];
       if (value == null) {
@@ -123,10 +146,15 @@ TichuAi loadAi(
             priorWeight: v11.priorWeight,
             minZ: v11.minZ,
             leafAfter: option('leaf', ShippedBots.valueLeafAfter),
+            sampler: v11.sampler,
           ),
         ),
         valuePath: value,
         playPath: options['play'],
+        playBelief: switch (options['play-belief']) {
+          final String path => BeliefModel(_net(path).network),
+          null => null,
+        },
         belief: belief(),
         transformerEncoder: transformerEncoder,
         onSearched: onSearched,
@@ -138,12 +166,14 @@ TichuAi loadAi(
 
 /// The value search: [search]'s bots, its rollouts finished by the value
 /// net at [valuePath]; with [playPath] the transformer play net there
-/// chooses the plays (the rollouts keep [search]'s play net).
+/// chooses the plays (the rollouts keep [search]'s play net), with
+/// [playBelief]'s card locations as inputs ([belief] when null).
 TichuAi _valueSearch(
   String spec,
   BotConfig search, {
   required String valuePath,
   String? playPath,
+  BeliefModel? playBelief,
   required BeliefModel belief,
   TokenEncoderFactory? transformerEncoder,
   void Function(SearchedDecision decision)? onSearched,
@@ -152,7 +182,7 @@ TichuAi _valueSearch(
       ? null
       : PlayTransformer.fromSafetensorsBytes(
           File(playPath).readAsBytesSync(),
-          belief: belief,
+          belief: playBelief ?? belief,
           encoder: transformerEncoder,
         );
   return BotAi(

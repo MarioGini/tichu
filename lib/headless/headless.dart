@@ -105,6 +105,7 @@ Future<void> main(List<String> args) async {
     schupfScorer: schupfScorer,
     style: config.style,
     schupfExtended: config.schupfExtended,
+    ruleSchupf: config.schupfRule,
     partnerConvention: config.partnerConvention,
     belief: await _loadNet(config.beliefNetPath),
     calls: config.calls,
@@ -125,6 +126,7 @@ Future<void> main(List<String> args) async {
     schupfScorer: schupfScorer,
     style: config.opponentStyle,
     schupfExtended: config.opponentSchupfExtended,
+    ruleSchupf: config.opponentSchupfRule,
     partnerConvention: config.opponentPartnerConvention,
   );
   final opponentFactory = opponentConfig
@@ -161,7 +163,10 @@ Future<void> main(List<String> args) async {
     // The AIs make every decision (_HeadlessSimulator.aiPlayer).
     agentFactory = plainFactory = (playerId, seat) =>
         throw StateError('--ai seats play through their AI');
-  } else if (opponentPolicy != null || opponentSchupf != null || config.mixed) {
+  } else if (opponentPolicy != null ||
+      opponentSchupf != null ||
+      config.opponentSchupfRule ||
+      config.mixed) {
     plainFactory = (playerId, seat) => seat.isEven != config.swapTeams
         ? policyConfig.build(playerId)
         : opponentConfig.build(playerId);

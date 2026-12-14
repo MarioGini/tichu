@@ -15,9 +15,13 @@ abstract final class ShippedBots {
   static const schupfAsset = 'assets/bots/tichu_schupf_v5.safetensors';
   static const schupfExtended = true;
 
-  /// Card-location model (rl/belief_train.py): the endgame search re-deals
-  /// its worlds with it instead of uniformly.
-  static const beliefAsset = 'assets/bots/tichu_belief_v1.safetensors';
+  /// Card-location model (rl/belief_train.py, "Belief v2" in
+  /// rl/README.md): the endgame search re-deals its worlds with it instead
+  /// of uniformly. Belief v2: trained on rule-schupf self-play, with the
+  /// structure heads (bombs, high cards per player) that
+  /// [WorldSampler.structured] reads. Held out, 0.815 nats per unseen card
+  /// against 0.926 for v1 (uniform 0.971).
+  static const beliefAsset = 'assets/bots/tichu_belief_v2.safetensors';
 
   /// The app bots search at decision time ([valueSearch], with the value
   /// net and the one-on-one solver). Flip to switch it off.
@@ -53,10 +57,14 @@ abstract final class ShippedBots {
   /// Actions a v11 rollout plays before the value net finishes it.
   static const valueLeafAfter = 8;
 
+  /// Deals its worlds with belief v2 and [WorldSampler.structured]: beats
+  /// the previous v11 (belief v1, card by card) 60.1 % ± 1.1, +133 per
+  /// match (600 deals x 2; belief v2 card by card: 57.4 %, +107).
   static const valueSearch = EndgameSearch(
     maxCards: 14,
     solveOneOnOne: true,
     beliefWorlds: true,
+    sampler: WorldSampler.structured,
     halvingBudget: 56,
     priorWeight: 1,
     minZ: 1,

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/shipped_bots.dart';
@@ -52,6 +53,74 @@ void main() {
     final agent = ai.bot.build('p1') as SmartAiAgent;
     expect(agent.playSelectionStrategy, isA<TransformerPlayStrategy>());
     expect(agent.endgameSearch, isNotNull);
+    expect(
+      loadAi(
+        'value-search:value=$_testNet,play=$_testPlayNet,'
+        'play-belief=${ShippedBots.beliefAsset}',
+      ),
+      isA<BotAi>(),
+    );
+    expect(
+      () => loadAi('v11:play-belief=${ShippedBots.beliefAsset}'),
+      throwsFormatException,
+    );
+  });
+
+  test('belief=: the search weights its worlds with that belief net', () {
+    final ai =
+        loadAi('v11:schupf=rule,belief=${ShippedBots.beliefAsset}') as BotAi;
+    expect(ai.search!.belief, isNotNull);
+    // The shipped belief has the structure heads the shipped sampler reads.
+    expect(ai.search!.belief!.hasStructure, isTrue);
+    expect(ai.bot.ruleSchupf, isTrue);
+    expect(() => loadAi('heuristic:belief=x'), throwsFormatException);
+  });
+
+  test('sampler= picks how the search deals its worlds', () {
+    // Without the option each AI keeps its own: v11's is the shipped one.
+    expect(
+      (loadAi('v11') as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.structured,
+    );
+    expect(
+      (loadAi('v10') as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.sequential,
+    );
+    expect(
+      (loadAi(
+        'value-search:value=$_testNet',
+      ) as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.structured,
+    );
+    expect(
+      (loadAi('v11:sampler=sequential') as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.sequential,
+    );
+    final ai = loadAi('v11:sampler=matched') as BotAi;
+    expect(
+      ai.bot.endgameSearch.toString(),
+      ShippedBots.valueSearch
+          .copyWith(sampler: WorldSampler.matched)
+          .toString(),
+    );
+    expect(
+      (loadAi(
+        'v11:schupf=rule,sampler=matched',
+      ) as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.matched,
+    );
+    expect(
+      (loadAi('v10:sampler=matched') as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.matched,
+    );
+    expect(
+      (loadAi(
+        'value-search:value=$_testNet,sampler=structured',
+      ) as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.structured,
+    );
+    expect(() => loadAi('v11:sampler=exact'), throwsFormatException);
+    expect(() => loadAi('heuristic:sampler=matched'), throwsFormatException);
   });
 
   test('bad specs are refused', () {

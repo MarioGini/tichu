@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
+import 'package:tichu/agents/nn/belief_model.dart';
+import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/value_model.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
@@ -174,10 +176,12 @@ void main() {
     Future<void> checkLegalAndDeterministic(
       EndgameSearch config, {
       LeafEvaluator? value,
+      BeliefModel? belief,
     }) async {
       final searcher = EndgameSearcher(
         rolloutAgent: (id, _) => SmartAiAgent(id),
         value: value,
+        belief: belief,
       );
       for (final state in states) {
         final id = state.players[state.currentPlayerIndex].id;
@@ -193,6 +197,7 @@ void main() {
             await EndgameSearcher(
               rolloutAgent: (id, _) => SmartAiAgent(id),
               value: value,
+              belief: belief,
             ).refine(
               state: state.copy(),
               agent: SmartAiAgent(id, endgameSearch: config),
@@ -224,6 +229,43 @@ void main() {
         value: MlpLeafEvaluator(
           ValueModel(
             Mlp(layerSizes: [valueFeatureCount, 8, valueOutputCount], seed: 5),
+          ),
+        ),
+      );
+    });
+
+    test('matched belief worlds: legal, deterministic', () async {
+      await checkLegalAndDeterministic(
+        const EndgameSearch(
+          maxCards: 14,
+          maxActions: 10,
+          halvingBudget: 24,
+          beliefWorlds: true,
+          sampler: WorldSampler.matched,
+        ),
+        belief: BeliefModel(
+          Mlp(layerSizes: [stateFeatureCount, 8, 56 * 3], seed: 4),
+        ),
+      );
+    });
+
+    test('structured belief worlds: legal, deterministic', () async {
+      await checkLegalAndDeterministic(
+        const EndgameSearch(
+          maxCards: 14,
+          maxActions: 10,
+          halvingBudget: 24,
+          beliefWorlds: true,
+          sampler: WorldSampler.structured,
+        ),
+        belief: BeliefModel(
+          Mlp(
+            layerSizes: [
+              stateFeatureCount,
+              8,
+              56 * 3 + BeliefStructure.outputCount,
+            ],
+            seed: 4,
           ),
         ),
       );

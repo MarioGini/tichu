@@ -74,8 +74,8 @@ and 9285).
 
 | | Play net | Schupf | Search |
 |---|---|---|---|
-| v10 (headless `--ai=v10`) | `tichu_q_v10` (431 inputs, schema v9) | `tichu_schupf_v5`, extended candidates | halving search ≤ 12 cards (56 rollouts, net prior, `minZ` 1) with belief worlds (`tichu_belief_v1`), 1-on-1 solver |
-| v11, shipped (app; headless `--ai=v11`) | `tichu_q_v10` | `tichu_schupf_v5`, extended candidates | the same search over the whole round, rollouts cut after 8 actions and finished by the value net `tichu_value_v1` |
+| v10 (headless `--ai=v10`) | `tichu_q_v10` (431 inputs, schema v9) | `tichu_schupf_v5`, extended candidates | halving search ≤ 12 cards (56 rollouts, net prior, `minZ` 1) with belief worlds (`tichu_belief_v2`, card by card), 1-on-1 solver |
+| v11, shipped (app; headless `--ai=v11`) | `tichu_q_v10` | `tichu_schupf_v5`, extended candidates (app: the 2+HC Odd rule, headless `--ai=v11:schupf=rule`) | the same search over the whole round, rollouts cut after 8 actions and finished by the value net `tichu_value_v1`, worlds from `tichu_belief_v2` with the structured sampler |
 
 v11 beats v10 with its search **60.5 % ± 1.8** (+139 per match) and, on new
 deals, 62.0 % ± 1.9 (+155), 200 deals x 2 each. Its value net
@@ -113,7 +113,8 @@ choice of wish are heuristic (`DefaultTichuCallStrategy`). Dragon gifts go
 to the solver when it applies; otherwise the heuristic picks.
 
 The shipped nets live in `assets/bots/`: play net 431-256-128-64-1, schupf
-net 232 inputs, belief net 373-512-256-168 (who holds each unseen card).
+net 232 inputs, belief net 373-512-256-195 (who holds each unseen card,
+then the structure heads).
 Only nets of the current feature layout run, so that folder holds just the
 shipped nets (and v11's value net); duels and the training loop use them as the baseline. Earlier
 nets are in Supabase Storage (see "Data") and in git history.
@@ -197,6 +198,35 @@ Other trainers:
   victory), the leaf of truncated search rollouts.
 - `belief_train.py`: the belief net (state → holder probability of each
   card), trained on the same `value_data.py` rows (their `s` and `h`).
+
+### Belief v2
+
+`tichu_belief_v2` learns where the cards are from games in which every
+player passes by the 2+HC Odd rule (the app's schupf), so it reads the
+passes the way the app plays them. With `--structure` it also predicts each
+other player's hand structure: a four-of-a-kind bomb, a straight-flush
+bomb, and the number of high cards (the four Aces, Phoenix, Dragon; 0 to 6). The
+structured sampler (`WorldSampler.structured`) deals the search's worlds to
+match the per-card probabilities and rejects them by these heads.
+
+```bash
+# 200 k rule-schupf self-play matches -> 7.6 M rows (rate 0.05)
+SCHUPF_ARGS=--schupf-rule rl/selfplay_records.sh rl/outputs/bv2 1 200 4
+rl/.venv/bin/python rl/value_data.py --out-dir=rl/outputs/bv2/rows \
+    --records='rl/outputs/bv2/records/*.games.jsonl.xz' --rate=0.05 --shards=4
+# 6 epochs, one per call, each from the last (--init) with lr
+# 1e-3, 7e-4, 5e-4, 3e-4, 2e-4, 1e-4
+cd rl && .venv/bin/python belief_train.py --data='outputs/bv2/rows/*.npz' \
+    --output=outputs/bv2/belief_v2.safetensors --epochs=1 --lr=1e-3 \
+    --structure=0.5
+```
+
+Held out (nats per unseen card): uniform 0.971, v1 0.926, v2 0.815. Bombs
+0.075 nats against their base rate 0.102; high cards per player within
+±0.42 (RMSE). In duels against the former v11 (belief v1, rule schupf,
+600 deals x 2): v2 card by card 57.4 % ± 1.1 (+107 per match), matched
+58.2 % (+110), structured 60.1 % (+133). The structured sampler costs
+about 10 % more time per searched decision.
 
 ## Data: always the latest layout
 

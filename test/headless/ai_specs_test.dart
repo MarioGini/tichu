@@ -59,13 +59,30 @@ void main() {
     final ai =
         loadAi('v11:schupf=rule,belief=${ShippedBots.beliefAsset}') as BotAi;
     expect(ai.search!.belief, isNotNull);
+    // The shipped belief has the structure heads the shipped sampler reads.
+    expect(ai.search!.belief!.hasStructure, isTrue);
     expect(ai.bot.ruleSchupf, isTrue);
     expect(() => loadAi('heuristic:belief=x'), throwsFormatException);
   });
 
   test('sampler= picks how the search deals its worlds', () {
+    // Without the option each AI keeps its own: v11's is the shipped one.
     expect(
       (loadAi('v11') as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.structured,
+    );
+    expect(
+      (loadAi('v10') as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.sequential,
+    );
+    expect(
+      (loadAi(
+        'value-search:value=$_testNet',
+      ) as BotAi).bot.endgameSearch!.sampler,
+      WorldSampler.structured,
+    );
+    expect(
+      (loadAi('v11:sampler=sequential') as BotAi).bot.endgameSearch!.sampler,
       WorldSampler.sequential,
     );
     final ai = loadAi('v11:sampler=matched') as BotAi;

@@ -33,9 +33,9 @@ import 'package:tichu/agents/tichu_ai.dart';
 /// v5). The searching AIs take `belief=PATH`: the belief net at PATH
 /// weights the search's worlds instead of [ShippedBots.beliefAsset], and
 /// `sampler=sequential|matched|structured`: how the search deals its worlds
-/// from the belief ([EndgameSearch.sampler]; `sequential`, the default, is
-/// the shipped dealing; `structured` needs a belief net with structure
-/// heads, else it is `matched`).
+/// from the belief ([EndgameSearch.sampler]; by default the AI's own: v11's
+/// is `structured`, v10's `sequential`; `structured` needs a belief net
+/// with structure heads, else it is `matched`).
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
@@ -65,7 +65,8 @@ TichuAi loadAi(
     ),
   };
   final sampler = switch (options['sampler']) {
-    null || 'sequential' => WorldSampler.sequential,
+    null => null,
+    'sequential' => WorldSampler.sequential,
     'matched' => WorldSampler.matched,
     'structured' => WorldSampler.structured,
     final other => throw FormatException(
@@ -140,6 +141,7 @@ TichuAi loadAi(
             priorWeight: v11.priorWeight,
             minZ: v11.minZ,
             leafAfter: option('leaf', ShippedBots.valueLeafAfter),
+            sampler: v11.sampler,
           ),
         ),
         valuePath: value,

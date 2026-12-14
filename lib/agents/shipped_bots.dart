@@ -1,17 +1,42 @@
+import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/nn/mlp.dart';
 
 /// The shipped bots: the assets and settings the app plays with
-/// (`AppBots`): v11, the play and schupf nets with [valueSearch] and the
-/// value net [valueAsset]. [endgameSearch] is v10's search (headless
-/// `--ai=v10`). Plain Dart, so tools can build the same bots.
+/// (`AppBots`): v11, [config] with [valueSearch] and the value net
+/// [valueAsset]. [endgameSearch] is v10's search (headless `--ai=v10`).
+/// Plain Dart, so the headless runner builds the same bot (`--ai=v11`).
 abstract final class ShippedBots {
+  /// The shipped bot (v11) around its play net [play] ([playPolicyAsset]):
+  /// the one definition the app (`AppBots`) and the headless `--ai=v11`
+  /// build, so a duel against `v11` is a duel against the app. [search]:
+  /// [valueSearch], or none without [useEndgameSearch]; the rest is how it
+  /// runs on this platform.
+  static BotConfig config({
+    required LoadedNet play,
+    EndgameSearch? search = useEndgameSearch ? valueSearch : null,
+    bool simdInference = false,
+    PrefixScorerFactory? playScorer,
+  }) => BotConfig(
+    play: play,
+    ruleSchupf: ruleSchupf,
+    simdInference: simdInference,
+    playScorer: playScorer,
+    endgameSearch: search,
+  );
+
+  /// Passes by tichuengine.com's 2+HC Odd rule (`RuleSchupfStrategy`),
+  /// not with [schupfAsset]; the search reads the partner's promise. Beat
+  /// v11 with schupf v5 53.0 % (+47 a match).
+  static const ruleSchupf = true;
+
   /// Trained play policy (rl/README.md): v10, schema v9 inputs.
   /// With [schupfAsset] and the belief search it beats the previous bot
   /// (v8 + schupf v4 + search <= 8) 63.7 %. Calls stay heuristic.
   static const playPolicyAsset = 'assets/bots/tichu_q_v10.safetensors';
 
   /// Learned schupf v5 (rl/schupf_cf_train.py) on the extended candidate
-  /// set.
+  /// set: v10's, and `--ai=v11:schupf=net`. Not in the app ([ruleSchupf]).
   static const schupfAsset = 'assets/bots/tichu_schupf_v5.safetensors';
   static const schupfExtended = true;
 

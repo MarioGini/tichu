@@ -13,6 +13,7 @@ import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/wasm_mlp_kernel.dart';
 import 'package:tichu/agents/nn/wasm_transformer_kernel.dart';
+import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/engine_state_codec.dart';
 
 @JS('self')
@@ -99,7 +100,12 @@ Future<_Bots> _load(
       ? null
       : await loadWasmTransformerEncoder(encoderBytes);
   return (
-    BotConfig(play: LoadedNet.fromBytes(playNet.toDart), playScorer: scorer),
+    // The rollouts play without a search of their own.
+    ShippedBots.config(
+      play: LoadedNet.fromBytes(playNet.toDart),
+      search: null,
+      playScorer: scorer,
+    ),
     valueNet == null
         ? null
         : loadLeafEvaluator(valueNet.toDart, encoder: encoder),

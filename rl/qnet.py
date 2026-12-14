@@ -64,27 +64,48 @@ def layer_sizes(model: HasNet) -> list[int]:
     return [linear[0].in_features] + [m.out_features for m in linear]
 
 
-def load_mlp(path: Path) -> QNetwork:
-    """Load an MLP written by :func:`export_safetensors`, on the CPU."""
+# A play net that reads a belief net's outputs carries that net in its file,
+# under this prefix (tensors ``belief.layer.*``, metadata ``belief.layer_sizes``).
+BELIEF_PREFIX = "belief."
+
+
+def load_mlp(path: Path, prefix: str = "") -> QNetwork:
+    """Load an MLP written by :func:`export_safetensors` (``prefix``: an embedded net, e.g. the belief), on the CPU."""
     with safe_open(str(path), framework="pt", device="cpu") as reader:
-        sizes = json.loads(dict(reader.metadata() or {}).get("layer_sizes", "[]"))
+        sizes = json.loads(dict(reader.metadata() or {}).get(f"{prefix}layer_sizes", "[]"))
     if len(sizes) < _MIN_LAYER_SIZES:
-        msg = f"{path}: invalid layer_sizes={sizes}"
+        msg = f"{path}: invalid {prefix}layer_sizes={sizes}"
         raise ValueError(msg)
     model = QNetwork(sizes[0], sizes[1:-1], sizes[-1])
     tensors = load_file(str(path))
     for i, linear in enumerate(_linear(model)):
-        w, b = tensors.get(f"layer.{i}.weight"), tensors.get(f"layer.{i}.bias")
+        name = f"{prefix}layer.{i}"
+        w, b = tensors.get(f"{name}.weight"), tensors.get(f"{name}.bias")
         if w is None or b is None:
-            msg = f"missing layer.{i}.* tensors in {path}"
+            msg = f"missing {name}.* tensors in {path}"
             raise ValueError(msg)
         if w.shape != linear.weight.shape or b.shape != linear.bias.shape:
-            msg = f"{path}: layer.{i} shape {tuple(w.shape)} != {tuple(linear.weight.shape)}"
+            msg = f"{path}: {name} shape {tuple(w.shape)} != {tuple(linear.weight.shape)}"
             raise ValueError(msg)
         with torch.no_grad():
             linear.weight.copy_(w.to(linear.weight.dtype))
             linear.bias.copy_(b.to(linear.bias.dtype))
     return model
+
+
+def carries_belief(path: Path) -> bool:
+    """Return whether the net file at ``path`` carries a belief net (:data:`BELIEF_PREFIX`)."""
+    with safe_open(str(path), framework="pt", device="cpu") as reader:
+        return f"{BELIEF_PREFIX}layer_sizes" in dict(reader.metadata() or {})
+
+
+def mlp_tensors(model: HasNet, prefix: str = "") -> tuple[dict[str, torch.Tensor], dict[str, str]]:
+    """Return ``model``'s weights and its ``layer_sizes`` metadata, named with ``prefix``."""
+    tensors: dict[str, torch.Tensor] = {}
+    for i, layer in enumerate(_linear(model)):
+        tensors[f"{prefix}layer.{i}.weight"] = layer.weight.detach().float().cpu().contiguous()
+        tensors[f"{prefix}layer.{i}.bias"] = layer.bias.detach().float().cpu().contiguous()
+    return tensors, {f"{prefix}layer_sizes": json.dumps(layer_sizes(model))}
 
 
 def load_qnetwork_from_safetensors(path: Path, device: torch.device, *, belief_inputs: int = 0) -> QNetwork:
@@ -127,16 +148,22 @@ def export_safetensors(
     metadata: dict[str, object] | None = None,
 ) -> None:
     """Write ``model.net`` for Dart ``Mlp`` (outputs x ``target_std``); ``metadata`` goes to ``builder.*``."""
-    tensors: dict[str, torch.Tensor] = {}
-    for i, layer in enumerate(_linear(model)):
-        tensors[f"layer.{i}.weight"] = layer.weight.detach().cpu().contiguous()
-        tensors[f"layer.{i}.bias"] = layer.bias.detach().cpu().contiguous()
-    meta = {
-        "layer_sizes": json.dumps(layer_sizes(model)),
-        "target_mean": str(target_mean),
-        "target_std": str(target_std),
-    }
+    tensors, meta = mlp_tensors(model)
+    meta |= {"target_mean": str(target_mean), "target_std": str(target_std)}
     for k, v in (metadata or {}).items():
         meta[f"builder.{k}"] = v if isinstance(v, str) else json.dumps(v)
     path.parent.mkdir(parents=True, exist_ok=True)
     save_file(tensors, str(path), metadata=meta)
+
+
+def embed_belief(path: Path, belief: HasNet) -> None:
+    """Add ``belief`` to the net file at ``path`` (under :data:`BELIEF_PREFIX`).
+
+    A play net that reads a belief net's outputs carries that net, so it always runs with the belief it was
+    trained with (Dart ``LoadedNet.belief``, ``PlayTransformer``).
+    """
+    with safe_open(str(path), framework="pt", device="cpu") as reader:
+        meta = dict(reader.metadata() or {})
+    tensors = load_file(str(path))
+    bt, bm = mlp_tensors(belief, BELIEF_PREFIX)
+    save_file(tensors | bt, str(path), metadata=meta | bm)

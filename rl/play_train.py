@@ -29,7 +29,8 @@ Rows (``headless --play-rows`` JSON lines, or npz with these columns; N decision
   n      (M,)        worlds the action was evaluated in
 
   rl/.venv/bin/python rl/play_train.py --data='rl/outputs/play/*.npz' \
-      --value-net=rl/outputs/value_td_nets/rk_all.pt --output=rl/outputs/play/play.safetensors
+      --value-net=rl/outputs/value_td_nets/rk_all.pt --belief-net=assets/bots/tichu_belief_v2.safetensors \
+      --output=rl/outputs/play/play.safetensors
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ import torch
 from safetensors.torch import save_file
 
 from play_transformer import ACTION_FEATURES, ACTION_TOKENS, PlayTransformer
-from qnet import select_device
+from qnet import BELIEF_PREFIX, QNetwork, load_mlp, mlp_tensors, select_device
 from training import Objective, Schedule, expand, fit
 from value_train import CLASSES, value_of
 from value_transformer import Layout
@@ -124,6 +125,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--data", required=True)
     p.add_argument("--output", required=True)
     p.add_argument("--value-net", required=True, help="value_train.py .pt to start the trunk from")
+    p.add_argument(
+        "--belief-net",
+        required=True,
+        help="the belief net of the AI that wrote the rows (their p); the exported play net carries it",
+    )
     p.add_argument("--epochs", type=int, default=4)
     p.add_argument("--batch", type=int, default=256, help="decisions per batch")
     p.add_argument("--lr", type=float, default=3e-4)
@@ -132,9 +138,15 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def export(net: PlayTransformer, args: dict[str, object], output: Path) -> None:
-    """Write the weights and shape for Dart (``PlayTransformer.fromSafetensorsBytes``)."""
+def export(net: PlayTransformer, args: dict[str, object], output: Path, belief: QNetwork) -> None:
+    """Write the weights and shape for Dart (``PlayTransformer.fromSafetensorsBytes``).
+
+    The file carries ``belief``, the belief net whose holder probabilities the rows' ``p`` are, so the play net
+    always runs with the belief it was trained with.
+    """
     tensors = {k: v.detach().float().contiguous() for k, v in net.state_dict().items() if ".fate." not in k}
+    belief_tensors, belief_meta = mlp_tensors(belief, BELIEF_PREFIX)
+    tensors |= belief_tensors
     first = net.trunk.encoder.layers[0]
     meta = {
         "kind": "play_transformer",
@@ -147,7 +159,7 @@ def export(net: PlayTransformer, args: dict[str, object], output: Path) -> None:
         "scale": str(args.get("scale", 100.0)),
         "action_features": str(ACTION_FEATURES),
         "action_tokens": str(ACTION_TOKENS),
-    }
+    } | belief_meta
     output.parent.mkdir(parents=True, exist_ok=True)
     save_file(tensors, str(output), metadata=meta)
 
@@ -175,6 +187,7 @@ def main() -> None:
     if len(files) <= args.val_files:
         msg = f"{args.data}: {len(files)} files, need more than --val-files={args.val_files}"
         raise SystemExit(msg)
+    belief = load_mlp(Path(args.belief_net))
     va, tr = load(files[: args.val_files]), load(files[args.val_files :])
     net, vargs = build(Path(args.value_net))
     net.to(device)
@@ -205,7 +218,7 @@ def main() -> None:
 
     def on_best(model: PlayTransformer) -> None:
         torch.save({"state_dict": model.state_dict(), "args": vargs}, Path(args.output).with_suffix(".pt"))
-        export(model, vargs, Path(args.output))
+        export(model, vargs, Path(args.output), belief)
 
     net.eval()
     best = evaluate(net, -1)

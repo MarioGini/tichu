@@ -3,10 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/agents/bot_config.dart';
-import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
-import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -21,13 +18,8 @@ Float64List _floats(Object? list) => Float64List.fromList([
 ]);
 
 void main() {
-  final belief = BeliefModel(
-    LoadedNet.fromBytes(File(ShippedBots.beliefAsset).readAsBytesSync())
-        .network,
-  );
   final net = PlayTransformer.fromSafetensorsBytes(
     File(_net).readAsBytesSync(),
-    belief: belief,
   );
   final rows = (jsonDecode(File(_rows).readAsStringSync()) as List)
       .cast<Map<String, dynamic>>();

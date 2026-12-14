@@ -6,6 +6,7 @@ rl/.venv/bin/python rl/test_rollout_train.py
 
 from __future__ import annotations
 
+import argparse
 import json
 import tempfile
 from pathlib import Path
@@ -15,8 +16,17 @@ import numpy as np
 import torch
 
 from data_upgrade import BEAT
-from qnet import QNetwork, export_safetensors, load_qnetwork_from_safetensors
-from rollout_train import evaluate, load, save_npz
+from qnet import QNetwork, carries_belief, export_safetensors, load_qnetwork_from_safetensors
+from rollout_train import (
+    BELIEF_COUNT,
+    BeliefQNetwork,
+    add_belief_inputs,
+    evaluate,
+    export_play_net,
+    load,
+    play_net,
+    save_npz,
+)
 from schema import (
     ACTION_FEATURE_COUNT,
     LEGACY_ACTION_FEATURE_COUNT,
@@ -168,6 +178,48 @@ def check_legacy_layouts() -> None:
     print("legacy layout checks: ok")
 
 
+def check_carried_belief() -> None:
+    """Check that a play net with belief inputs carries its belief net, so resuming it needs no --belief-net."""
+    torch.manual_seed(3)
+    belief = QNetwork(STATE_FEATURE_COUNT, [8], BELIEF_COUNT)
+    model = BeliefQNetwork(add_belief_inputs(QNetwork(TOTAL_FEATURE_COUNT, [8])), belief)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "play.safetensors"
+        export_play_net(model, path, decisions=1)
+        assert carries_belief(path)
+
+        def args(belief_net: str = "") -> argparse.Namespace:
+            return argparse.Namespace(hidden="", init_from=str(path), belief_net=belief_net, widen_hidden="")
+
+        resumed = play_net(args(), torch.device("cpu"))
+        assert isinstance(resumed, BeliefQNetwork)
+        for a, b in zip(resumed.belief.parameters(), belief.parameters(), strict=True):
+            assert torch.equal(a, b)
+        for a, b in zip(resumed.net.parameters(), model.net.parameters(), strict=True):
+            assert torch.equal(a, b)
+        try:
+            play_net(args(str(path)), torch.device("cpu"))
+        except SystemExit:
+            pass
+        else:
+            msg = "--belief-net accepted for a net that carries one"
+            raise AssertionError(msg)
+        plain = Path(tmp) / "plain.safetensors"
+        export_safetensors(model, plain)
+        assert not carries_belief(plain)
+        try:
+            play_net(
+                argparse.Namespace(hidden="", init_from=str(plain), belief_net="", widen_hidden=""), torch.device("cpu")
+            )
+        except SystemExit:
+            pass
+        else:
+            msg = "a belief-input net without its belief loaded"
+            raise AssertionError(msg)
+    print("carried belief checks: ok")
+
+
 if __name__ == "__main__":
     check_synthetic()
     check_legacy_layouts()
+    check_carried_belief()

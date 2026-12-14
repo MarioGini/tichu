@@ -24,7 +24,10 @@ from torch import nn
 
 from data_upgrade import upgrade
 from qnet import (
+    BELIEF_PREFIX,
     QNetwork,
+    carries_belief,
+    embed_belief,
     export_safetensors,
     gather_batch_indices,
     layer_sizes,
@@ -265,8 +268,10 @@ def permute_suits(s: torch.Tensor) -> torch.Tensor:
 class BeliefQNetwork(nn.Module):
     """The play net fed ``[state, belief(state), action]`` by a frozen belief net (Dart ``BeliefModel``)."""
 
-    def __init__(self, q: QNetwork, belief: nn.Module) -> None:
-        """Wrap play net ``q`` (exported) and belief net ``belief`` (frozen)."""
+    belief: QNetwork
+
+    def __init__(self, q: QNetwork, belief: QNetwork) -> None:
+        """Wrap play net ``q`` (exported, carrying ``belief``) and belief net ``belief`` (frozen)."""
         super().__init__()
         self.net = q.net
         self.belief = belief
@@ -287,9 +292,9 @@ class BeliefQNetwork(nn.Module):
         return cast("torch.Tensor", self.net(x))
 
 
-def load_belief_net(path: Path) -> QNetwork:
-    """Load a belief net (``belief_train.py``)."""
-    net = load_mlp(path)
+def load_belief_net(path: Path, *, carried: bool = False) -> QNetwork:
+    """Load a belief net (``belief_train.py``), or with ``carried`` the one the play net at ``path`` carries."""
+    net = load_mlp(path, BELIEF_PREFIX if carried else "")
     sizes = layer_sizes(net)
     if sizes[0] != ACTION_OFFSET or sizes[-1] < BELIEF_COUNT:
         msg = f"{path}: belief net layer sizes {sizes}"
@@ -420,7 +425,8 @@ def split_by_match(data: RolloutData, val_fraction: float, seed: int) -> tuple[t
     return val, tr[torch.from_numpy(rng.permutation(tr.numel()))]
 
 
-def _export(model: QNetwork | BeliefQNetwork, path: Path, decisions: int) -> None:
+def export_play_net(model: QNetwork | BeliefQNetwork, path: Path, decisions: int) -> None:
+    """Write the play net for Dart, carrying its belief net when it reads one."""
     export_safetensors(
         model,
         path,
@@ -432,24 +438,37 @@ def _export(model: QNetwork | BeliefQNetwork, path: Path, decisions: int) -> Non
             "decisions": str(decisions),
         },
     )
+    if isinstance(model, BeliefQNetwork):
+        embed_belief(path, model.belief)
 
 
-def _model(args: argparse.Namespace, device: torch.device) -> QNetwork | BeliefQNetwork:
+def play_net(args: argparse.Namespace, device: torch.device) -> QNetwork | BeliefQNetwork:
+    """Return the play net to train: new, or ``--init-from`` (with the belief it carries, or ``--belief-net``)."""
     if args.hidden:
         model = QNetwork(TOTAL_FEATURE_COUNT, [int(h) for h in args.hidden.split(",")])
     else:
         model = load_qnetwork_from_safetensors(
             Path(args.init_from),
             device,
-            belief_inputs=BELIEF_COUNT if args.belief_net else 0,
+            belief_inputs=BELIEF_COUNT,
         )
         if args.widen_hidden:
             model = widen_hidden(model, [int(h) for h in args.widen_hidden.split(",")], args.seed)
-    if not args.belief_net:
+    # A play net with belief inputs keeps the belief it carries; --belief-net
+    # adds belief inputs to a plain one.
+    carried = not args.hidden and carries_belief(Path(args.init_from))
+    if carried and args.belief_net:
+        msg = f"{args.init_from} carries its belief net: no --belief-net"
+        raise SystemExit(msg)
+    if not carried and not args.belief_net:
+        if layer_sizes(model)[0] != TOTAL_FEATURE_COUNT:
+            msg = f"{args.init_from} has belief inputs but carries no belief net: pass --belief-net"
+            raise SystemExit(msg)
         return model
     if layer_sizes(model)[0] == TOTAL_FEATURE_COUNT:
         model = add_belief_inputs(model)
-    return BeliefQNetwork(model, load_belief_net(Path(args.belief_net)))
+    path = Path(args.init_from if carried else args.belief_net)
+    return BeliefQNetwork(model, load_belief_net(path, carried=carried))
 
 
 def _fmt(m: dict[str, float]) -> str:
@@ -469,7 +488,7 @@ def train(args: argparse.Namespace) -> dict[str, float]:
         data.a[:, lo:hi] = 0
     d = data.num_decisions
     print(f"rollout data: decisions={d} rows={data.a.shape[0]} ({time.time() - t0:.0f}s)", flush=True)
-    model = _model(args, device)
+    model = play_net(args, device)
     # Held out by match: one round's decisions share the deal (most of the label noise).
     val, tr = split_by_match(data, args.val_fraction, args.seed)
     print(f"  split: {tr.numel()} train / {val.numel()} held-out decisions ({int(data.game.max()) + 1} matches)")
@@ -503,10 +522,10 @@ def train(args: argparse.Namespace) -> dict[str, float]:
             loss=lambda idx: batch_loss(model, data, idx, args.huber),
             evaluate=evaluate_epoch,
             best=best,
-            on_best=lambda net: _export(net, Path(args.output), d),  # a stopped run keeps it
+            on_best=lambda net: export_play_net(net, Path(args.output), d),  # a stopped run keeps it
         ),
     )
-    _export(model, Path(args.output), d)
+    export_play_net(model, Path(args.output), d)
     print(f"Saved {args.output}  {_fmt(metrics)}")
     return metrics
 

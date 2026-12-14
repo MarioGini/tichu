@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/heuristic_options.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
-import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
@@ -26,11 +25,23 @@ class LoadedNet {
   final double targetMean;
   final double targetStd;
 
-  const LoadedNet(this.network, this.targetMean, this.targetStd);
+  /// The belief net a play net with belief inputs carries
+  /// (`rollout_train.py --belief-net`, [Mlp.beliefPrefix]): its holder
+  /// probabilities follow the state features. Null for other nets.
+  final Mlp? belief;
+
+  const LoadedNet(this.network, this.targetMean, this.targetStd, {this.belief});
 
   factory LoadedNet.fromBytes(Uint8List bytes) {
     final (net, mean, std) = Mlp.fromSafetensorsBytes(bytes);
-    return LoadedNet(net, mean, std);
+    return LoadedNet(
+      net,
+      mean,
+      std,
+      belief: Mlp.carries(bytes, Mlp.beliefPrefix)
+          ? Mlp.fromSafetensorsBytes(bytes, prefix: Mlp.beliefPrefix).$1
+          : null,
+    );
   }
 }
 
@@ -62,11 +73,6 @@ class BotConfig {
 
   /// Heuristic call thresholds (used when no call net is given).
   final DefaultTichuCallStrategy calls;
-
-  /// Card-location net (`rl/belief_train.py`) for a play net trained with
-  /// belief inputs (`rollout_train.py --belief-net`); ignored by a play net
-  /// without them.
-  final LoadedNet? belief;
 
   /// Partner-passing convention of the learned schupf (needs [schupf]);
   /// the team's search reads its partner's promise via
@@ -118,7 +124,6 @@ class BotConfig {
     this.schupfExtended = false,
     this.partnerConvention = PartnerConvention.none,
     this.ruleSchupf = false,
-    this.belief,
     this.calls = const DefaultTichuCallStrategy(),
     this.callMargin = 0,
     this.simdInference = false,
@@ -151,7 +156,6 @@ class BotConfig {
     schupfExtended: schupfExtended,
     partnerConvention: partnerConvention,
     ruleSchupf: ruleSchupf,
-    belief: belief,
     calls: calls,
     callMargin: callMargin,
     simdInference: simdInference,
@@ -163,18 +167,11 @@ class BotConfig {
     playStrategy: strategy,
   );
 
-  /// The belief model the play net reads, if it was trained with one.
-  BeliefModel? _playBelief(LoadedNet play) {
-    if (play.network.inputSize == totalFeatureCount) return null;
-    final belief = this.belief;
-    if (belief == null) {
-      throw ArgumentError(
-        'The play net takes belief inputs; pass the belief net it was '
-        'trained with.',
-      );
-    }
-    return BeliefModel(belief.network);
-  }
+  /// The belief model the play net reads: the one it carries.
+  static BeliefModel? _playBelief(LoadedNet play) => switch (play.belief) {
+    final Mlp belief => BeliefModel(belief),
+    null => null,
+  };
 
   /// The convention this bot's passes keep and its search reads.
   PartnerConvention get convention =>

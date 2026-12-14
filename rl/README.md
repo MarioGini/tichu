@@ -75,7 +75,7 @@ and 9285).
 | | Play net | Schupf | Search |
 |---|---|---|---|
 | v10 (headless `--ai=v10`) | `tichu_q_v10` (431 inputs, schema v9) | `tichu_schupf_v5`, extended candidates | halving search ≤ 12 cards (56 rollouts, net prior, `minZ` 1) with belief worlds (`tichu_belief_v2`, card by card), 1-on-1 solver |
-| v11, shipped (app; headless `--ai=v11`) | `tichu_q_v10` | `tichu_schupf_v5`, extended candidates (app: the 2+HC Odd rule, headless `--ai=v11:schupf=rule`) | the same search over the whole round, rollouts cut after 8 actions and finished by the value net `tichu_value_v1`, worlds from `tichu_belief_v2` with the structured sampler |
+| v11, shipped (app; headless `--ai=v11`, both built by `ShippedBots.config`) | `tichu_q_v10` | the 2+HC Odd rule (`RuleSchupfStrategy`; `--ai=v11:schupf=net`: `tichu_schupf_v5`) | the same search over the whole round, rollouts cut after 8 actions and finished by the value net `tichu_value_v1`, worlds from `tichu_belief_v2` with the structured sampler |
 
 v11 beats v10 with its search **60.5 % ± 1.8** (+139 per match) and, on new
 deals, 62.0 % ± 1.9 (+155), 200 deals x 2 each. Its value net
@@ -112,12 +112,19 @@ you can, and honour the wish. The Tichu and Grand Tichu calls and the
 choice of wish are heuristic (`DefaultTichuCallStrategy`). Dragon gifts go
 to the solver when it applies; otherwise the heuristic picks.
 
-The shipped nets live in `assets/bots/`: play net 431-256-128-64-1, schupf
-net 232 inputs, belief net 373-512-256-195 (who holds each unseen card,
-then the structure heads).
-Only nets of the current feature layout run, so that folder holds just the
-shipped nets (and v11's value net); duels and the training loop use them as the baseline. Earlier
-nets are in Supabase Storage (see "Data") and in git history.
+The shipped nets live in `assets/bots/`: play net 431-256-128-64-1, belief
+net 373-512-256-195 (who holds each unseen card, then the structure heads),
+v11's value net, and schupf v5 (232 inputs; v10 and the training loop's
+baseline only, not bundled with the app). Only nets of the current feature
+layout run, so that folder holds just these; duels and the training loop use
+them as the baseline. Earlier nets are in git history.
+
+A net that reads another net's outputs carries that net in its file: a play
+net with belief inputs (`rollout_train.py --belief-net`, `play_train.py
+--belief-net`) holds its belief net under `belief.*` (`rl/qnet.py`
+`embed_belief`), and Dart loads it from there (`LoadedNet.belief`,
+`PlayTransformer`). It always runs with the belief it was trained with,
+whatever belief the search uses.
 
 The app's search is sequential halving with the play net's prior (56
 rollouts per decision; a challenger must beat the net's move by a standard
@@ -295,8 +302,10 @@ decisions: each candidate's mean over the halving search's worlds
 build/bin/headless --ai=value-search:value=V.safetensors --opponent-ai=v10 \
     --mixed --episodes=200 --play-rows=rl/outputs/play/rows01.jsonl
 # 2. train from the value net's trunk (the .pt of value_train.py)
+# (--belief-net: the belief of the AI that wrote the rows; the net carries it)
 rl/.venv/bin/python rl/play_train.py --data='rl/outputs/play/*.jsonl' \
-    --value-net=V.pt --output=rl/outputs/play/play.safetensors
+    --value-net=V.pt --belief-net=assets/bots/tichu_belief_v2.safetensors \
+    --output=rl/outputs/play/play.safetensors
 # 3. duel: the play net chooses and is the search's prior; rollouts keep v10
 rl/.venv/bin/python rl/duel.py \
     --a="--ai=value-search:value=V.safetensors,play=rl/outputs/play/play.safetensors"
@@ -356,7 +365,8 @@ Headless flags for search:
 - `--endgame-search`, `--endgame-max-cards`, `--endgame-worlds`,
   `--endgame-margin`;
 - `--endgame-solve`, `--solve-budget`, `--solve-max-cards`;
-- `--belief-net`, `--endgame-belief`;
+- `--belief-net` (the search's worlds; a play net carries its own),
+  `--endgame-belief`;
 - halving search (`rl/THEORY.md`): `--endgame-halving=N` (rollouts per
   decision), `--endgame-prior-weight`, `--endgame-min-z`, `--value-net`,
   `--endgame-leaf-after=N` (truncated rollouts), `--endgame-match-utility`;

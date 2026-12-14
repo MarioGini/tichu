@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
+import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
@@ -19,7 +20,8 @@ class PlayTransformer {
   /// The trunk and its value head (`trunk.` tensors).
   final ValueTransformer trunk;
 
-  /// Card locations of the hidden cards.
+  /// Card locations of the hidden cards: the belief net the file carries
+  /// (`rl/play_train.py --belief-net`), the one the net was trained with.
   final BeliefModel belief;
 
   final _Dense _query;
@@ -38,13 +40,21 @@ class PlayTransformer {
 
   factory PlayTransformer.fromSafetensorsBytes(
     Uint8List bytes, {
-    required BeliefModel belief,
     TokenEncoderFactory? encoder,
   }) {
     final file = Safetensors.parse(bytes);
     if (file.meta('kind') != 'play_transformer') {
       throw const FormatException('not a play transformer');
     }
+    if (!Mlp.carries(bytes, Mlp.beliefPrefix)) {
+      throw const FormatException(
+        'play transformer without its belief net (rl/play_train.py '
+        '--belief-net)',
+      );
+    }
+    final belief = BeliefModel(
+      Mlp.fromSafetensorsBytes(bytes, prefix: Mlp.beliefPrefix).$1,
+    );
     if (int.parse(file.meta('action_features')) != actionFeatureCount ||
         int.parse(file.meta('action_tokens')) != actionTokenCount) {
       throw const FormatException('play transformer: other action inputs');

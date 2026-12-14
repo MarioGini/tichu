@@ -107,7 +107,6 @@ Future<void> main(List<String> args) async {
     schupfExtended: config.schupfExtended,
     ruleSchupf: config.schupfRule,
     partnerConvention: config.partnerConvention,
-    belief: await _loadNet(config.beliefNetPath),
     calls: config.calls,
   );
   final opponentPolicy = await _loadNet(config.opponentPolicyPath);

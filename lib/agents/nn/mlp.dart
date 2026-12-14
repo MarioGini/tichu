@@ -305,15 +305,18 @@ class Mlp {
 
   // ── Safetensors loading ─────────────────────────────────────────────────
 
-  /// Load weights from a safetensors binary file.
-  ///
-  /// The safetensors format (https://huggingface.co/docs/safetensors):
-  ///   - 8 bytes: little-endian uint64 header length N
-  ///   - N bytes: UTF-8 JSON header with tensor descriptors + __metadata__
-  ///   - remaining: raw tensor data
-  ///
-  /// Returns `(mlp, targetMean, targetStd)`.
-  static (Mlp, double, double) fromSafetensorsBytes(Uint8List bytes) {
+  /// The prefix of the belief net a play net file carries (`rl/qnet.py`
+  /// `BELIEF_PREFIX`): a play net that reads a belief net's outputs runs
+  /// with the one it was trained with.
+  static const beliefPrefix = 'belief.';
+
+  /// Whether the safetensors file [bytes] carries a net under [prefix].
+  static bool carries(Uint8List bytes, String prefix) =>
+      (_header(bytes).$1['__metadata__'] as Map<String, dynamic>? ?? const {})
+          .containsKey('${prefix}layer_sizes');
+
+  /// The JSON header of a safetensors file and where its data starts.
+  static (Map<String, dynamic>, int) _header(Uint8List bytes) {
     // Read header length (LE uint64) as two uint32 halves: dart2js (the web
     // build) has no 64-bit accessors.
     final lengthBytes = ByteData.sublistView(bytes, 0, 8);
@@ -321,21 +324,37 @@ class Mlp {
         lengthBytes.getUint32(0, Endian.little) +
         lengthBytes.getUint32(4, Endian.little) * 0x100000000;
     final headerJson = utf8.decode(bytes.sublist(8, 8 + headerLen));
-    final header = jsonDecode(headerJson) as Map<String, dynamic>;
-    final dataOffset = 8 + headerLen;
+    return (jsonDecode(headerJson) as Map<String, dynamic>, 8 + headerLen);
+  }
+
+  /// Load weights from a safetensors binary file.
+  ///
+  /// The safetensors format (https://huggingface.co/docs/safetensors):
+  ///   - 8 bytes: little-endian uint64 header length N
+  ///   - N bytes: UTF-8 JSON header with tensor descriptors + __metadata__
+  ///   - remaining: raw tensor data
+  ///
+  /// Returns `(mlp, targetMean, targetStd)`. With [prefix] the net the
+  /// file carries under it (tensors `{prefix}layer.*`, metadata
+  /// `{prefix}layer_sizes`; [beliefPrefix]: a play net's belief net).
+  static (Mlp, double, double) fromSafetensorsBytes(
+    Uint8List bytes, {
+    String prefix = '',
+  }) {
+    final (header, dataOffset) = _header(bytes);
 
     // Extract metadata.
     final meta = header['__metadata__'] as Map<String, dynamic>? ?? {};
     final layerSizes = (jsonDecode(
-      meta['layer_sizes'] as String? ?? '[]',
+      meta['${prefix}layer_sizes'] as String? ?? '[]',
     ) as List).cast<int>();
     final targetMean =
-        double.tryParse(meta['target_mean']?.toString() ?? '') ?? 0.0;
+        double.tryParse(meta['${prefix}target_mean']?.toString() ?? '') ?? 0.0;
     final targetStd =
-        double.tryParse(meta['target_std']?.toString() ?? '') ?? 1.0;
+        double.tryParse(meta['${prefix}target_std']?.toString() ?? '') ?? 1.0;
 
     if (layerSizes.length < 2) {
-      throw StateError('Invalid safetensors: layer_sizes=$layerSizes');
+      throw StateError('Invalid safetensors: ${prefix}layer_sizes=$layerSizes');
     }
 
     final numLinearLayers = layerSizes.length - 1;
@@ -344,7 +363,7 @@ class Mlp {
 
     for (var l = 0; l < numLinearLayers; l++) {
       // Read weight tensor: "layer.{l}.weight" — float32, shape (out, in).
-      final wInfo = header['layer.$l.weight'] as Map<String, dynamic>;
+      final wInfo = header['${prefix}layer.$l.weight'] as Map<String, dynamic>;
       final wOffsets = (wInfo['data_offsets'] as List).cast<int>();
       final wBytes = bytes.sublist(
         dataOffset + wOffsets[0],
@@ -364,7 +383,7 @@ class Mlp {
       weights.add(w);
 
       // Read bias tensor: "layer.{l}.bias" — float32, shape (out,).
-      final bInfo = header['layer.$l.bias'] as Map<String, dynamic>;
+      final bInfo = header['${prefix}layer.$l.bias'] as Map<String, dynamic>;
       final bOffsets = (bInfo['data_offsets'] as List).cast<int>();
       final bBytes = bytes.sublist(
         dataOffset + bOffsets[0],

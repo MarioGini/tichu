@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Write the Dart parity fixtures of the play net (``test/agents/play_transformer_test.dart``).
+"""Write the Dart fixtures of the play nets (``test/agents/play_transformer_test.dart``, ``bot_config_test.dart``).
 
-A small seeded :class:`PlayTransformer` (exported as ``play_train.py`` does) and rows: state features from a value
-row file, random beliefs and actions, with the values PyTorch computes for them.
+A small seeded :class:`PlayTransformer` (exported as ``play_train.py`` does, carrying a small random belief net) and
+rows: state features from a value row file, random beliefs and actions, with the values PyTorch computes for them.
 
   rl/.venv/bin/python rl/play_fixtures.py --rows=rl/outputs/value_sf/sf00001.npz --output=test/fixtures
 """
@@ -18,6 +18,8 @@ import torch
 
 from play_train import export
 from play_transformer import ACTION_FEATURES, ACTION_TOKENS, PlayTransformer
+from qnet import QNetwork, embed_belief, export_safetensors
+from schema import STATE_FEATURE_COUNT, TOTAL_FEATURE_COUNT
 from value_inputs import SELF
 from value_train import CLASSES
 from value_transformer import Layout
@@ -36,6 +38,16 @@ def test_net() -> PlayTransformer:
     return net.eval()
 
 
+def belief_input_play_net(out: Path) -> None:
+    """Write a small MLP play net with belief inputs that carries its (small, random) belief net."""
+    torch.manual_seed(21)
+    play = QNetwork(TOTAL_FEATURE_COUNT + 56 * 3, [4])
+    belief = QNetwork(STATE_FEATURE_COUNT, [4], 56 * 3)
+    path = out / "belief_input_play_net.safetensors"
+    export_safetensors(play, path, target_std=100.0)
+    embed_belief(path, belief)
+
+
 def main() -> None:
     """Export the test net and the fixture rows."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -44,7 +56,9 @@ def main() -> None:
     args = p.parse_args()
     out = Path(args.output)
     net = test_net()
-    export(net, {"head": "factored", "scale": SCALE}, out / "play_transformer_test_net.safetensors")
+    torch.manual_seed(12)
+    belief = QNetwork(STATE_FEATURE_COUNT, [8], 56 * 3)
+    export(net, {"head": "factored", "scale": SCALE}, out / "play_transformer_test_net.safetensors", belief)
     rng = np.random.default_rng(5)
     with np.load(args.rows) as d:
         s = torch.from_numpy(d["s"][:ROWS, : SELF.stop].astype(np.float32))
@@ -67,6 +81,7 @@ def main() -> None:
             }
         )
     (out / "play_transformer_test_net.json").write_text(json.dumps(fixtures), encoding="utf-8")
+    belief_input_play_net(out)
     print(f"wrote {len(fixtures)} fixture rows to {out}")
 
 

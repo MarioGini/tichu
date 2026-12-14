@@ -1,10 +1,15 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
+import 'package:tichu/agents/shipped_bots.dart';
+import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -59,6 +64,24 @@ void main() {
       final p = belief.holderProbabilities(snap, aiTestSelfId);
       expect(p, hasLength(56));
     });
+  });
+
+  test('a play net file carries the belief net it reads', () {
+    // rl/play_fixtures.py: a 599-input play net and its small belief net.
+    final bytes = File('test/fixtures/belief_input_play_net.safetensors')
+        .readAsBytesSync();
+    final play = LoadedNet.fromBytes(bytes);
+    expect(play.network.inputSize, totalFeatureCount + 56 * 3);
+    expect(play.belief!.layerSizes, [stateFeatureCount, 4, 56 * 3]);
+    final agent = BotConfig(play: play).build(aiTestSelfId) as SmartAiAgent;
+    final strategy = agent.playSelectionStrategy as NnPlaySelectionStrategy;
+    expect(strategy.belief, isNotNull);
+    // A net without belief inputs carries none.
+    expect(
+      LoadedNet.fromBytes(File(ShippedBots.playPolicyAsset).readAsBytesSync())
+          .belief,
+      isNull,
+    );
   });
 
   test('nets of other input sizes are rejected', () {

@@ -94,7 +94,7 @@ class NnPlaySelectionStrategy
         'Policy was trained for a different feature schema; expected '
             '$expected inputs (rl/schema/feature_spec.json'
             '${belief == null ? '' : ' + belief'}). Retrain the policy, '
-            'or pass the belief net it was trained with.',
+            'or export it with the belief net it was trained with.',
       );
     }
   }

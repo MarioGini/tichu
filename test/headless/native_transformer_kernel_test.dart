@@ -4,12 +4,9 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/agents/bot_config.dart';
-import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
-import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/headless/native_transformer_kernel.dart';
 
 /// The native encoder must compute what PyTorch does (the parity fixtures
@@ -60,10 +57,6 @@ void main() {
     final net = PlayTransformer.fromSafetensorsBytes(
       File('test/fixtures/play_transformer_test_net.safetensors')
           .readAsBytesSync(),
-      belief: BeliefModel(
-        LoadedNet.fromBytes(File(ShippedBots.beliefAsset).readAsBytesSync())
-            .network,
-      ),
       encoder: kernel.encoder,
     );
     for (final (i, row) in rows(

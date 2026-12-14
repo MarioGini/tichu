@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
@@ -38,6 +41,28 @@ void main() {
     expect(() => loadAi('v11:leaf=3'), throwsFormatException);
   });
 
+  test("v11 is the app's bot: ShippedBots.config, no options needed", () {
+    final play = LoadedNet.fromBytes(
+      File(ShippedBots.playPolicyAsset).readAsBytesSync(),
+    );
+    final app = ShippedBots.config(play: play);
+    final bot = (loadAi('v11') as BotAi).bot;
+    expect(bot.ruleSchupf, app.ruleSchupf);
+    expect(bot.ruleSchupf, isTrue);
+    expect(bot.schupf, isNull);
+    expect(bot.endgameSearch.toString(), app.endgameSearch.toString());
+    expect(
+      (loadAi('value-search:value=$_testNet') as BotAi).bot.ruleSchupf,
+      isTrue,
+    );
+    // The former bots keep schupf v5 unless asked.
+    expect((loadAi('v10') as BotAi).bot.ruleSchupf, isFalse);
+    expect((loadAi('v10:schupf=rule') as BotAi).bot.ruleSchupf, isTrue);
+    final net = (loadAi('v11:schupf=net') as BotAi).bot;
+    expect(net.ruleSchupf, isFalse);
+    expect(net.schupf, isNotNull);
+  });
+
   test('value-search: the whole round, value-net leaves', () {
     final ai = loadAi('value-search:value=$_testNet,leaf=3,budget=20') as BotAi;
     expect(ai.search!.value, isA<TransformerLeafEvaluator>());
@@ -53,22 +78,10 @@ void main() {
     final agent = ai.bot.build('p1') as SmartAiAgent;
     expect(agent.playSelectionStrategy, isA<TransformerPlayStrategy>());
     expect(agent.endgameSearch, isNotNull);
-    expect(
-      loadAi(
-        'value-search:value=$_testNet,play=$_testPlayNet,'
-        'play-belief=${ShippedBots.beliefAsset}',
-      ),
-      isA<BotAi>(),
-    );
-    expect(
-      () => loadAi('v11:play-belief=${ShippedBots.beliefAsset}'),
-      throwsFormatException,
-    );
   });
 
   test('belief=: the search weights its worlds with that belief net', () {
-    final ai =
-        loadAi('v11:schupf=rule,belief=${ShippedBots.beliefAsset}') as BotAi;
+    final ai = loadAi('v11:belief=${ShippedBots.beliefAsset}') as BotAi;
     expect(ai.search!.belief, isNotNull);
     // The shipped belief has the structure heads the shipped sampler reads.
     expect(ai.search!.belief!.hasStructure, isTrue);
@@ -105,7 +118,7 @@ void main() {
     );
     expect(
       (loadAi(
-        'v11:schupf=rule,sampler=matched',
+        'v11:schupf=net,sampler=matched',
       ) as BotAi).bot.endgameSearch!.sampler,
       WorldSampler.matched,
     );

@@ -10,8 +10,10 @@ import numpy as np
 import torch
 
 import value_inputs as vi
-from play_train import batch, load, losses
+from play_train import batch, export, load, losses
 from play_transformer import ACTION_FEATURES, ACTION_TOKENS, PlayTransformer, where_of
+from qnet import BELIEF_PREFIX, QNetwork, carries_belief, export_safetensors, load_belief_net, load_mlp
+from schema import STATE_FEATURE_COUNT, TOTAL_FEATURE_COUNT
 from value_train import CLASSES
 from value_transformer import CardTransformer, Layout
 
@@ -99,7 +101,34 @@ def test_trains_from_a_value_net() -> None:
     print("ok test_trains_from_a_value_net")
 
 
+def test_export_carries_the_belief_net() -> None:
+    """The exported play net carries the belief net its rows came from, weight for weight."""
+    torch.manual_seed(4)
+    net = PlayTransformer(2 * CLASSES, LAYOUT, dim=16, layers=1, heads=2)
+    belief = QNetwork(STATE_FEATURE_COUNT, [8], 56 * 3)
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d, "play.safetensors")
+        export(net, {"head": "factored"}, path, belief)
+        assert carries_belief(path)
+        carried = load_mlp(path, BELIEF_PREFIX)
+    for a, b in zip(carried.parameters(), belief.parameters(), strict=True):
+        assert torch.equal(a, b)
+    # --belief-net must be a belief net: a play net is refused before training.
+    with tempfile.TemporaryDirectory() as d:
+        play = Path(d, "q.safetensors")
+        export_safetensors(QNetwork(TOTAL_FEATURE_COUNT, [4]), play)
+        try:
+            load_belief_net(play)
+        except ValueError:
+            pass
+        else:
+            msg = "a play net loaded as a belief net"
+            raise AssertionError(msg)
+    print("ok test_export_carries_the_belief_net")
+
+
 if __name__ == "__main__":
     test_batch_gathers_each_decisions_actions()
     test_where_is_a_location_distribution()
     test_trains_from_a_value_net()
+    test_export_carries_the_belief_net()

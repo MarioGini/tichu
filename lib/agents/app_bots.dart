@@ -104,12 +104,8 @@ abstract final class AppBots {
     belief = BeliefModel(
       LoadedNet.fromBytes(beliefBytes.buffer.asUint8List()).network,
     );
-    current = BotConfig(
+    current = ShippedBots.config(
       play: LoadedNet.fromBytes(play.buffer.asUint8List()),
-      // Passes by tichuengine.com's 2+HC Odd rule, not with
-      // ShippedBots.schupfAsset (not loaded); the search reads the
-      // partner's promise. Beat v11 with schupf v5 53.0 % (+47 a match).
-      ruleSchupf: true,
       // Float32 SIMD (NEON on phones, SSE on desktop): ~3x faster, as
       // in the headless duels that evaluated these bots. On the web
       // Float32x4 is emulated and slower, so the web keeps float64.
@@ -117,7 +113,6 @@ abstract final class AppBots {
       // The web: float32 x4 in the wasm kernel (dart2js emulates
       // Float32x4); float64 in Dart where the browser lacks wasm SIMD.
       playScorer: playScorer,
-      endgameSearch: search ? ShippedBots.valueSearch : null,
     );
     // Not awaited: the app must not wait for the workers. A browser may
     // kill a web worker before it reports ready (phones, for memory),

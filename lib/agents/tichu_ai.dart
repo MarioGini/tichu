@@ -39,6 +39,20 @@ abstract interface class AiPlayer {
   );
 }
 
+/// A [TichuAi] that follows the whole table, not only its own seats' turns
+/// (an external bot's bridge, `lib/headless/external_ai.dart`, keeps a copy
+/// of the game): the driver tells it every deal and every action it
+/// applies, and closes it when done.
+abstract interface class TableObserver {
+  /// A round was dealt ([state] holds the new hands).
+  Future<void> roundStarted(GameEngineState state);
+
+  /// [action] was applied to [state].
+  Future<void> applied(GameEngineState state, GameAction action);
+
+  Future<void> close();
+}
+
 /// Decision-time search a driver runs after a [PlayerAgent] chose (the
 /// shared search of the headless simulator, the app's `AiTurnRunner`).
 /// [EndgameSearcher] is one.

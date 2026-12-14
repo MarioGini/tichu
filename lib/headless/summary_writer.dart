@@ -11,7 +11,9 @@ class _SummaryWriter {
 
   _SummaryWriter({required this.output, required this.episode});
 
-  void emit(GameSnapshot snapshot) {
+  /// [abandoned]: why the game stopped before its end (an external bot
+  /// could not go on, see `ExternalBotException`).
+  void emit(GameSnapshot snapshot, {String? abandoned}) {
     if (_emitted) return;
     _emitted = true;
     final score = snapshot.scoreState;
@@ -27,6 +29,7 @@ class _SummaryWriter {
         'rounds': score.roundNumber,
         'finish_order': score.finishOrder,
         'done': score.gameComplete,
+        'abandoned': ?abandoned,
       }),
     );
   }

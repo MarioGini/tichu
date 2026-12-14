@@ -10,6 +10,7 @@ import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/tichu_ai.dart';
+import 'package:tichu/headless/external_ai.dart';
 
 /// The AIs a duel can name (`headless --ai=SPEC --opponent-ai=SPEC`):
 ///
@@ -41,12 +42,21 @@ import 'package:tichu/agents/tichu_ai.dart';
 /// is `structured`, v10's `sequential`; `structured` needs a belief net
 /// with structure heads, else it is `matched`).
 ///
+/// Bots of other projects, through their bridges ([ExternalAi], set up by
+/// `tool/external/setup.sh` under `build/external` or `$TICHU_EXTERNAL_DIR`):
+///
+/// - `dave-orr[:bot=NAME]`: a bot of github.com/dave-orr/Tichu-ai, by
+///   default `best` (its strongest: net, search, learned calls).
+/// - `tichubot[:model=NAME]`: a model of github.com/yDiffraction/TichuBot,
+///   by default `ppo_r4_2800` (its strongest).
+///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
     '(each with [:|,]schupf=rule|net, all but heuristic with belief=PATH '
-    'and sampler=sequential|matched|structured)';
+    'and sampler=sequential|matched|structured) | '
+    'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
@@ -166,6 +176,28 @@ TichuAi loadAi(
         transformerEncoder: transformerEncoder,
         onSearched: onSearched,
       );
+    case 'dave-orr':
+      _expectOptions(spec, options, const {'bot'});
+      final dir = '${_externalDir()}/Tichu-ai';
+      return ExternalAi(
+        spec,
+        executable: '$dir/target/release/examples/tichu_bridge',
+        arguments: ['--bot', options['bot'] ?? 'best'],
+        workingDirectory: dir,
+      );
+    case 'tichubot':
+      _expectOptions(spec, options, const {'model'});
+      final dir = '${_externalDir()}/TichuBot';
+      return ExternalAi(
+        spec,
+        executable: '$dir/.venv/bin/python',
+        arguments: [
+          File('tool/external/tichubot_bridge.py').absolute.path,
+          '--model',
+          options['model'] ?? 'ppo_r4_2800',
+        ],
+        workingDirectory: dir,
+      );
     default:
       throw FormatException('unknown AI "$name" (known: $aiSpecHelp)');
   }
@@ -229,6 +261,12 @@ void _expectOptions(
     throw FormatException('$spec: unknown options ${unknown.join(', ')}');
   }
 }
+
+/// Where `tool/external/setup.sh` put the external projects.
+String _externalDir() =>
+    Directory(Platform.environment['TICHU_EXTERNAL_DIR'] ?? 'build/external')
+        .absolute
+        .path;
 
 LoadedNet _net(String path) =>
     LoadedNet.fromBytes(File(path).readAsBytesSync());

@@ -29,6 +29,30 @@ BASELINE = (
 AI_BASELINE = "--opponent-ai=v10"
 
 
+def _read_side(
+    out: Path,
+    *,
+    a_team: int,
+    per_deal: dict[int, list[tuple[float, float]]],
+    abandoned: set[int],
+) -> None:
+    """Add one seating's games to ``per_deal`` as A's (score, margin); note abandoned games."""
+    with out.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if row.get("abandoned"):
+                abandoned.add(int(row["episode"]))
+                continue
+            t1 = int(row.get("team_one_total", 0))
+            t2 = int(row.get("team_two_total", 0))
+            w = row.get("winner")
+            score = 0.5 if w is None else float(int(w) == a_team)  # a draw is half a win
+            margin = float(t1 - t2 if a_team == 0 else t2 - t1)
+            per_deal.setdefault(int(row["episode"]), []).append((score, margin))
+
+
 def duel(
     a: list[str],
     b: list[str],
@@ -39,6 +63,9 @@ def duel(
 ) -> dict[str, float]:
     """Play ``deals`` deal sequences twice (headless default target score); return A's paired results."""
     per_deal: dict[int, list[tuple[float, float]]] = {}
+    # Games an external bot could not finish (headless writes "abandoned"):
+    # both seatings of such a deal are dropped.
+    abandoned: set[int] = set()
     with tempfile.TemporaryDirectory(prefix="tichu_duel_") as td:
         for swap in (False, True):
             out = Path(td) / f"side_{int(swap)}.jsonl"
@@ -56,19 +83,8 @@ def duel(
                 output_path=out,
                 shards=shards or None,
             )
-            a_team = 1 if swap else 0
-            with out.open("r", encoding="utf-8") as fh:
-                for line in fh:
-                    if not line.strip():
-                        continue
-                    row = json.loads(line)
-                    t1 = int(row.get("team_one_total", 0))
-                    t2 = int(row.get("team_two_total", 0))
-                    w = row.get("winner")
-                    score = 0.5 if w is None else float(int(w) == a_team)  # a draw is half a win
-                    margin = float(t1 - t2 if a_team == 0 else t2 - t1)
-                    per_deal.setdefault(int(row["episode"]), []).append((score, margin))
-    pairs = [v for v in per_deal.values() if len(v) == SIDES]
+            _read_side(out, a_team=1 if swap else 0, per_deal=per_deal, abandoned=abandoned)
+    pairs = [v for k, v in per_deal.items() if len(v) == SIDES and k not in abandoned]
     wins = [(x[0] + y[0]) / 2 for x, y in pairs]
     margins = [(x[1] + y[1]) / 2 for x, y in pairs]
 
@@ -81,6 +97,7 @@ def duel(
     margin, margin_se = mean_se(margins)
     return {
         "deals": len(pairs),
+        "abandoned": len(abandoned),
         "win_rate": 100 * win,
         "win_rate_se": 100 * win_se,
         "margin": margin,
@@ -116,7 +133,9 @@ def main() -> None:
     label = args.label or f"A[{args.a}] vs B[{args.b}]"
     print(
         f"{label}: A wins {r['win_rate']:.1f}% ± {r['win_rate_se']:.1f}  "
-        f"margin {r['margin']:+.0f} ± {r['margin_se']:.0f}  ({r['deals']} deals x 2)",
+        f"margin {r['margin']:+.0f} ± {r['margin_se']:.0f}  ({r['deals']} deals x 2"
+        + (f", {r['abandoned']} abandoned" if r["abandoned"] else "")
+        + ")",
         flush=True,
     )
 

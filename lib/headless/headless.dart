@@ -236,9 +236,7 @@ Future<void> main(List<String> args) async {
   try {
     await simulator.run();
   } finally {
-    for (final observer in simulator.observers) {
-      await observer.close();
-    }
+    // The rows first: closing a bridge that died can throw.
     if (playRowsSink != null) {
       await playRowsSink.flush();
       await playRowsSink.close();
@@ -247,6 +245,9 @@ Future<void> main(List<String> args) async {
     if (outputSink != null) {
       await outputSink.flush();
       await outputSink.close();
+    }
+    for (final observer in simulator.observers) {
+      await observer.close();
     }
   }
 }

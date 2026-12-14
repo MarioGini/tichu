@@ -58,6 +58,10 @@ const aiSpecHelp =
     'and sampler=sequential|matched|structured) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
+/// Whether [spec] names a bot of another project ([ExternalAi]).
+bool isExternalAiSpec(String spec) =>
+    const {'dave-orr', 'tichubot'}.contains(_split(spec).$1);
+
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
 /// layers (the native kernels; null = Dart); [onSearched]
@@ -181,7 +185,7 @@ TichuAi loadAi(
       final dir = '${_externalDir()}/Tichu-ai';
       return ExternalAi(
         spec,
-        executable: '$dir/target/release/examples/tichu_bridge',
+        executable: _installed('$dir/target/release/examples/tichu_bridge'),
         arguments: ['--bot', options['bot'] ?? 'best'],
         workingDirectory: dir,
       );
@@ -190,9 +194,9 @@ TichuAi loadAi(
       final dir = '${_externalDir()}/TichuBot';
       return ExternalAi(
         spec,
-        executable: '$dir/.venv/bin/python',
+        executable: _installed('$dir/.venv/bin/python'),
         arguments: [
-          File('tool/external/tichubot_bridge.py').absolute.path,
+          _installed('tool/external/tichubot_bridge.py'),
           '--model',
           options['model'] ?? 'ppo_r4_2800',
         ],
@@ -263,6 +267,19 @@ void _expectOptions(
 }
 
 /// Where `tool/external/setup.sh` put the external projects.
+/// [path] made absolute; relative paths are from the repository root,
+/// where headless runs.
+String _installed(String path) {
+  final file = File(path).absolute;
+  if (!file.existsSync()) {
+    throw FormatException(
+      '${file.path} not found: run tool/external/setup.sh, and headless '
+      'from the repository root',
+    );
+  }
+  return file.path;
+}
+
 String _externalDir() =>
     Directory(Platform.environment['TICHU_EXTERNAL_DIR'] ?? 'build/external')
         .absolute

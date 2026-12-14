@@ -309,7 +309,7 @@ class Bridge:
                 # Rank index 1 is the Mah Jong itself: no wish. A wish for a
                 # rank this play holds is met at once in TichuBot's engine, so
                 # it means no wish; the app would keep it open.
-                if wish < LOWEST_RANK or ORDER[wish] in {c[1:] for c in cards}:
+                if "Ma" not in cards or wish < LOWEST_RANK or ORDER[wish] in {c[1:] for c in cards}:
                     wish = None
                 return {"cards": [card_index(c) for c in cards], "wish": wish}
             case "dragon":
@@ -332,8 +332,11 @@ def main() -> None:
                 continue
             try:
                 answer = bridge.handle(parse_request(line))
-            except BridgeError as e:
-                answer = {"error": str(e)}
+            # TichuBot's engine refusing one of our moves (a card it does
+            # not hold, a play it cannot read) abandons the game, as a
+            # refusal of the bridge's own does.
+            except (BridgeError, ValueError, KeyError, IndexError) as e:
+                answer = {"error": f"{type(e).__name__}: {e}"}
             answers.write(json.dumps(answer) + "\n")
             answers.flush()
 

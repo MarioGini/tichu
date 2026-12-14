@@ -82,8 +82,9 @@ class BotConfig {
   final PartnerConvention partnerConvention;
 
   /// Pass with the hand-written [RuleSchupfStrategy] (tichuengine.com's
-  /// 2+HC Odd and Odd Left conventions) instead of [schupf] or the
-  /// heuristic; the team's search reads the partner's promise.
+  /// 2+HC Odd to the partner, Fuegi's order to the opponents) instead of
+  /// [schupf] or the heuristic; the team's search reads the partner's
+  /// promise.
   final bool ruleSchupf;
 
   /// Heuristic rules used for everything not covered by a learned net.

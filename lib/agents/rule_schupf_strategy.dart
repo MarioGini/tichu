@@ -17,9 +17,15 @@ import 'package:tichu/game/turn/utils/bomb_utils.dart';
 ///   card, the Mah Jong or a card of a bomb); among equal ranks a rank held
 ///   once goes first. If an opponent called (Grand) Tichu and the partner
 ///   did not, that opponent gets the Dog instead of the higher one.
-/// - **Odd Left**: of the two opponent cards the smallest odd one goes
-///   left and the smallest even one right (both partners do this, so an
-///   opponent rarely gets the same rank twice).
+/// - **Left and right** by Aaron Fuegi's opponent convention
+///   (scv.bu.edu/~aarondf/Games/Tichu/tichu_pass.txt): of the two opponent
+///   cards, the one farther right in 3 5 7 9 J K A Q 10 8 6 4 2 goes to the
+///   right opponent (an odd and an even card: the even one, Jacks and Kings
+///   odd, Aces and Queens even; two even cards: the lower; two odd cards:
+///   the higher), and of a split pair the card of the alphabetically later
+///   suit (Red, Green, Blue, Black). With both partners doing this they pass
+///   one opponent the same card less often (9.4 % against 15.4 % at random,
+///   by Fuegi's count).
 /// - **Partner**, 2+HC Odd (high cards: Aces, Phoenix, Dragon):
 ///   - exactly one high card: pass it;
 ///   - none: pass the highest even card (Q, 10, 8, ...);
@@ -104,7 +110,7 @@ class RuleSchupfStrategy implements SchupfStrategy {
           ? (dogTo, junk.single)
           : (junk.single, dogTo);
     } else {
-      (toLeft, toRight) = oddLeft(junk[0], junk[1]);
+      (toLeft, toRight) = leftRight(junk[0], junk[1]);
     }
     return SchupfAction(
       playerId: playerId,
@@ -114,15 +120,42 @@ class RuleSchupfStrategy implements SchupfStrategy {
     );
   }
 
-  /// Opponent convention Odd Left for the opponent cards [a] and [b]:
-  /// (left, right), the smallest odd card left, the smallest even card
-  /// right.
-  static (Card, Card) oddLeft(Card a, Card b) {
-    final (low, high) = a.value <= b.value ? (a, b) : (b, a);
-    // Both odd: the lower one left; both even: the lower one right; one
-    // of each: the odd one left. In every case that is decided by the lower
-    // card's parity.
-    return PartnerConvention.isOdd(low) ? (low, high) : (high, low);
+  /// Fuegi's rank order: the card of the two farther right goes to the
+  /// right opponent. The Dog and the Mah Jong (passed only from a hand of
+  /// specials) count as farther left than all.
+  static const List<CardFace> passOrder = [
+    CardFace.three,
+    CardFace.five,
+    CardFace.seven,
+    CardFace.nine,
+    CardFace.jack,
+    CardFace.king,
+    CardFace.ace,
+    CardFace.queen,
+    CardFace.ten,
+    CardFace.eight,
+    CardFace.six,
+    CardFace.four,
+    CardFace.two,
+  ];
+
+  /// Fuegi's split-pair order: the later suit alphabetically goes right.
+  static const List<CardColor> _suitOrder = [
+    CardColor.black,
+    CardColor.blue,
+    CardColor.green,
+    CardColor.red,
+  ];
+
+  /// The opponent cards [a] and [b] as (left, right) by [passOrder]; a
+  /// split pair by suit.
+  static (Card, Card) leftRight(Card a, Card b) {
+    int place(Card c) => passOrder.indexOf(c.face);
+    final byRank = place(a).compareTo(place(b));
+    final aRight = byRank != 0
+        ? byRank > 0
+        : _suitOrder.indexOf(a.color) > _suitOrder.indexOf(b.color);
+    return aRight ? (b, a) : (a, b);
   }
 
   Card _partnerCard({

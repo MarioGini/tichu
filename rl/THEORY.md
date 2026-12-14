@@ -111,7 +111,10 @@ calls out of turn are off. Out-of-turn play is an option with its own nets.
     bots use that).
 - An **opponent** convention (Odd Left / Even Left) orders the two
   opponent cards so that partners do not both pass the same rank to the
-  same opponent.
+  same opponent. Our rule schupf uses Aaron Fuegi's order instead
+  (scv.bu.edu/~aarondf/Games/Tichu/tichu_pass.txt): of the two cards, the
+  one farther right in 3 5 7 9 J K A Q 10 8 6 4 2 goes right, a split pair
+  by suit (Red, Green, Blue, Black: the later right).
 
 **Duplicate.** Humans play sets of 8 hands that the bots played four times
 (par games A–D with different opponent conventions) and are scored against

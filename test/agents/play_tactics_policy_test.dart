@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/play_tactics_policy.dart';
 import 'package:tichu/agents/table_relationships.dart';
-import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -35,66 +34,6 @@ void main() {
 
       expect(selected, isNotNull);
       expect(selected!.cards.first.face, CardFace.five);
-    });
-
-    test(
-      'selectPartnerSupportPass returns pass on partner high winning trick',
-      () {
-        final deckTurn = TichuTurn(TurnType.single, [
-          Card(CardFace.king, CardColor.red),
-        ]);
-        final deck = DeckState(deckTurn, CardFace.none)
-          ..currentWinner = aiTestPartnerId;
-        final snapshot = aiSnapshot(
-          myHand: [
-            Card(CardFace.ace, CardColor.red),
-            Card(CardFace.ten, CardColor.blue),
-          ],
-          deck: deck,
-          tichuCalls: {aiTestPartnerId: TichuCall.tichu},
-          lastPlayedBy: aiTestPartnerId,
-          lastPlayedTurn: deckTurn,
-        );
-
-        final pass = policy.selectPartnerSupportPass(
-          playerId: aiTestSelfId,
-          snapshot: snapshot,
-          deck: deck,
-          hand: snapshot.hands[aiTestSelfId]!,
-          table: TableRelationships(snapshot, aiTestSelfId),
-        );
-
-        expect(pass, isA<PassAction>());
-      },
-    );
-
-    test('selectPartnerSupportPass returns pass on partner winning combo', () {
-      final deckTurn = TichuTurn(TurnType.pair, [
-        Card(CardFace.ten, CardColor.red),
-        Card(CardFace.ten, CardColor.blue),
-      ]);
-      final deck = DeckState(deckTurn, CardFace.none)
-        ..currentWinner = aiTestPartnerId;
-      final snapshot = aiSnapshot(
-        myHand: [
-          Card(CardFace.ace, CardColor.red),
-          Card(CardFace.jack, CardColor.green),
-        ],
-        deck: deck,
-        tichuCalls: {aiTestPartnerId: TichuCall.tichu},
-        lastPlayedBy: aiTestPartnerId,
-        lastPlayedTurn: deckTurn,
-      );
-
-      final pass = policy.selectPartnerSupportPass(
-        playerId: aiTestSelfId,
-        snapshot: snapshot,
-        deck: deck,
-        hand: snapshot.hands[aiTestSelfId]!,
-        table: TableRelationships(snapshot, aiTestSelfId),
-      );
-
-      expect(pass, isA<PassAction>());
     });
 
     test('selectPartnerSupportPass returns null when partner called but opponent is leading', () {

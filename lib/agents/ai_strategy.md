@@ -62,10 +62,11 @@ Primary wiring: [smart_ai_agent.dart](smart_ai_agent.dart),
 
 ### R2 — Partner Protection
 - Partner is winning the trick: pass, unless it is a low single (below 10)
-  and nobody called; with a calling partner pass on anything they can hold
-  (`partner_pass`).
-- Partner called Tichu and is still in: never go out ahead of them
-  (`guard`).
+  and nobody called (`partner_pass`).
+- Partner called Tichu and is still in (`guard`, in the agent's options, so
+  the play net, the search and its rollouts obey it too):
+  - never beat their trick, unless the next opponent could go out on it;
+  - never go out ahead of them.
 - Code: [play_tactics_policy.dart](play_tactics_policy.dart),
   [smart_ai_agent.dart](smart_ai_agent.dart)
 

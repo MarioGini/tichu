@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -126,6 +127,51 @@ void main() {
 
       final action = await agent.selectTurn(snapshot);
       expect(action, isA<PassAction>());
+    });
+
+    GameSnapshot partnerHoldsTrick(TichuTurn trick, {List<Card>? next}) =>
+        aiSnapshot(
+          myHand: [
+            Card(CardFace.ace, CardColor.red),
+            Card(CardFace.ace, CardColor.blue),
+            Card(CardFace.nine, CardColor.green),
+            Card(CardFace.three, CardColor.black),
+          ],
+          deck: DeckState(trick, CardFace.none)..currentWinner = partnerId,
+          otherHands: {
+            leftId: next ?? defaultHand(),
+            partnerId: defaultHand(),
+            rightId: defaultHand(),
+          },
+          tichuCalls: {partnerId: TichuCall.tichu},
+          lastPlayedBy: partnerId,
+          lastPlayedTurn: trick,
+        );
+
+    test("never beats a calling partner's trick, on any path", () async {
+      for (final trick in [
+        TichuTurn(TurnType.single, [Card(CardFace.five, CardColor.red)]),
+        TichuTurn(TurnType.pair, [
+          Card(CardFace.ten, CardColor.red),
+          Card(CardFace.ten, CardColor.blue),
+        ]),
+      ]) {
+        final snapshot = partnerHoldsTrick(trick);
+        expect(await agent.selectTurn(snapshot), isA<PassAction>());
+        // Nothing left for a search (or its rollouts) to choose.
+        expect(agent.searchableActions(snapshot), isNull);
+      }
+    });
+
+    test("may beat a calling partner's single the next opponent could go "
+        'out on', () async {
+      final snapshot = partnerHoldsTrick(
+        TichuTurn(TurnType.single, [Card(CardFace.five, CardColor.red)]),
+        next: [Card(CardFace.king, CardColor.green)],
+      );
+      final options = agent.searchableActions(snapshot);
+      expect(options, isNotNull);
+      expect(options!.turns, isNotEmpty);
     });
 
     test('never goes out ahead of a partner who called Tichu', () async {

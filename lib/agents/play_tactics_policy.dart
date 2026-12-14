@@ -1,4 +1,3 @@
-import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -56,15 +55,10 @@ class PlayTacticsPolicy {
       return null;
     }
 
-    if (partnerCall != TichuCall.none) {
-      // Partner called: let them keep anything they can hold.
-      if (!_isPartnerSupportPassTurn(
-        deck.turn,
-        CardKnowledge.of(snapshot, playerId),
-      )) {
-        return null;
-      }
-    } else if (deck.turn.type == TurnType.single &&
+    // A calling partner's trick: the agent's guard decided already
+    // (`SmartAiAgent`, for every bot); here it allowed a play.
+    if (partnerCall != TichuCall.none) return null;
+    if (deck.turn.type == TurnType.single &&
         deck.turn.value < Card.getValue(CardFace.ten)) {
       // Nobody called: only a low single is worth taking over from the
       // partner (cheap way to get the lead). Everything else: don't waste
@@ -82,22 +76,6 @@ class PlayTacticsPolicy {
     }
 
     return PassAction(playerId: playerId);
-  }
-
-  bool _isPartnerSupportPassTurn(TichuTurn turn, CardKnowledge knowledge) {
-    if (turn.type == TurnType.single) {
-      // High single, or one nothing unseen can beat (e.g. a queen once all
-      // kings, aces, dragon and phoenix are gone).
-      return turn.value >= Card.getValue(CardFace.king) ||
-          knowledge.isUnbeatable(turn);
-    }
-
-    return turn.type == TurnType.pair ||
-        turn.type == TurnType.triplet ||
-        turn.type == TurnType.fullHouse ||
-        turn.type == TurnType.straight ||
-        turn.type == TurnType.pairStraight ||
-        turn.type == TurnType.bomb;
   }
 
   TichuTurn? selectPartnerFinishLead({

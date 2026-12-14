@@ -34,6 +34,20 @@ extension _HeuristicHelpers on SmartAiAgent {
     return best;
   }
 
+  /// Who holds the trick on the table (null when there is none).
+  String? _trickWinner(GameSnapshot snapshot) =>
+      snapshot.deck.currentWinner.isNotEmpty
+      ? snapshot.deck.currentWinner
+      : snapshot.lastPlayedBy;
+
+  /// The opponent who plays after this player holds no more cards than
+  /// the trick on the table, so one play could take them out.
+  bool _nextCouldGoOut(GameSnapshot snapshot, TableRelationships table) {
+    final next = table.playerBySeat(table.leftSeat()).id;
+    final cards = (snapshot.hands[next] ?? const <Card>[]).length;
+    return cards > 0 && cards <= snapshot.deck.turn.cards.length;
+  }
+
   bool _holdBackForPartnerTichu(
     GameSnapshot snapshot,
     TableRelationships table,

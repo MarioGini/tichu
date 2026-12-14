@@ -218,6 +218,20 @@ class SmartAiAgent extends PlayerAgent {
       legalTurns = [recovered];
     }
 
+    // Partner called Tichu and holds the trick: let them keep it. Beating
+    // a calling partner's card took the lead from them in 27 % of v11's
+    // calls against TichuBot (made 34 % then, 66 % otherwise). The net,
+    // the search and its rollouts all choose from these options, so this
+    // holds on every path. Exception: the next opponent could go out on
+    // the trick, which would cost the call anyway.
+    if (canPass &&
+        deck.turn.type != TurnType.dog &&
+        _holdBackForPartnerTichu(snapshot, table) &&
+        _trickWinner(snapshot) == table.partnerId &&
+        !_nextCouldGoOut(snapshot, table)) {
+      return (turns: const [], canPass: true, forced: pass);
+    }
+
     // Partner called Tichu: never go out ahead of them (a quarter of the
     // heuristic's failed Tichus were the caller's own partner finishing
     // first). When leading, play anything but the last cards.

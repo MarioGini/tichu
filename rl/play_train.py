@@ -46,7 +46,7 @@ import torch
 from safetensors.torch import save_file
 
 from play_transformer import ACTION_FEATURES, ACTION_TOKENS, PlayTransformer
-from qnet import BELIEF_PREFIX, QNetwork, load_mlp, mlp_tensors, select_device
+from qnet import BELIEF_PREFIX, QNetwork, load_belief_net, mlp_tensors, select_device
 from training import Objective, Schedule, expand, fit
 from value_train import CLASSES, value_of
 from value_transformer import Layout
@@ -187,7 +187,7 @@ def main() -> None:
     if len(files) <= args.val_files:
         msg = f"{args.data}: {len(files)} files, need more than --val-files={args.val_files}"
         raise SystemExit(msg)
-    belief = load_mlp(Path(args.belief_net))
+    belief = load_belief_net(Path(args.belief_net))
     va, tr = load(files[: args.val_files]), load(files[args.val_files :])
     net, vargs = build(Path(args.value_net))
     net.to(device)

@@ -349,12 +349,12 @@ class Mlp {
       meta['${prefix}layer_sizes'] as String? ?? '[]',
     ) as List).cast<int>();
     final targetMean =
-        double.tryParse(meta['target_mean']?.toString() ?? '') ?? 0.0;
+        double.tryParse(meta['${prefix}target_mean']?.toString() ?? '') ?? 0.0;
     final targetStd =
-        double.tryParse(meta['target_std']?.toString() ?? '') ?? 1.0;
+        double.tryParse(meta['${prefix}target_std']?.toString() ?? '') ?? 1.0;
 
     if (layerSizes.length < 2) {
-      throw StateError('Invalid safetensors: layer_sizes=$layerSizes');
+      throw StateError('Invalid safetensors: ${prefix}layer_sizes=$layerSizes');
     }
 
     final numLinearLayers = layerSizes.length - 1;

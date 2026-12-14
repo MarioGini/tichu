@@ -24,14 +24,13 @@ from torch import nn
 
 from data_upgrade import upgrade
 from qnet import (
-    BELIEF_PREFIX,
     QNetwork,
     carries_belief,
     embed_belief,
     export_safetensors,
     gather_batch_indices,
     layer_sizes,
-    load_mlp,
+    load_belief_net,
     load_qnetwork_from_safetensors,
     select_device,
 )
@@ -292,16 +291,6 @@ class BeliefQNetwork(nn.Module):
         return cast("torch.Tensor", self.net(x))
 
 
-def load_belief_net(path: Path, *, carried: bool = False) -> QNetwork:
-    """Load a belief net (``belief_train.py``), or with ``carried`` the one the play net at ``path`` carries."""
-    net = load_mlp(path, BELIEF_PREFIX if carried else "")
-    sizes = layer_sizes(net)
-    if sizes[0] != ACTION_OFFSET or sizes[-1] < BELIEF_COUNT:
-        msg = f"{path}: belief net layer sizes {sizes}"
-        raise ValueError(msg)
-    return net.eval()
-
-
 def _linear(model: QNetwork) -> list[nn.Linear]:
     return [m for m in model.net if isinstance(m, nn.Linear)]
 
@@ -426,10 +415,11 @@ def split_by_match(data: RolloutData, val_fraction: float, seed: int) -> tuple[t
 
 
 def export_play_net(model: QNetwork | BeliefQNetwork, path: Path, decisions: int) -> None:
-    """Write the play net for Dart, carrying its belief net when it reads one."""
+    """Write the play net for Dart, carrying its belief net when it reads one (all at once: a stopped run keeps it)."""
+    tmp = path.with_name(f"{path.name}.tmp")
     export_safetensors(
         model,
-        path,
+        tmp,
         target_std=SCALE,
         metadata={
             "algorithm": "rollout_pi",
@@ -439,7 +429,8 @@ def export_play_net(model: QNetwork | BeliefQNetwork, path: Path, decisions: int
         },
     )
     if isinstance(model, BeliefQNetwork):
-        embed_belief(path, model.belief)
+        embed_belief(tmp, model.belief)
+    tmp.replace(path)
 
 
 def play_net(args: argparse.Namespace, device: torch.device) -> QNetwork | BeliefQNetwork:

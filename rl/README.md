@@ -124,7 +124,13 @@ net with belief inputs (`rollout_train.py --belief-net`, `play_train.py
 --belief-net`) holds its belief net under `belief.*` (`rl/qnet.py`
 `embed_belief`), and Dart loads it from there (`LoadedNet.belief`,
 `PlayTransformer`). It always runs with the belief it was trained with,
-whatever belief the search uses.
+whatever belief the search uses. A file from before carries none and is
+refused; add the belief it was trained with:
+
+```bash
+cd rl && .venv/bin/python -c "from pathlib import Path; from qnet import *; \
+embed_belief(Path('old_play.safetensors'), load_belief_net(Path('belief.safetensors')))"
+```
 
 The app's search is sequential halving with the play net's prior (56
 rollouts per decision; a challenger must beat the net's move by a standard

@@ -7,18 +7,20 @@
 //
 // N is the action number tool/game_record.dart prints (`#208`). Records are
 // found as for tool/game_record.dart. The bots are the shipped ones
-// (lib/agents/shipped_bots.dart); the worlds are re-dealt with the belief
-// model unless --uniform.
+// (lib/agents/shipped_bots.dart, ShippedBots.config); the worlds are
+// re-dealt with the belief model unless --uniform.
 //
 // Prints the position, the policy's move, for each move the mean round
 // result for the mover's team over the worlds and in how many worlds it is
 // better / worse than the policy's move, its result with the real hands,
-// and what the shipped decision rule and the expected-value rule pick.
+// what v10's decision rule and the expected-value rule pick on these worlds,
+// and what the app's search (v11) and v10's pick on their own worlds.
 import 'dart:io';
 import 'dart:math';
 
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
@@ -221,6 +223,7 @@ Future<void> main(List<String> args) async {
     );
   }
   const shipped = ShippedBots.endgameSearch;
+  // v10's decision rule (full rollouts, a margin over the policy's move).
   for (final expectedValue in [false, true]) {
     final pick = pickEndgameAction(
       values,
@@ -230,21 +233,28 @@ Future<void> main(List<String> args) async {
       expectedValue: expectedValue,
     );
     stdout.writeln(
-      '${expectedValue ? 'Expected-value rule' : 'Shipped rule'} '
+      "${expectedValue ? 'Expected-value rule' : "v10's rule"} "
       'on these worlds: ${_label(actions[pick]!)}',
     );
   }
 
-  // The search itself, with the shipped settings (its own worlds).
-  for (final expectedValue in [false, true]) {
-    final searching = bots.plain.withEndgameSearch(
-      shipped.copyWith(expectedValue: expectedValue),
-    );
+  // The searches themselves (their own worlds): the app's (v11: the value
+  // search, value-net leaves), then v10's with both decision rules.
+  final searches = [
+    ('Search as shipped (v11)', ShippedBots.valueSearch),
+    for (final expectedValue in [false, true])
+      (
+        "v10's search${expectedValue ? ' + expectedValue' : ''}",
+        shipped.copyWith(expectedValue: expectedValue),
+      ),
+  ];
+  for (final (label, search) in searches) {
     final searcher = EndgameSearcher(
       rolloutAgent: rollout,
       belief: bots.belief,
+      value: search.leafAfter == null ? null : bots.value,
     );
-    final searchAgent = searching.build(me.id);
+    final searchAgent = bots.plain.withEndgameSearch(search).build(me.id);
     final move = await searchAgent.selectTurn(snapshot);
     final refined = await searcher.refine(
       state: state.copy(),
@@ -253,25 +263,25 @@ Future<void> main(List<String> args) async {
     );
     final ran = searcher.searches + searcher.solves > 0;
     stdout.writeln(
-      'Search as shipped${expectedValue ? ' + expectedValue' : ''}: '
-      '${_label(refined)}'
+      '$label: ${_label(refined)}'
       '${ran ? '' : ' (the search does not apply here)'}',
     );
   }
 }
 
-/// The shipped bots without the search, and the belief model.
-({BotConfig plain, BeliefModel belief}) _shippedBots() {
+/// The app's bot without its search ([ShippedBots.config]), the belief
+/// model and the value net.
+({BotConfig plain, BeliefModel belief, LeafEvaluator value}) _shippedBots() {
   LoadedNet net(String asset) =>
       LoadedNet.fromBytes(File(asset).readAsBytesSync());
   return (
-    plain: BotConfig(
+    plain: ShippedBots.config(
       play: net(ShippedBots.playPolicyAsset),
-      schupf: net(ShippedBots.schupfAsset),
-      schupfExtended: ShippedBots.schupfExtended,
+      search: null,
       simdInference: true,
     ),
     belief: BeliefModel(net(ShippedBots.beliefAsset).network),
+    value: loadLeafEvaluator(File(ShippedBots.valueAsset).readAsBytesSync()),
   );
 }
 

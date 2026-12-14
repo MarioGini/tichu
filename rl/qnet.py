@@ -11,7 +11,7 @@ from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 from torch import nn
 
-from schema import TOTAL_FEATURE_COUNT
+from schema import STATE_FEATURE_COUNT, TOTAL_FEATURE_COUNT
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -67,6 +67,8 @@ def layer_sizes(model: HasNet) -> list[int]:
 # A play net that reads a belief net's outputs carries that net in its file,
 # under this prefix (tensors ``belief.layer.*``, metadata ``belief.layer_sizes``).
 BELIEF_PREFIX = "belief."
+# A belief net's first outputs: card slot x (left, partner, right) logits.
+BELIEF_MARGINALS = 56 * 3
 
 
 def load_mlp(path: Path, prefix: str = "") -> QNetwork:
@@ -91,6 +93,19 @@ def load_mlp(path: Path, prefix: str = "") -> QNetwork:
             linear.weight.copy_(w.to(linear.weight.dtype))
             linear.bias.copy_(b.to(linear.bias.dtype))
     return model
+
+
+def load_belief_net(path: Path, *, carried: bool = False) -> QNetwork:
+    """Load a belief net (``belief_train.py``), or with ``carried`` the one the play net at ``path`` carries.
+
+    A belief net reads the state features and puts the 56 x 3 holder logits first (structure heads may follow).
+    """
+    net = load_mlp(path, BELIEF_PREFIX if carried else "")
+    sizes = layer_sizes(net)
+    if sizes[0] != STATE_FEATURE_COUNT or sizes[-1] < BELIEF_MARGINALS:
+        msg = f"{path}: not a belief net (layer sizes {sizes})"
+        raise ValueError(msg)
+    return net.eval()
 
 
 def carries_belief(path: Path) -> bool:

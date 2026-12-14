@@ -39,3 +39,30 @@ Rules of the match, the same for both sides:
   until it plays its first card; neither bridge's bot calls before the
   exchange;
 - TichuBot gives the Dragon to its left opponent, as in its own arena.
+
+Rule differences the bridges translate (both had abandoned games before):
+
+- **Mah Jong wish met by the Mah Jong's own straight.** TichuBot's engine
+  clears the wish when the straight that holds the Mah Jong also holds the
+  wished rank; ours keeps it open. The TichuBot bridge sends such a wish to
+  the bot as none and keeps our open wish in its own mirror.
+- **Bombs while a wish can be met.** Dave Orr's engine lets any bomb
+  through; ours requires a play with the wished rank, bombs included. The
+  Rust bridge filters the bot's legal plays to those holding the wished
+  rank.
+
+## Results
+
+Duplicate duels, 200 deals × 2 seatings, deal seed 4242, `rl/duel.py`;
+win rate and margin (points per game) are v11's, ± one standard error.
+
+| opponent | v11 wins | v11 margin | abandoned |
+|---|---|---|---|
+| TichuBot `ppo_r4_2800` | 35.8% ± 2.3 | −209 ± 31 | 0 |
+| TichuBot, before the wish fix | 32.6% ± 2.1 | −224 ± 28 | 8 |
+| dave-orr `best`, before the wish fix | 61.0% ± 2.4 | +411 ± 42 | 14 |
+
+Almost all of the gap to TichuBot (about 23 points per round) comes from
+Tichu calls: TichuBot gains about +30 per round from its calls, v11 +6.5;
+card points without calls are even. On identical hands where both called
+Tichu, TichuBot made 84% of its calls and v11 60%.

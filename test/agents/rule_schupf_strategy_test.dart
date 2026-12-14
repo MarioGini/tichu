@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/hand_plays.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/partner_convention.dart';
@@ -263,6 +264,46 @@ void main() {
         expect(card.face, isNot(CardFace.two));
       }
     });
+  });
+
+  test('a Tichu caller keeps the hand that needs the fewest plays', () async {
+    // D 222 5 77 TTT Q AAA: passing 2, 5, 2 by rank alone breaks the
+    // triple 2s and keeps 5 plays. Keeping two 2s for AAA-22 and TTT-77
+    // goes out in 3: Dragon and the two full houses.
+    final hand = [
+      _c(CardFace.dragon, CardColor.special),
+      _c(CardFace.two),
+      _c(CardFace.two, CardColor.blue),
+      _c(CardFace.two, CardColor.red),
+      _c(CardFace.five),
+      _c(CardFace.seven),
+      _c(CardFace.seven, CardColor.blue),
+      _c(CardFace.ten),
+      _c(CardFace.ten, CardColor.blue),
+      _c(CardFace.ten, CardColor.red),
+      _c(CardFace.queen),
+      _c(CardFace.ace),
+      _c(CardFace.ace, CardColor.blue),
+      _c(CardFace.ace, CardColor.red),
+    ];
+    final pass = await _strategy.selectSchupfCards(
+      aiSnapshot(myHand: hand, tichuCalls: {aiTestSelfId: TichuCall.tichu}),
+      aiTestSelfId,
+    );
+    final gone = {pass.toLeft, pass.toPartner, pass.toRight};
+    final kept = hand.where((c) => !gone.contains(c));
+    expect(HandPlays.of(kept)[0], 3);
+    expect(
+      _convention.conforms(
+        hand,
+        pass.toPartner,
+        toOpponents: [pass.toLeft, pass.toRight],
+      ),
+      isTrue,
+    );
+    for (final card in [pass.toLeft, pass.toRight]) {
+      expect(PartnerConvention.isHighCard(card), isFalse);
+    }
   });
 
   test('random hands: valid passes that keep the promise', () async {

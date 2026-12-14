@@ -1,3 +1,4 @@
+import 'package:tichu/agents/hand_plays.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/table_relationships.dart';
@@ -31,6 +32,14 @@ import 'package:tichu/game/turn/utils/bomb_utils.dart';
 ///   the strongest card, a caller passes a low card. Off too for a human
 ///   partner, who does not read the promise: the highest normal card, or
 ///   a low card with a hand that goes out first.
+/// - A hand that goes out first keeps the 11 cards that need the fewest
+///   plays ([HandPlays]): of the passes that keep the rules above in kind
+///   (the partner card keeps the promise; no high card, Mah Jong or bomb
+///   card to an opponent, the Dog allowed), the one with the fewest
+///   plays and singles left, then the weakest cards. As the fixed choice
+///   above, such a caller kept a hand of 5.0 plays where TichuBot's
+///   callers kept 4.4 (the same deals), and made 57 % of its calls
+///   against TichuBot's 74 %.
 ///
 /// When no card keeps the promise (e.g. no even card), the pass breaks it
 /// (rare). The partner's search notices only a broken upper bound (more
@@ -86,6 +95,41 @@ class RuleSchupfStrategy implements SchupfStrategy {
       }
     }
 
+    final ownCall = call(playerId);
+    final partnerCall = call(partner.id);
+    final goingOut =
+        partnerCall != TichuCall.grandTichu &&
+        (ownCall != TichuCall.none || calls.isTichuHand(hand));
+    if (goingOut) {
+      final keepsPromise =
+          partner.type == PlayerType.automated &&
+          convention.appliesTo(ownCall, partnerCall);
+      final plan = _fewestPlaysPass(
+        hand: hand,
+        remaining: remaining,
+        bombCards: bombCards,
+        opponentCards: dogTo == null ? 2 : 1,
+        partnerOk: (card, opponents) => keepsPromise
+            ? convention.conforms(hand, card, toOpponents: opponents)
+            : !PartnerConvention.isHighCard(card),
+        given: [?dogTo],
+      );
+      if (plan != null) {
+        final (toPartner, junk) = plan;
+        final (toLeft, toRight) = dogTo == null
+            ? oddLeft(junk[0], junk[1])
+            : dogTarget == leftId
+            ? (dogTo, junk.single)
+            : (junk.single, dogTo);
+        return SchupfAction(
+          playerId: playerId,
+          toLeft: toLeft,
+          toPartner: toPartner,
+          toRight: toRight,
+        );
+      }
+    }
+
     final toPartner = _partnerCard(
       hand: hand,
       remaining: remaining,
@@ -123,6 +167,72 @@ class RuleSchupfStrategy implements SchupfStrategy {
     // of each: the odd one left. In every case that is decided by the lower
     // card's parity.
     return PartnerConvention.isOdd(low) ? (low, high) : (high, low);
+  }
+
+  /// For a hand that goes out first: the partner card (one [partnerOk]
+  /// accepts, not of a bomb) and the [opponentCards] opponent cards (normal cards not of
+  /// a bomb, or the Dog) that leave the fewest plays, then the fewest
+  /// singles, then give the weakest cards; null when there are not enough
+  /// such cards. [given] is passed already.
+  static (Card, List<Card>)? _fewestPlaysPass({
+    required List<Card> hand,
+    required List<Card> remaining,
+    required Set<Card> bombCards,
+    required int opponentCards,
+    required bool Function(Card card, List<Card> opponents) partnerOk,
+    required List<Card> given,
+  }) {
+    final forOpponents = [
+      for (final c in remaining)
+        if (c.face == CardFace.dog || (_isNormal(c) && !bombCards.contains(c)))
+          c,
+    ];
+    (Card, List<Card>)? best;
+    List<int>? bestKey;
+    void consider(Card partner, List<Card> opponents) {
+      if (!partnerOk(partner, opponents)) return;
+      final gone = {partner, ...opponents, ...given};
+      final [plays, singles] = HandPlays.of([
+        for (final c in hand)
+          if (!gone.contains(c)) c,
+      ]);
+      final strength = [
+        partner,
+        ...opponents,
+      ].fold(0, (sum, c) => sum + _strength(c));
+      final key = [plays, singles, strength];
+      if (bestKey == null || _lexLess(key, bestKey!)) {
+        best = (partner, opponents);
+        bestKey = key;
+      }
+    }
+
+    for (final partner in remaining) {
+      if (bombCards.contains(partner)) continue;
+      final rest = [
+        for (final c in forOpponents)
+          if (c != partner) c,
+      ];
+      if (opponentCards == 1) {
+        for (final a in rest) {
+          consider(partner, [a]);
+        }
+      } else {
+        for (var i = 0; i < rest.length; i++) {
+          for (var j = i + 1; j < rest.length; j++) {
+            consider(partner, [rest[i], rest[j]]);
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  static bool _lexLess(List<int> a, List<int> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return a[i] < b[i];
+    }
+    return false;
   }
 
   Card _partnerCard({

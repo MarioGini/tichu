@@ -173,13 +173,15 @@ def main() -> None:
     if args.structure > 0:
         model = widen_outputs(model, OUTPUTS + STRUCTURE)
 
+    weight = float(args.structure)
+
     def loss(idx: torch.Tensor) -> torch.Tensor:
         out = model(tr["s"][idx].float())
         total, n = nll(out, tr["h"][idx])
-        if args.structure <= 0:
+        if weight <= 0:
             return total / max(1, n)
         bce, ce, _ = structure_loss(out, tr["h"][idx])
-        return total / max(1, n) + args.structure * (bce / 6 + ce / 3) / len(idx)
+        return total / max(1, n) + weight * (bce / 6 + ce / 3) / len(idx)
 
     t0 = time.time()
 

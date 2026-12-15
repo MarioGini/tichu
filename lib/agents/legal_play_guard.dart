@@ -1,6 +1,7 @@
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/turn_handler.dart';
+import 'package:tichu/game/turn/utils/engine/hand_utils.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 
 class LegalPlayGuard {
@@ -61,7 +62,7 @@ class LegalPlayGuard {
     if (turn.cards.isEmpty) {
       return false;
     }
-    if (!_handContainsAll(hand, turn.cards)) {
+    if (!handContainsAll(hand, turn.cards)) {
       return false;
     }
 
@@ -158,22 +159,5 @@ class LegalPlayGuard {
     }
 
     return search(0);
-  }
-
-  static bool _handContainsAll(List<Card> hand, List<Card> cards) {
-    final temp = List<Card>.from(hand);
-    for (final card in cards) {
-      final index = temp.indexWhere((candidate) {
-        if (card.face == CardFace.phoenix) {
-          return candidate.face == CardFace.phoenix;
-        }
-        return candidate.face == card.face && candidate.color == card.color;
-      });
-      if (index == -1) {
-        return false;
-      }
-      temp.removeAt(index);
-    }
-    return true;
   }
 }

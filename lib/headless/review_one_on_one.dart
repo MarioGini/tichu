@@ -189,11 +189,7 @@ String _tok(Card c) => switch (c.face) {
   CardFace.phoenix => 'Ph',
   CardFace.dragon => 'Dr',
   CardFace.ten => 'T',
-  CardFace.jack => 'J',
-  CardFace.queen => 'Q',
-  CardFace.king => 'K',
-  CardFace.ace => 'A',
-  _ => '${c.value.toInt()}',
+  final face => rankLabel(face),
 };
 
 int _order(Card c) => switch (c.face) {

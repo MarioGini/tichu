@@ -5,6 +5,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/game/turn/utils/engine/snapshots.dart';
 import 'package:tichu/services/local/table_authority.dart';
 
 Card card(CardFace face, CardColor color) => Card(face, color);
@@ -101,71 +102,17 @@ class StaticMultiplayerEngine implements GameEngine {
     List<Card>? pendingOpponentCards,
     bool pendingOpponentPass = false,
     bool opponentAwaitingConfirmation = false,
-  }) => GameSnapshot(
-    gameId: state.gameId,
-    players: state.players,
-    hands: {
-      for (final entry in state.hands.entries)
-        entry.key: List<Card>.from(entry.value),
-    },
-    deck: state.deck,
-    trickPoints: 0,
-    activeWish: state.deck.wish,
-    currentPlayerId: state.players[state.currentPlayerIndex].id,
-    consecutivePasses: state.consecutivePasses,
-    lastPlayedBy: state.lastPlayedBy,
-    lastPlayedTurn: state.lastPlayedTurn,
-    lastDragonGiveBy: state.lastDragonGiveBy,
-    lastDragonGiveTo: state.lastDragonGiveTo,
-    pendingDragonGiveBy: state.pendingDragonGiveBy,
-    pendingDragonGiveTargets: List<String>.from(state.pendingDragonGiveTargets),
+  }) => buildGameSnapshot(
+    state,
     pendingOpponentPlayerId: pendingOpponentPlayerId,
-    pendingOpponentCards: List<Card>.from(
-      pendingOpponentCards ?? const <Card>[],
-    ),
+    pendingOpponentCards: pendingOpponentCards,
     pendingOpponentPass: pendingOpponentPass,
-    scoreState: state.scoreTracker.state,
     opponentAwaitingConfirmation: opponentAwaitingConfirmation,
-    phase: state.phase,
-    grandTichuDecisions: const <String, bool>{},
-    schupfCompletedPlayers: const <String>[],
-    schupfReceipts: const <String, List<SchupfReceipt>>{},
   );
 
   @override
   PlayerSnapshot buildPlayerSnapshot(GameSnapshot snapshot, String playerId) =>
-      PlayerSnapshot(
-        gameId: snapshot.gameId,
-        players: snapshot.players,
-        hand: List<Card>.from(snapshot.hands[playerId] ?? const <Card>[]),
-        opponentCardCounts: {
-          for (final player in snapshot.players)
-            if (player.id != playerId)
-              player.id: (snapshot.hands[player.id] ?? const <Card>[]).length,
-        },
-        deck: snapshot.deck,
-        trickPoints: snapshot.trickPoints,
-        activeWish: snapshot.activeWish,
-        currentPlayerId: snapshot.currentPlayerId,
-        consecutivePasses: snapshot.consecutivePasses,
-        lastPlayedBy: snapshot.lastPlayedBy,
-        lastPlayedTurn: snapshot.lastPlayedTurn,
-        lastDragonGiveBy: snapshot.lastDragonGiveBy,
-        lastDragonGiveTo: snapshot.lastDragonGiveTo,
-        pendingDragonGiveBy: snapshot.pendingDragonGiveBy,
-        pendingDragonGiveTargets: List<String>.from(
-          snapshot.pendingDragonGiveTargets,
-        ),
-        pendingOpponentPlayerId: snapshot.pendingOpponentPlayerId,
-        pendingOpponentCards: List<Card>.from(snapshot.pendingOpponentCards),
-        pendingOpponentPass: snapshot.pendingOpponentPass,
-        scoreState: snapshot.scoreState,
-        opponentAwaitingConfirmation: snapshot.opponentAwaitingConfirmation,
-        phase: snapshot.phase,
-        grandTichuDecisions: const <String, bool>{},
-        schupfCompletedPlayers: const <String>[],
-        schupfReceipts: const <SchupfReceipt>[],
-      );
+      buildPlayerView(snapshot, playerId);
 
   @override
   bool hasPendingHumanSchupfReceipts(GameEngineState state) => false;

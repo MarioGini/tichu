@@ -12,22 +12,7 @@ import '../../utils/test_game_match_service.dart';
 /// every card's rank corner visible.
 void main() {
   final fullHand = [
-    for (final face in [
-      CardFace.two,
-      CardFace.three,
-      CardFace.four,
-      CardFace.five,
-      CardFace.six,
-      CardFace.seven,
-      CardFace.eight,
-      CardFace.nine,
-      CardFace.ten,
-      CardFace.jack,
-      CardFace.queen,
-      CardFace.king,
-      CardFace.ace,
-    ])
-      Card(face, CardColor.red),
+    for (final face in CardFace.ranks) Card(face, CardColor.red),
     Card(CardFace.dragon, CardColor.special),
   ];
 

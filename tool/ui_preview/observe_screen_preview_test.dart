@@ -8,9 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/screens/observe/observe_controller.dart';
 import 'package:tichu/screens/observe/observe_screen.dart';
-import 'package:tichu/theme/app_theme.dart';
 
-import 'phone_screens_test.dart' show loadFonts;
+import 'phone_screens_test.dart' show expectPreview, loadFonts;
 
 const devices = <String, (Size, double)>{
   'desktop_1280x800': (Size(1280, 800), 1.0),
@@ -22,12 +21,6 @@ void main() {
 
   for (final device in devices.entries) {
     testWidgets('observe ${device.key}', (tester) async {
-      final (size, dpr) = device.value;
-      tester.view
-        ..physicalSize = size * dpr
-        ..devicePixelRatio = dpr;
-      addTearDown(tester.view.reset);
-
       final controller = ObserveController(
         store: InMemoryGameRecordStore(),
         phaseDelay: Duration.zero,
@@ -40,26 +33,11 @@ void main() {
         }
       });
 
-      await tester.pumpWidget(
-        MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.lightTheme,
-          darkTheme: AppTheme.darkTheme,
-          themeMode: ThemeMode.dark,
-          home: ObserveScreen(controller: controller),
-        ),
-      );
-      await tester.pump();
-      await tester.runAsync(() async {
-        for (final element in find.byType(Image).evaluate()) {
-          final widget = element.widget as Image;
-          await precacheImage(widget.image, element);
-        }
-      });
-      await tester.pump(const Duration(milliseconds: 300));
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('out/observe_${device.key}.png'),
+      await expectPreview(
+        tester,
+        device.value,
+        ObserveScreen(controller: controller),
+        'observe_${device.key}',
       );
     });
   }

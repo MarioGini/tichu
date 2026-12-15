@@ -16,12 +16,13 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from style_report import rank
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 BIG_LOSS = 50  # points
 LARGEST = 12
-RANKS = {"Dog": 0, "1": 1, "T": 10, "J": 11, "Q": 12, "K": 13, "A": 14, "Ph": 15, "Dr": 16}
 
 
 def kind(row: dict[str, Any], i: int) -> str:
@@ -36,11 +37,6 @@ def shape(a: str) -> str:
     """Return the shape of a play by its card count."""
     n = len(a.split())
     return {1: "single", 2: "pair", 3: "triple"}.get(n, f"{n} cards")
-
-
-def rank(tok: str) -> int:
-    """Return the rank of a card token."""
-    return RANKS[tok] if tok in RANKS else int(tok)
 
 
 def _situation(r: dict[str, Any]) -> str:

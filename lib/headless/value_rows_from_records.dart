@@ -55,55 +55,15 @@ import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
-import 'package:tichu/game/card_identifiers.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
-import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-
-const _players = [
-  GamePlayer(id: 'auto_1', name: 'P1', seat: 0, type: PlayerType.automated),
-  GamePlayer(id: 'auto_2', name: 'P2', seat: 1, type: PlayerType.automated),
-  GamePlayer(id: 'auto_3', name: 'P3', seat: 2, type: PlayerType.automated),
-  GamePlayer(id: 'auto_4', name: 'P4', seat: 3, type: PlayerType.automated),
-];
-
-final Map<int, Card> _bySlot = {
-  for (final c in cardIdentifiers.values) cardSlot(c): c,
-};
-
-GameAction _decode(List<dynamic> a) {
-  final id = _players[a[0] as int].id;
-  return switch (a[1] as String) {
-    'g' => GrandTichuDecisionAction(playerId: id, call: a[2] == 1),
-    't' => CallTichuAction(playerId: id),
-    'G' => CallGrandTichuAction(playerId: id),
-    's' => SchupfAction(
-      playerId: id,
-      toLeft: _bySlot[a[2]]!,
-      toPartner: _bySlot[a[3]]!,
-      toRight: _bySlot[a[4]]!,
-    ),
-    'a' => AcknowledgeSchupfAction(playerId: id),
-    'p' => PlayTurnAction(
-      playerId: id,
-      cards: [for (final s in a[2] as List<dynamic>) _bySlot[s as int]!],
-      inputWish: CardFace.values[a[3] as int],
-    ),
-    'x' => PassAction(playerId: id),
-    'd' => GiveDragonAction(
-      playerId: id,
-      targetPlayerId: _players[a[2] as int].id,
-    ),
-    'c' => ConfirmOpponentTurnAction(playerId: id),
-    final other => throw StateError('unknown action code $other'),
-  };
-}
+import 'package:tichu/headless/recorded_games.dart';
 
 /// What a player knows beyond the cards: unseen counts, history, received
 /// and passed cards (blocks of their state features).
@@ -113,7 +73,7 @@ List<double> _view(List<double> f) => [
   ...f.sublist(receivedOffset, stateFeatureCount),
 ];
 
-int _seatOf(String id) => _players.firstWhere((p) => p.id == id).seat;
+int _seatOf(String id) => headlessPlayers.firstWhere((p) => p.id == id).seat;
 
 /// Plays [fork] to the round's end on [simulationEngine] with [config]'s
 /// bots, a uniformly random legal play with probability [noise] per turn;
@@ -125,7 +85,7 @@ Future<int> _playOut(
   Random random,
 ) async {
   final agents = <String, PlayerAgent>{
-    for (final p in _players) p.id: config.build(p.id),
+    for (final p in headlessPlayers) p.id: config.build(p.id),
   };
   while (!fork.scoreTracker.state.roundComplete) {
     final request = AgentDecisions.next(simulationEngine, fork)!;
@@ -348,20 +308,12 @@ Future<void> main(List<String> args) async {
     final engine = GameEngineImpl(random: Random(0));
     final state = engine.createGame(
       gameId: 'value_$episode',
-      players: _players,
+      players: headlessPlayers,
     );
     engine.startGame(state);
     for (var i = 0; i < records.length; i++) {
       final rec = records[i];
-      if (i > 0) engine.startNewRound(state);
-      final deal = rec['deal'] as List<dynamic>;
-      for (var seat = 0; seat < 4; seat++) {
-        final cards = [
-          for (final s in deal[seat] as List<dynamic>) _bySlot[s as int]!,
-        ];
-        state.hands[_players[seat].id] = cards.sublist(0, 8);
-        state.reservedHands[_players[seat].id] = cards.sublist(8);
-      }
+      dealRecordedRound(engine, state, rec, i);
       // (state features, holders, seat) of the sampled turns.
       final pending =
           <(List<double>, List<int>, int, List<double>, List<int>, double?)>[];
@@ -376,7 +328,7 @@ Future<void> main(List<String> args) async {
           final seat = _seatOf(request.playerId);
           final holders = List<int>.filled(CardKnowledge.slotCount, -1);
           for (var k = 0; k < 3; k++) {
-            final id = _players[(seat + 1 + k) % 4].id;
+            final id = headlessPlayers[(seat + 1 + k) % 4].id;
             for (final card in state.hands[id] ?? const <Card>[]) {
               holders[cardSlot(card)] = k;
             }
@@ -400,21 +352,22 @@ Future<void> main(List<String> args) async {
                   ..._view(
                     encodeStateFeatures(
                       snapshot: snapshot,
-                      playerId: _players[(seat + k) % 4].id,
+                      playerId: headlessPlayers[(seat + k) % 4].id,
                     ),
                   ),
             ],
             [
               for (var k = 0; k < 4; k++)
                 ..._handPlays(
-                  state.hands[_players[(seat + k) % 4].id] ?? const <Card>[],
+                  state.hands[headlessPlayers[(seat + k) % 4].id] ??
+                      const <Card>[],
                 ),
             ],
             average,
           ));
         }
         try {
-          engine.applyAction(state, _decode(a as List<dynamic>));
+          engine.applyAction(state, decodeRecordedAction(a as List<dynamic>));
         } on IllegalActionException {
           // Recorded before a rule fix (e.g. #45): the rest of the match
           // no longer replays.
@@ -454,7 +407,7 @@ Future<void> main(List<String> args) async {
           }
         }
         for (final card
-            in state.hands[_players[lastSeat].id] ?? const <Card>[]) {
+            in state.hands[headlessPlayers[lastSeat].id] ?? const <Card>[]) {
           fate[cardSlot(card)] = 1 - lastSeat % 2;
         }
       }

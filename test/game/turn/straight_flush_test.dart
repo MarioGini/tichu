@@ -40,23 +40,10 @@ void main() {
   });
 
   test('a longer straight flush beats a shorter, higher one', () {
-    TichuTurn run(List<CardFace> faces, CardColor color) =>
+    TichuTurn run(Iterable<CardFace> faces, CardColor color) =>
         getTurn([for (final face in faces) Card(face, color)]);
-    final tenToAce = run(const [
-      CardFace.ten,
-      CardFace.jack,
-      CardFace.queen,
-      CardFace.king,
-      CardFace.ace,
-    ], CardColor.green);
-    final twoToSeven = run(const [
-      CardFace.two,
-      CardFace.three,
-      CardFace.four,
-      CardFace.five,
-      CardFace.six,
-      CardFace.seven,
-    ], CardColor.blue);
+    final tenToAce = run(CardFace.ranks.skip(8), CardColor.green);
+    final twoToSeven = run(CardFace.ranks.take(6), CardColor.blue);
     expect(validTurn(tenToAce, twoToSeven), isTrue);
     expect(validTurn(twoToSeven, tenToAce), isFalse);
   });

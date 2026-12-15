@@ -16,23 +16,8 @@ extension _StateEncoding on FeatureEncoder {
     }
 
     // unseen per rank.
-    const rankFaces = [
-      CardFace.two,
-      CardFace.three,
-      CardFace.four,
-      CardFace.five,
-      CardFace.six,
-      CardFace.seven,
-      CardFace.eight,
-      CardFace.nine,
-      CardFace.ten,
-      CardFace.jack,
-      CardFace.queen,
-      CardFace.king,
-      CardFace.ace,
-    ];
-    for (var i = 0; i < rankFaces.length; i++) {
-      f[unseenOffset + i] = _k.unseenCount(rankFaces[i]) / 4.0;
+    for (var i = 0; i < CardFace.ranks.length; i++) {
+      f[unseenOffset + i] = _k.unseenCount(CardFace.ranks[i]) / 4.0;
     }
     f[unseenOffset + 13] = _k.unseenCount(CardFace.mahJong).toDouble();
     f[unseenOffset + 14] = _k.dogUnseen ? 1.0 : 0.0;

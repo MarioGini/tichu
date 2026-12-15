@@ -216,21 +216,7 @@ class FeatureEncoder {
           out[offset + 13] = 1.0;
         case CardFace.mahJong:
           out[offset + 14] = 1.0;
-        case CardFace.two ||
-            CardFace.three ||
-            CardFace.four ||
-            CardFace.five ||
-            CardFace.six ||
-            CardFace.seven ||
-            CardFace.eight ||
-            CardFace.nine ||
-            CardFace.ten ||
-            CardFace.jack ||
-            CardFace.queen ||
-            CardFace.king ||
-            CardFace.ace ||
-            CardFace.dog ||
-            CardFace.none:
+        case _:
           break;
       }
     }

@@ -24,14 +24,7 @@ void main() {
       card(CardFace.king, CardColor.blue),
       card(CardFace.queen),
       card(CardFace.queen, CardColor.blue),
-      for (final f in [
-        CardFace.two,
-        CardFace.three,
-        CardFace.four,
-        CardFace.five,
-        CardFace.six,
-      ])
-        card(f, CardColor.black),
+      for (final f in CardFace.ranks.take(5)) card(f, CardColor.black),
     ];
     final partnerGrand = aiSnapshot(
       myHand: strong,

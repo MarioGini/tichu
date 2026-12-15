@@ -9,14 +9,7 @@ import 'package:tichu/services/diagnostics/client_log.dart';
 import '../../utils/test_table.dart';
 
 final _straight = TichuTurn(TurnType.straight, [
-  for (final face in [
-    CardFace.two,
-    CardFace.three,
-    CardFace.four,
-    CardFace.five,
-    CardFace.six,
-  ])
-    Card(face, CardColor.red),
+  for (final face in CardFace.ranks.take(5)) Card(face, CardColor.red),
 ]);
 
 /// The person to answer [trick], played by their right opponent. Bot moves

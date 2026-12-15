@@ -60,23 +60,10 @@ enum PartnerConvention {
 
   /// Odd in the convention's sense: 3, 5, 7, 9, J, K, Mah Jong, Dog.
   static bool isOdd(Card card) => switch (card.face) {
-    CardFace.mahJong || CardFace.dog => true,
-    CardFace.three ||
-    CardFace.five ||
-    CardFace.seven ||
-    CardFace.nine ||
-    CardFace.jack ||
-    CardFace.king => true,
-    CardFace.none ||
-    CardFace.two ||
-    CardFace.four ||
-    CardFace.six ||
-    CardFace.eight ||
-    CardFace.ten ||
-    CardFace.queen ||
-    CardFace.ace ||
-    CardFace.dragon ||
-    CardFace.phoenix => false,
+    CardFace.dog => true,
+    CardFace.none || CardFace.dragon || CardFace.phoenix => false,
+    // The Mah Jong counts as a 1.
+    final face => Card.getValue(face).toInt().isOdd,
   };
 
   /// Whether the convention applies to a pass by a player whose team calls

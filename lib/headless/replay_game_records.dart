@@ -14,50 +14,8 @@ import 'dart:math';
 
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/game/agent_decisions.dart';
-import 'package:tichu/game/card_identifiers.dart';
-import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
-import 'package:tichu/game/turn/tichu_data.dart';
-
-const _players = [
-  GamePlayer(id: 'auto_1', name: 'P1', seat: 0, type: PlayerType.automated),
-  GamePlayer(id: 'auto_2', name: 'P2', seat: 1, type: PlayerType.automated),
-  GamePlayer(id: 'auto_3', name: 'P3', seat: 2, type: PlayerType.automated),
-  GamePlayer(id: 'auto_4', name: 'P4', seat: 3, type: PlayerType.automated),
-];
-
-final Map<int, Card> _bySlot = {
-  for (final c in cardIdentifiers.values) cardSlot(c): c,
-};
-
-GameAction _decode(List<dynamic> a) {
-  final id = _players[a[0] as int].id;
-  return switch (a[1] as String) {
-    'g' => GrandTichuDecisionAction(playerId: id, call: a[2] == 1),
-    't' => CallTichuAction(playerId: id),
-    'G' => CallGrandTichuAction(playerId: id),
-    's' => SchupfAction(
-      playerId: id,
-      toLeft: _bySlot[a[2]]!,
-      toPartner: _bySlot[a[3]]!,
-      toRight: _bySlot[a[4]]!,
-    ),
-    'a' => AcknowledgeSchupfAction(playerId: id),
-    'p' => PlayTurnAction(
-      playerId: id,
-      cards: [for (final s in a[2] as List<dynamic>) _bySlot[s as int]!],
-      inputWish: CardFace.values[a[3] as int],
-    ),
-    'x' => PassAction(playerId: id),
-    'd' => GiveDragonAction(
-      playerId: id,
-      targetPlayerId: _players[a[2] as int].id,
-    ),
-    'c' => ConfirmOpponentTurnAction(playerId: id),
-    final other => throw StateError('unknown action code $other'),
-  };
-}
+import 'package:tichu/headless/recorded_games.dart';
 
 Future<void> main(List<String> args) async {
   final byEpisode = <int, List<Map<String, dynamic>>>{};
@@ -82,27 +40,19 @@ Future<void> main(List<String> args) async {
     final engine = GameEngineImpl(random: Random(0));
     final state = engine.createGame(
       gameId: 'replay_$episode',
-      players: _players,
+      players: headlessPlayers,
     );
     engine.startGame(state);
     for (var i = 0; i < records.length; i++) {
       final rec = records[i];
-      if (i > 0) engine.startNewRound(state);
-      final deal = rec['deal'] as List<dynamic>;
-      for (var seat = 0; seat < 4; seat++) {
-        final cards = [
-          for (final s in deal[seat] as List<dynamic>) _bySlot[s as int]!,
-        ];
-        state.hands[_players[seat].id] = cards.sublist(0, 8);
-        state.reservedHands[_players[seat].id] = cards.sublist(8);
-      }
+      dealRecordedRound(engine, state, rec, i);
       final actions = rec['actions'] as List<dynamic>;
       for (var k = 0; k < actions.length; k++) {
         AgentDecisions.next(engine, state);
         final row = plays['${rec['round']}:$k'];
         if (row != null) {
           rows++;
-          final action = _decode(actions[k] as List<dynamic>);
+          final action = decodeRecordedAction(actions[k] as List<dynamic>);
           final got = encodeStateFeatures(
             snapshot: engine.buildSnapshot(state),
             playerId: action.playerId,
@@ -114,7 +64,10 @@ Future<void> main(List<String> args) async {
           }
           if (same) rowsOk++;
         }
-        engine.applyAction(state, _decode(actions[k] as List<dynamic>));
+        engine.applyAction(
+          state,
+          decodeRecordedAction(actions[k] as List<dynamic>),
+        );
       }
       rounds++;
       final s = state.scoreTracker.state;

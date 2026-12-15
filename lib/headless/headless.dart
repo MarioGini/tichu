@@ -32,12 +32,14 @@ import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/turn_handler.dart';
+import 'package:tichu/game/turn/utils/engine/hand_utils.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 import 'package:tichu/headless/ai_specs.dart';
 import 'package:tichu/headless/external_ai.dart';
 import 'package:tichu/headless/native_mlp_kernel.dart';
 import 'package:tichu/headless/native_transformer_kernel.dart';
 import 'package:tichu/headless/play_rows.dart';
+import 'package:tichu/headless/recorded_games.dart';
 
 part 'bc_action_encoding.dart';
 part 'bc_transition_writer.dart';
@@ -255,13 +257,6 @@ Future<void> main(List<String> args) async {
 // ── Config & CLI ──────────────────────────────────────────────────────────
 
 // ── Players & Agent Factory ───────────────────────────────────────────────
-
-List<GamePlayer> _buildAutomatedPlayers() => const [
-  GamePlayer(id: 'auto_1', name: 'P1', seat: 0, type: PlayerType.automated),
-  GamePlayer(id: 'auto_2', name: 'P2', seat: 1, type: PlayerType.automated),
-  GamePlayer(id: 'auto_3', name: 'P3', seat: 2, type: PlayerType.automated),
-  GamePlayer(id: 'auto_4', name: 'P4', seat: 3, type: PlayerType.automated),
-];
 
 String _cardToken(Card card) {
   if (card.face == CardFace.phoenix) {

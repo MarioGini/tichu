@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/game/record/game_record.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/round_log.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -16,6 +17,14 @@ void main() {
     expect(cardChar(const Card.phoenix(10), inCombination: true), '~T');
     expect(cardChar(const Card.phoenix(7.5)), '2');
     expect(cardIndexLabel(cardIndex(Card(CardFace.ten, CardColor.red))), '10r');
+  });
+
+  test('card labels', () {
+    expect(cardLabel(Card(CardFace.ten, CardColor.red)), '10r');
+    expect(cardLabel(Card(CardFace.queen, CardColor.green)), 'Qg');
+    expect(cardLabel(const Card.phoenix(7.5)), 'Phoenix');
+    expect(faceLabel(CardFace.seven), '7');
+    expect(faceLabel(CardFace.mahJong), 'MahJong');
   });
 
   test("full matches: every round replays with the engine's seats", () async {

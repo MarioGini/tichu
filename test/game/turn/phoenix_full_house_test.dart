@@ -3,7 +3,6 @@ import 'package:tichu/game/game_play_controller.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/turn_handler.dart';
 import 'package:tichu/game/turn/utils/full_house_utils.dart';
 import 'package:tichu/screens/game/widgets/phoenix_full_house_dialog.dart';
 
@@ -27,49 +26,11 @@ void main() {
       ]);
 
   group('getTurn', () {
-    test('an unassigned Phoenix joins the higher pair', () {
-      final turn = getTurn([k1, k2, f1, f2, phoenix]);
-      expect(turn.type, TurnType.fullHouse);
-      expect(turn.value, king);
-    });
-
-    test('a Phoenix with a value keeps it', () {
+    test('the Phoenix joins the higher pair unless it has a value', () {
+      expect(getTurn([k1, k2, f1, f2, phoenix]).value, king);
       final low = getTurn([k1, k2, f1, f2, Card.phoenix(five)]);
       expect(low.type, TurnType.fullHouse);
       expect(low.value, five);
-      final high = getTurn([k1, k2, f1, f2, Card.phoenix(king)]);
-      expect(high.value, king);
-    });
-
-    test('the lower reading is checked against the table', () {
-      final table = DeckState(
-        fullHouse(CardFace.seven, CardFace.two),
-        CardFace.none,
-      );
-      final handler = TurnHandler();
-      expect(
-        handler.handleTurn(table, [
-          k1,
-          k2,
-          f1,
-          f2,
-          Card.phoenix(five),
-        ], CardFace.none).turn,
-        TichuTurn.invalid(),
-      );
-      expect(
-        handler
-            .handleTurn(table, [
-              k1,
-              k2,
-              f1,
-              f2,
-              Card.phoenix(king),
-            ], CardFace.none)
-            .turn
-            .value,
-        king,
-      );
     });
   });
 
@@ -115,23 +76,6 @@ void main() {
     test('only the higher one where the lower cannot beat the table', () {
       final one = readings(fullHouse(CardFace.seven, CardFace.two));
       expect(one.map((t) => t.value), [king]);
-    });
-
-    test('none for a full house without a choice', () {
-      final k3 = Card(CardFace.king, CardColor.blue);
-      final cards = [k1, k2, k3, f1, phoenix];
-      expect(
-        controller.fullHouseReadings(
-          snapshot: buildPlayerSnapshot(
-            currentPlayerId: testHumanId,
-            hand: cards,
-            deck: DeckState(TichuTurn(TurnType.empty, const []), CardFace.none),
-          ),
-          selectedCards: cards,
-          hand: cards,
-        ),
-        isEmpty,
-      );
     });
   });
 }

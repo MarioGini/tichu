@@ -18,8 +18,37 @@ enum CardFace {
   ace,
   dragon,
   phoenix,
-  dog,
+  dog;
+
+  /// The thirteen ranks, two to ace.
+  static const List<CardFace> ranks = [
+    two,
+    three,
+    four,
+    five,
+    six,
+    seven,
+    eight,
+    nine,
+    ten,
+    jack,
+    queen,
+    king,
+    ace,
+  ];
+
+  /// One of [ranks].
+  bool get isRank => index >= two.index && index <= ace.index;
 }
+
+/// Label of a rank face ([CardFace.isRank]): `2`..`10`, `J`, `Q`, `K`, `A`.
+String rankLabel(CardFace face) => switch (face) {
+  CardFace.jack => 'J',
+  CardFace.queen => 'Q',
+  CardFace.king => 'K',
+  CardFace.ace => 'A',
+  _ => '${Card.getValue(face).toInt()}',
+};
 
 // Special is the "color" for the four special cards of the deck.
 enum CardColor { black, green, red, blue, special }

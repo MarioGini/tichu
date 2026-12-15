@@ -153,12 +153,8 @@ extension _BcActionEncoding on _BcTransitionWriter {
     CardFace.phoenix => 'Ph',
     CardFace.dragon => 'Dr',
     CardFace.ten => 'T',
-    CardFace.jack => 'J',
-    CardFace.queen => 'Q',
-    CardFace.king => 'K',
-    CardFace.ace => 'A',
     CardFace.none => '?',
-    _ => '${faceRank(face)}',
+    _ => rankLabel(face),
   };
 
   String _describe(GameAction action) {

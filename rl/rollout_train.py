@@ -30,6 +30,7 @@ from qnet import (
     export_safetensors,
     gather_batch_indices,
     layer_sizes,
+    linear_layers,
     load_belief_net,
     load_qnetwork_from_safetensors,
     select_device,
@@ -291,16 +292,12 @@ class BeliefQNetwork(nn.Module):
         return cast("torch.Tensor", self.net(x))
 
 
-def _linear(model: QNetwork) -> list[nn.Linear]:
-    return [m for m in model.net if isinstance(m, nn.Linear)]
-
-
 def add_belief_inputs(q: QNetwork) -> QNetwork:
     """Return ``q`` with zero-weight belief inputs after the state (plays like ``q``)."""
-    old = _linear(q)
+    old = linear_layers(q)
     wide = QNetwork(old[0].in_features + BELIEF_COUNT, [m.out_features for m in old[:-1]])
     with torch.no_grad():
-        for i, (o, n) in enumerate(zip(old, _linear(wide), strict=True)):
+        for i, (o, n) in enumerate(zip(old, linear_layers(wide), strict=True)):
             n.bias.copy_(o.bias)
             if i == 0:
                 n.weight.zero_()
@@ -379,13 +376,13 @@ def evaluate(model: nn.Module, data: RolloutData, idx: torch.Tensor) -> dict[str
 
 def widen_hidden(model: QNetwork, sizes: list[int], seed: int = 0) -> QNetwork:
     """Widen every hidden layer, keeping the function (new units: small in, zero out)."""
-    old = _linear(model)
+    old = linear_layers(model)
     if len(sizes) != len(old) - 1:
         msg = f"--widen-hidden needs {len(old) - 1} sizes, got {sizes}"
         raise ValueError(msg)
     gen = torch.Generator().manual_seed(seed)
     wide = QNetwork(old[0].in_features, sizes)
-    new = _linear(wide)
+    new = linear_layers(wide)
     with torch.no_grad():
         for o, n in zip(old, new, strict=True):
             if n.out_features < o.out_features:

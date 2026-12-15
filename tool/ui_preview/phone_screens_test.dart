@@ -112,40 +112,58 @@ void main() {
   for (final device in devices.entries) {
     for (final scene in scenes.entries) {
       testWidgets('${device.key} ${scene.key}', (tester) async {
-        final (size, dpr) = device.value;
-        tester.view
-          ..physicalSize = size * dpr
-          ..devicePixelRatio = dpr;
-        addTearDown(tester.view.reset);
-
         final backend = FakeGameMatchService();
-        await tester.pumpWidget(
-          MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: AppTheme.lightTheme,
-            darkTheme: AppTheme.darkTheme,
-            themeMode: ThemeMode.dark,
-            home: GameScreen(
-              matchService: backend,
-              sessionHandle: backend.sessionHandle,
-            ),
+        await expectPreview(
+          tester,
+          device.value,
+          GameScreen(
+            matchService: backend,
+            sessionHandle: backend.sessionHandle,
           ),
-        );
-        backend.emit(scene.value());
-        await tester.pump();
-        // Decode card images.
-        await tester.runAsync(() async {
-          for (final element in find.byType(Image).evaluate()) {
-            final widget = element.widget as Image;
-            await precacheImage(widget.image, element);
-          }
-        });
-        await tester.pump(const Duration(milliseconds: 300));
-        await expectLater(
-          find.byType(MaterialApp),
-          matchesGoldenFile('out/${device.key}_${scene.key}.png'),
+          '${device.key}_${scene.key}',
+          show: () => backend.emit(scene.value()),
         );
       });
     }
   }
+}
+
+/// Pumps [home] on [device] (logical size, pixel ratio) in the dark theme,
+/// runs [show], waits for the card images and compares the screen with
+/// the golden `out/[name].png`.
+Future<void> expectPreview(
+  WidgetTester tester,
+  (Size, double) device,
+  Widget home,
+  String name, {
+  void Function()? show,
+}) async {
+  final (size, dpr) = device;
+  tester.view
+    ..physicalSize = size * dpr
+    ..devicePixelRatio = dpr;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: ThemeMode.dark,
+      home: home,
+    ),
+  );
+  show?.call();
+  await tester.pump();
+  // Decode card images.
+  await tester.runAsync(() async {
+    for (final element in find.byType(Image).evaluate()) {
+      final widget = element.widget as Image;
+      await precacheImage(widget.image, element);
+    }
+  });
+  await tester.pump(const Duration(milliseconds: 300));
+  await expectLater(
+    find.byType(MaterialApp),
+    matchesGoldenFile('out/$name.png'),
+  );
 }

@@ -41,11 +41,6 @@ class PhoenixFullHouseDialog extends StatelessWidget {
     return '$ranks (Phoenix as ${_rank(phoenix)})';
   }
 
-  static String _rank(double value) => switch (value.toInt()) {
-    11 => 'J',
-    12 => 'Q',
-    13 => 'K',
-    14 => 'A',
-    final v => '$v',
-  };
+  static String _rank(double value) =>
+      rankLabel(CardFace.ranks[value.toInt() - 2]);
 }

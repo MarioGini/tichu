@@ -26,43 +26,19 @@ String cardLabel(Card card) {
       return 'MahJong';
     case CardFace.none:
       return '?';
-    case CardFace.two ||
-        CardFace.three ||
-        CardFace.four ||
-        CardFace.five ||
-        CardFace.six ||
-        CardFace.seven ||
-        CardFace.eight ||
-        CardFace.nine ||
-        CardFace.ten ||
-        CardFace.jack ||
-        CardFace.queen ||
-        CardFace.king ||
-        CardFace.ace:
+    case _:
       return '${faceLabel(card.face)}${_colorLetter(card.color)}';
   }
 }
 
 /// Rank label of a face (`2`..`10`, `J`, `Q`, `K`, `A`) or the special name.
 String faceLabel(CardFace face) => switch (face) {
-  CardFace.two => '2',
-  CardFace.three => '3',
-  CardFace.four => '4',
-  CardFace.five => '5',
-  CardFace.six => '6',
-  CardFace.seven => '7',
-  CardFace.eight => '8',
-  CardFace.nine => '9',
-  CardFace.ten => '10',
-  CardFace.jack => 'J',
-  CardFace.queen => 'Q',
-  CardFace.king => 'K',
-  CardFace.ace => 'A',
   CardFace.mahJong => 'MahJong',
   CardFace.dragon => 'Dragon',
   CardFace.phoenix => 'Phoenix',
   CardFace.dog => 'Dog',
   CardFace.none => '-',
+  _ => rankLabel(face),
 };
 
 String _colorLetter(CardColor color) => switch (color) {

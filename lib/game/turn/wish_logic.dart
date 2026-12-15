@@ -123,22 +123,7 @@ bool canPlayWishOnStraight(DeckState deck, List<Card> cards) {
 }
 
 /// Whether [face] is a valid wish target (2–A, excluding specials).
-bool isWishableFace(CardFace face) => switch (face) {
-  CardFace.two ||
-  CardFace.three ||
-  CardFace.four ||
-  CardFace.five ||
-  CardFace.six ||
-  CardFace.seven ||
-  CardFace.eight ||
-  CardFace.nine ||
-  CardFace.ten ||
-  CardFace.jack ||
-  CardFace.queen ||
-  CardFace.king ||
-  CardFace.ace => true,
-  _ => false,
-};
+bool isWishableFace(CardFace face) => face.isRank;
 
 /// Returns the default wish face derived from schupf selections.
 ///

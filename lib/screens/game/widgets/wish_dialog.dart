@@ -92,33 +92,6 @@ class _WishDialogState extends State<WishDialog> {
     ),
   );
 
-  static String _labelFor(CardFace face) {
-    switch (face) {
-      case CardFace.none:
-        return 'No wish';
-      case CardFace.ten:
-        return '10';
-      case CardFace.jack:
-        return 'J';
-      case CardFace.queen:
-        return 'Q';
-      case CardFace.king:
-        return 'K';
-      case CardFace.ace:
-        return 'A';
-      case CardFace.mahJong:
-      case CardFace.two:
-      case CardFace.three:
-      case CardFace.four:
-      case CardFace.five:
-      case CardFace.six:
-      case CardFace.seven:
-      case CardFace.eight:
-      case CardFace.nine:
-      case CardFace.dragon:
-      case CardFace.phoenix:
-      case CardFace.dog:
-        return Card.getValue(face).toInt().toString();
-    }
-  }
+  static String _labelFor(CardFace face) =>
+      face == CardFace.none ? 'No wish' : rankLabel(face);
 }

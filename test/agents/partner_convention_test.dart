@@ -21,6 +21,25 @@ Card _c(CardFace f, [CardColor c = CardColor.black]) => Card(f, c);
 const PartnerConvention _convention = PartnerConvention.twoHighCardsOdd;
 
 void main() {
+  test('odd cards: 3, 5, ..., K, the Mah Jong and the Dog', () {
+    expect(
+      [
+        for (final face in CardFace.values)
+          if (PartnerConvention.isOdd(Card(face, CardColor.special))) face,
+      ],
+      [
+        CardFace.mahJong,
+        CardFace.three,
+        CardFace.five,
+        CardFace.seven,
+        CardFace.nine,
+        CardFace.jack,
+        CardFace.king,
+        CardFace.dog,
+      ],
+    );
+  });
+
   group('2+HC Odd', () {
     final low = [
       for (final f in [CardFace.two, CardFace.three, CardFace.four]) _c(f),

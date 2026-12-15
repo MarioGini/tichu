@@ -9,14 +9,7 @@ TichuTurn _same(TurnType type, CardFace face, int count) => TichuTurn(type, [
 ]);
 
 final _straight = TichuTurn(TurnType.straight, [
-  for (final face in [
-    CardFace.two,
-    CardFace.three,
-    CardFace.four,
-    CardFace.five,
-    CardFace.six,
-  ])
-    Card(face, CardColor.black),
+  for (final face in CardFace.ranks.take(5)) Card(face, CardColor.black),
 ]);
 
 void main() {

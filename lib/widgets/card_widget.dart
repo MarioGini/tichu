@@ -215,20 +215,8 @@ class CardWidget extends StatelessWidget {
     CardFace.dragon => 'DR',
     CardFace.phoenix => 'PH',
     CardFace.dog => 'DG',
-    CardFace.jack => 'J',
-    CardFace.queen => 'Q',
-    CardFace.king => 'K',
-    CardFace.ace => 'A',
-    CardFace.ten => '10',
-    CardFace.nine => '9',
-    CardFace.eight => '8',
-    CardFace.seven => '7',
-    CardFace.six => '6',
-    CardFace.five => '5',
-    CardFace.four => '4',
-    CardFace.three => '3',
-    CardFace.two => '2',
     CardFace.none => '?',
+    final face => rankLabel(face),
   };
 
   String? _cardAssetPath(Card card) {

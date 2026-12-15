@@ -235,14 +235,7 @@ void main() {
       expect(quad.claimable, isTrue);
 
       final flush = solver.ofSlots([
-        for (final f in [
-          CardFace.two,
-          CardFace.three,
-          CardFace.four,
-          CardFace.five,
-          CardFace.six,
-        ])
-          s(f, CardColor.red),
+        for (final f in CardFace.ranks.take(5)) s(f, CardColor.red),
         s(CardFace.six),
         s(CardFace.nine),
       ]);

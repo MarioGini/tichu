@@ -23,20 +23,7 @@ const PartnerConvention _convention = PartnerConvention.twoHighCardsOdd;
 /// 14 cards: [extra] plus low filler cards (pairs, no bomb).
 List<Card> _hand(List<Card> extra) {
   final filler = [
-    for (final f in [
-      CardFace.two,
-      CardFace.three,
-      CardFace.four,
-      CardFace.five,
-      CardFace.six,
-      CardFace.seven,
-      CardFace.eight,
-      CardFace.nine,
-      CardFace.ten,
-      CardFace.jack,
-      CardFace.queen,
-      CardFace.king,
-    ])
+    for (final f in CardFace.ranks.take(12))
       // Alternating colours: no straight flush.
       for (final color
           in f.index.isEven
@@ -193,20 +180,8 @@ void main() {
   group('RuleSchupfStrategy, opponents', () {
     test('the two lowest cards, by the pass order', () async {
       final hand = [
-        for (final (i, f) in [
-          CardFace.two,
-          CardFace.three,
-          CardFace.five,
-          CardFace.six,
-          CardFace.seven,
-          CardFace.eight,
-          CardFace.nine,
-          CardFace.ten,
-          CardFace.jack,
-          CardFace.queen,
-          CardFace.king,
-          CardFace.ace,
-        ].indexed)
+        for (final (i, f)
+            in CardFace.ranks.where((f) => f != CardFace.four).indexed)
           Card(f, CardColor.values[i % 4]),
       ];
       final pass = await _strategy.selectSchupfCards(

@@ -151,22 +151,6 @@ class RoundLog {
 const String _cardAlphabet =
     'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123';
 
-const List<CardFace> _rankFaces = [
-  CardFace.two,
-  CardFace.three,
-  CardFace.four,
-  CardFace.five,
-  CardFace.six,
-  CardFace.seven,
-  CardFace.eight,
-  CardFace.nine,
-  CardFace.ten,
-  CardFace.jack,
-  CardFace.queen,
-  CardFace.king,
-  CardFace.ace,
-];
-
 const List<CardColor> _colors = [
   CardColor.green,
   CardColor.blue,
@@ -174,20 +158,10 @@ const List<CardColor> _colors = [
   CardColor.red,
 ];
 
-const Map<CardFace, String> _rankChars = {
-  CardFace.two: '2',
-  CardFace.three: '3',
-  CardFace.four: '4',
-  CardFace.five: '5',
-  CardFace.six: '6',
-  CardFace.seven: '7',
-  CardFace.eight: '8',
-  CardFace.nine: '9',
-  CardFace.ten: 'T',
-  CardFace.jack: 'J',
-  CardFace.queen: 'Q',
-  CardFace.king: 'K',
-  CardFace.ace: 'A',
+/// One-character ranks of the log: `2`..`9`, `T`, `J`, `Q`, `K`, `A`.
+final Map<CardFace, String> _rankChars = {
+  for (final face in CardFace.ranks)
+    face: face == CardFace.ten ? 'T' : rankLabel(face),
 };
 
 const int _mahJong = 52;
@@ -202,7 +176,7 @@ int cardIndex(Card card) => switch (card.face) {
   CardFace.phoenix => _phoenix,
   CardFace.dragon => _dragon,
   CardFace.none => throw ArgumentError('no card'),
-  _ => _rankFaces.indexOf(card.face) * 4 + _colors.indexOf(card.color),
+  _ => CardFace.ranks.indexOf(card.face) * 4 + _colors.indexOf(card.color),
 };
 
 /// One-character code of [card]; a Phoenix with a rank inside a combination
@@ -211,7 +185,7 @@ String cardChar(Card card, {bool inCombination = false}) {
   if (card.face == CardFace.phoenix && inCombination) {
     final v = card.value;
     if (v == v.roundToDouble() && v >= 2 && v <= 14) {
-      return '~${_rankChars[_rankFaces[v.toInt() - 2]]}';
+      return '~${_rankChars[CardFace.ranks[v.toInt() - 2]]}';
     }
   }
   return _cardAlphabet[cardIndex(card)];
@@ -223,11 +197,9 @@ String cardIndexLabel(int i) => switch (i) {
   _dog => 'Dog',
   _phoenix => 'Phoenix',
   _dragon => 'Dragon',
-  _ => '${_rankLabel(_rankFaces[i ~/ 4])}${const ['g', 'b', 'k', 'r'][i % 4]}',
+  _ =>
+    '${rankLabel(CardFace.ranks[i ~/ 4])}${const ['g', 'b', 'k', 'r'][i % 4]}',
 };
-
-String _rankLabel(CardFace face) =>
-    face == CardFace.ten ? '10' : _rankChars[face]!;
 
 /// The dealt cards (indices) of each seat in a stored round: 14 each, or
 /// the first 8 when the round was stored before the rest were dealt.

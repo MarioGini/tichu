@@ -156,19 +156,7 @@ class TrickDisplay extends StatelessWidget {
     CardFace.dragon => 'Dragon',
     CardFace.phoenix => 'Phoenix',
     CardFace.dog => 'Dog',
-    CardFace.ace => 'A',
-    CardFace.king => 'K',
-    CardFace.queen => 'Q',
-    CardFace.jack => 'J',
-    CardFace.ten => '10',
-    CardFace.nine => '9',
-    CardFace.eight => '8',
-    CardFace.seven => '7',
-    CardFace.six => '6',
-    CardFace.five => '5',
-    CardFace.four => '4',
-    CardFace.three => '3',
-    CardFace.two => '2',
+    _ => rankLabel(face),
   };
 }
 

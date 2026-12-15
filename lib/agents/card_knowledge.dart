@@ -106,31 +106,16 @@ class CardKnowledge {
   /// Conservative (`true`) when not tracking.
   bool canBeBeaten(TichuTurn play) {
     if (!isTracking) return true;
-    if (play.cards.isEmpty) return true;
-    final u = _unseenRank;
-    final phx = phoenixUnseen;
-    final v = play.value;
-    final n = play.cards.length;
     switch (play.type) {
-      case TurnType.single:
-        final face = play.cards.first.face;
-        if (face == CardFace.dragon || face == CardFace.dog) return false;
-        if (dragonUnseen || phx) return true;
-        for (var r = 2; r <= 14; r++) {
-          if (r > v && u[r] >= 1) return true;
-        }
-        return false;
-      case TurnType.pair || TurnType.triplet:
-        final k = play.type == TurnType.pair ? 2 : 3;
-        for (var r = 2; r <= 14; r++) {
-          if (r > v && (u[r] >= k || (phx && u[r] == k - 1))) return true;
-        }
-        return false;
+      case TurnType.none || TurnType.empty:
+        return true;
       case TurnType.fullHouse:
         // Higher triplet plus any pair of another rank; the phoenix can
         // complete at most one of the two.
+        final u = _unseenRank;
+        final phx = phoenixUnseen;
         for (var t = 2; t <= 14; t++) {
-          if (t <= v) continue;
+          if (t <= play.value) continue;
           final tripletNeedsPhoenix = u[t] < 3;
           if (tripletNeedsPhoenix && !(phx && u[t] == 2)) continue;
           for (var p = 2; p <= 14; p++) {
@@ -141,39 +126,8 @@ class CardKnowledge {
           }
         }
         return false;
-      case TurnType.straight:
-        for (var top = v.floor() + 1; top <= 14; top++) {
-          final low = top - n + 1;
-          if (low < 1) continue;
-          var missing = 0;
-          var missingIsMahJong = false;
-          for (var r = low; r <= top; r++) {
-            if (u[r] < 1) {
-              missing++;
-              if (r == 1) missingIsMahJong = true;
-            }
-          }
-          if (missing == 0 || (missing == 1 && phx && !missingIsMahJong)) {
-            return true;
-          }
-        }
-        return false;
-      case TurnType.pairStraight:
-        final pairs = n ~/ 2;
-        for (var top = v.floor() + 1; top <= 14; top++) {
-          final low = top - pairs + 1;
-          if (low < 2) continue;
-          var missing = 0;
-          for (var r = low; r <= top; r++) {
-            missing += u[r] >= 2 ? 0 : 2 - u[r];
-          }
-          if (missing == 0 || (missing == 1 && phx)) return true;
-        }
-        return false;
-      case TurnType.bomb || TurnType.dog:
-        return false;
-      case TurnType.none || TurnType.empty:
-        return true;
+      case _:
+        return play.cards.isEmpty || beaterCount(play) > 0;
     }
   }
 
@@ -181,7 +135,8 @@ class CardKnowledge {
   /// a single the unseen higher cards (Phoenix and Dragon included), for
   /// other types the higher ranks (pairs, triplets, full houses by triplet
   /// rank) or tops (straights, pair straights) the unseen cards can form.
-  /// A graded [canBeBeaten] (0 = unbeatable).
+  /// A graded [canBeBeaten] (0 = unbeatable), except that a full house
+  /// counts higher triplets without checking for a pair to go with them.
   int beaterCount(TichuTurn play) {
     if (!isTracking || play.cards.isEmpty) return 0;
     final u = _unseenRank;
@@ -300,19 +255,7 @@ int cardSlot(Card card) {
       return CardKnowledge.dragonSlot;
     case CardFace.none:
       return -1;
-    case CardFace.two ||
-        CardFace.three ||
-        CardFace.four ||
-        CardFace.five ||
-        CardFace.six ||
-        CardFace.seven ||
-        CardFace.eight ||
-        CardFace.nine ||
-        CardFace.ten ||
-        CardFace.jack ||
-        CardFace.queen ||
-        CardFace.king ||
-        CardFace.ace:
+    case _:
       if (card.color == CardColor.special) return -1;
       return card.color.index * 13 + faceRank(card.face) - 2;
   }
@@ -320,19 +263,6 @@ int cardSlot(Card card) {
 
 /// Natural rank: 2..14 for normal cards, 1 for mahjong, 0 otherwise.
 int faceRank(CardFace face) => switch (face) {
-  CardFace.mahJong => 1,
-  CardFace.two => 2,
-  CardFace.three => 3,
-  CardFace.four => 4,
-  CardFace.five => 5,
-  CardFace.six => 6,
-  CardFace.seven => 7,
-  CardFace.eight => 8,
-  CardFace.nine => 9,
-  CardFace.ten => 10,
-  CardFace.jack => 11,
-  CardFace.queen => 12,
-  CardFace.king => 13,
-  CardFace.ace => 14,
   CardFace.dragon || CardFace.phoenix || CardFace.dog || CardFace.none => 0,
+  _ => Card.getValue(face).toInt(),
 };

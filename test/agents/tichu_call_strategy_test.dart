@@ -13,6 +13,37 @@ void main() {
   final dragon = card(CardFace.dragon, CardColor.special);
   final phoenix = card(CardFace.phoenix, CardColor.special);
 
+  test('grand tichu: clear-cut hands', () async {
+    final low = [
+      card(CardFace.two),
+      card(CardFace.three, CardColor.blue),
+      card(CardFace.five, CardColor.green),
+      card(CardFace.seven, CardColor.black),
+    ];
+    Future<bool> call(List<Card> eight) =>
+        strategy.shouldCallGrandTichu(aiSnapshot(myHand: eight), aiTestSelfId);
+    expect(
+      await call([
+        dragon,
+        phoenix,
+        card(CardFace.ace),
+        card(CardFace.ace, CardColor.blue),
+        ...low,
+      ]),
+      isTrue,
+    );
+    expect(
+      await call([
+        card(CardFace.nine),
+        card(CardFace.ten, CardColor.blue),
+        card(CardFace.jack, CardColor.green),
+        card(CardFace.eight, CardColor.blue),
+        ...low,
+      ]),
+      isFalse,
+    );
+  });
+
   test('no call of either kind when the partner called Grand Tichu', () async {
     // Dragon, Phoenix, three Aces, two Kings, two Queens, 2-6.
     final strong = [

@@ -15,14 +15,13 @@ abstract class TichuCallStrategy {
   );
 }
 
-/// The heuristic's calls, fitted to TichuBot's call heads
-/// (github.com/yDiffraction/TichuBot, `ppo_r4_2800`, a PPO self-play
-/// policy that beats v11 at duplicate): Grand Tichu when [grandStrength]
-/// reaches [grandThreshold], never before the schupf, and Tichu when
-/// [tichuStrength] reaches a threshold. Never a call of either kind when
-/// the partner called Grand Tichu.
+/// The heuristic's calls: Grand Tichu when [grandStrength] reaches
+/// [grandThreshold], never before the schupf, and Tichu when [tichuStrength]
+/// reaches a threshold. Both thresholds are calibrated on exact
+/// counterfactual call values. Never a call of either kind when the
+/// partner called Grand Tichu.
 class DefaultTichuCallStrategy implements TichuCallStrategy {
-  /// The thresholds this strategy calls at (the fitted constants by
+  /// The thresholds this strategy calls at (the calibrated constants by
   /// default; headless `--tichu-threshold` etc. for experiments).
   final double tichuThreshold;
   final double tichuThresholdVsCall;
@@ -61,20 +60,31 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
   }
 
   /// Call Grand Tichu at this [grandStrength]: Dragon + Phoenix, either of
-  /// them with two Aces or with an Ace and a King. TichuBot's Grand head
-  /// calls those hands 100 %, 100 % and 59-81 % of the time; the Dragon or
-  /// Phoenix with one Ace alone 37 %, three Aces 21 % (64,000 hands of
-  /// eight cards).
-  static const double grandThreshold = 4.5;
+  /// them with two Aces (or a bomb), or with an Ace and three Kings /
+  /// Queens. A bomb alone never reaches it.
+  static const double grandThreshold = 5;
 
   /// Grand Tichu strength of the first eight cards: Dragon and Phoenix 3,
-  /// Ace 1, King 1/2.
+  /// Ace 1, King and Queen 1/3, four of a kind 2, the Dog -1.
+  ///
+  /// A bomb wins only one lead, so it is worth about two Aces, not a
+  /// Dragon plus an Ace (Aaron Fuegi's Tichu strategy article: "Consider a
+  /// bomb to be worth about 1.5-2 of the 8 cards above").
   static double grandStrength(List<Card> hand) {
-    double n(CardFace f) => hand.where((c) => c.face == f).length.toDouble();
+    final counts = <CardFace, int>{};
+    for (final c in hand) {
+      counts[c.face] = (counts[c.face] ?? 0) + 1;
+    }
+    int n(CardFace f) => counts[f] ?? 0;
+    final quads = counts.entries
+        .where((e) => e.value == 4 && Card.getValue(e.key) >= 2)
+        .length;
     return 3.0 * n(CardFace.dragon) +
         3.0 * n(CardFace.phoenix) +
         n(CardFace.ace) +
-        0.5 * n(CardFace.king);
+        (n(CardFace.king) + n(CardFace.queen)) / 3 +
+        2.0 * quads -
+        n(CardFace.dog);
   }
 
   @override
@@ -95,34 +105,33 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
         (opponentCalled ? tichuThresholdVsCall : tichuThreshold);
   }
 
-  /// TichuBot's Tichu head calls at about this [tichuStrength] (17.9 % of
-  /// the hands at the first play; the fit agrees with 91.6 % of its
-  /// decisions on 58,065 hands).
-  static const double strengthThreshold = 0.08;
+  /// Calibrated on exact counterfactual call values (3,475 first-Tichu
+  /// decisions, heuristic self-play): -0.1 maximises the value of calls
+  /// (+3.5 pts per decision) while players call 18.6 % of the time, i.e.
+  /// ~34 % of rounds per team.
+  static const double strengthThreshold = -0.1;
 
-  /// Threshold when an opponent already called (TichuBot's head: an
-  /// opponent's Grand Tichu weighs -0.28).
-  static const double strengthThresholdVsCall = 0.36;
+  /// Threshold when an opponent already called Tichu (best value +1.3 pts
+  /// per decision at 4.4 % calls; lower thresholds lose up to -18).
+  static const double strengthThresholdVsCall = 0.5;
 
   /// How likely [hand] goes out first: sure trick-winners (to take the lead
-  /// back) against the number of plays the hand needs to go out, weighed as
-  /// TichuBot's Tichu head weighs them (a logistic fit, Dragon = 1):
+  /// back) against the number of plays the hand needs to go out.
   ///
-  ///   winners = Dragon 1.0 + Phoenix 0.65 + 0.35 per Ace + 0.5 per bomb
-  ///             + 0.12 per King + Mah Jong 0.26
-  ///   strength = winners - 0.23 * plays-to-go-out - 0.55 if holding the Dog
+  ///   winners = Dragon 1.0 + Phoenix 0.8 + 0.7 per Ace + 1.2 per bomb
+  ///             + 0.2 per King
+  ///   strength = winners - 0.35 * plays-to-go-out - 0.7 if holding the Dog
   static double tichuStrength(List<Card> hand) {
     final shape = HandShape.fromCards(hand);
     double count(CardFace f) =>
         hand.where((c) => c.face == f).length.toDouble();
     final winners =
         count(CardFace.dragon) +
-        0.65 * count(CardFace.phoenix) +
-        0.35 * count(CardFace.ace) +
-        0.5 * shape.bombs +
-        0.12 * count(CardFace.king) +
-        0.26 * count(CardFace.mahJong);
-    return winners - 0.23 * shape.estPlays - 0.55 * count(CardFace.dog);
+        0.8 * count(CardFace.phoenix) +
+        0.7 * count(CardFace.ace) +
+        1.2 * shape.bombs +
+        0.2 * count(CardFace.king);
+    return winners - 0.35 * shape.estPlays - 0.7 * count(CardFace.dog);
   }
 
   /// Whether [hand] is strong enough to call Tichu (no opponent call). Also

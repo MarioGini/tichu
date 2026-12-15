@@ -54,13 +54,14 @@ def select_device() -> torch.device:
     return torch.device("cpu")
 
 
-def _linear(model: HasNet) -> list[nn.Linear]:
+def linear_layers(model: HasNet) -> list[nn.Linear]:
+    """Return the model's linear layers in order."""
     return [m for m in model.net if isinstance(m, nn.Linear)]
 
 
 def layer_sizes(model: HasNet) -> list[int]:
     """Return the input size, then each linear layer's output size."""
-    linear = _linear(model)
+    linear = linear_layers(model)
     return [linear[0].in_features] + [m.out_features for m in linear]
 
 
@@ -80,7 +81,7 @@ def load_mlp(path: Path, prefix: str = "") -> QNetwork:
         raise ValueError(msg)
     model = QNetwork(sizes[0], sizes[1:-1], sizes[-1])
     tensors = load_file(str(path))
-    for i, linear in enumerate(_linear(model)):
+    for i, linear in enumerate(linear_layers(model)):
         name = f"{prefix}layer.{i}"
         w, b = tensors.get(f"{name}.weight"), tensors.get(f"{name}.bias")
         if w is None or b is None:
@@ -117,7 +118,7 @@ def carries_belief(path: Path) -> bool:
 def mlp_tensors(model: HasNet, prefix: str = "") -> tuple[dict[str, torch.Tensor], dict[str, str]]:
     """Return ``model``'s weights and its ``layer_sizes`` metadata, named with ``prefix``."""
     tensors: dict[str, torch.Tensor] = {}
-    for i, layer in enumerate(_linear(model)):
+    for i, layer in enumerate(linear_layers(model)):
         tensors[f"{prefix}layer.{i}.weight"] = layer.weight.detach().float().cpu().contiguous()
         tensors[f"{prefix}layer.{i}.bias"] = layer.bias.detach().float().cpu().contiguous()
     return tensors, {f"{prefix}layer_sizes": json.dumps(layer_sizes(model))}

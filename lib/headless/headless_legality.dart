@@ -48,7 +48,7 @@ extension _Legality on _HeadlessSimulator {
     final hand = List<Card>.from(
       snapshot.hands[action.playerId] ?? const <Card>[],
     );
-    if (!_handContainsAllCards(hand: hand, cards: action.cards)) {
+    if (!handContainsAll(hand, action.cards)) {
       throw StateError('Illegal play action: cards not in hand.');
     }
 
@@ -90,24 +90,6 @@ extension _Legality on _HeadlessSimulator {
     if (!_canPass(snapshot: snapshot, hand: hand)) {
       throw StateError('Illegal pass action for current deck/hand state.');
     }
-  }
-
-  bool _handContainsAllCards({
-    required List<Card> hand,
-    required List<Card> cards,
-  }) {
-    final temp = List<Card>.from(hand);
-    for (final card in cards) {
-      final index = temp.indexWhere((candidate) {
-        if (card.face == CardFace.phoenix) {
-          return candidate.face == CardFace.phoenix;
-        }
-        return candidate.face == card.face && candidate.color == card.color;
-      });
-      if (index < 0) return false;
-      temp.removeAt(index);
-    }
-    return true;
   }
 
   bool _canPass({required GameSnapshot snapshot, required List<Card> hand}) {

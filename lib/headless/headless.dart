@@ -32,6 +32,7 @@ import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/turn_handler.dart';
+import 'package:tichu/game/turn/utils/engine/hand_utils.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 import 'package:tichu/headless/ai_specs.dart';
 import 'package:tichu/headless/external_ai.dart';

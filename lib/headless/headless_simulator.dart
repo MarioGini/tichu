@@ -59,6 +59,9 @@ class _HeadlessSimulator {
   /// Called with the state when a round is complete.
   final void Function(GameEngineState state)? onRoundEnd;
 
+  /// Told every deal and every applied action (external bots' bridges).
+  final List<TableObserver> observers;
+
   /// Branch details of the last [_counterfactualCall] (see there).
   Map<String, Object?>? _lastCallDetails;
 
@@ -163,6 +166,7 @@ class _HeadlessSimulator {
     this.searches = const {},
     this.aiPlayer,
     this.onRoundEnd,
+    this.observers = const [],
   });
 
   static bool _everySeat(int _) => true;
@@ -272,11 +276,42 @@ class _HeadlessSimulator {
         ? _SummaryWriter(output: output!, episode: episodeNumber)
         : null;
 
+    try {
+      await _playEpisode(
+        engine: engine,
+        state: state,
+        agents: agents,
+        ais: ais,
+        episodeNumber: episodeNumber,
+        csvWriter: csvWriter,
+        bcWriter: bcWriter,
+        summaryWriter: summaryWriter,
+      );
+    } on ExternalBotException catch (e) {
+      // An external bot's move our rules forbid, or ours its engine
+      // refuses: the game cannot go on (rl/duel.py drops the deal).
+      stderr.writeln('warning,episode_abandoned,$episodeNumber,$e');
+      summaryWriter?.emit(engine.buildSnapshot(state), abandoned: e.message);
+    }
+  }
+
+  Future<void> _playEpisode({
+    required GameEngine engine,
+    required GameEngineState state,
+    required Map<String, PlayerAgent> agents,
+    required Map<String, AiPlayer>? ais,
+    required int episodeNumber,
+    required _CsvEventWriter? csvWriter,
+    required _BcTransitionWriter? bcWriter,
+    required _SummaryWriter? summaryWriter,
+  }) async {
     var snapshot = engine.buildSnapshot(state);
     csvWriter?.processSnapshot(snapshot);
-
     var completedRounds = 0;
     var steps = 0;
+    for (final observer in observers) {
+      await observer.roundStarted(state);
+    }
 
     while (true) {
       if (snapshot.scoreState.gameComplete ||
@@ -288,6 +323,9 @@ class _HeadlessSimulator {
 
       if (snapshot.scoreState.roundComplete) {
         engine.startNewRound(state);
+        for (final observer in observers) {
+          await observer.roundStarted(state);
+        }
         _recorder?.startRound(state);
         snapshot = engine.buildSnapshot(state);
         csvWriter?.processSnapshot(snapshot);
@@ -363,6 +401,9 @@ class _HeadlessSimulator {
         selectedAction: action,
       );
       steps++;
+      for (final observer in observers) {
+        await observer.applied(state, appliedAction);
+      }
       _recorder?.add(state, appliedAction);
 
       if (appliedAction is PlayTurnAction || appliedAction is PassAction) {

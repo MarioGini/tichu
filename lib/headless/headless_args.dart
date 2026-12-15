@@ -809,6 +809,15 @@ _HeadlessConfig _parseArgs(List<String> args) {
       'bc-jsonl output',
     );
   }
+  // A game with an external bot can be abandoned mid-round: only its
+  // summary row is written.
+  if ([ai, opponentAi].nonNulls.any(isExternalAiSpec) &&
+      (outputFormat != _HeadlessOutputFormat.summary || playRowsPath != null)) {
+    reject(
+      'external bots (dave-orr, tichubot) play duels: --format=summary, '
+      'no --play-rows',
+    );
+  }
   // Records hold no training rows: labelling work there would be thrown away.
   if (outputFormat == _HeadlessOutputFormat.records &&
       (rolloutRate > 0 ||

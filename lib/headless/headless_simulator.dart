@@ -233,7 +233,7 @@ class _HeadlessSimulator {
   bool get _rolloutLabelling => rolloutRate > 0;
 
   Future<void> _runEpisode(int episodeNumber) async {
-    final players = _buildAutomatedPlayers();
+    const players = headlessPlayers;
     final aiPlayer = this.aiPlayer;
     final ais = aiPlayer == null
         ? null

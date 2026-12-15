@@ -1,9 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
+import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/headless/headless.dart' as headless;
+import 'package:tichu/headless/recorded_games.dart';
 
 void main() {
   test('headless help exits without creating output', () async {
@@ -266,6 +270,24 @@ void main() {
         lines,
         (await full.readAsLines()).where((l) => l.contains('"game_record"')),
       );
+
+      // The first game replays to its recorded results.
+      final engine = GameEngineImpl(random: Random(0));
+      final state = engine.createGame(gameId: 'r', players: headlessPlayers);
+      engine.startGame(state);
+      final game = [
+        for (final l in lines) jsonDecode(l) as Map<String, dynamic>,
+      ].where((r) => r['episode'] == 1).toList();
+      expect(game, isNotEmpty);
+      for (final (i, record) in game.indexed) {
+        dealRecordedRound(engine, state, record, i);
+        for (final a in record['actions'] as List<dynamic>) {
+          AgentDecisions.next(engine, state);
+          engine.applyAction(state, decodeRecordedAction(a as List<dynamic>));
+        }
+        final score = state.scoreTracker.state;
+        expect([score.teamOneRound, score.teamTwoRound], record['result']);
+      }
     } finally {
       await tempDir.delete(recursive: true);
     }

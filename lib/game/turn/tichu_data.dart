@@ -133,10 +133,15 @@ class TichuTurn {
   TichuTurn.invalid() : this(TurnType.none, const []);
 
   /// The turn's rank value: the highest card value (a full house takes its
-  /// triplet's value; a straight flush adds 20 per card beyond four, so a
-  /// longer one beats a shorter one whatever their ranks). One pass over
+  /// triplet's value, a bomb its [bombValue]). One pass over
   /// [cards] (the hot path of the move generator), the same values as
   /// reading them off the cards sorted by [compareCards].
+  /// A bomb's value: four of a kind its rank, a straight flush 20 per card
+  /// beyond four plus its top card, so a longer one beats a shorter one and
+  /// every straight flush beats four of a kind.
+  static double bombValue(int length, double top) =>
+      length == 4 ? top : 20.0 * (length - 4) + top;
+
   static double getValue(TurnType type, List<Card> cards) {
     switch (type) {
       case TurnType.empty || TurnType.dog:
@@ -154,7 +159,7 @@ class TichuTurn {
     }
     switch (type) {
       case TurnType.bomb:
-        return cards.length == 4 ? high : 20.0 * (cards.length - 4) + high;
+        return bombValue(cards.length, high);
       case TurnType.fullHouse:
         var atHigh = 0;
         for (final card in cards) {

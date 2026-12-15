@@ -255,10 +255,8 @@ class CardKnowledge {
   /// `!canBeBeaten(play)`: wins the trick unless someone bombs.
   bool isUnbeatable(TichuTurn play) => !canBeBeaten(play);
 
-  /// Highest-value bomb the unseen cards can form, 0 if none (four of a
-  /// kind = rank, straight flush = 20 per card beyond four + top, as in
-  /// [TichuTurn.getValue]). The
-  /// phoenix cannot be part of a bomb.
+  /// Highest [TichuTurn.bombValue] of a bomb the unseen cards can form, 0
+  /// if none. The phoenix cannot be part of a bomb.
   late final double maxUnseenBombValue = _computeMaxUnseenBomb();
 
   bool get unseenBombPossible => maxUnseenBombValue > 0;
@@ -267,14 +265,15 @@ class CardKnowledge {
     if (!isTracking) return 0;
     var best = 0.0;
     for (var r = 2; r <= 14; r++) {
-      if (_unseenRank[r] == 4) best = r.toDouble();
+      if (_unseenRank[r] == 4) best = TichuTurn.bombValue(4, r.toDouble());
     }
     for (var color = 0; color < 4; color++) {
       var run = 0;
       for (var r = 2; r <= 14; r++) {
         run = _owner[color * 13 + r - 2] == 2 ? run + 1 : 0;
-        final value = 20.0 * (run - 4) + r;
-        if (run >= 5 && value > best) best = value;
+        if (run < 5) continue;
+        final value = TichuTurn.bombValue(run, r.toDouble());
+        if (value > best) best = value;
       }
     }
     return best;

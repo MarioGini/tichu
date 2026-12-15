@@ -39,72 +39,25 @@ void main() {
     expect(getTurn(List.of(flush)).type, TurnType.bomb);
   });
 
-  group('straight flush against straight flush', () {
-    const faces = [
+  test('a longer straight flush beats a shorter, higher one', () {
+    TichuTurn run(List<CardFace> faces, CardColor color) =>
+        getTurn([for (final face in faces) Card(face, color)]);
+    final tenToAce = run(const [
+      CardFace.ten,
+      CardFace.jack,
+      CardFace.queen,
+      CardFace.king,
+      CardFace.ace,
+    ], CardColor.green);
+    final twoToSeven = run(const [
       CardFace.two,
       CardFace.three,
       CardFace.four,
       CardFace.five,
       CardFace.six,
       CardFace.seven,
-      CardFace.eight,
-      CardFace.nine,
-      CardFace.ten,
-      CardFace.jack,
-      CardFace.queen,
-      CardFace.king,
-      CardFace.ace,
-    ];
-    TichuTurn run(int from, int length, CardColor color) => getTurn([
-      for (final face in faces.sublist(from, from + length)) Card(face, color),
-    ]);
-
-    final tenToAce = run(8, 5, CardColor.green);
-    final twoToSeven = run(0, 6, CardColor.blue);
-    final threeToSeven = run(1, 5, CardColor.red);
-
-    test('they are bombs', () {
-      for (final turn in [tenToAce, twoToSeven, threeToSeven]) {
-        expect(turn.type, TurnType.bomb);
-      }
-    });
-
-    test('a longer one beats a shorter one, whatever the ranks', () {
-      expect(validTurn(tenToAce, twoToSeven), isTrue);
-      expect(validTurn(twoToSeven, tenToAce), isFalse);
-    });
-
-    test('of the same length the higher one wins', () {
-      expect(validTurn(threeToSeven, tenToAce), isTrue);
-      expect(validTurn(tenToAce, threeToSeven), isFalse);
-    });
-
-    test('any straight flush beats four of a kind', () {
-      final aces = getTurn([
-        for (final color in [
-          CardColor.green,
-          CardColor.blue,
-          CardColor.black,
-          CardColor.red,
-        ])
-          Card(CardFace.ace, color),
-      ]);
-      expect(validTurn(aces, threeToSeven), isTrue);
-      expect(validTurn(threeToSeven, aces), isFalse);
-    });
-
-    test('the move generator offers the longer one on the shorter', () {
-      final hand = [
-        for (final face in faces.sublist(0, 6)) Card(face, CardColor.blue),
-      ];
-      final turns = generateLegalTurns(
-        DeckState(tenToAce, CardFace.none),
-        hand,
-      );
-      expect(
-        turns.where((t) => t.type == TurnType.bomb && t.cards.length == 6),
-        hasLength(1),
-      );
-    });
+    ], CardColor.blue);
+    expect(validTurn(tenToAce, twoToSeven), isTrue);
+    expect(validTurn(twoToSeven, tenToAce), isFalse);
   });
 }

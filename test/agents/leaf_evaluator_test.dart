@@ -73,6 +73,20 @@ void main() {
     test('a double victory splits who is first between the partners', () {
       expect(_certain(0, 0).firstOut, [0.5, 0, 0.5, 0]);
     });
+
+    test('a double victory goes to the partner more likely out first', () {
+      final probability = Float64List(outcomeClasses)
+        ..[0] = 0.4
+        ..[_ends(0, 1)] = 0.45
+        ..[_ends(2, 1)] = 0.15;
+      final first = RoundOutcome(
+        probability,
+        Float64List(outcomeClasses),
+      ).firstOut;
+      expect(first[0], closeTo(0.45 + 0.4 * 0.75, 1e-12));
+      expect(first[2], closeTo(0.15 + 0.4 * 0.25, 1e-12));
+      expect(first[1] + first[3], 0);
+    });
   });
 
   test('roundPointsAll: the batch gives each leaf its own roundPoints', () {

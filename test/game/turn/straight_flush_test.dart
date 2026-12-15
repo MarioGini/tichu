@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/game/turn/turn_handler.dart';
 
 void main() {
   DeckState lead() =>
@@ -36,5 +37,27 @@ void main() {
 
   test('played by a person, it is a bomb', () {
     expect(getTurn(List.of(flush)).type, TurnType.bomb);
+  });
+
+  test('a longer straight flush beats a shorter, higher one', () {
+    TichuTurn run(List<CardFace> faces, CardColor color) =>
+        getTurn([for (final face in faces) Card(face, color)]);
+    final tenToAce = run(const [
+      CardFace.ten,
+      CardFace.jack,
+      CardFace.queen,
+      CardFace.king,
+      CardFace.ace,
+    ], CardColor.green);
+    final twoToSeven = run(const [
+      CardFace.two,
+      CardFace.three,
+      CardFace.four,
+      CardFace.five,
+      CardFace.six,
+      CardFace.seven,
+    ], CardColor.blue);
+    expect(validTurn(tenToAce, twoToSeven), isTrue);
+    expect(validTurn(twoToSeven, tenToAce), isFalse);
   });
 }

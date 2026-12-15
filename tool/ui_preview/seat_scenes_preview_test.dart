@@ -12,11 +12,10 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
-import 'package:tichu/theme/app_theme.dart';
 
 import '../../test/utils/test_game_fixtures.dart';
 import '../../test/utils/test_game_match_service.dart';
-import 'phone_screens_test.dart' show fullHand, loadFonts;
+import 'phone_screens_test.dart' show expectPreview, fullHand, loadFonts;
 
 List<GamePlayer> _table({required bool humanPartner}) => [
   const GamePlayer(
@@ -130,37 +129,16 @@ void main() {
   for (final device in devices.entries) {
     for (final scene in scenes.entries) {
       testWidgets('${device.key} ${scene.key}', (tester) async {
-        final (size, dpr) = device.value;
-        tester.view
-          ..physicalSize = size * dpr
-          ..devicePixelRatio = dpr;
-        addTearDown(tester.view.reset);
-
         final backend = FakeGameMatchService();
-        await tester.pumpWidget(
-          MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: AppTheme.lightTheme,
-            darkTheme: AppTheme.darkTheme,
-            themeMode: ThemeMode.dark,
-            home: GameScreen(
-              matchService: backend,
-              sessionHandle: backend.sessionHandle,
-            ),
+        await expectPreview(
+          tester,
+          device.value,
+          GameScreen(
+            matchService: backend,
+            sessionHandle: backend.sessionHandle,
           ),
-        );
-        backend.emit(scene.value());
-        await tester.pump();
-        await tester.runAsync(() async {
-          for (final element in find.byType(Image).evaluate()) {
-            final widget = element.widget as Image;
-            await precacheImage(widget.image, element);
-          }
-        });
-        await tester.pump(const Duration(milliseconds: 300));
-        await expectLater(
-          find.byType(MaterialApp),
-          matchesGoldenFile('out/seats_${device.key}_${scene.key}.png'),
+          'seats_${device.key}_${scene.key}',
+          show: () => backend.emit(scene.value()),
         );
       });
     }

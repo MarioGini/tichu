@@ -16,6 +16,29 @@ SEED_STRIDE = 1_000_000
 NATIVE_KERNEL = REPO_ROOT / "build" / "bin" / "libmlp_kernel.so"
 
 
+def _cpu_has_amx_bf16() -> bool:
+    """Whether this CPU multiplies bf16 on AMX tiles (Linux ``/proc/cpuinfo`` flags)."""
+    try:
+        flags = Path("/proc/cpuinfo").read_text(encoding="ascii", errors="replace")
+    except OSError:
+        return False
+    return " amx_bf16" in flags and " amx_tile" in flags
+
+
+def native_kernel_args() -> list[str]:
+    """Return the native kernel flags: the kernel when built, and its bf16 transformer products where the CPU has AMX.
+
+    bf16 makes the value net's encoder ~2.5x faster (a v11 match ~1.25x) for an RMS 0.25 points per value.
+    ``TICHU_NATIVE_BF16=0`` keeps float32.
+    """
+    if not NATIVE_KERNEL.exists():
+        return []
+    kernel = [f"--native-kernel={NATIVE_KERNEL}"]
+    if os.environ.get("TICHU_NATIVE_BF16", "1") != "0" and _cpu_has_amx_bf16():
+        kernel.append("--native-bf16")
+    return kernel
+
+
 def _ensure_dart_on_path() -> None:
     if shutil.which("dart") is not None:
         return
@@ -29,7 +52,7 @@ def _ensure_dart_on_path() -> None:
 
 def headless_command_prefix() -> list[str]:
     """Return the headless argv prefix (``$TICHU_HEADLESS``, the exe or ``dart run``; the native kernel if built)."""
-    kernel = [f"--native-kernel={NATIVE_KERNEL}"] if NATIVE_KERNEL.exists() else []
+    kernel = native_kernel_args()
     override = os.environ.get("TICHU_HEADLESS", "")
     if override:
         return [override, *kernel]

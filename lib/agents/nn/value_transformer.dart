@@ -34,10 +34,10 @@ class ValueTransformer {
 
   final TokenEncoder _encoder;
   final Float64List _rank;
-  final Linear _holders;
+  final _Embedding _holders;
   final Float64List _seat;
-  final Linear _structure;
-  final Linear _public;
+  final _Embedding _structure;
+  final _Embedding _public;
   final _Norm _norm;
   final Linear _head0;
   final Linear _head2;
@@ -102,6 +102,12 @@ class ValueTransformer {
       file.tensor('$prefix$name.weight', [dim]),
       file.tensor('$prefix$name.bias', [dim]),
     );
+    _Embedding embedding(String name, int inputs) => _Embedding(
+      file.tensor('$prefix$name.weight', [dim, inputs]),
+      file.tensor('$prefix$name.bias', [dim]),
+      inputs,
+      simd: simd,
+    );
     return ValueTransformer._(
       dim,
       heads,
@@ -119,10 +125,10 @@ class ValueTransformer {
             )
           : encoder(file, prefix, dim: dim, heads: heads, layers: layers),
       file.tensor('${prefix}rank.weight', [_ranks + 1, dim]),
-      linear('holders', dim, _suits * _locations),
+      embedding('holders', _suits * _locations),
       file.tensor('${prefix}seat.weight', [4, dim]),
-      linear('structure', dim, handStructureCount),
-      linear('public', dim, _publicCount + (context ? endgameContextCount : 0)),
+      embedding('structure', handStructureCount),
+      embedding('public', _publicCount + (context ? endgameContextCount : 0)),
       norm('norm'),
       linear('head.0', dim, dim),
       linear('head.2', factored ? 2 * outcomeClasses : 1, dim),
@@ -152,7 +158,7 @@ class ValueTransformer {
   List<Float64List> outputsAll(List<(List<double>, List<int>)> inputs) {
     final tokens = [for (final (s, h) in inputs) _valueTokens(s, h)];
     _encoder.encodeAll(tokens, allTokens: false);
-    return [for (final x in tokens) head(_norm.applied(x[0], dim))];
+    return headAll([for (final x in tokens) _norm.applied(x[0], dim)]);
   }
 
   /// The embedded tokens of state features [s] and holders [h].
@@ -234,14 +240,21 @@ class ValueTransformer {
   }
 
   /// The value head's raw outputs for the public token's state [y0].
-  Float64List head(Float64List y0) {
-    final hidden = Float64List(dim);
-    _head0.apply(y0, hidden);
-    for (var d = 0; d < dim; d++) {
-      hidden[d] = max(0, hidden[d]);
+  Float64List head(Float64List y0) => headAll([y0]).single;
+
+  /// [head] of every state of [ys], as one batch ([Linear.applyAll]: bit
+  /// for bit the same).
+  List<Float64List> headAll(List<Float64List> ys) {
+    final n = ys.length;
+    final hidden = [for (var t = 0; t < n; t++) Float64List(dim)];
+    _head0.applyAll(ys, hidden, n);
+    for (final h in hidden) {
+      for (var d = 0; d < dim; d++) {
+        h[d] = max(0, h[d]);
+      }
     }
-    final out = Float64List(_head2.outputs);
-    _head2.apply(hidden, out);
+    final out = [for (var t = 0; t < n; t++) Float64List(_head2.outputs)];
+    _head2.applyAll(hidden, out, n);
     return out;
   }
 
@@ -564,6 +577,93 @@ List<double> endgameContext(List<double> s) {
     winnerOut,
     max(0, others - passes) * (1 - lead) / 3,
   ];
+}
+
+/// An embedding layer (`out = weight * x + bias`) stored transposed, so
+/// that each nonzero input adds its column: the inputs are mostly zeros
+/// (the holders one-hot, 4 of 20), which skips most of a dense product.
+/// The columns add in float32 lanes of 4 with `simd` (natively; [Linear]
+/// explains the web's float64).
+class _Embedding {
+  final Float64List bias;
+  final int inputs;
+
+  /// inputs x outputs, in float64 (without `simd`) or float32 lanes.
+  final Float64List _columns;
+  final Float32x4List _lanes;
+  final Float32x4List _sum;
+
+  factory _Embedding(
+    Float64List weight,
+    Float64List bias,
+    int inputs, {
+    required bool simd,
+  }) {
+    final outputs = bias.length;
+    final lanes = simd && outputs % 4 == 0;
+    final columns = Float64List(lanes ? 0 : inputs * outputs);
+    final packed = Float32x4List(lanes ? inputs * outputs ~/ 4 : 0);
+    final flat = Float32List.view(packed.buffer);
+    for (var o = 0; o < outputs; o++) {
+      for (var i = 0; i < inputs; i++) {
+        if (lanes) {
+          flat[i * outputs + o] = weight[o * inputs + i];
+        } else {
+          columns[i * outputs + o] = weight[o * inputs + i];
+        }
+      }
+    }
+    return _Embedding._(
+      bias,
+      inputs,
+      columns,
+      packed,
+      Float32x4List(lanes ? outputs ~/ 4 : 0),
+    );
+  }
+
+  _Embedding._(this.bias, this.inputs, this._columns, this._lanes, this._sum);
+
+  void apply(List<double> x, Float64List out) {
+    final outputs = bias.length;
+    if (_sum.isEmpty) {
+      final columns = _columns;
+      for (var o = 0; o < outputs; o++) {
+        out[o] = bias[o];
+      }
+      for (var i = 0; i < inputs; i++) {
+        final v = x[i];
+        if (v == 0) continue;
+        final from = i * outputs;
+        for (var o = 0; o < outputs; o++) {
+          out[o] += v * columns[from + o];
+        }
+      }
+      return;
+    }
+    final sum = _sum;
+    final lanes = sum.length;
+    final columns = _lanes;
+    for (var j = 0; j < lanes; j++) {
+      sum[j] = Float32x4.zero();
+    }
+    for (var i = 0; i < inputs; i++) {
+      final v = x[i];
+      if (v == 0) continue;
+      final splat = Float32x4.splat(v);
+      final from = i * lanes;
+      for (var j = 0; j < lanes; j++) {
+        sum[j] += splat * columns[from + j];
+      }
+    }
+    for (var j = 0; j < lanes; j++) {
+      final v = sum[j];
+      out[4 * j] = bias[4 * j] + v.x;
+      out[4 * j + 1] = bias[4 * j + 1] + v.y;
+      out[4 * j + 2] = bias[4 * j + 2] + v.z;
+      out[4 * j + 3] = bias[4 * j + 3] + v.w;
+    }
+  }
 }
 
 class _Norm {

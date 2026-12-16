@@ -17,10 +17,11 @@ void main() {
     test('the sparse forward pass is bit for bit the dense one, $sizes', () {
       final net = Mlp(layerSizes: sizes, seed: 3);
       final rng = Random(7);
+      // Sparse, with zeros and negatives, like the real features.
+      double value() => rng.nextDouble() < 0.6 ? 0.0 : rng.nextDouble() * 2 - 1;
       for (var t = 0; t < 200; t++) {
         final input = Float64List.fromList([
-          for (var i = 0; i < sizes.first; i++)
-            rng.nextDouble() < 0.6 ? 0.0 : rng.nextDouble() * 2 - 1,
+          for (var i = 0; i < sizes.first; i++) value(),
         ]);
         final dense = net.predictFromFirstLayer(
           net.firstLayerPreActivation(input),

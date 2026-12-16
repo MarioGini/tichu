@@ -2,7 +2,8 @@
 // (lib/agents/nn/value_transformer.dart, rl/value_transformer.py) for the
 // headless runner, in float32: a batch of positions per call. The web app
 // runs it as wasm (web_kernel/build.sh: the portable paths, auto-vectorized
-// to SIMD128, with web_kernel/libc.c as its C library).
+// to SIMD128, the products blocked by hand, with web_kernel/libc.c as its
+// C library).
 //
 // Pre-norm layers: x += out(attention(norm1(x))); x += down(relu(up(norm2(x)))).
 // Weights are stored transposed (inputs x outputs). The products run on
@@ -38,6 +39,9 @@
 
 #if defined(__AVX512F__)
 #include <immintrin.h>
+#endif
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
 #endif
 #if defined(__AMX_TILE__) && defined(__AMX_BF16__) && \
     defined(__AVX512BF16__) && defined(__linux__)
@@ -220,6 +224,39 @@ static inline __attribute__((always_inline)) void block_avx512(
 }
 #endif
 
+#if defined(__wasm_simd128__)
+// The wasm SIMD128 version of block_avx512: R rows (R <= WASM_ROWS) x
+// 4 * WASM_VECTORS outputs of sums in registers (4 x 2: the best in V8,
+// whose x64 code has 16 vector registers). A multiply then an add: plain
+// SIMD128 has no fused multiply-add (relaxed SIMD's gained 4%).
+#define WASM_ROWS 4
+#define WASM_VECTORS 2
+static inline __attribute__((always_inline)) void block_simd128(
+    const float *x, int xs, const float *wt, const float *b, int inputs,
+    int outputs, float *y, int ys, int o, const int R) {
+  v128_t acc[WASM_ROWS][WASM_VECTORS];
+  for (int r = 0; r < R; r++) {
+    for (int j = 0; j < WASM_VECTORS; j++) acc[r][j] = wasm_v128_load(b + o + 4 * j);
+  }
+  const float *w = wt + o;
+  for (int i = 0; i < inputs; i++, w += outputs) {
+    v128_t wv[WASM_VECTORS];
+    for (int j = 0; j < WASM_VECTORS; j++) wv[j] = wasm_v128_load(w + 4 * j);
+    for (int r = 0; r < R; r++) {
+      v128_t a = wasm_f32x4_splat(x[(size_t)r * xs + i]);
+      for (int j = 0; j < WASM_VECTORS; j++) {
+        acc[r][j] = wasm_f32x4_add(acc[r][j], wasm_f32x4_mul(a, wv[j]));
+      }
+    }
+  }
+  for (int r = 0; r < R; r++) {
+    for (int j = 0; j < WASM_VECTORS; j++) {
+      wasm_v128_store(y + (size_t)r * ys + o + 4 * j, acc[r][j]);
+    }
+  }
+}
+#endif
+
 // y[r] = W x[r] + b for rows r < n (x and y rows `xs` and `ys` floats
 // apart).
 static void linear_rows_fp32(const float *x, int xs, int n, const float *wt,
@@ -245,6 +282,22 @@ static void linear_rows_fp32(const float *x, int xs, int n, const float *wt,
         case 3: block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 3); break;
         case 4: block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 4); break;
         default: block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 5);
+      }
+    }
+    return;
+  }
+#endif
+#if defined(__wasm_simd128__)
+  if (outputs % (4 * WASM_VECTORS) == 0) {
+    for (int o = 0; o < outputs; o += 4 * WASM_VECTORS) {
+      int r = 0;
+      for (; r + WASM_ROWS <= n; r += WASM_ROWS) {
+        block_simd128(x + (size_t)r * xs, xs, wt, b, inputs, outputs,
+                      y + (size_t)r * ys, ys, o, WASM_ROWS);
+      }
+      for (; r < n; r++) {
+        block_simd128(x + (size_t)r * xs, xs, wt, b, inputs, outputs,
+                      y + (size_t)r * ys, ys, o, 1);
       }
     }
     return;

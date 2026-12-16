@@ -5,6 +5,7 @@ import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/linear.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
+import 'package:tichu/agents/nn/simd_encoder.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -620,8 +621,9 @@ typedef TokenEncoderFactory = TokenEncoder Function(
 });
 
 /// The encoder layers in [file] as Dart code (the default
-/// [TokenEncoderFactory]; the web and the app): float32 SIMD natively,
-/// float64 on the web unless [simd] says otherwise.
+/// [TokenEncoderFactory]; the web and the app): float32 SIMD natively
+/// ([SimdTokenEncoder] where the net fits its lanes), float64 on the web
+/// unless [simd] says otherwise.
 TokenEncoder dartTokenEncoder(
   Safetensors file,
   String prefix, {
@@ -630,6 +632,15 @@ TokenEncoder dartTokenEncoder(
   required int layers,
   bool simd = simdByDefault,
 }) {
+  if (simd && SimdTokenEncoder.fits(dim, heads)) {
+    return SimdTokenEncoder.read(
+      file,
+      prefix,
+      dim: dim,
+      heads: heads,
+      layers: layers,
+    );
+  }
   Linear linear(String name, int outputs, int inputs) => Linear(
     file.tensor('$prefix$name.weight', [outputs, inputs]),
     file.tensor('$prefix$name.bias', [outputs]),

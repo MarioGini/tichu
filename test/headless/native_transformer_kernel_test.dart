@@ -171,6 +171,27 @@ void main() {
     }
   });
 
+  test('a full-size net: the SIMD and float64 Dart layers agree', () {
+    final file = fullSize();
+    final simd = dartTokenEncoder(file, '', dim: 128, heads: 4, layers: 4);
+    final float64 = dartTokenEncoder(
+      file,
+      '',
+      dim: 128,
+      heads: 4,
+      layers: 4,
+      simd: false,
+    );
+    for (final allTokens in [false, true]) {
+      // 19 tokens: blocks of 6 rows and a remainder.
+      final x = positions(2, allTokens ? 5 : 6);
+      final y = copy(x);
+      simd.encodeAll(x, allTokens: allTokens);
+      float64.encodeAll(y, allTokens: allTokens);
+      expect(gap(x, y, allTokens: allTokens), lessThan(1e-4));
+    }
+  });
+
   for (final precision in TransformerPrecision.values) {
     final supported = kernel.supports(precision);
     test(

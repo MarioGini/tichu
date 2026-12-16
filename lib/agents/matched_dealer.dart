@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
@@ -135,12 +136,13 @@ class MatchedDealer {
   /// `_ids[j]`.
   final List<List<double>> target;
 
-  /// The weights of the deal distribution.
-  final List<List<double>> _w;
+  /// The weights of the deal distribution: card i to player j at
+  /// `i * 3 + j`.
+  Float64List _w = Float64List(0);
 
-  /// `_back[i]`: the (normalized) weight of finishing the deal from card i
-  /// with counts (a, b) dealt to players 0 and 1, at `a * (room1 + 1) + b`.
-  List<List<double>> _back = const [];
+  /// The (normalized) weight of finishing the deal from card i with counts
+  /// (a, b) dealt to players 0 and 1, at `i * _states + a * _stride + b`.
+  Float64List _back = Float64List(0);
 
   /// Largest difference between the deal distribution's marginals and
   /// [target] after the fit.
@@ -172,8 +174,7 @@ class MatchedDealer {
           if (unseen.room[id]! > 0) id,
       ],
       _room = [],
-      target = [],
-      _w = [] {
+      target = [] {
     _room.addAll([for (final id in _ids) unseen.room[id]!]);
     while (_room.length < 3) {
       _room.add(0);
@@ -190,9 +191,7 @@ class MatchedDealer {
       ]);
     }
     _sinkhorn(sinkhornIterations);
-    for (final row in target) {
-      _w.add([...row]);
-    }
+    _w = Float64List.fromList([for (final row in target) ...row]);
     for (var it = 0; it < fitIterations; it++) {
       final m = marginals();
       fitError = 0;
@@ -200,7 +199,7 @@ class MatchedDealer {
         for (var j = 0; j < 3; j++) {
           final t = target[i][j];
           fitError = max(fitError, (m[i][j] - t).abs());
-          if (m[i][j] > 0) _w[i][j] *= t / m[i][j];
+          if (m[i][j] > 0) _w[i * 3 + j] *= t / m[i][j];
         }
       }
       if (fitError < tolerance) break;
@@ -236,45 +235,50 @@ class MatchedDealer {
   int get _stride => _room[1] + 1;
   int get _states => (_room[0] + 1) * _stride;
 
-  /// Whether counts (a, b, i - a - b) after i cards fit the rooms.
-  bool _valid(int i, int a, int b) {
-    final c = i - a - b;
-    return a <= _room[0] && b <= _room[1] && c >= 0 && c <= _room[2];
-  }
-
-  /// Index of the state after dealing card to player j from (a, b), or -1.
-  int _next(int i, int a, int b, int j) {
-    final na = a + (j == 0 ? 1 : 0);
-    final nb = b + (j == 1 ? 1 : 0);
-    return _valid(i + 1, na, nb) ? na * _stride + nb : -1;
-  }
+  // The deal walks the cards in pool order through the states (a, b):
+  // the counts dealt to players 0 and 1; c = i - a - b went to player 2.
+  // Card i can go to player 0 when a < room0, to 1 when b < room1, to 2
+  // when c < room2. The sums below run in the same order as the plain
+  // `+ *` of the definitions, so native and web deal the same worlds.
 
   void _backward() {
     final n = unseen.pool.length;
-    final back = List.generate(n + 1, (_) => List<double>.filled(_states, 0));
-    back[n][_room[0] * _stride + _room[1]] = 1;
+    final states = _states;
+    final stride = _stride;
+    final r0 = _room[0];
+    final r1 = _room[1];
+    final r2 = _room[2];
+    // Entries of unreachable states are never written: they stay 0.
+    if (_back.length != (n + 1) * states) _back = Float64List((n + 1) * states);
+    final back = _back;
+    final w = _w;
+    back[n * states + r0 * stride + r1] = 1;
     for (var i = n - 1; i >= 0; i--) {
-      final layer = back[i];
+      final at = i * states;
+      final next = at + states;
+      final w0 = w[i * 3];
+      final w1 = w[i * 3 + 1];
+      final w2 = w[i * 3 + 2];
       var total = 0.0;
-      for (var a = 0; a <= _room[0]; a++) {
-        for (var b = 0; b <= _room[1]; b++) {
-          if (!_valid(i, a, b)) continue;
+      for (var a = 0; a <= r0; a++) {
+        for (var b = 0; b <= r1; b++) {
+          final c = i - a - b;
+          if (c < 0 || c > r2) continue;
+          final k = a * stride + b;
           var s = 0.0;
-          for (var j = 0; j < 3; j++) {
-            final k = _next(i, a, b, j);
-            if (k >= 0) s += _w[i][j] * back[i + 1][k];
-          }
-          layer[a * _stride + b] = s;
+          if (a < r0) s += w0 * back[next + k + stride];
+          if (b < r1) s += w1 * back[next + k + 1];
+          if (c < r2) s += w2 * back[next + k];
+          back[at + k] = s;
           total += s;
         }
       }
       if (total > 0) {
-        for (var k = 0; k < layer.length; k++) {
-          layer[k] /= total;
+        for (var k = at; k < next; k++) {
+          back[k] /= total;
         }
       }
     }
-    _back = back;
   }
 
   /// The exact probability that pool card i goes to player j under the
@@ -282,32 +286,59 @@ class MatchedDealer {
   List<List<double>> marginals() {
     _backward();
     final n = unseen.pool.length;
-    var forward = List<double>.filled(_states, 0);
+    final states = _states;
+    final stride = _stride;
+    final r0 = _room[0];
+    final r1 = _room[1];
+    final r2 = _room[2];
+    final back = _back;
+    final w = _w;
+    final forward = Float64List(states);
+    final next = Float64List(states);
     forward[0] = 1;
     final out = <List<double>>[];
     for (var i = 0; i < n; i++) {
-      final m = [0.0, 0.0, 0.0];
-      final next = List<double>.filled(_states, 0);
-      for (var a = 0; a <= _room[0]; a++) {
-        for (var b = 0; b <= _room[1]; b++) {
-          final f = forward[a * _stride + b];
+      var m0 = 0.0;
+      var m1 = 0.0;
+      var m2 = 0.0;
+      final after = (i + 1) * states;
+      final w0 = w[i * 3];
+      final w1 = w[i * 3 + 1];
+      final w2 = w[i * 3 + 2];
+      next.fillRange(0, states, 0);
+      for (var a = 0; a <= r0; a++) {
+        for (var b = 0; b <= r1; b++) {
+          final k = a * stride + b;
+          final f = forward[k];
           if (f == 0) continue;
-          for (var j = 0; j < 3; j++) {
-            final k = _next(i, a, b, j);
-            if (k < 0) continue;
-            final x = f * _w[i][j];
-            m[j] += x * _back[i + 1][k];
+          final c = i - a - b;
+          if (c < 0 || c > r2) continue;
+          if (a < r0) {
+            final x = f * w0;
+            m0 += x * back[after + k + stride];
+            next[k + stride] += x;
+          }
+          if (b < r1) {
+            final x = f * w1;
+            m1 += x * back[after + k + 1];
+            next[k + 1] += x;
+          }
+          if (c < r2) {
+            final x = f * w2;
+            m2 += x * back[after + k];
             next[k] += x;
           }
         }
       }
-      final z = m[0] + m[1] + m[2];
-      out.add([for (final x in m) x / z]);
+      final z = m0 + m1 + m2;
+      out.add([m0 / z, m1 / z, m2 / z]);
       var total = 0.0;
-      for (final x in next) {
-        total += x;
+      for (var k = 0; k < states; k++) {
+        total += next[k];
       }
-      forward = [for (final x in next) x / total];
+      for (var k = 0; k < states; k++) {
+        forward[k] = next[k] / total;
+      }
     }
     return out;
   }
@@ -315,34 +346,76 @@ class MatchedDealer {
   /// One deal: the pinned cards and the pool dealt by the fitted
   /// distribution.
   Deal deal(Random random) {
+    final holders = dealHolders(random);
     final dealt = <String, List<Card>>{
       for (final id in unseen.others) id: [...?unseen.pinned[id]],
     };
-    var a = 0;
-    var b = 0;
     for (final (i, card) in unseen.pool.indexed) {
-      final p = [0.0, 0.0, 0.0];
-      var total = 0.0;
-      for (var j = 0; j < 3; j++) {
-        final k = _next(i, a, b, j);
-        if (k < 0) continue;
-        p[j] = _w[i][j] * _back[i + 1][k];
-        total += p[j];
-      }
-      var x = random.nextDouble() * total;
-      var pick = -1;
-      for (var j = 0; j < 3; j++) {
-        if (p[j] <= 0) continue;
-        pick = j;
-        x -= p[j];
-        if (x <= 0) break;
-      }
-      dealt[_ids[pick]]!.add(card);
-      if (pick == 0) a++;
-      if (pick == 1) b++;
+      dealt[_ids[holders[i]]]!.add(card);
     }
     return dealt;
   }
+
+  /// The pool part of a [deal] (the same deal for the same [random]): pool
+  /// card i goes to `_ids[holders[i]]`, as an index into [holderIds].
+  Int32List dealHolders(Random random) {
+    final n = unseen.pool.length;
+    final states = _states;
+    final stride = _stride;
+    final r0 = _room[0];
+    final r1 = _room[1];
+    final r2 = _room[2];
+    final back = _back;
+    final w = _w;
+    final holders = Int32List(n);
+    var a = 0;
+    var b = 0;
+    for (var i = 0; i < n; i++) {
+      final k = a * stride + b;
+      final after = (i + 1) * states;
+      final c = i - a - b;
+      final valid = c >= 0 && c <= r2;
+      var p0 = 0.0;
+      var p1 = 0.0;
+      var p2 = 0.0;
+      var total = 0.0;
+      if (valid && a < r0) {
+        p0 = w[i * 3] * back[after + k + stride];
+        total += p0;
+      }
+      if (valid && b < r1) {
+        p1 = w[i * 3 + 1] * back[after + k + 1];
+        total += p1;
+      }
+      if (valid && c < r2) {
+        p2 = w[i * 3 + 2] * back[after + k];
+        total += p2;
+      }
+      var x = random.nextDouble() * total;
+      var pick = -1;
+      if (p0 > 0) {
+        pick = 0;
+        x -= p0;
+      }
+      if (!(pick >= 0 && x <= 0) && p1 > 0) {
+        pick = 1;
+        x -= p1;
+      }
+      if (!(pick >= 0 && x <= 0) && p2 > 0) {
+        pick = 2;
+      }
+      if (pick < 0) {
+        throw StateError('MatchedDealer: no player can take card $i');
+      }
+      holders[i] = pick;
+      if (pick == 0) a++;
+      if (pick == 1) b++;
+    }
+    return holders;
+  }
+
+  /// The players [dealHolders] deals the pool to.
+  List<String> get holderIds => _ids;
 }
 
 /// The whole-hand features the structure heads predict ([BeliefStructure]),
@@ -374,6 +447,95 @@ class MatchedDealer {
 
 /// The four Aces, the Phoenix and the Dragon.
 const _highSlots = [12, 25, 38, 51, 54, 55];
+
+/// [handStructure] of every player of a [MatchedDealer.dealHolders] deal,
+/// from bitmasks of the cards (no [Deal] built): the probes of a
+/// [StructureFilter].
+class _Probe {
+  /// Per player (as in `ids`): the pinned cards' masks, one per colour
+  /// (bit = rank, 0 = 2 .. 12 = Ace), and their Phoenix and Dragon.
+  final Int32List _pinnedColours;
+  final Int32List _pinnedHigh;
+
+  /// Per pool card: its colour (-1 for the specials), its rank bit, and 1
+  /// if it is the Phoenix or the Dragon.
+  final Int32List _colour;
+  final Int32List _bit;
+  final Int32List _high;
+
+  /// The player (index into `ids`) of each of the dealer's holders.
+  final Int32List _player;
+
+  final Int32List _colours;
+  final Int32List _highs;
+
+  _Probe(MatchedDealer dealer, List<String> ids)
+    : _pinnedColours = Int32List(ids.length * 4),
+      _pinnedHigh = Int32List(ids.length),
+      _colour = Int32List(dealer.unseen.pool.length),
+      _bit = Int32List(dealer.unseen.pool.length),
+      _high = Int32List(dealer.unseen.pool.length),
+      _player = Int32List.fromList([
+        for (final id in dealer.holderIds) ids.indexOf(id),
+      ]),
+      _colours = Int32List(ids.length * 4),
+      _highs = Int32List(ids.length) {
+    for (var p = 0; p < ids.length; p++) {
+      for (final card in dealer.unseen.pinned[ids[p]] ?? const <Card>[]) {
+        final slot = cardSlot(card);
+        if (slot < 0) continue;
+        if (slot < 52) {
+          _pinnedColours[p * 4 + slot ~/ 13] |= 1 << (slot % 13);
+        } else if (slot == CardKnowledge.phoenixSlot ||
+            slot == CardKnowledge.dragonSlot) {
+          _pinnedHigh[p]++;
+        }
+      }
+    }
+    for (final (i, card) in dealer.unseen.pool.indexed) {
+      final slot = cardSlot(card);
+      _colour[i] = slot >= 0 && slot < 52 ? slot ~/ 13 : -1;
+      _bit[i] = slot >= 0 && slot < 52 ? 1 << (slot % 13) : 0;
+      _high[i] =
+          slot == CardKnowledge.phoenixSlot || slot == CardKnowledge.dragonSlot
+          ? 1
+          : 0;
+    }
+  }
+
+  /// [StructureFilter._levels] of the deal [holders].
+  List<int> levels(Int32List holders) {
+    final colours = _colours..setAll(0, _pinnedColours);
+    final highs = _highs..setAll(0, _pinnedHigh);
+    for (var i = 0; i < holders.length; i++) {
+      final p = _player[holders[i]];
+      final colour = _colour[i];
+      if (colour >= 0) colours[p * 4 + colour] |= _bit[i];
+      highs[p] += _high[i];
+    }
+    const ace = 1 << 12;
+    final row = <int>[];
+    for (var p = 0; p < highs.length; p++) {
+      final c0 = colours[p * 4];
+      final c1 = colours[p * 4 + 1];
+      final c2 = colours[p * 4 + 2];
+      final c3 = colours[p * 4 + 3];
+      var flush = false;
+      for (final m in [c0, c1, c2, c3]) {
+        if (m & (m >> 1) & (m >> 2) & (m >> 3) & (m >> 4) != 0) flush = true;
+      }
+      var high = highs[p];
+      for (final m in [c0, c1, c2, c3]) {
+        if (m & ace != 0) high++;
+      }
+      row
+        ..add(c0 & c1 & c2 & c3 != 0 ? 1 : 0)
+        ..add(flush ? 1 : 0)
+        ..add(high);
+    }
+    return row;
+  }
+}
 
 /// Rejection by the belief's structure heads: accepts a deal with
 /// probability proportional to `Π a[feature][value]` over each player's
@@ -431,8 +593,9 @@ class StructureFilter {
     final seen = <int, int>{};
     final rows = <List<int>>[];
     final count = <double>[];
+    final probe = _Probe(dealer, _ids);
     for (var p = 0; p < probes; p++) {
-      final row = _levels(dealer.deal(_random));
+      final row = probe.levels(dealer.dealHolders(_random));
       final key = row.fold(0, (key, level) => key * base + level);
       final at = seen.putIfAbsent(key, () {
         rows.add(row);

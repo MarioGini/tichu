@@ -408,7 +408,7 @@ List<Float64List> transformerHands(List<double> s, List<int> h) {
 
 /// `value_inputs.hand_structure` of one hand (56-slot bitmap).
 List<double> handStructure(List<double> hand) {
-  final counts = List<double>.filled(_ranks, 0);
+  final counts = _structureCounts..fillRange(0, _ranks, 0);
   for (var suit = 0; suit < _suits; suit++) {
     for (var r = 0; r < _ranks; r++) {
       counts[r] += hand[suit * _ranks + r];
@@ -416,21 +416,25 @@ List<double> handStructure(List<double> hand) {
   }
   final phoenix = hand[_phoenix];
   // The Mah Jong counts as rank 1 in a straight.
-  final ranks = [hand[_mahjong], for (final c in counts) _flag(c > 0)];
+  final ranks = _structureRanks;
+  ranks[0] = hand[_mahjong];
+  for (var r = 0; r < _ranks; r++) {
+    ranks[r + 1] = _flag(counts[r] > 0);
+  }
   final through = _runsThrough(ranks);
   var flush = 0.0;
   for (var suit = 0; suit < _suits; suit++) {
-    flush = max(
-      flush,
-      _longestRun(hand.sublist(suit * _ranks, (suit + 1) * _ranks)),
-    );
+    flush = max(flush, _longestRun(hand, suit * _ranks, (suit + 1) * _ranks));
   }
-  final pairs = [for (final c in counts) _flag(c >= 2)];
+  final pairs = _structurePairs;
+  var pairCount = 0.0;
   var singles = 0.0;
   var top = 0.0;
   var triples = 0.0;
   var quads = 0.0;
   for (var r = 0; r < _ranks; r++) {
+    pairs[r] = _flag(counts[r] >= 2);
+    pairCount += pairs[r];
     if (counts[r] == 1 && through[r + 1] < _straight) singles++;
     if (counts[r] > 0) top = r + 2.0;
     if (counts[r] >= 3) triples++;
@@ -438,49 +442,69 @@ List<double> handStructure(List<double> hand) {
   }
   if (through[0] < _straight) singles += hand[_mahjong];
   singles += hand[_dog] + hand[_dragon];
-  final pairCount = pairs.reduce((a, b) => a + b);
-  return [
-    for (final c in counts) c / 4,
-    ...hand.sublist(_specials, _cards),
-    hand.reduce((a, b) => a + b) / 14,
-    pairCount / 7,
-    triples / 4,
-    quads,
-    _flag(flush >= _straight),
-    _longestRunWithWild(ranks, phoenix) / 14,
-    _longestRun(pairs) / 7,
-    _flag(triples > 0 && pairCount >= 2),
-    singles / 14,
-    (counts[12] + phoenix + hand[_dragon]) / 6,
-    top / 14,
-  ];
+  var cards = 0.0;
+  for (var c = 0; c < _cards; c++) {
+    cards += hand[c];
+  }
+  final out = Float64List(handStructureCount);
+  var at = 0;
+  for (var r = 0; r < _ranks; r++) {
+    out[at++] = counts[r] / 4;
+  }
+  for (var c = _specials; c < _cards; c++) {
+    out[at++] = hand[c];
+  }
+  out[at++] = cards / 14;
+  out[at++] = pairCount / 7;
+  out[at++] = triples / 4;
+  out[at++] = quads;
+  out[at++] = _flag(flush >= _straight);
+  out[at++] = _longestRunWithWild(ranks, phoenix) / 14;
+  out[at++] = _longestRun(pairs, 0, _ranks) / 7;
+  out[at++] = _flag(triples > 0 && pairCount >= 2);
+  out[at++] = singles / 14;
+  out[at++] = (counts[12] + phoenix + hand[_dragon]) / 6;
+  out[at++] = top / 14;
+  return out;
 }
+
+/// [handStructure]'s scratch: rank counts, ranks present (index 0 = the
+/// Mah Jong), pairs present, and the runs through each rank.
+final Float64List _structureCounts = Float64List(_ranks);
+final Float64List _structureRanks = Float64List(_ranks + 1);
+final Float64List _structurePairs = Float64List(_ranks);
+final Float64List _structureForward = Float64List(_ranks + 1);
+final Float64List _structureThrough = Float64List(_ranks + 1);
 
 double _flag(bool b) => b ? 1 : 0;
 
-double _longestRun(List<double> present) {
+/// The longest run of [present] in `from..to - 1`.
+double _longestRun(List<double> present, int from, int to) {
   var run = 0.0;
   var best = 0.0;
-  for (final p in present) {
-    run = (run + 1) * p;
+  for (var i = from; i < to; i++) {
+    run = (run + 1) * present[i];
     best = max(best, run);
   }
   return best;
 }
 
-List<double> _runsThrough(List<double> present) {
+/// The length of the run through each rank of [present] (0 where absent),
+/// in [_structureThrough].
+Float64List _runsThrough(Float64List present) {
   final n = present.length;
-  final fwd = List<double>.filled(n, 0);
-  final bwd = List<double>.filled(n, 0);
+  final fwd = _structureForward;
+  final through = _structureThrough;
   var run = 0.0;
   for (var i = 0; i < n; i++) {
     fwd[i] = run = (run + 1) * present[i];
   }
   run = 0;
   for (var i = n - 1; i >= 0; i--) {
-    bwd[i] = run = (run + 1) * present[i];
+    final bwd = run = (run + 1) * present[i];
+    through[i] = max(0, fwd[i] + bwd - 1) * present[i];
   }
-  return [for (var i = 0; i < n; i++) max(0, fwd[i] + bwd[i] - 1) * present[i]];
+  return through;
 }
 
 double _longestRunWithWild(List<double> present, double wild) {

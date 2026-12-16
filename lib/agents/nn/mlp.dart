@@ -31,6 +31,9 @@ class Mlp {
   /// allocation during forward().
   final List<Float64List> _buffers;
 
+  /// Indices of a layer's nonzero inputs ([_forwardTyped]).
+  final Int32List _active;
+
   // ── Random init (for tests) ─────────────────────────────────────────────
 
   factory Mlp({required List<int> layerSizes, int? seed}) {
@@ -67,7 +70,8 @@ class Mlp {
        layerSizes = Int32List.fromList(layerSizes),
        _buffers = [
          for (var l = 1; l < layerSizes.length; l++) Float64List(layerSizes[l]),
-       ];
+       ],
+       _active = Int32List(layerSizes.reduce(max));
 
   int get inputSize => layerSizes.first;
   int get numLayers => _weights.length;
@@ -80,9 +84,11 @@ class Mlp {
   /// indexing for the first layer (subsequent layers already use the
   /// pre-allocated typed buffers). Callers that already have a typed input
   /// (e.g. via [predictBuffer]) avoid an allocation/copy.
+  @pragma('vm:unsafe:no-bounds-checks')
   Float64List _forwardTyped(Float64List input) {
     var inBuf = input;
     var inLen = input.length;
+    final active = _active;
 
     for (var l = 0; l < numLayers; l++) {
       final w = _weights[l];
@@ -90,11 +96,50 @@ class Mlp {
       final outLen = b.length;
       final out = _buffers[l];
       final isHidden = l < numLayers - 1;
+      // The loops below skip bounds checks.
+      if (inLen > inBuf.length ||
+          inLen > active.length ||
+          out.length != outLen ||
+          w.length != outLen * inLen) {
+        throw StateError('Mlp: layer $l buffers do not match');
+      }
 
-      for (var j = 0; j < outLen; j++) {
+      // Only the nonzero inputs (sparse features, ReLU zeros): a zero adds
+      // nothing, so the sums are bit for bit those over every input, in
+      // the same order.
+      var count = 0;
+      for (var i = 0; i < inLen; i++) {
+        if (inBuf[i] != 0) active[count++] = i;
+      }
+      // Four outputs at a time share the loads of the inputs.
+      var j = 0;
+      for (; j + 4 <= outLen; j += 4) {
+        final base0 = j * inLen;
+        final base1 = base0 + inLen;
+        final base2 = base1 + inLen;
+        final base3 = base2 + inLen;
+        var sum0 = b[j];
+        var sum1 = b[j + 1];
+        var sum2 = b[j + 2];
+        var sum3 = b[j + 3];
+        for (var k = 0; k < count; k++) {
+          final i = active[k];
+          final x = inBuf[i];
+          sum0 += w[base0 + i] * x;
+          sum1 += w[base1 + i] * x;
+          sum2 += w[base2 + i] * x;
+          sum3 += w[base3 + i] * x;
+        }
+        out[j] = isHidden && sum0 < 0 ? 0.0 : sum0;
+        out[j + 1] = isHidden && sum1 < 0 ? 0.0 : sum1;
+        out[j + 2] = isHidden && sum2 < 0 ? 0.0 : sum2;
+        out[j + 3] = isHidden && sum3 < 0 ? 0.0 : sum3;
+      }
+      for (; j < outLen; j++) {
         var sum = b[j];
         final base = j * inLen;
-        for (var i = 0; i < inLen; i++) {
+        for (var k = 0; k < count; k++) {
+          final i = active[k];
           sum += w[base + i] * inBuf[i];
         }
         out[j] = isHidden && sum < 0 ? 0.0 : sum;

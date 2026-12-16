@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import ctypes
+import functools
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -16,13 +19,33 @@ SEED_STRIDE = 1_000_000
 NATIVE_KERNEL = REPO_ROOT / "build" / "bin" / "libmlp_kernel.so"
 
 
-def _cpu_has_amx_bf16() -> bool:
-    """Whether this CPU multiplies bf16 on AMX tiles (Linux ``/proc/cpuinfo`` flags)."""
+# transformer_kernel.c's MODE_AMX_BF16.
+_MODE_AMX_BF16 = 1
+
+
+@functools.cache
+def _kernel_runs_bf16(kernel: Path) -> bool:
+    """Whether the built kernel runs bf16 on this machine: asked of the kernel (``tf_supports``), as the runner does.
+
+    The CPU's flags alone do not say it: the build may lack the AMX intrinsics, or the OS refuse the tile state.
+    """
     try:
-        flags = Path("/proc/cpuinfo").read_text(encoding="ascii", errors="replace")
+        library = ctypes.CDLL(str(kernel))
     except OSError:
         return False
-    return " amx_bf16" in flags and " amx_tile" in flags
+    supports = library.tf_supports
+    supports.argtypes = [ctypes.c_int]
+    supports.restype = ctypes.c_int
+    return int(supports(_MODE_AMX_BF16)) == 1
+
+
+@functools.cache
+def _log_precision(*, bf16: bool) -> None:
+    """Say once per process which precision the transformers' products run in: bf16 changes their values a little."""
+    if bf16:
+        print("headless: native kernel, bf16 transformer products (TICHU_NATIVE_BF16=0: float32)", file=sys.stderr)
+    else:
+        print("headless: native kernel, float32 transformer products", file=sys.stderr)
 
 
 def native_kernel_args() -> list[str]:
@@ -34,7 +57,9 @@ def native_kernel_args() -> list[str]:
     if not NATIVE_KERNEL.exists():
         return []
     kernel = [f"--native-kernel={NATIVE_KERNEL}"]
-    if os.environ.get("TICHU_NATIVE_BF16", "1") != "0" and _cpu_has_amx_bf16():
+    bf16 = os.environ.get("TICHU_NATIVE_BF16", "1") != "0" and _kernel_runs_bf16(NATIVE_KERNEL)
+    _log_precision(bf16=bf16)
+    if bf16:
         kernel.append("--native-bf16")
     return kernel
 

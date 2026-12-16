@@ -424,17 +424,34 @@ class StructureFilter {
     for (final t in targets) {
       _factor.add(List<double>.filled(t.length, 1));
     }
-    final levels = [
-      for (var p = 0; p < probes; p++) _levels(dealer.deal(_random)),
-    ];
+    // The probes' distinct feature rows (a few dozen of the 256) and how
+    // many probes show each.
+    final features = _factor.length;
+    final base = _factor.fold(1, (most, f) => max(most, f.length));
+    final seen = <int, int>{};
+    final rows = <List<int>>[];
+    final count = <double>[];
+    for (var p = 0; p < probes; p++) {
+      final row = _levels(dealer.deal(_random));
+      final key = row.fold(0, (key, level) => key * base + level);
+      final at = seen.putIfAbsent(key, () {
+        rows.add(row);
+        count.add(0);
+        return rows.length - 1;
+      });
+      count[at]++;
+    }
+    // Each row's weight, kept up to date as one factor changes at a time.
+    final weight = [for (final row in rows) _weightOf(row)];
     for (var it = 0; it < iterations; it++) {
-      for (var f = 0; f < _factor.length; f++) {
-        final mass = List<double>.filled(_factor[f].length, 0);
+      for (var f = 0; f < features; f++) {
+        final factor = _factor[f];
+        final mass = List<double>.filled(factor.length, 0);
         var total = 0.0;
-        for (final row in levels) {
-          final w = _weightOf(row);
-          mass[row[f]] += w;
-          total += w;
+        for (var u = 0; u < rows.length; u++) {
+          final m = count[u] * weight[u];
+          mass[rows[u][f]] += m;
+          total += m;
         }
         // Values the probes never show keep their factor; the others share
         // the target mass of the values the probes can reach.
@@ -443,18 +460,23 @@ class StructureFilter {
           if (mass[v] > 0) reach += targets[f][v];
         }
         if (reach <= 0) continue;
+        final ratio = List<double>.filled(factor.length, 1);
         for (var v = 0; v < mass.length; v++) {
           if (mass[v] > 0) {
-            _factor[f][v] *= targets[f][v] / reach / (mass[v] / total);
+            ratio[v] = targets[f][v] / reach / (mass[v] / total);
+            factor[v] *= ratio[v];
           }
+        }
+        for (var u = 0; u < rows.length; u++) {
+          weight[u] *= ratio[rows[u][f]];
         }
       }
     }
     var sum = 0.0;
     _cap = 0;
-    for (final row in levels) {
-      final w = _weightOf(row);
-      sum += w;
+    for (var u = 0; u < rows.length; u++) {
+      final w = _weightOf(rows[u]);
+      sum += count[u] * w;
       _cap = max(_cap, w);
     }
     acceptance = _cap > 0 ? sum / probes / _cap : 1;

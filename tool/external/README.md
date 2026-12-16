@@ -13,6 +13,8 @@ the commits the bridges were written against under `build/external` (or
 `$TICHU_EXTERNAL_DIR`), builds Dave Orr's engine with our bridge
 (`dave_orr/tichu_bridge.rs`, needs cargo) and installs TichuBot with its
 weights in its own venv (needs uv).
+After a change to `dave_orr/tichu_bridge.rs`, run it again: the headless
+runner refuses a Dave Orr bridge built from another version of it.
 
 ```sh
 tool/external/setup.sh

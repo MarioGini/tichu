@@ -183,9 +183,16 @@ TichuAi loadAi(
     case 'dave-orr':
       _expectOptions(spec, options, const {'bot'});
       final dir = '${_externalDir()}/Tichu-ai';
+      final executable = _installed(
+        '$dir/target/release/examples/tichu_bridge',
+      );
+      requireBuiltFrom(
+        File('$dir/examples/tichu_bridge.rs'),
+        File(_installed('tool/external/dave_orr/tichu_bridge.rs')),
+      );
       return ExternalAi(
         spec,
-        executable: _installed('$dir/target/release/examples/tichu_bridge'),
+        executable: executable,
         arguments: ['--bot', options['bot'] ?? 'best'],
         workingDirectory: dir,
       );
@@ -278,6 +285,20 @@ String _installed(String path) {
     );
   }
   return file.path;
+}
+
+/// Refuses a bridge built from [built] when that is not [source], this
+/// repository's bridge: the bridge changed since `tool/external/setup.sh`
+/// built it (the script copies the source next to the build), and a stale
+/// bridge plays by the old rules.
+void requireBuiltFrom(File built, File source) {
+  if (!built.existsSync() ||
+      built.readAsStringSync() != source.readAsStringSync()) {
+    throw FormatException(
+      '${built.path} is not ${source.path}: the bridge changed since it was '
+      'built, run tool/external/setup.sh again',
+    );
+  }
 }
 
 String _externalDir() =>

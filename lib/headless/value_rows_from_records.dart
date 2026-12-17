@@ -17,25 +17,34 @@
 // call-free difference as "a" (an averaged label: a single round's outcome
 // is a chaotic function of the opening, see rl/value_train.py --label=avg).
 //
-// One JSON line per row:
-//   {"s": [state features], "h": [56 x holder: -1 none, 0 left, 1 partner,
-//    2 right], "y": [our round points, theirs], "f": first out (0 self,
-//    1 left, 2 partner, 3 right), "d": double victory (0 us, 1 them, 2 no),
-//    "v": our minus their round points without the Tichu / Grand Tichu
-//    bonuses (the value net's label), "k": the player's team (0 = even
-//    seats), "e": 1 on the round's last row, else 0, "l": who finished
-//    last (0 self, 1 left, 2 partner, 3 right; -1 for a double victory),
-//    "o" (with --views): the other players' views (left, partner, right), each their own
-//    state features' unseen, history, received and passed blocks (185),
-//    "c": per card slot (56) the team that scored it at the round's end
+// Output: one JSON header line, {"s": state feature count, "o": view
+// columns (0 without --views), "a": 1 with --playouts, else 0}, then one
+// packed little-endian binary row per position, its fields in this order
+// (rl/value_data.py reads them with one numpy.frombuffer; JSON rows cost
+// the reader ~2/3 of the time):
+//   "s": state features, float64 each,
+//   "h": 56 int8, holder per card slot: -1 none, 0 left, 1 partner, 2 right,
+//   "y": int32 x 2, our round points, theirs,
+//   "f": int8, first out (0 self, 1 left, 2 partner, 3 right),
+//   "d": int8, double victory (0 us, 1 them, 2 no),
+//   "k": int8, the player's team (0 = even seats),
+//   "e": int8, 1 on the round's last row, else 0,
+//   "l": int8, who finished last (0 self, 1 left, 2 partner, 3 right; -1
+//    for a double victory),
+//   "v": int32, our minus their round points without the Tichu / Grand
+//    Tichu bonuses (the value net's label),
+//   "c": 56 int8, per card slot the team that scored it at the round's end
 //    (1 the player's team, 0 the other; -1 for all after a double victory,
-//    which scores no cards): won tricks stay with their winner's team, except
-//    the last player's, which go to the first player out's team, and the
-//    last player's hand goes to the opponents,
-//    "m": per hand (me, left, partner, right) the fewest plays that empty it
-//    and the singles among such plays (_minPlays), 8 values,
-//    "a" (with --playouts): the mean call-free difference (ours minus
-//    theirs) of the noisy playouts}
+//    which scores no cards): won tricks stay with their winner's team,
+//    except the last player's, which go to the first player out's team,
+//    and the last player's hand goes to the opponents,
+//   "m": 8 int8, per hand (me, left, partner, right) the fewest plays that
+//    empty it and the singles among such plays (_minPlays),
+//   "o" (with --views): float64 each, the other players' views (left,
+//    partner, right), each their own state features' unseen, history,
+//    received and passed blocks (185),
+//   "a" (with --playouts): float64, the mean call-free difference (ours
+//    minus theirs) of the noisy playouts
 //
 // The rows of a round are written together and in game order, so a
 // trainer can bootstrap each row from the next one (TD-lambda,
@@ -48,6 +57,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/card_knowledge.dart';
@@ -251,6 +261,76 @@ List<int> _handPlays(List<Card> hand) {
   return [plays + extra, singles + extra];
 }
 
+/// The length of [_view].
+const int _viewLength =
+    unseenFeatureCount +
+    historyFeatureCount +
+    stateFeatureCount -
+    receivedOffset;
+
+/// Packs rows (the layout in the header comment) and writes them to stdout
+/// in blocks.
+class _RowWriter {
+  _RowWriter({required this.views, required this.playouts}) {
+    stdout.writeln(
+      jsonEncode({
+        's': stateFeatureCount,
+        'o': views ? 3 * _viewLength : 0,
+        'a': playouts ? 1 : 0,
+      }),
+    );
+  }
+
+  final bool views;
+  final bool playouts;
+  final _buffer = BytesBuilder(copy: false);
+  final _row = ByteData(8 * (stateFeatureCount + 3 * _viewLength) + 256);
+  var _at = 0;
+
+  void _f64(double x) {
+    _row.setFloat64(_at, x, Endian.little);
+    _at += 8;
+  }
+
+  void _i32(int x) {
+    _row.setInt32(_at, x, Endian.little);
+    _at += 4;
+  }
+
+  void _i8(int x) => _row.setInt8(_at++, x);
+
+  void add({
+    required List<double> s,
+    required List<int> h,
+    required List<int> y,
+    required int f,
+    required int d,
+    required int k,
+    required int e,
+    required int l,
+    required int v,
+    required List<int> c,
+    required List<int> m,
+    required List<double> o,
+    required double? a,
+  }) {
+    _at = 0;
+    s.forEach(_f64);
+    h.forEach(_i8);
+    y.forEach(_i32);
+    [f, d, k, e, l].forEach(_i8);
+    _i32(v);
+    c.forEach(_i8);
+    m.forEach(_i8);
+    if (views) o.forEach(_f64);
+    if (playouts) _f64(a!);
+    _buffer.add(Uint8List.fromList(_row.buffer.asUint8List(0, _at)));
+    if (_buffer.length >= 1 << 20) flush();
+  }
+
+  void flush() => stdout.add(_buffer.takeBytes());
+}
+
 Future<void> main(List<String> args) async {
   var rate = 0.2;
   var seed = 1;
@@ -300,6 +380,7 @@ Future<void> main(List<String> args) async {
     final row = jsonDecode(line) as Map<String, dynamic>;
     (byEpisode[row['episode'] as int] ??= []).add(row);
   }
+  final rows = _RowWriter(views: views, playouts: playouts > 0);
   var rounds = 0;
   var skipped = 0;
   var written = 0;
@@ -419,39 +500,34 @@ Future<void> main(List<String> args) async {
         final doubleWin = order.length >= 2 && order[0] % 2 == order[1] % 2
             ? (order[0] % 2 == team ? 0 : 1)
             : 2;
-        stdout.writeln(
-          jsonEncode({
-            's': s,
-            'h': h,
-            'y': [us, them],
-            'f': order.isEmpty ? 0 : (order[0] - seat) % 4,
-            'd': doubleWin,
-            'v': team == 0 ? cardOne - cardTwo : cardTwo - cardOne,
-            'k': team,
-            'e': i == pending.length - 1 ? 1 : 0,
-            if (other.isNotEmpty) 'o': other,
-            'c': [
-              for (final t in fate)
-                if (t < 0) -1 else if (t == ours) 1 else 0,
-            ],
-            'm': plays,
-            'a': ?average,
-            'l': doubleWin != 2
-                ? -1
-                : (([
-                            0,
-                            1,
-                            2,
-                            3,
-                          ].firstWhere((x) => !order.take(3).contains(x))) -
-                          seat) %
-                      4,
-          }),
+        rows.add(
+          s: s,
+          h: h,
+          y: [us, them],
+          f: order.isEmpty ? 0 : (order[0] - seat) % 4,
+          d: doubleWin,
+          k: team,
+          e: i == pending.length - 1 ? 1 : 0,
+          l: doubleWin != 2
+              ? -1
+              : ([0, 1, 2, 3].firstWhere((x) => !order.take(3).contains(x)) -
+                        seat) %
+                    4,
+          v: team == 0 ? cardOne - cardTwo : cardTwo - cardOne,
+          c: [
+            for (final t in fate)
+              if (t < 0) -1 else if (t == ours) 1 else 0,
+          ],
+          m: plays,
+          o: other,
+          a: average,
         );
         written++;
       }
     }
   }
+  rows.flush();
+  await stdout.flush();
   stderr.writeln(
     'rounds: $rounds replayed, $skipped skipped (illegal under the '
     'current rules or result differs); '

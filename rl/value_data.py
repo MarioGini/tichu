@@ -41,13 +41,16 @@ import random
 import shlex
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from headless_runner import headless_command_prefix
 from schema import pad_state
 from training import expand
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 CARDS = 56
 COLUMNS = "shyfdvkel"
@@ -73,7 +76,7 @@ def labels(end: dict[str, Any], team: int, seat: int) -> tuple[list[float], int,
     return y, first, double, (y[0] - bonus[0]) - (y[1] - bonus[1]), last
 
 
-def _save(out: Path, s: np.ndarray, cols: dict[str, list[Any]]) -> None:
+def _save(out: Path, s: np.ndarray, cols: Mapping[str, list[Any] | np.ndarray]) -> None:
     tmp = out.with_suffix(".tmp.npz")
     types: dict[str, type[np.generic]] = {
         **dict.fromkeys("hfdkelcm", np.int8),
@@ -114,6 +117,22 @@ def stream(cmd: list[str], out: Path, rate: float, seed: int) -> int:
     return len(cols["s"])
 
 
+def row_dtype(header: dict[str, int]) -> np.dtype:
+    """Return the packed little-endian row of ``build/bin/value_rows`` (header: state width, view columns, playouts)."""
+    fields: list[tuple[str, str] | tuple[str, str, tuple[int]]] = [
+        ("s", "<f8", (header["s"],)),
+        ("h", "i1", (CARDS,)),
+        ("y", "<i4", (2,)),
+        *((k, "i1") for k in "fdkel"),
+        ("v", "<i4"),
+        ("c", "i1", (CARDS,)),
+        ("m", "i1", (8,)),
+        *([("o", "<f8", (header["o"],))] if header["o"] else []),
+        *([("a", "<f8")] if header["a"] else []),
+    ]
+    return np.dtype(fields)
+
+
 def from_records(src: Path, out: Path, rate: float, seed: int, extra: tuple[str, ...] = ()) -> int:
     """Write the rows of one records file, replayed by ``build/bin/value_rows``; return the row count."""
     if out.exists():
@@ -122,12 +141,13 @@ def from_records(src: Path, out: Path, rate: float, seed: int, extra: tuple[str,
     data = lzma.decompress(src.read_bytes()) if src.suffix == ".xz" else src.read_bytes()
     command = [binary, f"--rate={rate}", f"--seed={seed}", *extra]
     p = subprocess.run(command, input=data, capture_output=True, check=True)
-    rows = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
-    if not rows:
+    head, _, body = p.stdout.partition(b"\n")
+    rows = np.frombuffer(body, dtype=row_dtype(json.loads(head)))
+    if rows.size == 0:
         return 0
-    keys = [*COLUMNS[1:], *(k for k in "ocma" if k in rows[0])]
-    _save(out, np.asarray([r["s"] for r in rows], np.float16), {k: [r[k] for r in rows] for k in keys})
-    return len(rows)
+    keys = [k for k in rows.dtype.names or () if k != "s"]
+    _save(out, rows["s"].astype(np.float16), {k: rows[k] for k in keys})
+    return int(rows.size)
 
 
 def main() -> None:

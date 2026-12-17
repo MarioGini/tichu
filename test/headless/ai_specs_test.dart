@@ -146,4 +146,37 @@ void main() {
       throwsFormatException,
     );
   });
+
+  group('requireBuiltFrom', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('bridge'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    File file(String name, String text) =>
+        File('${dir.path}/$name')..writeAsStringSync(text);
+
+    test('accepts a bridge built from the current source', () {
+      final source = file('source.rs', 'fn main() {}');
+      expect(
+        () => requireBuiltFrom(file('built.rs', 'fn main() {}'), source),
+        returnsNormally,
+      );
+    });
+
+    test('refuses a bridge built from an older source', () {
+      final source = file('source.rs', 'fn main() { new() }');
+      expect(
+        () => requireBuiltFrom(file('built.rs', 'fn main() {}'), source),
+        throwsFormatException,
+      );
+    });
+
+    test('refuses a bridge whose source copy is missing', () {
+      final source = file('source.rs', 'fn main() {}');
+      expect(
+        () => requireBuiltFrom(File('${dir.path}/built.rs'), source),
+        throwsFormatException,
+      );
+    });
+  });
 }

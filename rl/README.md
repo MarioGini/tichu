@@ -272,6 +272,10 @@ rl/.venv/bin/python rl/training_data_store.py download --run=v10 --dest=rl/outpu
 rl/.venv/bin/python rl/training_data_store.py delete --run=<run>
 ```
 
+Runs so far include `tichubot-v11`: game records of v11 against
+TichuBot (`rl/external_records.py`, `tool/external/README.md`), files
+`cNNNNN{a,b}.games.jsonl.xz` (a: v11 on the even seats, b: on the odd).
+
 Only the secret key can access the store. In a cloud session it is a
 network secret for the project host (header `apikey`).
 

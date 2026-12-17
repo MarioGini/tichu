@@ -12,7 +12,14 @@ part of 'headless.dart';
 /// `[seat, "p", [slots], wish]` play (wish = CardFace index, 0 none),
 /// `[seat, "x"]` pass, `[seat, "d", targetSeat]` Dragon gift, `[seat, "c"]`
 /// confirm.
+///
+/// With whole AIs (`--ai`), `ais` names the AI of each seat, so the
+/// decisions of an external bot can be told apart from ours.
 class _GameRecorder {
+  _GameRecorder({this.ais});
+
+  /// The AI spec of each seat (by seat), or null when no `--ai` plays.
+  final List<String>? ais;
   List<List<int>>? _deal;
   final List<List<Object>> actions = [];
 
@@ -69,6 +76,7 @@ class _GameRecorder {
     'round': end.scoreState.roundNumber,
     'game_record': true,
     'deal': _deal,
+    'ais': ?ais,
     'actions': actions,
     'result': [end.scoreState.teamOneRound, end.scoreState.teamTwoRound],
   };

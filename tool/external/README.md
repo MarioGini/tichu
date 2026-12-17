@@ -22,6 +22,25 @@ rl/.venv/bin/python rl/duel.py --a="--ai=v11" --b="--opponent-ai=dave-orr" --dea
 rl/.venv/bin/python rl/duel.py --a="--ai=v11" --b="--opponent-ai=tichubot" --deals=200
 ```
 
+### Training data against an external bot
+
+`--format=records` works in these games too: the replayable game records
+(deal and every action of every finished round, `ais` naming each seat's
+bot), so TichuBot's decisions and the rounds' results can feed any trainer
+later (`rl/value_data.py --records=...`). `rl/external_records.py` plays
+chunks of duplicate matches (both seatings on the same deals) and uploads
+the records to the training data store (`rl/README.md`):
+
+```sh
+rl/.venv/bin/python rl/external_records.py --out-dir=rl/outputs/tichubot_v11 \
+    --first=0 --last=99 --matches=20 --parallel=4 --upload-run=tichubot-v11
+rl/.venv/bin/python rl/training_data_store.py download --run=tichubot-v11 \
+    --dest=rl/outputs/tichubot_v11/records
+```
+
+A game the bridge abandons keeps the rounds it finished. On 4 cores a
+v11 match against TichuBot takes about 5 s per process.
+
 ## How it works
 
 Our engine is the referee. `ExternalAi` (`lib/headless/external_ai.dart`)

@@ -56,6 +56,10 @@ class _HeadlessSimulator {
   /// and [searches] are then unused.
   final AiPlayer Function(String playerId, int seat)? aiPlayer;
 
+  /// The name of each seat's AI (by seat) when [aiPlayer] plays, for the
+  /// game records.
+  final List<String>? seatAis;
+
   /// Called with the state when a round is complete.
   final void Function(GameEngineState state)? onRoundEnd;
 
@@ -165,6 +169,7 @@ class _HeadlessSimulator {
     this.pimcWorlds = 0,
     this.searches = const {},
     this.aiPlayer,
+    this.seatAis,
     this.onRoundEnd,
     this.observers = const [],
   });
@@ -258,7 +263,7 @@ class _HeadlessSimulator {
     _recorder =
         (recordGames && outputFormat == _HeadlessOutputFormat.bcJsonl) ||
             outputFormat == _HeadlessOutputFormat.records
-        ? (_GameRecorder()..startRound(state))
+        ? (_GameRecorder(ais: seatAis)..startRound(state))
         : null;
 
     final csvWriter =

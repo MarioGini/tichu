@@ -394,6 +394,36 @@ void main() {
     }
   });
 
+  test('--ai records name the AI of every seat', () async {
+    final tempDir = await Directory.systemTemp.createTemp('tichu_headless_ai_');
+    final outputFile = File('${tempDir.path}/records.jsonl');
+    try {
+      await headless.main([
+        '--seed=5',
+        '--deal-seed=5',
+        '--target-score=50',
+        '--episodes=1',
+        '--format=records',
+        '--swap-teams',
+        '--output=${outputFile.path}',
+        '--ai=heuristic',
+        '--opponent-ai=heuristic:schupf=rule',
+      ]);
+      final lines = await outputFile.readAsLines();
+      expect(lines, isNotEmpty);
+      for (final l in lines) {
+        expect((jsonDecode(l) as Map)['ais'], [
+          'heuristic:schupf=rule',
+          'heuristic',
+          'heuristic:schupf=rule',
+          'heuristic',
+        ]);
+      }
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
   test('--ai refuses the single-net flags', () async {
     await headless.main([
       '--ai=v10',

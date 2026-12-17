@@ -231,6 +231,7 @@ Future<void> main(List<String> args) async {
     aiPlayer: ais == null
         ? null
         : (playerId, seat) => aiAt(seat).player(playerId),
+    seatAis: ais == null ? null : [for (var s = 0; s < 4; s++) aiAt(s).name],
     onRoundEnd: playRows?.endRound,
     observers: [...?ais?.whereType<TableObserver>().toSet()],
   );

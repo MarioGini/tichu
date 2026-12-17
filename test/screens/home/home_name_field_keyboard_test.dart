@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu/screens/home/home_screen.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   // Regression: opening the on-screen keyboard shrinks the body below the
   // short-screen breakpoint, which switched layouts and rebuilt the name
   // field, dropping focus and closing the keyboard again.
@@ -13,6 +16,8 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+    // First launch: the welcome card asks for the name.
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
 
     await tester.tap(find.byType(TextField));

@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_session.dart';
+import 'package:tichu/profile/game_history.dart';
+import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/home/widgets/home_dialogs.dart';
+import 'package:tichu/screens/home/widgets/home_header.dart';
 import 'package:tichu/screens/home/widgets/home_start_panel.dart';
 import 'package:tichu/screens/home/widgets/open_games_panel.dart';
 import 'package:tichu/screens/lobby/lobby_screen.dart';
@@ -23,6 +26,7 @@ class HomeScreen extends StatefulWidget {
     this._multiplayerBackend,
     this.accountService,
     this.optionsStore = const SharedPreferencesGameOptionsStore(),
+    this.historyStore,
   });
 
   final MultiplayerBackend? _multiplayerBackend;
@@ -32,6 +36,10 @@ class HomeScreen extends StatefulWidget {
 
   /// The in-game options the games start with and save to.
   final GameOptionsStore optionsStore;
+
+  /// The games played on this device, for the stats strip; defaults to
+  /// [SharedPreferencesGameHistoryStore].
+  final GameHistoryStore? historyStore;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -45,8 +53,17 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _displayNameController = TextEditingController(
     text: PlayerAccount.defaultDisplayName,
   );
+  late final GameHistoryStore _historyStore =
+      widget.historyStore ?? SharedPreferencesGameHistoryStore();
   PlayerAccount? _account;
   bool _nameEdited = false;
+
+  /// Whether the player chose a name: then the header shows it, else the
+  /// welcome card asks for it. Null while the account loads.
+  bool? _nameConfirmed;
+
+  /// The player's totals, null before the first game.
+  ProfileStats? _stats;
   Timer? _saveNameTimer;
   // Keeps the start panel (and the name field's focus) alive when the
   // layout switches, e.g. when the on-screen keyboard shrinks the screen
@@ -72,6 +89,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     unawaited(_loadAccount());
+    unawaited(_loadStats());
     unawaited(_refreshGames());
     // The cards load while the player is on home, so the first deal (a
     // game or Watch AI) shows them at once. precacheImage reads
@@ -104,10 +122,60 @@ class _HomeScreenState extends State<HomeScreen> {
         _account = account;
         // Typing before the account loaded wins over the stored name.
         if (!_nameEdited) _displayNameController.text = account.displayName;
+        // The default name means the player never chose one.
+        _nameConfirmed ??=
+            account.displayName != PlayerAccount.defaultDisplayName;
       });
     } on Exception catch (_) {
-      // No storage (e.g. in tests): play on with the name in the field.
+      // No storage (e.g. in tests): ask for the name, play on with it.
+      if (mounted) setState(() => _nameConfirmed ??= false);
     }
+  }
+
+  Future<void> _loadStats() async {
+    try {
+      final games = await _historyStore.load();
+      if (!mounted) return;
+      setState(() => _stats = games.isEmpty ? null : ProfileStats.of(games));
+    } on Exception catch (_) {
+      // No storage: no stats strip.
+    }
+  }
+
+  /// The player goes on with the name in the field: it is saved now and
+  /// the welcome card gives way to the name in the header.
+  void _confirmName() {
+    if (_displayName.isEmpty) return;
+    if (_saveNameTimer?.isActive ?? false) {
+      _saveNameTimer!.cancel();
+      unawaited(_saveName());
+    }
+    if (_nameConfirmed != true) setState(() => _nameConfirmed = true);
+  }
+
+  Future<void> _rename() async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => RenameDialog(name: _displayName),
+    );
+    if (name == null || !mounted) return;
+    _saveNameTimer?.cancel();
+    setState(() {
+      _nameEdited = true;
+      _displayNameController.text = normalizeDisplayName(name);
+    });
+    await _saveName();
+  }
+
+  Future<void> _openProfile() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ProfileScreen(account: _account, historyStore: _historyStore),
+      ),
+    );
+    // The stats may have been reset there.
+    if (mounted) unawaited(_loadStats());
   }
 
   void _onNameChanged(String _) {
@@ -138,6 +206,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _showCreateGameDialog() async {
     if (!_canAct) return;
+    _confirmName();
 
     final result = await showDialog<CreateGameResult>(
       context: context,
@@ -160,6 +229,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _showJoinPrivateDialog() async {
     if (!_canAct) return;
+    _confirmName();
 
     final code = await showDialog<String>(
       context: context,
@@ -177,6 +247,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _joinGame(GameLobbyListEntry entry) async {
     if (!_canAct) return;
+    _confirmName();
     await _runBusyAction(() async {
       final handle = await _multiplayerBackend.sessionService.joinLobby(
         JoinGameLobbyRequest(
@@ -192,6 +263,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _playSolo() async {
     if (!_canAct) return;
+    _confirmName();
     await _runBusyAction(() async {
       final handle = await startSoloMatch(
         _multiplayerBackend,
@@ -210,6 +282,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     });
+    if (mounted) unawaited(_loadStats());
   }
 
   Future<void> _observe() async {
@@ -240,6 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     });
     unawaited(_refreshGames());
+    unawaited(_loadStats());
   }
 
   Future<void> _rejoin(YourGame game) async {
@@ -286,27 +360,26 @@ class _HomeScreenState extends State<HomeScreen> {
             final wide =
                 constraints.maxWidth > constraints.maxHeight &&
                 constraints.maxWidth >= 640;
+            final header = HomeHeader(
+              name: _nameConfirmed == true ? _displayName : null,
+              onRename: () => unawaited(_rename()),
+              onProfile: () => unawaited(_openProfile()),
+            );
             final start = HomeStartPanel(
               key: _startPanelKey,
-              compact: wide,
+              showWelcome: _nameConfirmed == false,
               nameController: _displayNameController,
               onNameChanged: _onNameChanged,
-              account: _account,
+              onNameSubmitted: _confirmName,
               showSolo: _multiplayerBackend.supportsAutomatedSeats,
               canAct: _canAct,
               isBusy: _isBusy,
               onPlaySolo: () => unawaited(_playSolo()),
               onObserve: () => unawaited(_observe()),
               onCreate: () => unawaited(_showCreateGameDialog()),
-            );
-            final profile = IconButton(
-              tooltip: 'Profile & stats',
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => ProfileScreen(account: _account),
-                ),
-              ),
-              icon: const Icon(Icons.account_circle_outlined, size: 30),
+              onJoinWithCode: () => unawaited(_showJoinPrivateDialog()),
+              stats: _stats,
+              onStats: () => unawaited(_openProfile()),
             );
             final games = OpenGamesPanel(
               publicGames: [
@@ -318,32 +391,33 @@ class _HomeScreenState extends State<HomeScreen> {
               canJoin: _canAct,
               onRefresh: () => unawaited(_refreshGames()),
               onJoin: (entry) => unawaited(_joinGame(entry)),
-              onJoinPrivate: () => unawaited(_showJoinPrivateDialog()),
             );
             if (wide) {
-              // Landscape: start actions left, open games right.
+              // Landscape: header across, start actions left, games right.
               return Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1000),
                   child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        header,
+                        const SizedBox(height: 12),
                         Expanded(
-                          child: SingleChildScrollView(
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: start,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              profile,
-                              Expanded(child: games),
+                              Expanded(
+                                child: SingleChildScrollView(child: start),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  child: games,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -353,48 +427,46 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               );
             }
-            final Widget portrait;
+            const padding = EdgeInsets.fromLTRB(16, 8, 16, 16);
+            final Widget content;
             if (constraints.maxHeight < 560) {
-              // Short screens: scroll, with a fixed-height games list.
-              portrait = SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        start,
-                        const SizedBox(height: 16),
-                        SizedBox(height: 240, child: games),
-                      ],
+              // Short screens: scroll, the games list below a fixed height.
+              content = SingleChildScrollView(
+                padding: padding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    const SizedBox(height: 12),
+                    start,
+                    const SizedBox(height: 16),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 280),
+                      child: games,
                     ),
-                  ),
+                  ],
                 ),
               );
             } else {
-              portrait = Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        start,
-                        const SizedBox(height: 16),
-                        Expanded(child: games),
-                      ],
-                    ),
-                  ),
+              content = Padding(
+                padding: padding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    const SizedBox(height: 12),
+                    start,
+                    const SizedBox(height: 16),
+                    Flexible(child: games),
+                  ],
                 ),
               );
             }
-            return Stack(
-              children: [
-                portrait,
-                Positioned(top: 4, right: 4, child: profile),
-              ],
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: content,
+              ),
             );
           },
         ),

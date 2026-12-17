@@ -17,8 +17,8 @@ class YourGame {
       entry.lobbyId == lobby.lobbyId || entry.lobbyId == lobby.joinCode;
 }
 
-/// The player's own games (to go back into), the public games and one
-/// entry for all private games, which are joined by their code.
+/// The player's own games (to go back into) and the public games. As tall
+/// as its entries, up to the height it is given; then the list scrolls.
 class OpenGamesPanel extends StatelessWidget {
   const OpenGamesPanel({
     super.key,
@@ -28,7 +28,6 @@ class OpenGamesPanel extends StatelessWidget {
     required this.canJoin,
     required this.onRefresh,
     required this.onJoin,
-    required this.onJoinPrivate,
   });
 
   final List<GameLobbyListEntry> publicGames;
@@ -37,9 +36,6 @@ class OpenGamesPanel extends StatelessWidget {
   final bool canJoin;
   final VoidCallback onRefresh;
   final ValueChanged<GameLobbyListEntry> onJoin;
-
-  /// Asks for a private game's code and joins it.
-  final VoidCallback onJoinPrivate;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +47,7 @@ class OpenGamesPanel extends StatelessWidget {
         border: Border.all(color: Colors.white12),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 6, 0),
@@ -69,32 +66,32 @@ class OpenGamesPanel extends StatelessWidget {
             ),
           ),
           const Divider(height: 1, color: Colors.white12),
-          Expanded(
+          Flexible(
             child: ListView(
+              shrinkWrap: true,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               children: [
-                for (final game in yourGames) ...[
+                for (final (i, game) in yourGames.indexed) ...[
+                  if (i > 0) const Divider(height: 1, color: Colors.white12),
                   _buildYourGameTile(game),
-                  const Divider(height: 1, color: Colors.white12),
                 ],
-                for (final entry in publicGames) ...[
+                for (final (i, entry) in publicGames.indexed) ...[
+                  if (i > 0 || yourGames.isNotEmpty)
+                    const Divider(height: 1, color: Colors.white12),
                   _buildGameTile(entry),
-                  const Divider(height: 1, color: Colors.white12),
                 ],
-                if (publicGames.isEmpty && yourGames.isEmpty) ...[
+                if (publicGames.isEmpty && yourGames.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
                     child: Text(
-                      'No open games right now.\nCreate one or play vs AI.',
+                      'No open games right now.\n'
+                      'Create one and invite your friends.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: Colors.white54,
+                        color: Colors.white60,
                       ),
                     ),
                   ),
-                  const Divider(height: 1, color: Colors.white12),
-                ],
-                _buildPrivateTile(),
               ],
             ),
           ),
@@ -146,15 +143,4 @@ class OpenGamesPanel extends StatelessWidget {
       ),
     );
   }
-
-  Widget _buildPrivateTile() => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-    leading: const CircleAvatar(child: Icon(Icons.lock_outline)),
-    title: const Text('Private game'),
-    subtitle: const Text('Join with the code from the host'),
-    trailing: FilledButton.tonal(
-      onPressed: canJoin ? onJoinPrivate : null,
-      child: const Text('Enter code'),
-    ),
-  );
 }

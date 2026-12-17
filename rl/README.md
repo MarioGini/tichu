@@ -274,7 +274,9 @@ rl/.venv/bin/python rl/training_data_store.py delete --run=<run>
 
 Runs so far include `tichubot-v11`: game records of v11 against
 TichuBot (`rl/external_records.py`, `tool/external/README.md`), files
-`cNNNNN{a,b}.games.jsonl.xz` (a: v11 on the even seats, b: on the odd).
+`cNNNNN{a,b}.games.jsonl.xz` (a: v11 on the even seats, b: on the odd);
+4000 matches (2000 deals x 2 seatings, deal seeds 7000000-7000099),
+38 520 rounds, 6.8 MB.
 
 Only the secret key can access the store. In a cloud session it is a
 network secret for the project host (header `apikey`).

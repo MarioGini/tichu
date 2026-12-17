@@ -79,8 +79,10 @@ class NativeTransformerKernel {
 
   /// The encoder layers in [file] on this kernel (a [TokenEncoderFactory]).
   /// Their weights are copied into native memory, which lives as long as
-  /// the process. [precision] must be [supports]ed, and [TransformerPrecision.bf16]
-  /// needs a [dim] that is a multiple of 32.
+  /// the process. [precision] must be [supports]ed. The AMX tiles take
+  /// [TransformerPrecision.bf16] products only for a [dim] that is a
+  /// multiple of 32: a net of another width runs in float32 (the scripts
+  /// pass `--native-bf16` by default on AMX machines, for any net).
   TokenEncoder encoder(
     Safetensors file,
     String prefix, {
@@ -88,13 +90,9 @@ class NativeTransformerKernel {
     required int heads,
     required int layers,
   }) {
-    if (precision == TransformerPrecision.bf16 && dim % 32 != 0) {
-      throw ArgumentError.value(
-        dim,
-        'dim',
-        'bf16 (--native-bf16) needs a multiple of 32',
-      );
-    }
+    final mode = precision == TransformerPrecision.bf16 && dim % 32 != 0
+        ? TransformerPrecision.fp32
+        : precision;
     final handle = _new(dim, heads, layers);
     if (handle == nullptr) {
       throw StateError('tf_new($dim, $heads, $layers) failed');
@@ -107,8 +105,8 @@ class NativeTransformerKernel {
       param: (layer, which, length) =>
           _param(handle, layer, which).asTypedList(length),
     );
-    if (_setMode(handle, precision.index) != 1) {
-      throw StateError('tf_set_mode($precision) failed (dim $dim)');
+    if (_setMode(handle, mode.index) != 1) {
+      throw StateError('tf_set_mode($mode) failed (dim $dim)');
     }
     return _NativeEncoder(this, handle, dim);
   }

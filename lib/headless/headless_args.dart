@@ -977,7 +977,7 @@ void _printUsage() {
   stdout.writeln('       [--shadow-heuristics=spec|spec|...] [--no-simd]');
   stdout.writeln('       [--native-kernel=build/bin/libmlp_kernel.so]');
   stdout.writeln(
-    '       [--native-bf16]  (transformer matrices on AMX; dims of 32k)',
+    '       [--native-bf16]  (transformer matrices on AMX; other dims than 32k: float32)',
   );
   stdout.writeln('       [--schupf-rollout-rate=p] [--schupf-candidates=N]');
   stdout.writeln('       [--endgame-search] [--opponent-endgame-search]');

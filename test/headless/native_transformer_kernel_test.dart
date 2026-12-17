@@ -53,6 +53,36 @@ void main() {
     }
   });
 
+  test(
+    'bf16 runs a net whose dim is no multiple of 32 in float32',
+    () {
+      // The scripts pass --native-bf16 on AMX machines for any net.
+      final net = ValueTransformer.fromSafetensorsBytes(
+        File('test/fixtures/value_transformer_test_net.safetensors')
+            .readAsBytesSync(),
+        encoder: NativeTransformerKernel.open(
+          lib,
+          precision: TransformerPrecision.bf16,
+        ).encoder,
+      );
+      for (final (i, row) in rows(
+        'test/fixtures/value_transformer_test_net.json',
+      ).indexed) {
+        final out = net.outputs(
+          floats(row['s']),
+          (row['h'] as List).cast<int>(),
+        );
+        final want = floats(row['outputs']);
+        for (var k = 0; k < want.length; k++) {
+          expect(out[k], closeTo(want[k], 1e-4), reason: 'row $i output $k');
+        }
+      }
+    },
+    skip: kernel.supports(TransformerPrecision.bf16)
+        ? false
+        : 'no bf16 on this machine',
+  );
+
   test('play net values match PyTorch (every token through the encoder)', () {
     final net = PlayTransformer.fromSafetensorsBytes(
       File('test/fixtures/play_transformer_test_net.safetensors')
@@ -167,6 +197,27 @@ void main() {
       final y = copy(x);
       native.encode(x.single, allTokens: allTokens);
       dart.encode(y.single, allTokens: allTokens);
+      expect(gap(x, y, allTokens: allTokens), lessThan(1e-4));
+    }
+  });
+
+  test('a full-size net: the SIMD and float64 Dart layers agree', () {
+    final file = fullSize();
+    final simd = dartTokenEncoder(file, '', dim: 128, heads: 4, layers: 4);
+    final float64 = dartTokenEncoder(
+      file,
+      '',
+      dim: 128,
+      heads: 4,
+      layers: 4,
+      simd: false,
+    );
+    for (final allTokens in [false, true]) {
+      // 19 tokens: blocks of 6 rows and a remainder.
+      final x = positions(2, allTokens ? 5 : 6);
+      final y = copy(x);
+      simd.encodeAll(x, allTokens: allTokens);
+      float64.encodeAll(y, allTokens: allTokens);
       expect(gap(x, y, allTokens: allTokens), lessThan(1e-4));
     }
   });

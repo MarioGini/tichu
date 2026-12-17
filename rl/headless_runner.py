@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import ctypes
+import functools
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -14,6 +17,51 @@ COMPILED_EXE = REPO_ROOT / "build" / "bin" / "headless"
 SEED_STRIDE = 1_000_000
 # The native play-net kernel (native_kernel/build.sh): ~1.4x faster rollouts, the same games. Used when built.
 NATIVE_KERNEL = REPO_ROOT / "build" / "bin" / "libmlp_kernel.so"
+
+
+# transformer_kernel.c's MODE_AMX_BF16.
+_MODE_AMX_BF16 = 1
+
+
+@functools.cache
+def _kernel_runs_bf16(kernel: Path) -> bool:
+    """Whether the built kernel runs bf16 on this machine: asked of the kernel (``tf_supports``), as the runner does.
+
+    The CPU's flags alone do not say it: the build may lack the AMX intrinsics, or the OS refuse the tile state.
+    """
+    try:
+        library = ctypes.CDLL(str(kernel))
+    except OSError:
+        return False
+    supports = library.tf_supports
+    supports.argtypes = [ctypes.c_int]
+    supports.restype = ctypes.c_int
+    return int(supports(_MODE_AMX_BF16)) == 1
+
+
+@functools.cache
+def _log_precision(*, bf16: bool) -> None:
+    """Say once per process which precision the transformers' products run in: bf16 changes their values a little."""
+    if bf16:
+        print("headless: native kernel, bf16 transformer products (TICHU_NATIVE_BF16=0: float32)", file=sys.stderr)
+    else:
+        print("headless: native kernel, float32 transformer products", file=sys.stderr)
+
+
+def native_kernel_args() -> list[str]:
+    """Return the native kernel flags: the kernel when built, and its bf16 transformer products where the CPU has AMX.
+
+    bf16 makes the value net's encoder ~2.5x faster (a v11 match ~1.25x) for an RMS 0.25 points per value.
+    ``TICHU_NATIVE_BF16=0`` keeps float32.
+    """
+    if not NATIVE_KERNEL.exists():
+        return []
+    kernel = [f"--native-kernel={NATIVE_KERNEL}"]
+    bf16 = os.environ.get("TICHU_NATIVE_BF16", "1") != "0" and _kernel_runs_bf16(NATIVE_KERNEL)
+    _log_precision(bf16=bf16)
+    if bf16:
+        kernel.append("--native-bf16")
+    return kernel
 
 
 def _ensure_dart_on_path() -> None:
@@ -29,7 +77,7 @@ def _ensure_dart_on_path() -> None:
 
 def headless_command_prefix() -> list[str]:
     """Return the headless argv prefix (``$TICHU_HEADLESS``, the exe or ``dart run``; the native kernel if built)."""
-    kernel = [f"--native-kernel={NATIVE_KERNEL}"] if NATIVE_KERNEL.exists() else []
+    kernel = native_kernel_args()
     override = os.environ.get("TICHU_HEADLESS", "")
     if override:
         return [override, *kernel]

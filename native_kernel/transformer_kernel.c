@@ -2,14 +2,15 @@
 // (lib/agents/nn/value_transformer.dart, rl/value_transformer.py) for the
 // headless runner, in float32: a batch of positions per call. The web app
 // runs it as wasm (web_kernel/build.sh: the portable paths, auto-vectorized
-// to SIMD128, with web_kernel/libc.c as its C library).
+// to SIMD128, the products blocked by hand, with web_kernel/libc.c as its
+// C library).
 //
 // Pre-norm layers: x += out(attention(norm1(x))); x += down(relu(up(norm2(x)))).
 // Weights are stored transposed (inputs x outputs). The products run on
 // one of two paths (tf_set_mode):
 //   MODE_FP32 (default): float32 with fused multiply-adds; on AVX-512 a
-//     register-blocked kernel (4 rows x 64 outputs of partial sums held in
-//     16 vector registers while the inputs stream through).
+//     register-blocked kernel (6 rows x 64 outputs of partial sums held in
+//     24 vector registers while the inputs stream through).
 //   MODE_AMX_BF16: the matrices and the products' inputs rounded to bf16
 //     and multiplied on the AMX tiles, float32 sums; norms, attention and
 //     the residual stay float32. Faster on large batches, less precise.
@@ -39,6 +40,9 @@
 #if defined(__AVX512F__)
 #include <immintrin.h>
 #endif
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#endif
 #if defined(__AMX_TILE__) && defined(__AMX_BF16__) && \
     defined(__AVX512BF16__) && defined(__linux__)
 #define HAVE_AMX 1
@@ -66,6 +70,21 @@ typedef struct {
   float *x, *normed, *qkv, *attended, *hidden, *delta;
 } tf_net;
 
+// Zeroed memory on a cache-line boundary, so that a 64-byte vector load
+// never straddles two lines (malloc only promises 16 bytes). The wasm
+// build's malloc (web_kernel/libc.c) has no aligned_alloc; 16-byte
+// vectors gain nothing from it there.
+static void *alloc_lines(size_t bytes) {
+#if defined(__wasm__)
+  return calloc(bytes, 1);
+#else
+  size_t rounded = (bytes + 63) / 64 * 64;
+  void *p = aligned_alloc(64, rounded ? rounded : 64);
+  if (p) memset(p, 0, rounded);
+  return p;
+#endif
+}
+
 static size_t param_size(int dim, int which) {
   switch (which) {
     case QKV_W: return (size_t)dim * 3 * dim;
@@ -89,7 +108,7 @@ void *tf_new(int dim, int heads, int layers) {
   if (!net->params) return NULL;
   for (int l = 0; l < layers; l++) {
     for (int p = 0; p < PARAMS; p++) {
-      net->params[l * PARAMS + p] = calloc(param_size(dim, p), sizeof(float));
+      net->params[l * PARAMS + p] = alloc_lines(param_size(dim, p) * sizeof(float));
       if (!net->params[l * PARAMS + p]) return NULL;
     }
   }
@@ -112,14 +131,14 @@ static int grow(tf_net *net, int rows) {
   size_t widths[] = {d, d, 3 * (size_t)d, d, 2 * (size_t)d, d};
   for (int i = 0; i < 6; i++) {
     free(*buffers[i]);
-    *buffers[i] = malloc((size_t)rows * widths[i] * sizeof(float));
+    *buffers[i] = alloc_lines((size_t)rows * widths[i] * sizeof(float));
     if (!*buffers[i]) return 0;
   }
   if (net->mode == MODE_AMX_BF16) {
     // Padded to whole 16-row tiles, the widest input (2 * dim).
     size_t padded = ((size_t)rows + 15) / 16 * 16;
     free(net->rows_bf16);
-    net->rows_bf16 = calloc(padded * 2 * d, sizeof(unsigned short));
+    net->rows_bf16 = alloc_lines(padded * 2 * d * sizeof(unsigned short));
     if (!net->rows_bf16) return 0;
   }
   net->capacity = rows;
@@ -173,12 +192,15 @@ static void linear(const float *restrict x, const float *restrict wt,
 }
 
 #if defined(__AVX512F__)
-// y = W x + b for R rows (R <= 4) and outputs [o, o + 64): the 4 x R
+// Rows per block: 6 x 4 vectors of sums, 4 of weights and a broadcast
+// fill 29 of the 32 vector registers.
+#define ROWS 6
+// y = W x + b for R rows (R <= ROWS) and outputs [o, o + 64): the 4 x R
 // partial sums stay in registers over all the inputs.
 static inline __attribute__((always_inline)) void block_avx512(
     const float *x, int xs, const float *wt, const float *b, int inputs,
     int outputs, float *y, int ys, int o, const int R) {
-  __m512 acc[4][4];
+  __m512 acc[ROWS][4];
   for (int r = 0; r < R; r++) {
     for (int j = 0; j < 4; j++) acc[r][j] = _mm512_loadu_ps(b + o + 16 * j);
   }
@@ -202,6 +224,39 @@ static inline __attribute__((always_inline)) void block_avx512(
 }
 #endif
 
+#if defined(__wasm_simd128__)
+// The wasm SIMD128 version of block_avx512: R rows (R <= WASM_ROWS) x
+// 4 * WASM_VECTORS outputs of sums in registers (4 x 2: the best in V8,
+// whose x64 code has 16 vector registers). A multiply then an add: plain
+// SIMD128 has no fused multiply-add (relaxed SIMD's gained 4%).
+#define WASM_ROWS 4
+#define WASM_VECTORS 2
+static inline __attribute__((always_inline)) void block_simd128(
+    const float *x, int xs, const float *wt, const float *b, int inputs,
+    int outputs, float *y, int ys, int o, const int R) {
+  v128_t acc[WASM_ROWS][WASM_VECTORS];
+  for (int r = 0; r < R; r++) {
+    for (int j = 0; j < WASM_VECTORS; j++) acc[r][j] = wasm_v128_load(b + o + 4 * j);
+  }
+  const float *w = wt + o;
+  for (int i = 0; i < inputs; i++, w += outputs) {
+    v128_t wv[WASM_VECTORS];
+    for (int j = 0; j < WASM_VECTORS; j++) wv[j] = wasm_v128_load(w + 4 * j);
+    for (int r = 0; r < R; r++) {
+      v128_t a = wasm_f32x4_splat(x[(size_t)r * xs + i]);
+      for (int j = 0; j < WASM_VECTORS; j++) {
+        acc[r][j] = wasm_f32x4_add(acc[r][j], wasm_f32x4_mul(a, wv[j]));
+      }
+    }
+  }
+  for (int r = 0; r < R; r++) {
+    for (int j = 0; j < WASM_VECTORS; j++) {
+      wasm_v128_store(y + (size_t)r * ys + o + 4 * j, acc[r][j]);
+    }
+  }
+}
+#endif
+
 // y[r] = W x[r] + b for rows r < n (x and y rows `xs` and `ys` floats
 // apart).
 static void linear_rows_fp32(const float *x, int xs, int n, const float *wt,
@@ -209,24 +264,40 @@ static void linear_rows_fp32(const float *x, int xs, int n, const float *wt,
                              float *y, int ys) {
 #if defined(__AVX512F__)
   if (outputs % 64 == 0) {
-    int r = 0;
-    for (; r + 4 <= n; r += 4) {
+    // Output strips outside, row blocks inside: a strip's weights (inputs
+    // x 64 floats, 32 KB for 128 inputs) stay in the L1 cache while every
+    // row block streams past them.
+    for (int o = 0; o < outputs; o += 64) {
+      int r = 0;
+      for (; r + ROWS <= n; r += ROWS) {
+        block_avx512(x + (size_t)r * xs, xs, wt, b, inputs, outputs,
+                     y + (size_t)r * ys, ys, o, ROWS);
+      }
       const float *xr = x + (size_t)r * xs;
       float *yr = y + (size_t)r * ys;
-      for (int o = 0; o < outputs; o += 64) {
-        block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 4);
+      switch (n - r) {
+        case 0: break;
+        case 1: block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 1); break;
+        case 2: block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 2); break;
+        case 3: block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 3); break;
+        case 4: block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 4); break;
+        default: block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 5);
       }
     }
-    int left = n - r;
-    const float *xr = x + (size_t)r * xs;
-    float *yr = y + (size_t)r * ys;
-    for (int o = 0; left > 0 && o < outputs; o += 64) {
-      switch (left) {
-        case 1: block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 1);
-                break;
-        case 2: block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 2);
-                break;
-        default: block_avx512(xr, xs, wt, b, inputs, outputs, yr, ys, o, 3);
+    return;
+  }
+#endif
+#if defined(__wasm_simd128__)
+  if (outputs % (4 * WASM_VECTORS) == 0) {
+    for (int o = 0; o < outputs; o += 4 * WASM_VECTORS) {
+      int r = 0;
+      for (; r + WASM_ROWS <= n; r += WASM_ROWS) {
+        block_simd128(x + (size_t)r * xs, xs, wt, b, inputs, outputs,
+                      y + (size_t)r * ys, ys, o, WASM_ROWS);
+      }
+      for (; r < n; r++) {
+        block_simd128(x + (size_t)r * xs, xs, wt, b, inputs, outputs,
+                      y + (size_t)r * ys, ys, o, 1);
       }
     }
     return;
@@ -273,7 +344,7 @@ static unsigned short to_bf16(float f) {
 // outputs % 16 == 0): for each 16-output column tile, for each 32-input
 // step, a 16 x 16 tile of input pairs (VNNI): element [i/2][o][i%2].
 static unsigned short *pack_bf16(const float *wt, int inputs, int outputs) {
-  unsigned short *p = malloc((size_t)inputs * outputs * sizeof *p);
+  unsigned short *p = alloc_lines((size_t)inputs * outputs * sizeof *p);
   if (!p) return NULL;
   size_t at = 0;
   for (int c = 0; c < outputs; c += 16) {
@@ -328,7 +399,7 @@ static void linear_rows_amx(tf_net *net, const float *x, int xs, int n,
   }
   memset(a + (size_t)n * inputs, 0,
          (padded - n) * inputs * sizeof(unsigned short));
-  float out[4][16 * 16];
+  _Alignas(64) float out[4][16 * 16];
   size_t tile = 16 * 32;  // bf16 per packed weight tile
   size_t column = (size_t)inputs / 32 * tile;
   for (size_t r = 0; r < padded; r += 16) {
@@ -463,55 +534,76 @@ static inline __m512 exp_ps(__m512 x) {
 }
 
 // attend() for up to 32 tokens and heads 16 floats wide or a multiple of
-// it (up to 128): a head's keys transposed, so a query's 32 scores take
-// one broadcast and two fused multiply-adds per dimension.
+// it (up to 128): each position's keys transposed once (all heads), so a
+// query's 32 scores take one broadcast and two fused multiply-adds per
+// dimension. Queries go 4 at a time, so their sums form independent
+// chains that fill the pipeline rather than wait on one another.
+#define QUERIES 4
 static void attend_avx512(tf_net *net, int batch, int tokens, int queries) {
   int d = net->dim, width = d / net->heads;
   float scaling = 1.0f / sqrtf((float)width);
   __mmask16 low = tokens >= 16 ? 0xffff : (__mmask16)((1u << tokens) - 1);
   __mmask16 high = tokens > 16 ? (__mmask16)((1u << (tokens - 16)) - 1) : 0;
-  float keys[128 * 32];
-  float weights[32];
+  static _Thread_local _Alignas(64) float keys[512 * 32];  // d x 32 tokens, d <= 512
+  _Alignas(64) float weights[QUERIES][32];
+  // Columns u >= tokens stay zero: only u < tokens is ever written.
+  memset(keys, 0, (size_t)d * 32 * sizeof(float));
+  __m512 scale = _mm512_set1_ps(scaling);
   for (int n = 0; n < batch; n++) {
     const float *qkv = net->qkv + (size_t)n * tokens * 3 * d;
+    for (int u = 0; u < tokens; u++) {
+      const float *k = qkv + (size_t)u * 3 * d + d;
+      for (int i = 0; i < d; i++) keys[i * 32 + u] = k[i];
+    }
     for (int from = 0; from < d; from += width) {
-      for (int i = 0; i < width; i++) {
-        for (int u = 0; u < 32; u++) {
-          keys[i * 32 + u] = u < tokens ? qkv[(size_t)u * 3 * d + d + from + i] : 0;
+      for (int t0 = 0; t0 < queries; t0 += QUERIES) {
+        int count = queries - t0 < QUERIES ? queries - t0 : QUERIES;
+        __m512 s0[QUERIES], s1[QUERIES];
+        for (int j = 0; j < QUERIES; j++) {
+          s0[j] = _mm512_setzero_ps();
+          s1[j] = _mm512_setzero_ps();
         }
-      }
-      for (int t = 0; t < queries; t++) {
-        const float *q = qkv + (size_t)t * 3 * d + from;
-        __m512 s0 = _mm512_setzero_ps(), s1 = _mm512_setzero_ps();
+        const float *q = qkv + (size_t)t0 * 3 * d + from;
         for (int i = 0; i < width; i++) {
-          __m512 qi = _mm512_set1_ps(q[i]);
-          s0 = _mm512_fmadd_ps(qi, _mm512_loadu_ps(keys + i * 32), s0);
-          s1 = _mm512_fmadd_ps(qi, _mm512_loadu_ps(keys + i * 32 + 16), s1);
-        }
-        __m512 scale = _mm512_set1_ps(scaling);
-        s0 = _mm512_mul_ps(s0, scale);
-        s1 = _mm512_mul_ps(s1, scale);
-        float top = _mm512_mask_reduce_max_ps(low, s0);
-        if (high) {
-          float top1 = _mm512_mask_reduce_max_ps(high, s1);
-          if (top1 > top) top = top1;
-        }
-        __m512 tops = _mm512_set1_ps(top);
-        __m512 e0 = _mm512_maskz_mov_ps(low, exp_ps(_mm512_sub_ps(s0, tops)));
-        __m512 e1 = _mm512_maskz_mov_ps(high, exp_ps(_mm512_sub_ps(s1, tops)));
-        __m512 inv = _mm512_set1_ps(
-            1.0f / (_mm512_reduce_add_ps(e0) + _mm512_reduce_add_ps(e1)));
-        _mm512_storeu_ps(weights, _mm512_mul_ps(e0, inv));
-        _mm512_storeu_ps(weights + 16, _mm512_mul_ps(e1, inv));
-        float *a = net->attended + ((size_t)n * tokens + t) * d + from;
-        for (int c = 0; c < width; c += 16) {
-          __m512 sum = _mm512_setzero_ps();
-          for (int u = 0; u < tokens; u++) {
-            sum = _mm512_fmadd_ps(
-                _mm512_set1_ps(weights[u]),
-                _mm512_loadu_ps(qkv + (size_t)u * 3 * d + 2 * d + from + c), sum);
+          __m512 k0 = _mm512_loadu_ps(keys + (from + i) * 32);
+          __m512 k1 = _mm512_loadu_ps(keys + (from + i) * 32 + 16);
+          for (int j = 0; j < count; j++) {
+            __m512 qi = _mm512_set1_ps(q[(size_t)j * 3 * d + i]);
+            s0[j] = _mm512_fmadd_ps(qi, k0, s0[j]);
+            s1[j] = _mm512_fmadd_ps(qi, k1, s1[j]);
           }
-          _mm512_storeu_ps(a + c, sum);
+        }
+        for (int j = 0; j < count; j++) {
+          __m512 a0 = _mm512_mul_ps(s0[j], scale);
+          __m512 a1 = _mm512_mul_ps(s1[j], scale);
+          float top = _mm512_mask_reduce_max_ps(low, a0);
+          if (high) {
+            float top1 = _mm512_mask_reduce_max_ps(high, a1);
+            if (top1 > top) top = top1;
+          }
+          __m512 tops = _mm512_set1_ps(top);
+          __m512 e0 = _mm512_maskz_mov_ps(low, exp_ps(_mm512_sub_ps(a0, tops)));
+          __m512 e1 = _mm512_maskz_mov_ps(high, exp_ps(_mm512_sub_ps(a1, tops)));
+          __m512 inv = _mm512_set1_ps(
+              1.0f / (_mm512_reduce_add_ps(e0) + _mm512_reduce_add_ps(e1)));
+          _mm512_storeu_ps(weights[j], _mm512_mul_ps(e0, inv));
+          _mm512_storeu_ps(weights[j] + 16, _mm512_mul_ps(e1, inv));
+        }
+        for (int c = 0; c < width; c += 16) {
+          __m512 sum[QUERIES];
+          for (int j = 0; j < QUERIES; j++) sum[j] = _mm512_setzero_ps();
+          const float *v = qkv + 2 * d + from + c;
+          for (int u = 0; u < tokens; u++) {
+            __m512 vu = _mm512_loadu_ps(v + (size_t)u * 3 * d);
+            for (int j = 0; j < count; j++) {
+              sum[j] = _mm512_fmadd_ps(_mm512_set1_ps(weights[j][u]), vu,
+                                       sum[j]);
+            }
+          }
+          for (int j = 0; j < count; j++) {
+            float *a = net->attended + ((size_t)n * tokens + t0 + j) * d + from;
+            _mm512_storeu_ps(a + c, sum[j]);
+          }
         }
       }
     }
@@ -524,7 +616,7 @@ static void attend_avx512(tf_net *net, int batch, int tokens, int queries) {
 static void attend(tf_net *net, int batch, int tokens, int queries) {
   int d = net->dim, heads = net->heads, width = d / heads;
 #if defined(__AVX512F__)
-  if (tokens <= 32 && width % 16 == 0 && width <= 128) {
+  if (tokens <= 32 && width % 16 == 0 && width <= 128 && d <= 512) {
     attend_avx512(net, batch, tokens, queries);
     return;
   }
@@ -625,8 +717,9 @@ static void encode_chunk(tf_net *net, int batch, int tokens, double *x,
 }
 
 // Positions per chunk: a chunk's activations (about 2 KB per token) stay
-// in the L2 cache from one product to the next.
-#define CHUNK 32
+// in the L2 cache from one product to the next (8: the bf16 path's best,
+// the float32 path's as good as 32).
+#define CHUNK 8
 
 void tf_encode(void *handle, int batch, int tokens, double *x,
                int all_tokens) {

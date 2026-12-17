@@ -694,10 +694,10 @@ packages:
     dependency: "direct main"
     description:
       name: supabase_flutter
-      sha256: f2a0ff65de991c69c1c9a9966aa6c6b358cc543733774dad8c61cf9fdd586af5
+      sha256: "32a677e518840e9add0ddf6b44425809ff69bbb73c310187dfe56c5764afe8a9"
       url: "https://pub.dev"
     source: hosted
-    version: "2.18.4"
+    version: "2.18.5"
   synchronized:
     dependency: transitive
     description:

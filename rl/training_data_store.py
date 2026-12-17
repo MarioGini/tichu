@@ -31,6 +31,7 @@ DEFAULT_URL = "https://fujbfizzxdxufetszvbe.supabase.co"
 BUCKET = "rl-training-data"
 TABLE = "rl_training_files"
 PART_BYTES = 48 * 1024 * 1024  # free plan: 50 MB per uploaded object
+MANIFEST_PAGE = 1000  # the REST API's row limit per response
 
 
 def _base() -> str:
@@ -75,7 +76,13 @@ def manifest(run: str = "") -> list[dict[str, Any]]:
     q = "select=*&order=run.asc,iteration.asc,path.asc"
     if run:
         q += f"&run=eq.{urllib.parse.quote(run)}"
-    return json.loads(_request("GET", f"{_base()}/rest/v1/{TABLE}?{q}"))
+    # The API answers at most MANIFEST_PAGE rows per request: page through.
+    rows: list[dict[str, Any]] = []
+    while True:
+        page = json.loads(_request("GET", f"{_base()}/rest/v1/{TABLE}?{q}&limit={MANIFEST_PAGE}&offset={len(rows)}"))
+        rows += page
+        if len(page) < MANIFEST_PAGE:
+            return rows
 
 
 def _npz_counts(path: Path) -> tuple[int, int]:

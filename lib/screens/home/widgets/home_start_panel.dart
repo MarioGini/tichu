@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:tichu/profile/game_history.dart';
 
 /// The welcome card (until the player chose a name), the play / create /
-/// join buttons, the Watch AI link and a short stats strip.
+/// join buttons and the Watch AI link.
 class HomeStartPanel extends StatelessWidget {
   const HomeStartPanel({
     super.key,
@@ -17,8 +16,6 @@ class HomeStartPanel extends StatelessWidget {
     required this.onObserve,
     required this.onCreate,
     required this.onJoinWithCode,
-    this.stats,
-    required this.onStats,
   });
 
   /// Whether to ask for the player's name (first launch).
@@ -36,12 +33,6 @@ class HomeStartPanel extends StatelessWidget {
   final VoidCallback onObserve;
   final VoidCallback onCreate;
   final VoidCallback onJoinWithCode;
-
-  /// The player's totals; null hides the strip (no games played yet).
-  final ProfileStats? stats;
-
-  /// Opens the profile with all stats.
-  final VoidCallback onStats;
 
   @override
   Widget build(BuildContext context) {
@@ -117,10 +108,6 @@ class HomeStartPanel extends StatelessWidget {
               ),
             ),
           ),
-        if (stats case final stats?) ...[
-          const SizedBox(height: 8),
-          _StatsStrip(stats: stats, onTap: onStats),
-        ],
       ],
     );
   }
@@ -204,69 +191,6 @@ class _WelcomeCard extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-String _percent(int part, int whole) =>
-    whole == 0 ? '–' : '${(100 * part / whole).round()} %';
-
-/// Three headline numbers of the player's stats; tapping opens the profile.
-class _StatsStrip extends StatelessWidget {
-  const _StatsStrip({required this.stats, required this.onTap});
-
-  final ProfileStats stats;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final items = [
-      ('Games won', '${stats.gamesWon} / ${stats.gamesFinished}'),
-      ('Win rate', _percent(stats.gamesWon, stats.gamesFinished)),
-      ('Tichu made', '${stats.tichuMade} / ${stats.tichuCalled}'),
-    ];
-    return Material(
-      color: Colors.black.withValues(alpha: 0.22),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Colors.white12),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-          child: Row(
-            children: [
-              for (final (label, value) in items)
-                Expanded(
-                  child: Column(
-                    children: [
-                      Text(
-                        value,
-                        maxLines: 1,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: Colors.white60,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              const Icon(Icons.chevron_right, color: Colors.white54),
-            ],
-          ),
         ),
       ),
     );

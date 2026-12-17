@@ -101,7 +101,11 @@ class _NameChip extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Icon(Icons.edit_outlined, size: 16, color: Colors.white70),
+                const Icon(
+                  Icons.edit_outlined,
+                  size: 16,
+                  color: Colors.white70,
+                ),
               ],
             ),
           ),

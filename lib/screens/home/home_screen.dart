@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_session.dart';
-import 'package:tichu/profile/game_history.dart';
-import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/home/widgets/home_dialogs.dart';
@@ -26,7 +24,6 @@ class HomeScreen extends StatefulWidget {
     this._multiplayerBackend,
     this.accountService,
     this.optionsStore = const SharedPreferencesGameOptionsStore(),
-    this.historyStore,
   });
 
   final MultiplayerBackend? _multiplayerBackend;
@@ -36,10 +33,6 @@ class HomeScreen extends StatefulWidget {
 
   /// The in-game options the games start with and save to.
   final GameOptionsStore optionsStore;
-
-  /// The games played on this device, for the stats strip; defaults to
-  /// [SharedPreferencesGameHistoryStore].
-  final GameHistoryStore? historyStore;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -53,17 +46,12 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _displayNameController = TextEditingController(
     text: PlayerAccount.defaultDisplayName,
   );
-  late final GameHistoryStore _historyStore =
-      widget.historyStore ?? SharedPreferencesGameHistoryStore();
   PlayerAccount? _account;
   bool _nameEdited = false;
 
   /// Whether the player chose a name: then the header shows it, else the
   /// welcome card asks for it. Null while the account loads.
   bool? _nameConfirmed;
-
-  /// The player's totals, null before the first game.
-  ProfileStats? _stats;
   Timer? _saveNameTimer;
   // Keeps the start panel (and the name field's focus) alive when the
   // layout switches, e.g. when the on-screen keyboard shrinks the screen
@@ -89,7 +77,6 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     unawaited(_loadAccount());
-    unawaited(_loadStats());
     unawaited(_refreshGames());
     // The cards load while the player is on home, so the first deal (a
     // game or Watch AI) shows them at once. precacheImage reads
@@ -132,16 +119,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _loadStats() async {
-    try {
-      final games = await _historyStore.load();
-      if (!mounted) return;
-      setState(() => _stats = games.isEmpty ? null : ProfileStats.of(games));
-    } on Exception catch (_) {
-      // No storage: no stats strip.
-    }
-  }
-
   /// The player goes on with the name in the field: it is saved now and
   /// the welcome card gives way to the name in the header.
   void _confirmName() {
@@ -167,16 +144,9 @@ class _HomeScreenState extends State<HomeScreen> {
     await _saveName();
   }
 
-  Future<void> _openProfile() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            ProfileScreen(account: _account, historyStore: _historyStore),
-      ),
-    );
-    // The stats may have been reset there.
-    if (mounted) unawaited(_loadStats());
-  }
+  Future<void> _openProfile() => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => ProfileScreen(account: _account)),
+  );
 
   void _onNameChanged(String _) {
     _nameEdited = true;
@@ -282,7 +252,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     });
-    if (mounted) unawaited(_loadStats());
   }
 
   Future<void> _observe() async {
@@ -313,7 +282,6 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     });
     unawaited(_refreshGames());
-    unawaited(_loadStats());
   }
 
   Future<void> _rejoin(YourGame game) async {
@@ -378,8 +346,6 @@ class _HomeScreenState extends State<HomeScreen> {
               onObserve: () => unawaited(_observe()),
               onCreate: () => unawaited(_showCreateGameDialog()),
               onJoinWithCode: () => unawaited(_showJoinPrivateDialog()),
-              stats: _stats,
-              onStats: () => unawaited(_openProfile()),
             );
             final games = OpenGamesPanel(
               publicGames: [

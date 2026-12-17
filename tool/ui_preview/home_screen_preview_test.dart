@@ -12,9 +12,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_session.dart';
-import 'package:tichu/game/scoring/score_state.dart';
-import 'package:tichu/profile/game_history.dart';
-import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/screens/home/home_screen.dart';
 import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/account/player_account.dart';
@@ -45,34 +42,6 @@ class _MemoryAccountService implements AccountService {
 
 const sizes = <Size>[Size(390, 844), Size(844, 390), Size(1280, 800)];
 
-GameHistoryEntry _game(int i, {required bool won}) => GameHistoryEntry(
-  gameId: 'g$i',
-  startedAt: DateTime(2026, 12, i + 1),
-  updatedAt: DateTime(2026, 12, i + 1),
-  vsAi: true,
-  partnerName: 'Bot',
-  opponentNames: const ['Bot', 'Bot'],
-  targetScore: 1000,
-  ourScore: won ? 1020 : 760,
-  theirScore: won ? 680 : 1010,
-  complete: true,
-  won: won,
-  rounds: [
-    for (var r = 0; r < 6; r++)
-      RoundHistory(
-        round: r + 1,
-        ourPoints: 60,
-        theirPoints: 40,
-        myCall: r == 0
-            ? TichuCall.tichu
-            : (r == 3 && i.isEven ? TichuCall.tichu : TichuCall.none),
-        wentOutFirst: r.isEven,
-        ourDoubleWin: false,
-        theirDoubleWin: false,
-      ),
-  ],
-);
-
 Future<void> _shoot(
   WidgetTester tester, {
   required String scene,
@@ -84,13 +53,9 @@ Future<void> _shoot(
     ..devicePixelRatio = 2;
   addTearDown(tester.view.reset);
 
-  final history = InMemoryGameHistoryStore();
   final authority = TableAuthority();
   if (returning) {
     await tester.runAsync(() async {
-      for (var i = 0; i < 5; i++) {
-        await history.save(_game(i, won: i != 2));
-      }
       await authority.createLobby(
         const CreateGameLobbyRequest(
           displayName: 'Anna',
@@ -117,7 +82,6 @@ Future<void> _shoot(
           accountService: _MemoryAccountService(
             returning ? 'Mario' : PlayerAccount.defaultDisplayName,
           ),
-          historyStore: history,
         ),
       ),
     ),

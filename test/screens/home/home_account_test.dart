@@ -4,9 +4,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu/screens/home/home_screen.dart';
 import 'package:tichu/services/account/account_service.dart';
 
-Future<void> _pumpHome(WidgetTester tester) async {
+Future<void> _pumpHome(
+  WidgetTester tester, {
+  Size size = const Size(412, 839),
+}) async {
   tester.view
-    ..physicalSize = const Size(412, 839) * 2
+    ..physicalSize = size * 2
     ..devicePixelRatio = 2;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -22,6 +25,7 @@ void main() {
   testWidgets('first launch asks for the name, then shows it in the header', (
     tester,
   ) async {
+    final semantics = tester.ensureSemantics();
     await _pumpHome(tester);
     expect(find.text('Welcome!'), findsOneWidget);
     expect(find.byTooltip('Change name'), findsNothing);
@@ -39,19 +43,22 @@ void main() {
 
     expect(find.text('Welcome!'), findsNothing);
     expect(find.byTooltip('Change name'), findsOneWidget);
-    expect(find.text('Mario'), findsOneWidget);
+    // On a phone the header shows the initial, labelled with the name.
+    expect(find.bySemanticsLabel(RegExp('Mario')), findsWidgets);
     final saved = await tester.runAsync(() => LocalAccountService().load());
     expect(saved!.displayName, 'Mario');
 
     // Dispose to stop the screen's refresh timer.
     await tester.pumpWidget(const SizedBox());
+    semantics.dispose();
   });
 
   testWidgets('a returning player renames from the header', (tester) async {
     final account = await tester.runAsync(
       () => LocalAccountService().updateDisplayName('Mario'),
     );
-    await _pumpHome(tester);
+    // Wide enough for the whole name in the header.
+    await _pumpHome(tester, size: const Size(800, 1000));
     expect(find.text('Welcome!'), findsNothing);
     expect(find.text('Mario'), findsOneWidget);
 

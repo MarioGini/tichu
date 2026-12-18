@@ -40,7 +40,12 @@ class _MemoryAccountService implements AccountService {
       _account = _account.copyWith(displayName: normalizeDisplayName(name));
 }
 
-const sizes = <Size>[Size(390, 844), Size(844, 390), Size(1280, 800)];
+const sizes = <Size>[
+  Size(360, 780),
+  Size(390, 844),
+  Size(844, 390),
+  Size(1280, 800),
+];
 
 Future<void> _shoot(
   WidgetTester tester, {

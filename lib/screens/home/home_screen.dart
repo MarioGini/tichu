@@ -12,6 +12,7 @@ import 'package:tichu/screens/home/widgets/open_games_panel.dart';
 import 'package:tichu/screens/lobby/lobby_screen.dart';
 import 'package:tichu/screens/observe/observe_screen.dart';
 import 'package:tichu/screens/profile/profile_screen.dart';
+import 'package:tichu/screens/rules/rules_screen.dart';
 import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/account/player_account.dart';
 import 'package:tichu/services/invite/invite_link.dart';
@@ -404,6 +405,9 @@ class _HomeScreenState extends State<HomeScreen> {
             final header = HomeHeader(
               name: _nameConfirmed == true ? _displayName : null,
               onRename: () => unawaited(_rename()),
+              onRules: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const RulesScreen()),
+              ),
               onProfile: () => unawaited(_openProfile()),
             );
             final start = HomeStartPanel(

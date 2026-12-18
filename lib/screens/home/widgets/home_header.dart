@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tichu/screens/home/widgets/special_cards_fan.dart';
 import 'package:tichu/widgets/player_initial.dart';
 
-/// The top bar of home: the title with the special cards, the player's name (tap to change it),
-/// the rules and the profile button.
+/// The top bar of home: the title with the special cards, the player's
+/// name (tap to change it), the rules and the profile button.
 class HomeHeader extends StatelessWidget {
   const HomeHeader({
     super.key,

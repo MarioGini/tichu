@@ -50,7 +50,11 @@ class MyApp extends StatelessWidget {
     theme: AppTheme.lightTheme,
     darkTheme: AppTheme.darkTheme,
     themeMode: ThemeMode.dark,
-    home: HomeScreen(multiplayerBackend: _multiplayerBackend),
+    home: HomeScreen(
+      multiplayerBackend: _multiplayerBackend,
+      // The browser's address: invite links point to it and may carry one.
+      pageUrl: kIsWeb ? Uri.base : null,
+    ),
   );
 }
 

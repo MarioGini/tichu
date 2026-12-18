@@ -1,13 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/widgets/player_initial.dart';
 
-/// The top bar of home: the title, the player's name (tap to change it)
-/// and the profile button.
+/// The top bar of home: the title, the player's name (tap to change it),
+/// the rules and the profile button.
 class HomeHeader extends StatelessWidget {
   const HomeHeader({
     super.key,
     required this.name,
     required this.onRename,
+    required this.onRules,
     required this.onProfile,
   });
 
@@ -15,6 +16,9 @@ class HomeHeader extends StatelessWidget {
   /// card asks for it then).
   final String? name;
   final VoidCallback onRename;
+
+  /// Opens how to play.
+  final VoidCallback onRules;
   final VoidCallback onProfile;
 
   @override
@@ -42,6 +46,11 @@ class HomeHeader extends StatelessWidget {
               null => const SizedBox.shrink(),
             },
           ),
+        ),
+        IconButton(
+          tooltip: 'How to play',
+          onPressed: onRules,
+          icon: const Icon(Icons.help_outline, size: 28),
         ),
         IconButton(
           tooltip: 'Profile & stats',

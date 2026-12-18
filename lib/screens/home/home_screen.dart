@@ -14,6 +14,8 @@ import 'package:tichu/screens/observe/observe_screen.dart';
 import 'package:tichu/screens/profile/profile_screen.dart';
 import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/account/player_account.dart';
+import 'package:tichu/services/invite/invite_link.dart';
+import 'package:tichu/services/invite/invite_share.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/multiplayer/solo_match.dart';
 import 'package:tichu/widgets/card_widget.dart';
@@ -24,6 +26,7 @@ class HomeScreen extends StatefulWidget {
     this._multiplayerBackend,
     this.accountService,
     this.optionsStore = const SharedPreferencesGameOptionsStore(),
+    this.pageUrl,
   });
 
   final MultiplayerBackend? _multiplayerBackend;
@@ -33,6 +36,10 @@ class HomeScreen extends StatefulWidget {
 
   /// The in-game options the games start with and save to.
   final GameOptionsStore optionsStore;
+
+  /// The web app's address: invite links point to it, and an invite in it
+  /// (`?join=<code>`) is offered on home. Null outside the browser.
+  final Uri? pageUrl;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -52,6 +59,13 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Whether the player chose a name: then the header shows it, else the
   /// welcome card asks for it. Null while the account loads.
   bool? _nameConfirmed;
+
+  /// The game the page's invite link asks to join, until joined or
+  /// dismissed.
+  late String? _inviteCode = switch (widget.pageUrl) {
+    final page? => joinCodeFromUrl(page),
+    null => null,
+  };
   Timer? _saveNameTimer;
   // Keeps the start panel (and the name field's focus) alive when the
   // layout switches, e.g. when the on-screen keyboard shrinks the screen
@@ -206,13 +220,28 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context) => const JoinPrivateDialog(),
     );
     if (code == null || code.isEmpty || !mounted) return;
+    await _joinWithCode(code);
+  }
 
-    await _runBusyAction(() async {
-      final handle = await _multiplayerBackend.sessionService.joinLobby(
-        JoinGameLobbyRequest(joinCode: code, displayName: _displayName),
-      );
-      await _openLobby(handle);
-    });
+  Future<void> _joinWithCode(String code) => _runBusyAction(() async {
+    final handle = await _multiplayerBackend.sessionService.joinLobby(
+      JoinGameLobbyRequest(joinCode: code, displayName: _displayName),
+    );
+    await _openLobby(handle);
+  });
+
+  /// Joins the game of the page's invite link.
+  Future<void> _acceptInvite() async {
+    final code = _inviteCode;
+    if (code == null || !_canAct) return;
+    _confirmName();
+    _dismissInvite();
+    await _joinWithCode(code);
+  }
+
+  void _dismissInvite() {
+    clearInviteFromAddressBar();
+    setState(() => _inviteCode = null);
   }
 
   Future<void> _joinGame(GameLobbyListEntry entry) async {
@@ -271,6 +300,7 @@ class _HomeScreenState extends State<HomeScreen> {
           multiplayerBackend: _multiplayerBackend,
           sessionHandle: sessionHandle,
           optionsStore: widget.optionsStore,
+          pageUrl: widget.pageUrl,
         ),
       ),
     );
@@ -336,6 +366,9 @@ class _HomeScreenState extends State<HomeScreen> {
             final start = HomeStartPanel(
               key: _startPanelKey,
               showWelcome: _nameConfirmed == false,
+              inviteCode: _inviteCode,
+              onAcceptInvite: () => unawaited(_acceptInvite()),
+              onDismissInvite: _dismissInvite,
               nameController: _displayNameController,
               onNameChanged: _onNameChanged,
               onNameSubmitted: _confirmName,

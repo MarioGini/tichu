@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_session.dart';
@@ -11,6 +12,7 @@ Future<List<GameLobbySnapshot?>> _openLobby(
   MultiplayerBackend backend,
   GameSessionHandle handle, {
   bool staysOpen = true,
+  Uri? pageUrl,
 }) async {
   final results = <GameLobbySnapshot?>[];
   await tester.pumpWidget(
@@ -24,6 +26,7 @@ Future<List<GameLobbySnapshot?>> _openLobby(
                   builder: (_) => LobbyScreen(
                     multiplayerBackend: backend,
                     sessionHandle: handle,
+                    pageUrl: pageUrl,
                   ),
                 ),
               ),
@@ -102,5 +105,43 @@ void main() {
     expect(find.byType(LobbyScreen), findsNothing);
     expect(results, [null], reason: 'home drops the game');
     expect(find.textContaining('Unknown lobbyId'), findsOneWidget);
+  });
+
+  testWidgets('invite copies the link to the game', (tester) async {
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await _openLobby(
+      tester,
+      backend,
+      guest,
+      pageUrl: Uri.parse('https://example.org/tichu/'),
+    );
+    final code =
+        (await tableService
+                .watchLobby(host.lobbyId, accessToken: host.accessToken)
+                .first)
+            .joinCode!;
+
+    await tester.tap(find.text('Invite'));
+    await tester.pump();
+    expect(copied.single, contains('https://example.org/tichu/?join=$code'));
+    expect(
+      find.text('Invite link copied: send it to your friends.'),
+      findsOneWidget,
+    );
   });
 }

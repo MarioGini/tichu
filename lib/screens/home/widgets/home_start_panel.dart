@@ -6,6 +6,9 @@ class HomeStartPanel extends StatelessWidget {
   const HomeStartPanel({
     super.key,
     required this.showWelcome,
+    this.inviteCode,
+    required this.onAcceptInvite,
+    required this.onDismissInvite,
     required this.nameController,
     required this.onNameChanged,
     required this.onNameSubmitted,
@@ -20,6 +23,11 @@ class HomeStartPanel extends StatelessWidget {
 
   /// Whether to ask for the player's name (first launch).
   final bool showWelcome;
+
+  /// The game an invite link asks to join; null hides the invite card.
+  final String? inviteCode;
+  final VoidCallback onAcceptInvite;
+  final VoidCallback onDismissInvite;
   final TextEditingController nameController;
   final ValueChanged<String> onNameChanged;
 
@@ -47,6 +55,15 @@ class HomeStartPanel extends StatelessWidget {
             controller: nameController,
             onChanged: onNameChanged,
             onSubmitted: onNameSubmitted,
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (inviteCode case final code?) ...[
+          _InviteCard(
+            code: code,
+            canJoin: canAct,
+            onJoin: onAcceptInvite,
+            onDismiss: onDismissInvite,
           ),
           const SizedBox(height: 16),
         ],
@@ -188,6 +205,86 @@ class _WelcomeCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                   borderSide: BorderSide.none,
                 ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Offers the game an invite link points to.
+class _InviteCard extends StatelessWidget {
+  const _InviteCard({
+    required this.code,
+    required this.canJoin,
+    required this.onJoin,
+    required this.onDismiss,
+  });
+
+  final String code;
+  final bool canJoin;
+  final VoidCallback onJoin;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: colorScheme.secondary, width: 1.5),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.mail_outline, color: colorScheme.secondary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    "You're invited to a game",
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Dismiss invite',
+                  onPressed: onDismiss,
+                  icon: const Icon(Icons.close, color: Colors.white70),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Game code $code',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: canJoin ? onJoin : null,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: colorScheme.secondary,
+                      foregroundColor: Colors.black87,
+                    ),
+                    icon: const Icon(Icons.login),
+                    label: const Text('Join game'),
+                  ),
+                ],
               ),
             ),
           ],

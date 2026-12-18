@@ -1,18 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_session.dart';
 
-/// Game settings, join code and who is host.
+/// Game settings, join code, invite button and who is host.
 class LobbyHeader extends StatelessWidget {
   const LobbyHeader({
     super.key,
     required this.lobby,
     required this.localSeat,
     required this.onCopyJoinCode,
+    required this.onInvite,
   });
 
   final GameLobbySnapshot lobby;
   final GameLobbySeatSnapshot? localSeat;
   final VoidCallback onCopyJoinCode;
+
+  /// Shares an invite to the game (link and code).
+  final VoidCallback onInvite;
 
   @override
   Widget build(BuildContext context) => Wrap(
@@ -26,12 +30,18 @@ class LobbyHeader extends StatelessWidget {
         '${lobby.visibility == GameLobbyVisibility.private ? "Private" : "Public"}',
         style: Theme.of(context).textTheme.bodyMedium,
       ),
-      if (lobby.visibility == GameLobbyVisibility.private)
+      if (lobby.joinCode != null) ...[
         OutlinedButton.icon(
-          onPressed: lobby.joinCode == null ? null : onCopyJoinCode,
+          onPressed: onCopyJoinCode,
           icon: const Icon(Icons.copy_outlined, size: 18),
-          label: Text('Code: ${lobby.joinCode ?? ""}'),
+          label: Text('Code: ${lobby.joinCode}'),
         ),
+        FilledButton.icon(
+          onPressed: onInvite,
+          icon: const Icon(Icons.share_outlined, size: 18),
+          label: const Text('Invite'),
+        ),
+      ],
       Chip(
         visualDensity: VisualDensity.compact,
         avatar: Icon(

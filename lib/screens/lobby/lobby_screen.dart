@@ -9,6 +9,8 @@ import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/lobby/lobby_seats.dart';
 import 'package:tichu/screens/lobby/lobby_widgets.dart';
+import 'package:tichu/services/invite/invite_link.dart';
+import 'package:tichu/services/invite/invite_share.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 
@@ -21,6 +23,7 @@ class LobbyScreen extends StatefulWidget {
     required this.multiplayerBackend,
     required this.sessionHandle,
     this.optionsStore = const SharedPreferencesGameOptionsStore(),
+    this.pageUrl,
   });
 
   final MultiplayerBackend multiplayerBackend;
@@ -28,6 +31,10 @@ class LobbyScreen extends StatefulWidget {
 
   /// The in-game options the game starts with and saves to.
   final GameOptionsStore optionsStore;
+
+  /// The web app's address, which invite links point to; null outside the
+  /// browser, where invites carry only the code.
+  final Uri? pageUrl;
 
   @override
   State<LobbyScreen> createState() => _LobbyScreenState();
@@ -109,6 +116,26 @@ class _LobbyScreenState extends State<LobbyScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Join code copied.')));
+  }
+
+  /// Opens the share sheet with the invite where there is one, else
+  /// copies the invite.
+  Future<void> _invite() async {
+    final joinCode = _lobby?.joinCode;
+    if (joinCode == null) return;
+    final message = inviteMessage(joinCode, page: widget.pageUrl);
+    if (shareInvite(text: message)) return;
+    await Clipboard.setData(ClipboardData(text: message));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          widget.pageUrl == null
+              ? 'Invite copied: send it to your friends.'
+              : 'Invite link copied: send it to your friends.',
+        ),
+      ),
+    );
   }
 
   Future<void> _claimSeat(int seat) async {
@@ -211,8 +238,9 @@ class _LobbyScreenState extends State<LobbyScreen> {
     final isPrivate = lobby.visibility == GameLobbyVisibility.private;
     if (widget.multiplayerBackend.supportsAutomatedSeats) {
       return isPrivate
-          ? 'Invite people with the code or fill the empty seats with bots.'
-          : 'Others can join from the open games list, '
+          ? 'Invite friends with the link or code, '
+                'or fill the empty seats with bots.'
+          : 'Invite friends, let others join from the open games list, '
                 'or fill the empty seats with bots.';
     }
     return isPrivate
@@ -283,6 +311,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                                     lobby: lobby,
                                     localSeat: localSeat,
                                     onCopyJoinCode: _copyJoinCode,
+                                    onInvite: () => unawaited(_invite()),
                                   ),
                                   const SizedBox(height: 10),
                                   LobbySeatGrid(

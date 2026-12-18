@@ -5,7 +5,7 @@ runner (`--ai=` / `--opponent-ai=`, `lib/headless/ai_specs.dart`):
 
 | spec | bot | licence |
 |---|---|---|
-| `dave-orr[:bot=NAME]` | [dave-orr/Tichu-ai](https://github.com/dave-orr/Tichu-ai), default `best` (net + search over guessed deals + learned calls), the bot of tichu.squidbox.com | none published: for private evaluation only |
+| `dave-orr[:bot=NAME]` | [dave-orr/Tichu-ai](https://github.com/dave-orr/Tichu-ai), default `best` (since Dec 2026 `dnet2`: one actor-critic self-play net makes every decision, no search), the bot of tichu.squidbox.com | none published: for private evaluation only |
 | `tichubot[:model=NAME]` | [yDiffraction/TichuBot](https://github.com/yDiffraction/TichuBot), default `ppo_r4_2800` (PPO self-play, its strongest) | BSD 2-Clause |
 
 Their code is not in this repository. `tool/external/setup.sh` checks out

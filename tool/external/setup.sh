@@ -14,7 +14,7 @@ dir="${TICHU_EXTERNAL_DIR:-$repo/build/external}"
 mkdir -p "$dir"
 
 # The commits the bridges were written against.
-DAVE_ORR_COMMIT=9c136e57e6384ca798f49e31d576d4f92c5066f7
+DAVE_ORR_COMMIT=664e4bac018e18d1a8f86993e9f1ec4119fa9dbb
 TICHUBOT_COMMIT=40d28b863e5c3cc9dd9ced120d2c6f1a76cce9b9
 
 checkout() {  # url commit target

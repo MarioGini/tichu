@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-/// The welcome card (until the player chose a name), the play / create /
-/// join buttons and the Watch AI link.
+/// The welcome and invite cards, the quick match / vs AI / create / join
+/// buttons and the Watch AI link.
 class HomeStartPanel extends StatelessWidget {
   const HomeStartPanel({
     super.key,
@@ -15,6 +15,7 @@ class HomeStartPanel extends StatelessWidget {
     required this.showSolo,
     required this.canAct,
     required this.isBusy,
+    required this.onQuickMatch,
     required this.onPlaySolo,
     required this.onObserve,
     required this.onCreate,
@@ -37,6 +38,9 @@ class HomeStartPanel extends StatelessWidget {
   final bool showSolo;
   final bool canAct;
   final bool isBusy;
+
+  /// Joins the fullest open public game, or opens a new one.
+  final VoidCallback onQuickMatch;
   final VoidCallback onPlaySolo;
   final VoidCallback onObserve;
   final VoidCallback onCreate;
@@ -67,31 +71,44 @@ class HomeStartPanel extends StatelessWidget {
           ),
           const SizedBox(height: 16),
         ],
-        if (showSolo) ...[
-          FilledButton.icon(
-            onPressed: canAct ? onPlaySolo : null,
-            style: FilledButton.styleFrom(
-              backgroundColor: colorScheme.secondary,
-              foregroundColor: Colors.black87,
-              minimumSize: const Size.fromHeight(56),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              textStyle: theme.textTheme.labelLarge?.copyWith(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: canAct ? onQuickMatch : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: colorScheme.secondary,
+                  foregroundColor: Colors.black87,
+                  minimumSize: const Size.fromHeight(_buttonHeight),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  shape: _buttonShape,
+                  textStyle: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                icon: isBusy
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                      )
+                    : const Icon(Icons.bolt),
+                label: const Text('Quick match'),
               ),
             ),
-            icon: isBusy
-                ? const SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2.5),
-                  )
-                : const Icon(Icons.smart_toy_outlined),
-            label: const Text('Play vs AI'),
-          ),
-          const SizedBox(height: 10),
-        ],
+            if (showSolo) ...[
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: canAct ? onPlaySolo : null,
+                  style: _secondaryButtonStyle,
+                  icon: const Icon(Icons.smart_toy_outlined),
+                  label: const Text('Play vs AI'),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
@@ -129,13 +146,20 @@ class HomeStartPanel extends StatelessWidget {
     );
   }
 
+  /// All four main buttons have this size and shape; only the colour
+  /// marks Quick match.
+  static const double _buttonHeight = 52;
+  static final OutlinedBorder _buttonShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(14),
+  );
+
   ButtonStyle get _secondaryButtonStyle => OutlinedButton.styleFrom(
     foregroundColor: Colors.white,
     backgroundColor: Colors.black.withValues(alpha: 0.18),
     side: const BorderSide(color: Colors.white24),
-    minimumSize: const Size.fromHeight(48),
+    minimumSize: const Size.fromHeight(_buttonHeight),
     padding: const EdgeInsets.symmetric(horizontal: 10),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    shape: _buttonShape,
   );
 }
 

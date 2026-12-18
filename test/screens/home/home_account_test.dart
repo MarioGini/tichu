@@ -29,8 +29,8 @@ void main() {
     await tester.enterText(find.byType(TextField), '');
     await tester.pump();
     expect(find.text('Enter a name to play'), findsOneWidget);
-    final play = find.widgetWithText(FilledButton, 'Play vs AI');
-    expect(tester.widget<FilledButton>(play).onPressed, isNull);
+    final quick = find.widgetWithText(FilledButton, 'Quick match');
+    expect(tester.widget<FilledButton>(quick).onPressed, isNull);
 
     await tester.enterText(find.byType(TextField), 'Mario');
     await tester.testTextInput.receiveAction(TextInputAction.done);

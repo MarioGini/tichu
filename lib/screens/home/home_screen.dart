@@ -18,6 +18,7 @@ import 'package:tichu/services/invite/invite_link.dart';
 import 'package:tichu/services/invite/invite_share.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/multiplayer/solo_match.dart';
+import 'package:tichu/services/request_rejected_exception.dart';
 import 'package:tichu/widgets/card_widget.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -27,6 +28,7 @@ class HomeScreen extends StatefulWidget {
     this.accountService,
     this.optionsStore = const SharedPreferencesGameOptionsStore(),
     this.pageUrl,
+    this.loadBots = AppBots.load,
   });
 
   final MultiplayerBackend? _multiplayerBackend;
@@ -40,6 +42,10 @@ class HomeScreen extends StatefulWidget {
   /// The web app's address: invite links point to it, and an invite in it
   /// (`?join=<code>`) is offered on home. Null outside the browser.
   final Uri? pageUrl;
+
+  /// Awaited before a game opens: the bots that may play in it. Defaults
+  /// to [AppBots.load], started at startup and usually done by now.
+  final Future<void> Function() loadBots;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -260,6 +266,43 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(_refreshGames());
   }
 
+  /// Joins the public game closest to starting (most seats taken), or
+  /// opens a new public game when none has a free seat.
+  Future<void> _quickMatch() async {
+    if (!_canAct) return;
+    _confirmName();
+    final sessions = _multiplayerBackend.sessionService;
+    await _runBusyAction(() async {
+      final games = await sessions.listGames();
+      final candidates = [
+        for (final game in games)
+          if (!game.isFull && !_yourGames.any((own) => own.lists(game))) game,
+      ]..sort((a, b) => b.occupiedSeats.compareTo(a.occupiedSeats));
+      for (final game in candidates) {
+        final GameSessionHandle handle;
+        try {
+          handle = await sessions.joinLobby(
+            JoinGameLobbyRequest(
+              joinCode: game.lobbyId,
+              displayName: _displayName,
+            ),
+          );
+        } on RequestRejectedException {
+          // Filled up or started meanwhile: try the next one.
+          continue;
+        }
+        await _openLobby(handle);
+        return;
+      }
+      await _openLobby(
+        await sessions.createLobby(
+          CreateGameLobbyRequest(displayName: _displayName),
+        ),
+      );
+    });
+    unawaited(_refreshGames());
+  }
+
   Future<void> _playSolo() async {
     if (!_canAct) return;
     _confirmName();
@@ -320,13 +363,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Runs [action], which may start a game, so first waits for the bots
-  /// ([AppBots.load] started at startup; usually done by now).
+  /// ([HomeScreen.loadBots]).
   Future<void> _runBusyAction(Future<void> Function() action) async {
     setState(() {
       _isBusy = true;
     });
     try {
-      await AppBots.load();
+      await widget.loadBots();
       await action();
     } on Exception catch (error) {
       if (!mounted) return;
@@ -375,6 +418,7 @@ class _HomeScreenState extends State<HomeScreen> {
               showSolo: _multiplayerBackend.supportsAutomatedSeats,
               canAct: _canAct,
               isBusy: _isBusy,
+              onQuickMatch: () => unawaited(_quickMatch()),
               onPlaySolo: () => unawaited(_playSolo()),
               onObserve: () => unawaited(_observe()),
               onCreate: () => unawaited(_showCreateGameDialog()),

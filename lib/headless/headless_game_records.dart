@@ -9,7 +9,9 @@ part of 'headless.dart';
 /// Action codes: `[seat, "g", call]` Grand Tichu decision, `[seat, "t"]`
 /// Tichu, `[seat, "G"]` Grand Tichu call, `[seat, "s", left, partner,
 /// right]` schupf (card slots), `[seat, "a"]` schupf acknowledged,
-/// `[seat, "p", [slots], wish]` play (wish = CardFace index, 0 none),
+/// `[seat, "p", [slots], wish]` play (wish = CardFace index, 0 none; a
+/// Phoenix standing for a rank adds that rank: `[seat, "p", [slots],
+/// wish, phoenixValue]`),
 /// `[seat, "x"]` pass, `[seat, "d", targetSeat]` Dragon gift, `[seat, "c"]`
 /// confirm.
 ///
@@ -42,33 +44,7 @@ class _GameRecorder {
   void add(GameEngineState state, GameAction action) {
     int seatOf(String id) => state.players.firstWhere((p) => p.id == id).seat;
     final seat = seatOf(action.playerId);
-    actions.add(switch (action) {
-      GrandTichuDecisionAction(:final call) => [seat, 'g', if (call) 1 else 0],
-      CallTichuAction() => [seat, 't'],
-      CallGrandTichuAction() => [seat, 'G'],
-      SchupfAction(:final toLeft, :final toPartner, :final toRight) => [
-        seat,
-        's',
-        cardSlot(toLeft),
-        cardSlot(toPartner),
-        cardSlot(toRight),
-      ],
-      AcknowledgeSchupfAction() => [seat, 'a'],
-      PlayTurnAction(:final cards, :final inputWish) => [
-        seat,
-        'p',
-        [for (final c in cards) cardSlot(c)],
-        inputWish.index,
-      ],
-      PassAction() => [seat, 'x'],
-      GiveDragonAction(:final targetPlayerId) => [
-        seat,
-        'd',
-        seatOf(targetPlayerId),
-      ],
-      ConfirmOpponentTurnAction() => [seat, 'c'],
-      _ => [seat, action.runtimeType.toString()],
-    });
+    actions.add(encodeRecordedAction(action, seat, seatOf));
   }
 
   Map<String, Object?> record(int episode, GameSnapshot end) => {

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tichu/app_version.dart';
 import 'package:tichu/profile/game_history.dart';
 import 'package:tichu/profile/game_history_store.dart';
+import 'package:tichu/screens/profile/rename_dialog.dart';
 import 'package:tichu/services/account/player_account.dart';
 import 'package:tichu/widgets/game_gradient_background.dart';
 import 'package:tichu/widgets/player_initial.dart';
@@ -11,10 +12,19 @@ import 'package:tichu/widgets/player_initial.dart';
 /// The player's profile: name, guest account and stats of the games played
 /// on this device.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, this.account, this.historyStore});
+  const ProfileScreen({
+    super.key,
+    this.account,
+    this.onRename,
+    this.historyStore,
+  });
 
   /// This device's player, when loaded.
   final PlayerAccount? account;
+
+  /// Saves a new name and gives the account with it; without it the name
+  /// cannot be changed here.
+  final Future<PlayerAccount?> Function(String name)? onRename;
 
   /// Defaults to [SharedPreferencesGameHistoryStore].
   final GameHistoryStore? historyStore;
@@ -26,6 +36,7 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   late final GameHistoryStore _store =
       widget.historyStore ?? SharedPreferencesGameHistoryStore();
+  late PlayerAccount? _account = widget.account;
   List<GameHistoryEntry>? _games;
   String? _loadError;
 
@@ -42,6 +53,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } on Exception catch (error) {
       if (mounted) setState(() => _loadError = '$error');
     }
+  }
+
+  Future<void> _rename(
+    Future<PlayerAccount?> Function(String name) onRename,
+  ) async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => RenameDialog(
+        name: _account?.displayName ?? PlayerAccount.defaultDisplayName,
+      ),
+    );
+    if (name == null) return;
+    final account = await onRename(name);
+    if (mounted && account != null) setState(() => _account = account);
   }
 
   Future<void> _confirmClear() async {
@@ -101,7 +126,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 (null, _) => const Center(child: CircularProgressIndicator()),
                 (final List<GameHistoryEntry> games, _) => _ProfileBody(
-                  account: widget.account,
+                  account: _account,
+                  onRename: switch (widget.onRename) {
+                    final onRename? => () => unawaited(_rename(onRename)),
+                    null => null,
+                  },
                   games: games,
                 ),
               },
@@ -117,9 +146,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
 /// list so the page keeps its size however many games there are; on short
 /// screens the whole page scrolls and the games list keeps a fixed height.
 class _ProfileBody extends StatelessWidget {
-  const _ProfileBody({required this.account, required this.games});
+  const _ProfileBody({
+    required this.account,
+    required this.onRename,
+    required this.games,
+  });
 
   final PlayerAccount? account;
+  final VoidCallback? onRename;
   final List<GameHistoryEntry> games;
 
   /// Below this height the header and stats leave too little room for the
@@ -132,7 +166,7 @@ class _ProfileBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = [
-      _ProfileHeader(account: account),
+      _ProfileHeader(account: account, onRename: onRename),
       const SizedBox(height: 16),
       if (games.isEmpty)
         const _EmptyHistory()
@@ -191,9 +225,12 @@ class _GameList extends StatelessWidget {
 }
 
 class _ProfileHeader extends StatelessWidget {
-  const _ProfileHeader({required this.account});
+  const _ProfileHeader({required this.account, required this.onRename});
 
   final PlayerAccount? account;
+
+  /// Changes the name; null when it cannot be changed here.
+  final VoidCallback? onRename;
 
   @override
   Widget build(BuildContext context) {
@@ -230,6 +267,12 @@ class _ProfileHeader extends StatelessWidget {
             ],
           ),
         ),
+        if (onRename case final onRename?)
+          IconButton(
+            tooltip: 'Change name',
+            onPressed: onRename,
+            icon: const Icon(Icons.edit_outlined),
+          ),
       ],
     );
   }

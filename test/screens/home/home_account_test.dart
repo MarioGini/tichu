@@ -28,7 +28,8 @@ void main() {
     final semantics = tester.ensureSemantics();
     await _pumpHome(tester);
     expect(find.text('Welcome!'), findsOneWidget);
-    expect(find.byTooltip('Change name'), findsNothing);
+    // Before the name is chosen the profile button is a plain icon.
+    expect(find.byIcon(Icons.account_circle_outlined), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '');
     await tester.pump();
@@ -42,7 +43,9 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
 
     expect(find.text('Welcome!'), findsNothing);
-    expect(find.byTooltip('Change name'), findsOneWidget);
+    // One profile button: the player's initial replaces the icon.
+    expect(find.byTooltip('Profile & stats'), findsOneWidget);
+    expect(find.byIcon(Icons.account_circle_outlined), findsNothing);
     // On a phone the header shows the initial, labelled with the name.
     expect(find.bySemanticsLabel(RegExp('Mario')), findsWidgets);
     final saved = await tester.runAsync(() => LocalAccountService().load());
@@ -53,7 +56,7 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('a returning player renames from the header', (tester) async {
+  testWidgets('a returning player renames on the profile', (tester) async {
     final account = await tester.runAsync(
       () => LocalAccountService().updateDisplayName('Mario'),
     );
@@ -62,12 +65,20 @@ void main() {
     expect(find.text('Welcome!'), findsNothing);
     expect(find.text('Mario'), findsOneWidget);
 
+    expect(find.byTooltip('Profile & stats'), findsOneWidget);
+    await tester.tap(find.text('Mario'));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Change name'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Mario G');
     await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    // The profile shows the new name, and so does home after going back.
+    expect(find.text('Mario G'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     expect(find.text('Mario G'), findsOneWidget);
     final reloaded = await tester.runAsync(() => LocalAccountService().load());

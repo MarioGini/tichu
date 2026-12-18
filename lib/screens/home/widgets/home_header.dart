@@ -3,20 +3,18 @@ import 'package:tichu/screens/home/widgets/special_cards_fan.dart';
 import 'package:tichu/widgets/player_initial.dart';
 
 /// The top bar of home: the title with the special cards, the player's
-/// name (tap to change it), the rules and the profile button.
+/// name as the profile button (the name is changed there) and the rules.
 class HomeHeader extends StatelessWidget {
   const HomeHeader({
     super.key,
     required this.name,
-    required this.onRename,
     required this.onRules,
     required this.onProfile,
   });
 
   /// The player's name, or null while it is not chosen yet (the welcome
-  /// card asks for it then).
+  /// card asks for it then, and the profile button is a plain icon).
   final String? name;
-  final VoidCallback onRename;
 
   /// Opens how to play.
   final VoidCallback onRules;
@@ -50,36 +48,41 @@ class HomeHeader extends StatelessWidget {
         const SizedBox(width: 4),
         SpecialCardsFan(cardHeight: compact ? 30 : 40),
         Expanded(
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: switch (name) {
-              final name? => _NameChip(
-                name: name,
-                showName: !compact,
-                onTap: onRename,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              IconButton(
+                tooltip: 'How to play',
+                onPressed: onRules,
+                icon: const Icon(Icons.help_outline, size: 28),
               ),
-              null => const SizedBox.shrink(),
-            },
+              Flexible(
+                child: switch (name) {
+                  final name? => _ProfileChip(
+                    name: name,
+                    showName: !compact,
+                    onTap: onProfile,
+                  ),
+                  null => IconButton(
+                    tooltip: _profileTooltip,
+                    onPressed: onProfile,
+                    icon: const Icon(Icons.account_circle_outlined, size: 30),
+                  ),
+                },
+              ),
+            ],
           ),
-        ),
-        IconButton(
-          tooltip: 'How to play',
-          onPressed: onRules,
-          icon: const Icon(Icons.help_outline, size: 28),
-        ),
-        IconButton(
-          tooltip: 'Profile & stats',
-          onPressed: onProfile,
-          icon: const Icon(Icons.account_circle_outlined, size: 30),
         ),
       ],
     );
   }
 }
 
-/// The player's name with an edit hint; tapping it renames the player.
-class _NameChip extends StatelessWidget {
-  const _NameChip({
+const _profileTooltip = 'Profile & stats';
+
+/// The player's initial and name; tapping it opens the profile.
+class _ProfileChip extends StatelessWidget {
+  const _ProfileChip({
     required this.name,
     required this.showName,
     required this.onTap,
@@ -87,7 +90,7 @@ class _NameChip extends StatelessWidget {
 
   final String name;
 
-  /// False on narrow screens: only the initial, with an edit badge.
+  /// False on narrow screens: only the initial.
   final bool showName;
   final VoidCallback onTap;
 
@@ -105,28 +108,19 @@ class _NameChip extends StatelessWidget {
     );
     if (!showName) {
       return Tooltip(
-        message: 'Change name',
+        message: _profileTooltip,
         child: Semantics(
           label: name,
           child: InkResponse(
             onTap: onTap,
             radius: 22,
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Badge(
-                backgroundColor: Colors.black87,
-                offset: const Offset(2, 18),
-                label: const Icon(Icons.edit, size: 9, color: Colors.white),
-                padding: const EdgeInsets.all(2),
-                child: avatar,
-              ),
-            ),
+            child: Padding(padding: const EdgeInsets.all(6), child: avatar),
           ),
         ),
       );
     }
     return Tooltip(
-      message: 'Change name',
+      message: _profileTooltip,
       child: Material(
         color: Colors.black.withValues(alpha: 0.22),
         shape: const StadiumBorder(side: BorderSide(color: Colors.white12)),
@@ -150,12 +144,6 @@ class _NameChip extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                const Icon(
-                  Icons.edit_outlined,
-                  size: 16,
-                  color: Colors.white70,
                 ),
               ],
             ),

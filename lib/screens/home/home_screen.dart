@@ -151,22 +151,21 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_nameConfirmed != true) setState(() => _nameConfirmed = true);
   }
 
-  Future<void> _rename() async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => RenameDialog(name: _displayName),
-    );
-    if (name == null || !mounted) return;
+  /// Renamed on the profile: games use the new name from now on.
+  Future<PlayerAccount?> _rename(String name) async {
     _saveNameTimer?.cancel();
     setState(() {
       _nameEdited = true;
       _displayNameController.text = normalizeDisplayName(name);
     });
     await _saveName();
+    return _account;
   }
 
   Future<void> _openProfile() => Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => ProfileScreen(account: _account)),
+    MaterialPageRoute<void>(
+      builder: (_) => ProfileScreen(account: _account, onRename: _rename),
+    ),
   );
 
   void _onNameChanged(String _) {
@@ -404,7 +403,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 constraints.maxWidth >= 640;
             final header = HomeHeader(
               name: _nameConfirmed == true ? _displayName : null,
-              onRename: () => unawaited(_rename()),
               onRules: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const RulesScreen()),
               ),

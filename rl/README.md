@@ -282,10 +282,17 @@ so chunks hold 100 matches). Runs of records:
   deals x 2 seatings, deal seeds 7000000-7000099), 38 520 rounds, 6.8 MB,
   files `cNNNNN{a,b}.games.jsonl.xz` (a: v11 on the even seats).
 - `mix-v1`: `<pairing>_cNNNNN{a,b}.games.jsonl.xz` of three pairings:
-  `tb-tb` (TichuBot against itself, 24 500 matches, 229 374 rounds),
-  `v11-tb` (v11 against TichuBot, 3900 matches on both seatings, 37 865
-  rounds), `v11-v11` (v11 against itself, 1400 matches, 14 884 rounds);
-  45.0 MB, no game abandoned.
+  `tb-tb` (TichuBot against itself, 43 000 matches, 402 637 rounds),
+  `v11-tb` (v11 against TichuBot, 27 400 matches on both seatings,
+  264 929 rounds), `v11-v11` (v11 against itself, 5800 matches, 61 898
+  rounds); 116.5 MB, no game abandoned.
+
+Records written before the Phoenix's rank was recorded (`tichubot-v11`,
+`mix-v1`) leave it open in plays with a Phoenix: a replay reads the
+higher straight or full house, and where the player had meant the lower
+one a later play no longer beats it and the replay throws (11 of the 274
+`mix-v1` `v11-tb` files, from that round on). Skip the rest of such a
+file.
 
 Only the secret key can access the store. In a cloud session it is a
 network secret for the project host (header `apikey`).

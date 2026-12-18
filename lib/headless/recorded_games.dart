@@ -20,7 +20,49 @@ final Map<int, Card> _bySlot = {
 /// The card at [slot] ([cardSlot]).
 Card cardOfSlot(int slot) => _bySlot[slot]!;
 
-/// The action of a recorded round's `actions` entry.
+/// The `actions` entry of [action] by the player in [seat] ([seatOf]
+/// gives the seat of a target player): see `_GameRecorder` for the codes.
+/// A play holding a Phoenix that stands for a rank (in a straight, a full
+/// house, ...) records that rank as a fifth element, since the slot alone
+/// leaves it open: `[seat, "p", [slots], wish, phoenixValue]`.
+List<Object> encodeRecordedAction(
+  GameAction action,
+  int seat,
+  int Function(String playerId) seatOf,
+) => switch (action) {
+  GrandTichuDecisionAction(:final call) => [seat, 'g', if (call) 1 else 0],
+  CallTichuAction() => [seat, 't'],
+  CallGrandTichuAction() => [seat, 'G'],
+  SchupfAction(:final toLeft, :final toPartner, :final toRight) => [
+    seat,
+    's',
+    cardSlot(toLeft),
+    cardSlot(toPartner),
+    cardSlot(toRight),
+  ],
+  AcknowledgeSchupfAction() => [seat, 'a'],
+  PlayTurnAction(:final cards, :final inputWish) => [
+    seat,
+    'p',
+    [for (final c in cards) cardSlot(c)],
+    inputWish.index,
+    for (final c in cards)
+      if (c.face == CardFace.phoenix &&
+          c.value != Card.getValue(CardFace.phoenix))
+        c.value,
+  ],
+  PassAction() => [seat, 'x'],
+  GiveDragonAction(:final targetPlayerId) => [
+    seat,
+    'd',
+    seatOf(targetPlayerId),
+  ],
+  ConfirmOpponentTurnAction() => [seat, 'c'],
+  _ => [seat, action.runtimeType.toString()],
+};
+
+/// The action of a recorded round's `actions` entry
+/// ([encodeRecordedAction]).
 GameAction decodeRecordedAction(List<dynamic> a) {
   final id = headlessPlayers[a[0] as int].id;
   return switch (a[1] as String) {
@@ -36,7 +78,13 @@ GameAction decodeRecordedAction(List<dynamic> a) {
     'a' => AcknowledgeSchupfAction(playerId: id),
     'p' => PlayTurnAction(
       playerId: id,
-      cards: [for (final s in a[2] as List<dynamic>) cardOfSlot(s as int)],
+      cards: [
+        for (final s in a[2] as List<dynamic>)
+          if (a.length > 4 && cardOfSlot(s as int).face == CardFace.phoenix)
+            Card.phoenix((a[4] as num).toDouble())
+          else
+            cardOfSlot(s as int),
+      ],
       inputWish: CardFace.values[a[3] as int],
     ),
     'x' => PassAction(playerId: id),

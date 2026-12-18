@@ -4,37 +4,69 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu/screens/home/home_screen.dart';
 import 'package:tichu/services/account/account_service.dart';
 
+Future<void> _pumpHome(WidgetTester tester) async {
+  tester.view
+    ..physicalSize = const Size(412, 839) * 2
+    ..devicePixelRatio = 2;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(home: HomeScreen(accountService: LocalAccountService())),
+  );
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  await tester.pump();
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('home screen restores and saves the device name', (tester) async {
-    tester.view
-      ..physicalSize = const Size(412, 839) * 2
-      ..devicePixelRatio = 2;
-    addTearDown(tester.view.reset);
+  testWidgets('first launch asks for the name, then shows it in the header', (
+    tester,
+  ) async {
+    await _pumpHome(tester);
+    expect(find.text('Welcome!'), findsOneWidget);
+    expect(find.byTooltip('Change name'), findsNothing);
 
-    final service = LocalAccountService();
-    final account = await tester.runAsync(
-      () => service.updateDisplayName('Mario'),
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(home: HomeScreen(accountService: LocalAccountService())),
-    );
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.enterText(find.byType(TextField), '');
     await tester.pump();
-    expect(find.text('Mario'), findsOneWidget);
-    expect(find.textContaining(account!.shortId), findsOneWidget);
+    expect(find.text('Enter a name to play'), findsOneWidget);
+    final play = find.widgetWithText(FilledButton, 'Play vs AI');
+    expect(tester.widget<FilledButton>(play).onPressed, isNull);
 
-    await tester.enterText(find.byType(TextField), 'Mario G');
-    await tester.pump(const Duration(seconds: 1));
+    await tester.enterText(find.byType(TextField), 'Mario');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
 
-    final reloaded = await tester.runAsync(() => LocalAccountService().load());
-    expect(reloaded!.displayName, 'Mario G');
-    expect(reloaded.id, account.id);
+    expect(find.text('Welcome!'), findsNothing);
+    expect(find.byTooltip('Change name'), findsOneWidget);
+    expect(find.text('Mario'), findsOneWidget);
+    final saved = await tester.runAsync(() => LocalAccountService().load());
+    expect(saved!.displayName, 'Mario');
 
     // Dispose to stop the screen's refresh timer.
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a returning player renames from the header', (tester) async {
+    final account = await tester.runAsync(
+      () => LocalAccountService().updateDisplayName('Mario'),
+    );
+    await _pumpHome(tester);
+    expect(find.text('Welcome!'), findsNothing);
+    expect(find.text('Mario'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Change name'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Mario G');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+
+    expect(find.text('Mario G'), findsOneWidget);
+    final reloaded = await tester.runAsync(() => LocalAccountService().load());
+    expect(reloaded!.displayName, 'Mario G');
+    expect(reloaded.id, account!.id);
+
     await tester.pumpWidget(const SizedBox());
   });
 }

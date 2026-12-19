@@ -257,8 +257,12 @@ chosen its move.
   plays the surviving moves in the same new worlds and keeps the better half
   by the mean plus the net's Q. The net's move always survives. Another move
   is played only if it beats it by the margin and one standard error.
-- **Solver** (`endgame_solver.dart`). One-on-one endgames are solved exactly
-  up to 12 cards and 20 000 positions; beyond that the search decides.
+- **Solver** (`endgame_table.dart`). One-on-one endgames are solved exactly:
+  every combination of both hands, lead positions stored by the two hands,
+  the leader and the points that can still change team. Up to 16 cards and
+  1 000 000 nodes; beyond that, or with the Mah Jong or a wish still in
+  play, the search decides. A Dragon trick goes to the opponent still
+  holding cards.
 
 The headless runner has a flag for every setting, most with an
 `--opponent-*` twin; `build/bin/headless --help` lists them. Searching makes

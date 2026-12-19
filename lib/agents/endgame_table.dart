@@ -82,12 +82,11 @@ class EndgameTable {
     : assert(maxCards <= 23, 'the key must stay below 2^53');
 
   /// Whether [state] is a one-on-one endgame this table solves exactly, with
-  /// [playerId] to play (or to give a Dragon trick, [toMove] false).
+  /// [playerId] to play.
   static bool applies(
     GameEngineState state,
     String playerId, {
     int maxCards = 20,
-    bool toMove = true,
   }) {
     if (state.phase != GamePhase.play) return false;
     if (state.scoreTracker.state.roundComplete) return false;
@@ -109,7 +108,6 @@ class EndgameTable {
       }
     }
     if (cards > maxCards) return false;
-    if (!toMove) return state.pendingDragonGiveBy == playerId;
     if (state.pendingDragonGiveBy != null) return false;
     if (state.players[state.currentPlayerIndex].id != playerId) return false;
     // A finished player's Dragon trick: that player's own gift decides.
@@ -127,13 +125,24 @@ class EndgameTable {
       turn.cards.isNotEmpty &&
       turn.cards.first.face == CardFace.dragon;
 
-  /// The Dragon gift of [playerId] in a one-on-one endgame: to the other
-  /// player still in the round (never worse, see the class comment).
-  static GiveDragonAction dragonGift(GameEngineState state, String playerId) {
-    final target = state.pendingDragonGiveTargets.firstWhere(
-      (id) => state.hands[id]?.isNotEmpty ?? false,
-    );
-    return GiveDragonAction(playerId: playerId, targetPlayerId: target);
+  /// The Dragon gift of [playerId] once the first two players out were on
+  /// different teams: to the opponent still holding cards (never worse, see
+  /// the class comment; the argument needs only the scoring, so it holds
+  /// whatever the hands, also when the giver just went out with the
+  /// Dragon). Null when [playerId] has no Dragon trick to give or the round
+  /// is not at that stage.
+  static GiveDragonAction? dragonGift(GameEngineState state, String playerId) {
+    if (state.pendingDragonGiveBy != playerId) return null;
+    final order = state.scoreTracker.state.finishOrder;
+    if (order.length < 2) return null;
+    int seatOf(String id) => state.players.firstWhere((p) => p.id == id).seat;
+    if (seatOf(order[0]) % 2 == seatOf(order[1]) % 2) return null;
+    final holding = [
+      for (final id in state.pendingDragonGiveTargets)
+        if (state.hands[id]?.isNotEmpty ?? false) id,
+    ];
+    if (holding.length != 1) return null;
+    return GiveDragonAction(playerId: playerId, targetPlayerId: holding.single);
   }
 
   /// Every legal action of [playerId] (to move in [state]): each

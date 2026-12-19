@@ -472,20 +472,30 @@ void main() {
   test('the Dragon gift to the player still in the round is best', () {
     final rng = Random(4);
     var gifts = 0;
-    for (var i = 0; i < 2000 && gifts < 30; i++) {
-      final s = _synthetic(engine, rng, nT: 4, nC: 3);
+    var goingOut = 0;
+    for (var i = 0; i < 20000 && (gifts < 40 || goingOut < 10); i++) {
+      final s = _synthetic(
+        engine,
+        rng,
+        nT: 1 + rng.nextInt(4),
+        nC: 1 + rng.nextInt(4),
+      );
       final id = s.players[s.currentPlayerIndex].id;
       final dragon = s.hands[id]!.where((c) => c.face == CardFace.dragon);
       if (dragon.isEmpty) continue;
+      final out = s.hands[id]!.length == 1;
+      if (!out && gifts >= 40) continue;
       simulationEngine.applyAction(
         s,
         PlayTurnAction(playerId: id, cards: [dragon.single]),
       );
-      final other = s.players[s.currentPlayerIndex].id;
-      simulationEngine.applyAction(s, PassAction(playerId: other));
+      if (!out) {
+        final other = s.players[s.currentPlayerIndex].id;
+        simulationEngine.applyAction(s, PassAction(playerId: other));
+      }
       expect(s.pendingDragonGiveBy, id);
       final team = s.players.firstWhere((p) => p.id == id).seat % 2;
-      final rule = EndgameTable.dragonGift(s, id);
+      final rule = EndgameTable.dragonGift(s, id)!;
       int valueOf(String target) {
         final child = s.copy();
         simulationEngine.applyAction(
@@ -497,9 +507,14 @@ void main() {
 
       final best = s.pendingDragonGiveTargets.map(valueOf).reduce(max);
       expect(valueOf(rule.targetPlayerId), best);
-      gifts++;
+      if (out) {
+        goingOut++;
+      } else {
+        gifts++;
+      }
     }
-    expect(gifts, 30);
+    expect(gifts, 40);
+    expect(goingOut, 10);
   });
 
   test('applies only without the Mah Jong or a wish to obey', () {

@@ -271,21 +271,7 @@ class OpponentDisplay extends StatelessWidget {
       );
     }
     if (cardCount == 0) return null;
-    // Upright like a playing card, so the number reads as "cards left".
-    return Container(
-      key: const ValueKey('card-count'),
-      constraints: const BoxConstraints(minWidth: 16),
-      height: 21,
-      padding: const EdgeInsets.symmetric(horizontal: 3),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: const Color(0xFF0B3B2A), width: 1.5),
-        boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3)],
-      ),
-      child: Text('$cardCount', style: _badgeText),
-    );
+    return CardCountBadge(key: const ValueKey('card-count'), count: cardCount);
   }
 
   BoxDecoration _boxDecoration(ColorScheme colorScheme) =>
@@ -344,4 +330,27 @@ class OpponentDisplay extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A small upright card showing [count], so the number reads as "cards
+/// left". Used on the seat tiles and in the local player's hand header.
+class CardCountBadge extends StatelessWidget {
+  const CardCountBadge({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(minWidth: 16),
+    height: 21,
+    padding: const EdgeInsets.symmetric(horizontal: 3),
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(4),
+      border: Border.all(color: const Color(0xFF0B3B2A), width: 1.5),
+      boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3)],
+    ),
+    child: Text('$count', style: OpponentDisplay._badgeText),
+  );
 }

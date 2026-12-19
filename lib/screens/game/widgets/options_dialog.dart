@@ -1,9 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/screens/game/widgets/keyboard_help_overlay.dart';
 
-/// In-game options dialog for adjusting opponent delay, auto-pass, and sound.
+/// In-game options dialog for adjusting opponent delay, auto-pass, sound and
+/// how the bots pass at the schupf.
 class OptionsDialog extends StatefulWidget {
   const OptionsDialog({
     super.key,
@@ -11,10 +13,12 @@ class OptionsDialog extends StatefulWidget {
     required this.opponentDelay,
     required this.autoPassMode,
     required this.soundEnabled,
+    required this.botSchupf,
     required this.onAiSuggestionChanged,
     required this.onOpponentDelayChanged,
     required this.onAutoPassChanged,
     required this.onSoundChanged,
+    required this.onBotSchupfChanged,
     this.gameId,
     this.showKeyboardShortcuts = false,
   });
@@ -29,10 +33,14 @@ class OptionsDialog extends StatefulWidget {
   final double opponentDelay;
   final AutoPassMode autoPassMode;
   final bool soundEnabled;
+
+  /// How the bots pass at the schupf; a change applies from the next game.
+  final BotSchupf botSchupf;
   final ValueChanged<bool> onAiSuggestionChanged;
   final ValueChanged<double> onOpponentDelayChanged;
   final ValueChanged<AutoPassMode> onAutoPassChanged;
   final ValueChanged<bool> onSoundChanged;
+  final ValueChanged<BotSchupf> onBotSchupfChanged;
 
   @override
   State<OptionsDialog> createState() => _OptionsDialogState();
@@ -43,6 +51,7 @@ class _OptionsDialogState extends State<OptionsDialog> {
   late double _opponentDelay;
   late AutoPassMode _autoPassMode;
   late bool _soundEnabled;
+  late BotSchupf _botSchupf;
 
   @override
   void initState() {
@@ -51,6 +60,7 @@ class _OptionsDialogState extends State<OptionsDialog> {
     _opponentDelay = widget.opponentDelay;
     _autoPassMode = widget.autoPassMode;
     _soundEnabled = widget.soundEnabled;
+    _botSchupf = widget.botSchupf;
   }
 
   @override
@@ -135,6 +145,36 @@ class _OptionsDialogState extends State<OptionsDialog> {
           dense: true,
           contentPadding: EdgeInsets.zero,
           title: const Text('Sound effects'),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Bot schupf (from the next game)',
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+        ),
+        RadioGroup<BotSchupf>(
+          groupValue: _botSchupf,
+          onChanged: (value) {
+            if (value == null) return;
+            setState(() {
+              _botSchupf = value;
+            });
+            widget.onBotSchupfChanged(value);
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final schupf in BotSchupf.values)
+                RadioListTile<BotSchupf>(
+                  value: schupf,
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(schupf.label),
+                  subtitle: Text(schupf.description),
+                ),
+            ],
+          ),
         ),
         if (widget.gameId != null)
           ListTile(

@@ -11,6 +11,7 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
         opponentDelay: _options.opponentDelaySeconds,
         autoPassMode: _options.autoPassMode,
         soundEnabled: _options.soundEnabled,
+        botSchupf: _options.botSchupf,
         gameId: _gameId,
         showKeyboardShortcuts: _hasKeyboard,
         onAiSuggestionChanged: (value) {
@@ -34,6 +35,9 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
         },
         onSoundChanged: (value) {
           _updateOptions(_options.copyWith(soundEnabled: value));
+        },
+        onBotSchupfChanged: (value) {
+          _updateOptions(_options.copyWith(botSchupf: value));
         },
       ),
     );

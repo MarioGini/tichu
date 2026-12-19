@@ -17,7 +17,16 @@ class DefaultSchupfStrategy implements SchupfStrategy {
   /// the bot will call Tichu with).
   final DefaultTichuCallStrategy calls;
 
-  const DefaultSchupfStrategy({this.calls = const DefaultTichuCallStrategy()});
+  /// The partner gets the strongest card of the hand (Dragon, Phoenix,
+  /// Ace, ...; not of a bomb if possible) unless this player called
+  /// (Grand) Tichu: then a low card. Off: the strongest normal card, or a
+  /// low card with a hand that goes out first.
+  final bool bestToPartner;
+
+  const DefaultSchupfStrategy({
+    this.calls = const DefaultTichuCallStrategy(),
+    this.bestToPartner = false,
+  });
 
   @override
   Future<SchupfAction> selectSchupfCards(
@@ -116,6 +125,7 @@ class DefaultSchupfStrategy implements SchupfStrategy {
 
     // Partner card strategy:
     // - Partner called (Grand) Tichu: give strongest non-Dog card if possible.
+    // - [bestToPartner]: the strongest card, a low one if I called.
     // - I called, or my hand is a Tichu hand: keep strength, give a low card.
     // - Otherwise: give strongest regular card (support the partner).
     Card toPartner;
@@ -124,11 +134,19 @@ class DefaultSchupfStrategy implements SchupfStrategy {
           .where((c) => c.face != CardFace.dog)
           .toList();
       if (nonDog.isNotEmpty) {
-        nonDog.sort((a, b) => b.value.compareTo(a.value));
+        nonDog.sort((a, b) => _strength(b).compareTo(_strength(a)));
         toPartner = nonDog.first;
       } else {
-        remaining.sort((a, b) => b.value.compareTo(a.value));
+        remaining.sort((a, b) => _strength(b).compareTo(_strength(a)));
         toPartner = remaining.first;
+      }
+    } else if (bestToPartner) {
+      if (called(playerId)) {
+        final normal = _normalCandidates(remaining);
+        toPartner = _pickLowest(normal.isNotEmpty ? normal : remaining);
+      } else {
+        toPartner = safe(remaining)
+            .reduce((a, b) => _strength(b) > _strength(a) ? b : a);
       }
     } else if (selfGoing) {
       final normal = _normalCandidates(remaining);
@@ -139,7 +157,7 @@ class DefaultSchupfStrategy implements SchupfStrategy {
         partnerPool.sort((a, b) => b.value.compareTo(a.value));
         toPartner = partnerPool.first;
       } else {
-        remaining.sort((a, b) => b.value.compareTo(a.value));
+        remaining.sort((a, b) => _strength(b).compareTo(_strength(a)));
         toPartner = remaining.first;
       }
     }
@@ -184,9 +202,19 @@ class DefaultSchupfStrategy implements SchupfStrategy {
     if (candidates.isEmpty) {
       candidates.addAll(pool);
     }
-    candidates.sort((a, b) => a.value.compareTo(b.value));
+    candidates.sort((a, b) => _strength(a).compareTo(_strength(b)));
     return candidates.first;
   }
+
+  /// Card strength for passing: Dog < Mah Jong < 2 .. A < Phoenix < Dragon
+  /// (the Phoenix's [Card.value] is negative: it would count as the lowest).
+  static int _strength(Card c) => switch (c.face) {
+    CardFace.dog => 0,
+    CardFace.mahJong => 1,
+    CardFace.phoenix => 15,
+    CardFace.dragon => 16,
+    _ => c.value.toInt(),
+  };
 
   static const double _maxParityValue = 10;
 

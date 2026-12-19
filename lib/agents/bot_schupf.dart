@@ -1,0 +1,25 @@
+/// How the app's bots pass at the schupf: the player's choice in the
+/// game's options (`GameOptions.botSchupf`, `BotConfig.withSchupf`).
+enum BotSchupf {
+  /// The strongest card to the partner, the two lowest to the opponents:
+  /// an even one to the right, an odd one to the left. With both partners
+  /// passing this way, an opponent never gets a pair from the team.
+  bestToPartner(
+    'Best card to partner',
+    'Strongest card to the partner, two low cards to the opponents '
+        '(the even one to the right).',
+  ),
+
+  /// tichuengine.com's 2+HC Odd: the partner card tells how many high
+  /// cards the hand holds, and the partner bot's search reads it.
+  twoHighCardsOdd(
+    '2+HC Odd convention',
+    'The partner card tells the partner bot how many high cards '
+        '(Aces, Phoenix, Dragon) the hand holds.',
+  );
+
+  const BotSchupf(this.label, this.description);
+
+  final String label;
+  final String description;
+}

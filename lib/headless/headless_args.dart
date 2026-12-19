@@ -47,7 +47,7 @@ class _HeadlessConfig {
   final String? beliefNetPath;
 
   /// Perfect-information value net for truncated search rollouts
-  /// (`--value-net`, `rl/value_train.py`).
+  /// (`--value-net`, `rl/value/value_train.py`).
   final String? valueNetPath;
 
   /// Whole AIs by name (`--ai`, `--opponent-ai`, see `ai_specs.dart`): the

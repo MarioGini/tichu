@@ -36,11 +36,11 @@ jobs:
       - run: rl/.venv/bin/ruff check .
       - run: rl/.venv/bin/ruff format --check .
       - run: rl/.venv/bin/ty check
-      - run: rl/.venv/bin/python rl/test_rollout_train.py
-      - run: rl/.venv/bin/python rl/test_value_train.py
-      - run: rl/.venv/bin/python rl/test_play_train.py
-      - run: rl/.venv/bin/python rl/test_belief_train.py
-      - run: rl/.venv/bin/python rl/test_clone_train.py
+      - run: rl/.venv/bin/python -m rl.tests.test_rollout_train
+      - run: rl/.venv/bin/python -m rl.tests.test_value_train
+      - run: rl/.venv/bin/python -m rl.tests.test_play_train
+      - run: rl/.venv/bin/python -m rl.tests.test_belief_train
+      - run: rl/.venv/bin/python -m rl.tests.test_clone_train
 
   test:
     name: Test (${{ matrix.shard }}/2)

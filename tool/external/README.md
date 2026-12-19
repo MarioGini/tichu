@@ -18,8 +18,8 @@ runner refuses a Dave Orr bridge built from another version of it.
 
 ```sh
 tool/external/setup.sh
-rl/.venv/bin/python rl/duel.py --a="--ai=v11" --b="--opponent-ai=dave-orr" --deals=200
-rl/.venv/bin/python rl/duel.py --a="--ai=v11" --b="--opponent-ai=tichubot" --deals=200
+rl/.venv/bin/python -m rl.eval.duel --a="--ai=v11" --b="--opponent-ai=dave-orr" --deals=200
+rl/.venv/bin/python -m rl.eval.duel --a="--ai=v11" --b="--opponent-ai=tichubot" --deals=200
 ```
 
 ### Training data against an external bot
@@ -27,14 +27,14 @@ rl/.venv/bin/python rl/duel.py --a="--ai=v11" --b="--opponent-ai=tichubot" --dea
 `--format=records` works in these games too: the replayable game records
 (deal and every action of every finished round, `ais` naming each seat's
 bot), so TichuBot's decisions and the rounds' results can feed any trainer
-later (`rl/value_data.py --records=...`). `rl/match_records.py` plays
+later (`rl/value/value_data.py --records=...`). `rl/data/match_records.py` plays
 chunks of matches (two different AIs from both seatings on the same deals)
 and uploads the records to the training data store (`rl/README.md`):
 
 ```sh
-rl/.venv/bin/python rl/match_records.py --out-dir=rl/outputs/mix --name=v11-tb \
+rl/.venv/bin/python -m rl.data.match_records --out-dir=rl/outputs/mix --name=v11-tb \
     --ai=v11 --opponent=tichubot --last=99 --upload-run=mix-v1
-rl/.venv/bin/python rl/training_data_store.py download --run=mix-v1 \
+rl/.venv/bin/python -m rl.data.training_data_store download --run=mix-v1 \
     --dest=rl/outputs/mix/records
 ```
 
@@ -50,7 +50,7 @@ bridge replays them in the other project's engine, and when one of the
 bot's seats must decide, it asks the bot there, from that seat's view, and
 answers with the move. A move our rules forbid, or one of ours the other
 engine refuses (the rule sets differ in corners), abandons the game:
-headless writes `"abandoned"` in its summary row and `rl/duel.py` drops
+headless writes `"abandoned"` in its summary row and `rl/eval/duel.py` drops
 both seatings of that deal and reports how many.
 
 Rules of the match, the same for both sides:
@@ -76,7 +76,7 @@ the full list is in [RULES.md](RULES.md)):
 
 ## Results
 
-Duplicate duels, 200 deals × 2 seatings, deal seed 4242, `rl/duel.py`;
+Duplicate duels, 200 deals × 2 seatings, deal seed 4242, `rl/eval/duel.py`;
 win rate and margin (points per game) are v11's, ± one standard error.
 
 | opponent | v11 wins | v11 margin | abandoned |

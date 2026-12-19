@@ -294,7 +294,7 @@ class _HeadlessSimulator {
       );
     } on ExternalBotException catch (e) {
       // An external bot's move our rules forbid, or ours its engine
-      // refuses: the game cannot go on (rl/duel.py drops the deal).
+      // refuses: the game cannot go on (rl/eval/duel.py drops the deal).
       stderr.writeln('warning,episode_abandoned,$episodeNumber,$e');
       summaryWriter?.emit(engine.buildSnapshot(state), abandoned: e.message);
     }

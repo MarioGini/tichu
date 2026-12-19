@@ -103,7 +103,7 @@ void main() {
 }
 
 /// A safetensors file of an MLP with the given float32 weights (row-major
-/// (out, in)) and biases, as `rl/qnet.py` exports it.
+/// (out, in)) and biases, as `rl/common/qnet.py` exports it.
 Uint8List _safetensors(
   List<int> sizes,
   List<Float32List> weights,

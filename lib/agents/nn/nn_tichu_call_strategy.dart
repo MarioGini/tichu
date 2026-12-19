@@ -61,7 +61,7 @@ List<double> callFeatures(GameSnapshot snapshot, String playerId) => [
 ///
 /// Each network estimates Q(s, call) — the expected round point difference
 /// (own team minus opponents) when calling (`flag = 1`) or not (`flag = 0`)
-/// in state `s` — as trained by `rl/call_train.py`. The agent calls when
+/// in state `s` — as trained by `rl/schupf_calls/call_train.py`. The agent calls when
 /// `Q(s, 1) - Q(s, 0) > margin`.
 ///
 /// A missing network falls back to [fallback] for that decision.
@@ -102,7 +102,7 @@ class NnTichuCallStrategy implements TichuCallStrategy {
           'network.inputSize',
           'Call network must take $callNetInputSize inputs '
               '([x, flag, flag * x], x = state + received schupf cards). '
-              'Retrain with rl/call_train.py.',
+              'Retrain with rl/schupf_calls/call_train.py.',
         );
       }
     }
@@ -112,7 +112,7 @@ class NnTichuCallStrategy implements TichuCallStrategy {
   ///  * success nets (input [callFeatureCount]):
   ///    the logit of P(go out first | call) minus the logit of the tuned
   ///    threshold; call when positive;
-  ///  * call-value nets (`rl/call_train.py`, input [callNetInputSize]):
+  ///  * call-value nets (`rl/schupf_calls/call_train.py`, input [callNetInputSize]):
   ///    call when Q(s, call) - Q(s, no call) exceeds [margin].
   bool _calls(
     Mlp network,

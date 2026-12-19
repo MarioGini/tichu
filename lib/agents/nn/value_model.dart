@@ -14,7 +14,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 const int valueHolderFeatureCount = CardKnowledge.slotCount * 3;
 const int valueFeatureCount = stateFeatureCount + valueHolderFeatureCount;
 
-/// Outputs of the value net (`rl/value_train.py`), in this order: the round
+/// Outputs of the value net (`rl/value/value_train.py`), in this order: the round
 /// points of the player's team and of the other team (in units of the
 /// net's `target_std`), who goes out first (logits: self, left, partner,
 /// right) and the double victory (logits: us, them, neither).

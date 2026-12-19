@@ -27,7 +27,7 @@ import 'package:tichu/headless/external_ai.dart';
 ///   where given, other settings: the search over the last `cards` cards,
 ///   its rollouts cut after `leaf` actions, `budget` rollouts per decision
 ///   (defaults: v11's, [ShippedBots.valueSearch]). With `play=PATH` the
-///   transformer play net at PATH (`rl/play_train.py`) chooses the plays
+///   transformer play net at PATH (`rl/play/play_train.py`) chooses the plays
 ///   and is the search's prior; the rollouts keep v10's play net. It reads
 ///   the card locations of the belief net it carries, whatever `belief=`
 ///   the search uses.
@@ -42,7 +42,7 @@ import 'package:tichu/headless/external_ai.dart';
 /// reads the partner's promise) or with schupf v5. By default the AI's own: v11 and
 /// value-search pass by the rule, v10 and heuristic do not. The searching
 /// AIs take `net=PATH`: the play net at PATH (a Q net of
-/// `rl/rollout_loop.py`) instead of [ShippedBots.playPolicyAsset], as
+/// `rl/play/rollout_loop.py`) instead of [ShippedBots.playPolicyAsset], as
 /// policy, search prior and rollout policy; and `belief=PATH`: the belief net at PATH
 /// weights the search's worlds instead of [ShippedBots.beliefAsset], and
 /// `sampler=sequential|matched|structured`: how the search deals its worlds

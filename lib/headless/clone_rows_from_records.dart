@@ -4,7 +4,7 @@
 // turns of the seats whose AI spec starts with --ai, writes the player's
 // state features, the features of every legal action (the play net's
 // inputs, in its order) and which one the player chose
-// (rl/clone_train.py reads them).
+// (rl/play/clone_train.py reads them).
 //
 //   dart compile exe lib/headless/clone_rows_from_records.dart \
 //       -o build/bin/clone_rows

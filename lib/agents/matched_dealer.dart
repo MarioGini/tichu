@@ -17,7 +17,7 @@ enum WorldSampler {
   /// belief times the room left in their hand. Not the distribution the
   /// belief describes: a card's frequency in a hand drifts from its
   /// probability, most for the high-probability cards of small hands
-  /// (`rl/THEORY.md`, "Belief v2").
+  /// (`rl/README.md`, "Belief net").
   sequential,
 
   /// [MatchedDealer]: each card lands with each player as often as the

@@ -11,8 +11,8 @@ import 'package:tichu/agents/play_selection_strategy.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// Transformer play net (`rl/play_transformer.py`, trained and exported by
-/// `rl/play_train.py`): the value net's rank-token trunk, run on what the
+/// Transformer play net (`rl/play/play_transformer.py`, trained and exported by
+/// `rl/play/play_train.py`): the value net's rank-token trunk, run on what the
 /// player sees (the belief net's card locations for the hidden cards), and
 /// a play head that values every legal action in round points with one
 /// trunk pass per decision.
@@ -21,7 +21,7 @@ class PlayTransformer {
   final ValueTransformer trunk;
 
   /// Card locations of the hidden cards: the belief net the file carries
-  /// (`rl/play_train.py --belief-net`), the one the net was trained with.
+  /// (`rl/play/play_train.py --belief-net`), the one the net was trained with.
   final BeliefModel belief;
 
   final _Dense _query;
@@ -48,7 +48,7 @@ class PlayTransformer {
     }
     if (!Mlp.carries(bytes, Mlp.beliefPrefix)) {
       throw const FormatException(
-        'play transformer without its belief net (rl/play_train.py '
+        'play transformer without its belief net (rl/play/play_train.py '
         '--belief-net)',
       );
     }
@@ -114,7 +114,7 @@ class PlayTransformer {
 
   /// The values (points) of actions with rank-token cards [w]
   /// ([actionTokens]) and features [f], for state features [s] and
-  /// beliefs [holders] (`rl/play_train.py` rows: s, p, w, f).
+  /// beliefs [holders] (`rl/play/play_train.py` rows: s, p, w, f).
   List<double> values(
     List<double> s,
     List<List<double>> holders,
@@ -203,7 +203,7 @@ const int actionTokenCount = 14;
 /// The trunk's first rank token (after the public and 4 seat tokens).
 const int _firstRankToken = 5;
 
-/// The cards of an action per rank token, / 4 (`rl/play_train.py` row
+/// The cards of an action per rank token, / 4 (`rl/play/play_train.py` row
 /// column `w`).
 Float64List actionTokens(List<Card> cards) {
   final w = Float64List(actionTokenCount);
@@ -216,7 +216,7 @@ Float64List actionTokens(List<Card> cards) {
 }
 
 /// The trunk inputs of the player's view from their state features [s]
-/// (`rl/play_transformer.py` `play_tokens`): the public inputs, the seats' structure (the player's
+/// (`rl/play/play_transformer.py` `play_tokens`): the public inputs, the seats' structure (the player's
 /// hand; 0 for the hidden hands) and each card slot's location
 /// distribution, the hidden cards' from [holders] (`p[slot][k]`, k = left,
 /// partner, right).

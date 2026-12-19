@@ -8,7 +8,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
 
-/// `rl/play_fixtures.py`: a small random play net, and rows (state
+/// `rl/play/play_fixtures.py`: a small random play net, and rows (state
 /// features, beliefs, actions) with the values PyTorch computes.
 const _net = 'test/fixtures/play_transformer_test_net.safetensors';
 const _rows = 'test/fixtures/play_transformer_test_net.json';

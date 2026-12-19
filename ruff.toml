@@ -17,8 +17,8 @@ select = ["ALL"]
 ignore = [
     # Conflicts with another rule or with the formatter:
     "missing-trailing-comma",             # the formatter (ruff's own advice)
-    "incorrect-blank-line-before-class",  # no-blank-line-before-class
-    "multi-line-summary-second-line",     # multi-line-summary-first-line
+    "incorrect-blank-line-before-class-docstring",  # no-blank-line-before-class
+    "multiline-docstring-summary-on-first-line",  # multi-line-summary-first-line
     # Wrong for the whole repo:
     "missing-copyright-notice",           # no file of the repo has a copyright header
     "implicit-namespace-package",         # rl/ and tool/ hold scripts run by path, not packages

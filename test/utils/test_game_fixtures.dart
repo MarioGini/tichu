@@ -122,3 +122,53 @@ List<Card> _leftOverCards(List<Card> hand, Map<String, int> counts) {
       if (!mine.contains((c.face, c.color))) c,
   ].take(56 - held).toList();
 }
+
+/// The cards left at the end of [buildRoundEndSnapshot].
+final testLastHand = [
+  Card(CardFace.phoenix, CardColor.special),
+  Card(CardFace.king, CardColor.red),
+  Card(CardFace.five, CardColor.blue),
+];
+
+/// A finished round in which [last] is left with [testLastHand].
+PlayerSnapshot buildRoundEndSnapshot({
+  required String last,
+  RoundEndType endType = RoundEndType.normal,
+  bool gameComplete = false,
+}) {
+  final order = [
+    for (final player in testPlayers)
+      if (player.id != last) player.id,
+    last,
+  ];
+  return buildPlayerSnapshot(
+    hand: last == testHumanId ? testLastHand : const [],
+    opponentCardCounts: {
+      for (final id in order)
+        if (id != testHumanId) id: id == last ? testLastHand.length : 0,
+    },
+    playedCards: [
+      for (final card in cardIdentifiers.values)
+        if (!testLastHand.contains(card)) card,
+    ],
+    scoreState: ScoreState.initial().copyWith(
+      roundComplete: true,
+      gameComplete: gameComplete,
+      winningTeam: gameComplete ? 0 : null,
+      finishOrder: order,
+      rounds: [
+        RoundScore(
+          roundNumber: 1,
+          teamOnePoints: 50,
+          teamTwoPoints: 50,
+          teamOneCardPoints: 50,
+          teamTwoCardPoints: 50,
+          teamOneBonusPoints: 0,
+          teamTwoBonusPoints: 0,
+          finishOrder: order,
+          roundEndType: endType,
+        ),
+      ],
+    ),
+  );
+}

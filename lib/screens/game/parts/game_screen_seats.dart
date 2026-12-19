@@ -12,8 +12,12 @@ mixin _GameScreenSeats on _GameScreenStateBase {
         : (absoluteWinningTeam == (_resolveSelfSeat(snapshot) ?? 0) % 2
               ? 0
               : 1);
-    return PlayerHandArea(
-      hand: _hand,
+    final lastHand = snapshot == null ? null : lastHandOf(snapshot, _humanId);
+    final showMatchEndBanner =
+        (scoreState?.gameComplete ?? false) && winningTeam != null;
+    final handArea = PlayerHandArea(
+      // If it is the player's own, the last hand view shows it.
+      hand: lastHand == null ? _hand : const [],
       selectedIndexes: _selectedIndexes,
       onCardTap: _toggleSelect,
       cursorIndex: _handCursorIndex,
@@ -42,10 +46,31 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       onClearSchupfSlot: _clearSchupfSlot,
       onSubmitSchupf: _submitSchupf,
       onAcknowledgeSchupf: _acknowledgeSchupfReceipts,
-      showMatchEndBanner:
-          (scoreState?.gameComplete ?? false) && winningTeam != null,
+      showMatchEndBanner: showMatchEndBanner,
       winningTeam: winningTeam,
       onMatchContinue: () => Navigator.of(context).pop(),
+    );
+    if (lastHand == null) return handArea;
+    // The wide match banner has no room next to the cards in portrait.
+    final stacked =
+        showMatchEndBanner && !isLandscapeTable(MediaQuery.sizeOf(context));
+    return Flex(
+      direction: stacked ? Axis.vertical : Axis.horizontal,
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (stacked) SizedBox(height: 56, child: handArea) else handArea,
+        const SizedBox.square(dimension: 8),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: LastHandView(
+              lastHand: lastHand,
+              localTeam: (_resolveSelfSeat(snapshot) ?? 0) % 2,
+            ),
+          ),
+        ),
+      ],
     );
   }
 

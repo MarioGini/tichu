@@ -2,7 +2,7 @@
 // `*.games.jsonl.xz` files in Supabase Storage): replays every round in the
 // engine from its deal and actions and, for a sample of play-phase turns,
 // writes the player's state features, who holds every card, and how the
-// round ended (rl/value_data.py --records reads them).
+// round ended (rl/value/value_data.py --records reads them).
 //
 //   dart compile exe lib/headless/value_rows_from_records.dart \
 //       -o build/bin/value_rows
@@ -15,12 +15,12 @@
 // times from its position with the bot of PLAY_NET, which picks a uniformly
 // random legal play with probability E per turn, and write the mean
 // call-free difference as "a" (an averaged label: a single round's outcome
-// is a chaotic function of the opening, see rl/value_train.py --label=avg).
+// is a chaotic function of the opening, see rl/value/value_train.py --label=avg).
 //
 // Output: one JSON header line, {"s": state feature count, "o": view
 // columns (0 without --views), "a": 1 with --playouts, else 0}, then one
 // packed little-endian binary row per position, its fields in this order
-// (rl/value_data.py reads them with one numpy.frombuffer; JSON rows cost
+// (rl/value/value_data.py reads them with one numpy.frombuffer; JSON rows cost
 // the reader ~2/3 of the time):
 //   "s": state features, float64 each,
 //   "h": 56 int8, holder per card slot: -1 none, 0 left, 1 partner, 2 right,
@@ -48,7 +48,7 @@
 //
 // The rows of a round are written together and in game order, so a
 // trainer can bootstrap each row from the next one (TD-lambda,
-// rl/value_train.py).
+// rl/value/value_train.py).
 //
 // Without --playouts no net runs, so this is far cheaper than self-play. Rounds whose replay
 // does not reach the recorded result are skipped, and so is the rest of a

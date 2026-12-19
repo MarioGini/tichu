@@ -10,7 +10,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// Schupf (card passing) feature layout, mirrored by `rl/schupf_train.py`:
+/// Schupf (card passing) feature layout, mirrored by `rl/schupf_calls/schupf_train.py`:
 ///
 /// | block   | size | content                                             |
 /// |---------|------|-----------------------------------------------------|
@@ -158,7 +158,7 @@ class NnSchupfStrategy implements SchupfStrategy {
         network.inputSize,
         'network.inputSize',
         'Schupf network must take ${SchupfFeatures.size} inputs. '
-            'Retrain with rl/schupf_train.py.',
+            'Retrain with rl/schupf_calls/schupf_train.py.',
       );
     }
   }

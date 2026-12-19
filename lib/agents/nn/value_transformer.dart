@@ -10,8 +10,8 @@ import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// Rank-token value transformer (`rl/value_transformer.py` with
-/// `rank_tokens`, exported by `rl/value_export.py`): the round outcome from
+/// Rank-token value transformer (`rl/value/value_transformer.py` with
+/// `rank_tokens`, exported by `rl/value/value_export.py`): the round outcome from
 /// the full deal, as seen by the player to move.
 ///
 /// Inputs: the player's state features `s` (`encodeStateFeatures`) and

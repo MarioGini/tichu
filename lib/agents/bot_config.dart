@@ -52,19 +52,19 @@ class LoadedNet {
 /// agent factory) and by the headless training runner — so a policy that is
 /// trained and evaluated headlessly behaves the same in the app.
 class BotConfig {
-  /// Play/pass policy (Q(s, a), `rl/rollout_loop.py`).
+  /// Play/pass policy (Q(s, a), `rl/play/rollout_loop.py`).
   final LoadedNet? play;
 
-  /// Tichu call-value net (`rl/call_train.py`).
+  /// Tichu call-value net (`rl/schupf_calls/call_train.py`).
   final LoadedNet? tichu;
 
-  /// Grand Tichu call-value net (`rl/call_train.py`).
+  /// Grand Tichu call-value net (`rl/schupf_calls/call_train.py`).
   final LoadedNet? grandTichu;
 
-  /// Call-value net for Tichu before the schupf (`rl/call_train.py`).
+  /// Call-value net for Tichu before the schupf (`rl/schupf_calls/call_train.py`).
   final LoadedNet? preSchupfTichu;
 
-  /// Schupf value net (`rl/schupf_train.py`).
+  /// Schupf value net (`rl/schupf_calls/schupf_train.py`).
   final LoadedNet? schupf;
 
   /// The schupf net scores the extended candidate set (see

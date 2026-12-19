@@ -350,7 +350,7 @@ class Mlp {
 
   // ── Safetensors loading ─────────────────────────────────────────────────
 
-  /// The prefix of the belief net a play net file carries (`rl/qnet.py`
+  /// The prefix of the belief net a play net file carries (`rl/common/qnet.py`
   /// `BELIEF_PREFIX`): a play net that reads a belief net's outputs runs
   /// with the one it was trained with.
   static const beliefPrefix = 'belief.';

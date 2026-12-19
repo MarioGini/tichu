@@ -1,6 +1,5 @@
 [environment]
 python = "rl/.venv"
-extra-paths = ["rl"]
 
 [src]
 include = ["rl", "tool"]

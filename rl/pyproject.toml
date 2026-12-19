@@ -37,7 +37,7 @@ rocm = [
 lint = ["ruff", "ty", "pillow"]
 
 [tool.uv]
-# Scripts are run in place (`uv run --project rl python rl/<script>.py`);
+# Scripts are run in place (`rl/.venv/bin/python -m rl.<folder>.<module>` from the root);
 # there is no package to build or install.
 package = false
 # Linux is the only supported dev environment for RL: lock and resolve for

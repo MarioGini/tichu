@@ -67,7 +67,7 @@ void main() {
   });
 
   test('a play net file carries the belief net it reads', () {
-    // rl/play_fixtures.py: a 599-input play net and its small belief net.
+    // rl/play/play_fixtures.py: a 599-input play net and its small belief net.
     final bytes = File('test/fixtures/belief_input_play_net.safetensors')
         .readAsBytesSync();
     final play = LoadedNet.fromBytes(bytes);

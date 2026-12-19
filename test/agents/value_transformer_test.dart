@@ -9,7 +9,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import 'ai_test_fixtures.dart';
 import 'feature_encoder_fixtures.dart';
 
-/// `rl/value_export.py --test-net`: a small random net, and rows (early and
+/// `rl/value/value_export.py --test-net`: a small random net, and rows (early and
 /// endgame positions) with the outputs and value PyTorch computes.
 const _net = 'test/fixtures/value_transformer_test_net.safetensors';
 const _rows = 'test/fixtures/value_transformer_test_net.json';

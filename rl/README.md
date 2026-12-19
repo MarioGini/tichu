@@ -201,6 +201,13 @@ net.
 Not yet: Tichu calls, schupf, wish and Dragon as actors of their own, and
 play nets with belief inputs.
 
+`assets/bots/tichu_q_ppo1.safetensors` is the best actor so far (run 3 in
+FINDINGS: about 0.6 M self-play rounds, 61 % against v10's play net without
+search), `tichu_critic_ppo1` its critic. Neither is in the app. To go on
+from them, pass `--init-actor` and `--critic` with a new `--out-dir`; the
+settings of run 3 were `--temperature=5 --actor-lr=1e-4 --epochs=3
+--critic-fraction=0.25`.
+
 ## Value net
 
 `tichu_value_v1` is the rank-token transformer `rk_td` (dim 128, 4 layers,

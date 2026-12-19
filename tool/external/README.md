@@ -83,7 +83,8 @@ win rate and margin (points per game) are v11's, ± one standard error.
 |---|---|---|---|
 | TichuBot `ppo_r4_2800` | 35.8% ± 2.3 | −209 ± 31 | 0 |
 | TichuBot, before the wish fix | 32.6% ± 2.1 | −224 ± 28 | 8 |
-| dave-orr `best`, before the wish fix | 61.0% ± 2.4 | +411 ± 42 | 14 |
+| dave-orr `best` = `dnet2` (664e4ba, Dec 2026) | 48.2% ± 2.2 | −20 ± 28 | 0 |
+| dave-orr old `best` (search + learned calls), before the wish fix | 61.0% ± 2.4 | +411 ± 42 | 14 |
 
 Almost all of the gap to TichuBot (about 23 points per round) comes from
 Tichu calls: TichuBot gains about +30 per round from its calls, v11 +6.5;

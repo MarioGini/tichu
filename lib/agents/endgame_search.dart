@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:tichu/agents/card_knowledge.dart';
-import 'package:tichu/agents/endgame_solver.dart';
+import 'package:tichu/agents/endgame_table.dart';
 import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/match_utility.dart';
@@ -39,13 +39,14 @@ class EndgameSearch {
   /// and the plays with the highest Q.
   final int maxActions;
 
-  /// Solve one-on-one endgames exactly ([OneOnOneSolver]) at any hand size;
-  /// falls back to the world search when the tree exceeds [solveBudget].
+  /// Solve one-on-one endgames exactly ([EndgameTable]); falls back to the
+  /// world search when the search visits more than [solveBudget] nodes.
   final bool solveOneOnOne;
   final int solveBudget;
 
   /// Solve only when the two hands hold at most this many cards together
-  /// (12: about 1 position in 6 then exceeds the default budget).
+  /// (at most 23). 16 cards take well under a second on one native core
+  /// (a few hundred thousand nodes), 18 up to tens of seconds.
   final int solveMaxCards;
 
   /// Re-deal the worlds with the searcher's card-location model
@@ -119,8 +120,8 @@ class EndgameSearch {
     this.margin = 10,
     this.maxActions = 7,
     this.solveOneOnOne = false,
-    this.solveBudget = 20000,
-    this.solveMaxCards = 12,
+    this.solveBudget = 1000000,
+    this.solveMaxCards = 16,
     this.beliefWorlds = false,
     this.sampler = WorldSampler.sequential,
     this.minBetterWorlds = 1,
@@ -446,7 +447,6 @@ class EndgameSearcher implements DecisionSearch {
   int solves = 0;
   int solveSwitches = 0;
   int solveGiveUps = 0;
-  final Map<int, OneOnOneSolver> _solvers = {};
 
   final Stopwatch stopwatch = Stopwatch();
 
@@ -496,19 +496,16 @@ class EndgameSearcher implements DecisionSearch {
     if (chosen.playerId != playerId) return chosen;
     final current = state.players[state.currentPlayerIndex];
     if (current.id != playerId) return chosen;
+    final maxSolve = min(config.solveMaxCards, 23);
     if (config.solveOneOnOne &&
-        OneOnOneSolver.applies(
-          state,
-          playerId,
-          maxCards: config.solveMaxCards,
-        )) {
+        EndgameTable.applies(state, playerId, maxCards: maxSolve)) {
       stopwatch.start();
       try {
-        final solver = _solvers[current.seat % 2] ??= OneOnOneSolver(
-          agentFor: rolloutAgent,
+        // Among the best actions the policy's own, else the longest play.
+        final solved = EndgameTable(
+          maxCards: maxSolve,
           nodeBudget: config.solveBudget,
-        );
-        final solved = await solver.solve(state, playerId);
+        ).best(state, playerId, prefer: (a) => _sameAction(a, chosen));
         if (solved != null) {
           solves++;
           if (!_sameAction(solved.action, chosen)) {
@@ -1015,9 +1012,10 @@ class EndgameSearcher implements DecisionSearch {
   }
 
   /// The Dragon gift to play instead of [chosen] (the rule's choice of
-  /// [agent]): the solver's in a one-on-one endgame, else [chosen]. Who
-  /// gets the trick matters there: the last player's tricks go to the
-  /// first player out.
+  /// [agent]) once the first two players out were on different teams: to
+  /// the opponent still holding cards ([EndgameTable.dragonGift]). Who gets
+  /// the trick matters there: the last player's tricks go to the first
+  /// player out.
   @override
   Future<GameAction> refineDragonGift({
     required GameEngineState state,
@@ -1027,35 +1025,12 @@ class EndgameSearcher implements DecisionSearch {
     if (agent is! SmartAiAgent) return chosen;
     final config = agent.endgameSearch;
     if (config == null || !config.solveOneOnOne) return chosen;
-    final playerId = agent.playerId;
-    if (state.pendingDragonGiveBy != playerId ||
-        !OneOnOneSolver.applies(
-          state,
-          playerId,
-          maxCards: config.solveMaxCards,
-          toMove: false,
-        )) {
-      return chosen;
-    }
-    stopwatch.start();
-    try {
-      final current = state.players.firstWhere((p) => p.id == playerId);
-      final solver = _solvers[current.seat % 2] ??= OneOnOneSolver(
-        agentFor: rolloutAgent,
-        nodeBudget: config.solveBudget,
-      );
-      final solved = await solver.solve(state, playerId);
-      if (solved == null) {
-        solveGiveUps++;
-        return chosen;
-      }
-      solves++;
-      if (_sameAction(solved.action, chosen)) return chosen;
-      solveSwitches++;
-      return solved.action;
-    } finally {
-      stopwatch.stop();
-    }
+    final gift = EndgameTable.dragonGift(state, agent.playerId);
+    if (gift == null) return chosen;
+    solves++;
+    if (_sameAction(gift, chosen)) return chosen;
+    solveSwitches++;
+    return gift;
   }
 
   static bool _sameAction(GameAction a, GameAction b) {
@@ -1064,7 +1039,7 @@ class EndgameSearcher implements DecisionSearch {
     }
     if (a is PassAction && b is PassAction) return true;
     if (a is PlayTurnAction && b is PlayTurnAction) {
-      return slotKey(a.cards) == slotKey(b.cards);
+      return slotKey(a.cards) == slotKey(b.cards) && a.inputWish == b.inputWish;
     }
     return false;
   }

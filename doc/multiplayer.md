@@ -58,6 +58,9 @@ Host device                                  Guest device
   they started, and joining one again returns the same seat. A host's own
   games end with a reload; the list hides their leftover entries.
 
+The Supabase project needs the migrations in `supabase/migrations` and
+anonymous sign-ins enabled (Authentication settings).
+
 Limits: the game lives in the host's app. If the host closes the tab (or a
 phone suspends it), the game ends and guests are told the host is not
 answering. The host's device holds every hand, so a host could cheat with
@@ -170,6 +173,9 @@ flutter run -d chrome \
   --dart-define=SUPABASE_URL=http://127.0.0.1:54321 \
   --dart-define=SUPABASE_ANON_KEY=<anon-key>
 ```
+
+The client calls the Edge Function `tichu`; another name goes in
+`--dart-define=TICHU_SUPABASE_FUNCTION_NAME=<name>`.
 
 ### 7. Open a second client
 

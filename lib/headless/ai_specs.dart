@@ -35,7 +35,9 @@ import 'package:tichu/headless/external_ai.dart';
 /// [RuleSchupfStrategy] (2+HC Odd, Fuegi's opponent order; its search
 /// reads the partner's promise) or with schupf v5. By default the AI's own: v11 and
 /// value-search pass by the rule, v10 and heuristic do not. The searching
-/// AIs take `belief=PATH`: the belief net at PATH
+/// AIs take `net=PATH`: the play net at PATH (a Q net of
+/// `rl/rollout_loop.py`) instead of [ShippedBots.playPolicyAsset], as
+/// policy, search prior and rollout policy; and `belief=PATH`: the belief net at PATH
 /// weights the search's worlds instead of [ShippedBots.beliefAsset], and
 /// `sampler=sequential|matched|structured`: how the search deals its worlds
 /// from the belief ([EndgameSearch.sampler]; by default the AI's own: v11's
@@ -54,7 +56,7 @@ import 'package:tichu/headless/external_ai.dart';
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
-    '(each with [:|,]schupf=rule|net, all but heuristic with belief=PATH '
+    '(each with [:|,]schupf=rule|net, all but heuristic with net=PATH, belief=PATH '
     'and sampler=sequential|matched|structured) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
@@ -96,7 +98,7 @@ TichuAi loadAi(
   // The shipped play net with [search]; it passes by the rule (the app's
   // bot, [ShippedBots.config]) or with schupf v5.
   BotConfig shipped(EndgameSearch search, {required bool rule}) {
-    final play = _net(ShippedBots.playPolicyAsset);
+    final play = _net(options['net'] ?? ShippedBots.playPolicyAsset);
     final withSampler = search.copyWith(sampler: sampler);
     if (ruleSchupf ?? rule) {
       return ShippedBots.config(
@@ -131,7 +133,12 @@ TichuAi loadAi(
       _expectOptions(spec, options, const {'schupf'});
       return BotAi(spec, BotConfig(ruleSchupf: ruleSchupf ?? false));
     case 'v10':
-      _expectOptions(spec, options, const {'schupf', 'belief', 'sampler'});
+      _expectOptions(spec, options, const {
+        'schupf',
+        'net',
+        'belief',
+        'sampler',
+      });
       return BotAi(
         spec,
         shipped(ShippedBots.endgameSearch, rule: false),
@@ -139,7 +146,12 @@ TichuAi loadAi(
         onSearched: onSearched,
       );
     case 'v11':
-      _expectOptions(spec, options, const {'schupf', 'belief', 'sampler'});
+      _expectOptions(spec, options, const {
+        'schupf',
+        'net',
+        'belief',
+        'sampler',
+      });
       return _valueSearch(
         spec,
         shipped(ShippedBots.valueSearch, rule: ShippedBots.ruleSchupf),
@@ -152,6 +164,7 @@ TichuAi loadAi(
       _expectOptions(spec, options, const {
         'value',
         'play',
+        'net',
         'leaf',
         'cards',
         'budget',

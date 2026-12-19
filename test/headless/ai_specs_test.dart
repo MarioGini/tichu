@@ -89,6 +89,16 @@ void main() {
     expect(() => loadAi('heuristic:belief=x'), throwsFormatException);
   });
 
+  test('net=: that play net plays, in place of the shipped one', () {
+    const net = 'test/fixtures/belief_input_play_net.safetensors';
+    for (final spec in ['v10', 'v11', 'value-search:value=$_testNet']) {
+      expect((loadAi(spec) as BotAi).bot.play!.belief, isNull);
+      final ai = loadAi('$spec${spec.contains(':') ? ',' : ':'}net=$net');
+      expect((ai as BotAi).bot.play!.belief, isNotNull);
+    }
+    expect(() => loadAi('heuristic:net=$net'), throwsFormatException);
+  });
+
   test('sampler= picks how the search deals its worlds', () {
     // Without the option each AI keeps its own: v11's is the shipped one.
     expect(

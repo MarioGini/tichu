@@ -1,15 +1,9 @@
 
-# Created by https://www.gitignore.io/api/windows,flutter,firebase,visualstudiocode
-# Edit at https://www.gitignore.io/?templates=windows,flutter,firebase,visualstudiocode
+# Created by https://www.gitignore.io/api/windows,flutter,visualstudiocode
+# Edit at https://www.gitignore.io/?templates=windows,flutter,visualstudiocode
 
-### Firebase ###
 .idea
 **/node_modules/*
-**/.firebaserc
-
-### Firebase Patch ###
-.runtimeconfig.json
-.firebase/
 
 ### Flutter ###
 # Flutter/Dart/Pub related
@@ -108,7 +102,7 @@ $RECYCLE.BIN/
 # Windows shortcuts
 *.lnk
 
-# End of https://www.gitignore.io/api/windows,flutter,firebase,visualstudiocode
+# End of https://www.gitignore.io/api/windows,flutter,visualstudiocode
 
 # Python / uv
 **/.venv/

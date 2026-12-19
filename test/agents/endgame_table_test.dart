@@ -646,6 +646,95 @@ void main() {
     expect(compared, greaterThan(500));
   });
 
+  test('best is an optimal action of solve, the preferred one if it is', () {
+    final rng = Random(10);
+    for (var i = 0; i < 60; i++) {
+      final n = 6 + rng.nextInt(9);
+      final s = _synthetic(
+        engine,
+        rng,
+        nT: n ~/ 2,
+        nC: n - n ~/ 2,
+        bombs: i % 3,
+        mahJong: i % 3 == 1,
+        wish: i % 3 == 2,
+        heldBy: i % 4 == 3 ? 's' : null,
+      );
+      final id = s.players[s.currentPlayerIndex].id;
+      final all = EndgameTable().solve(s, id)!;
+      final top = all.map((v) => v.value).reduce(max);
+      int valueOf(GameAction a) =>
+          all.firstWhere((v) => _key(v.action) == _key(a)).value;
+      final plain = EndgameTable().best(s, id)!;
+      expect(plain.value, top);
+      expect(valueOf(plain.action), top);
+      final pick = all[rng.nextInt(all.length)].action;
+      final preferred = EndgameTable().best(
+        s,
+        id,
+        prefer: (a) => _key(a) == _key(pick),
+      )!;
+      expect(preferred.value, top);
+      expect(valueOf(preferred.action), top);
+      expect(_key(preferred.action) == _key(pick), valueOf(pick) == top);
+    }
+  });
+
+  test('cards of a rank stay apart when a straight flush needs one', () {
+    // The search plays the cards of a rank in hand order only when suits
+    // cannot matter: here a spare card of a rank of the straight flush
+    // must be played rather than the bomb's.
+    Card card(int rank, int suit) =>
+        Card(_faceOf(rank), CardColor.values[suit]);
+    final positions = [
+      (
+        lead: [card(7, 1), card(7, 0), card(11, 1)],
+        answer: [
+          for (var r = 6; r <= 10; r++) card(r, 2),
+          card(4, 0),
+          card(10, 3),
+        ],
+      ),
+      (
+        lead: [
+          for (var r = 3; r <= 7; r++) card(r, 1),
+          card(6, 3),
+          card(7, 3),
+          card(14, 3),
+        ],
+        answer: [card(13, 0), card(6, 0)],
+      ),
+    ];
+    final rng = Random(11);
+    var compared = 0;
+    for (final (:lead, :answer) in positions) {
+      for (var i = 0; i < 4; i++) {
+        final s = _synthetic(
+          engine,
+          rng,
+          nT: 0,
+          nC: 0,
+          lead: lead,
+          answer: answer,
+        );
+        final id = s.players[s.currentPlayerIndex].id;
+        final team = s.players.firstWhere((p) => p.id == id).seat % 2;
+        final memo = <String, int>{};
+        for (final (:action, :value) in EndgameTable().solve(s, id)!) {
+          final child = s.copy();
+          simulationEngine.applyAction(child, action);
+          expect(
+            value,
+            _minimax(child, team, memo),
+            reason: '${_show(lead)} ${_key(action)}',
+          );
+          compared++;
+        }
+      }
+    }
+    expect(compared, greaterThan(50));
+  });
+
   test('the Phoenix does not fulfil the wish', () {
     // 3 4 5 6 and the Phoenix as the wished seven, a natural seven held.
     final s = _synthetic(

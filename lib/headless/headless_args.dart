@@ -225,7 +225,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var endgameSolve = false;
   var opponentEndgameSolve = false;
   var solveBudget = 1000000;
-  var solveMaxCards = 16;
+  var solveMaxCards = 18;
   String? beliefNetPath;
   String? valueNetPath;
   String? ai;

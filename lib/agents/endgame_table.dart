@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -50,12 +51,22 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// play. Moves with the same cards and reading lead to the same position
 /// and are merged.
 ///
-/// **The recursion.** A trick is played out move by move (alpha-beta
-/// within the trick); when it ends the next lead position is looked up or
-/// solved with a full window, so the table only holds exact values. Every
-/// lead position has fewer cards than the one before (the leader plays at
-/// least one card), so the recursion is well founded, and by induction on
-/// the cards left every stored value is the minimax value of the position.
+/// **The recursion.** Fail-soft alpha-beta over the moves, through the
+/// tricks and across them: a lead position is searched with the window its
+/// caller has, and the table keeps the bounds each search proved on its
+/// value (a result at or below the window is an upper bound, at or above a
+/// lower bound, inside it the value); a later visit returns at once when
+/// the bounds settle it for its window, else searches the window narrowed
+/// by them. Every lead position has fewer cards than the one before (the
+/// leader plays at least one card), so the recursion is well founded, and
+/// by induction on the cards left every stored bound holds. [solve]
+/// searches every root action with a full window (exact values); [best]
+/// searches them with alpha-beta too, the preferred one first.
+///
+/// **Suits.** A hand from which no straight flush can be made keeps it so
+/// (cards only leave), and then its cards of one rank are interchangeable
+/// under every rule: below the root the search plays them in hand order
+/// ([_Play.below]), one of each set of plays that differ only in suits.
 /// The tests check the values against a plain minimax on the engine (every
 /// action, both Dragon targets, no table) and the combinations against the
 /// engine's classifier for every subset of sample hands.
@@ -81,8 +92,8 @@ class EndgameTable {
   /// Positions solved before giving up (the search then returns null).
   final int nodeBudget;
 
-  /// Lead positions solved (the table's entries) and trick nodes visited
-  /// in the last [solve].
+  /// Lead positions in the table and trick nodes visited in the last
+  /// [solve].
   int positions = 0;
   int nodes = 0;
 
@@ -182,8 +193,14 @@ class EndgameTable {
     nodes = 0;
     try {
       return [
-        for (final (action, w) in game.rootValues(playerId))
-          (action: action, value: game.roundDiff(w, playerId)),
+        for (final (action, search) in game.rootActions(playerId))
+          (
+            action: action,
+            value: game.roundDiff(
+              search(_minusInfinity, _plusInfinity),
+              playerId,
+            ),
+          ),
       ];
     } on _BudgetExceeded {
       return null;
@@ -194,24 +211,51 @@ class EndgameTable {
 
   /// The best action of [playerId] and its value (see [solve]); among
   /// actions of equal value [prefer] when it is one of them, else the
-  /// first.
+  /// first. Null as for [solve].
+  ///
+  /// Alpha-beta at the root: the [prefer] action is searched first with a
+  /// full window, every other one only for whether it does strictly better
+  /// than the best so far (its exact value when it does), so [solve]'s
+  /// value of every action is not needed.
   ({GameAction action, int value})? best(
     GameEngineState state,
     String playerId, {
     bool Function(GameAction action)? prefer,
   }) {
-    final values = solve(state, playerId);
-    if (values == null || values.isEmpty) return null;
-    var best = values.first;
-    for (final v in values) {
-      if (v.value > best.value) best = v;
-    }
-    if (prefer != null) {
-      for (final v in values) {
-        if (v.value == best.value && prefer(v.action)) return v;
+    if (!applies(state, playerId, maxCards: maxCards)) return null;
+    final game = _Game.of(state, this);
+    nodes = 0;
+    try {
+      final actions = game.rootActions(playerId);
+      final preferred = prefer == null
+          ? -1
+          : actions.indexWhere((a) => prefer(a.$1));
+      if (preferred > 0) actions.insert(0, actions.removeAt(preferred));
+      // W is F's team's: T maximises it, C minimises it.
+      final maximise = playerId == game.tId;
+      GameAction? bestAction;
+      var bestW = 0;
+      for (final (action, search) in actions) {
+        if (bestAction == null) {
+          bestW = search(_minusInfinity, _plusInfinity);
+          bestAction = action;
+          continue;
+        }
+        final w = maximise
+            ? search(bestW, _plusInfinity)
+            : search(_minusInfinity, bestW);
+        if (maximise ? w > bestW : w < bestW) {
+          bestW = w;
+          bestAction = action;
+        }
       }
+      if (bestAction == null) return null;
+      return (action: bestAction, value: game.roundDiff(bestW, playerId));
+    } on _BudgetExceeded {
+      return null;
+    } finally {
+      positions = game.memo.size;
     }
-    return best;
   }
 }
 
@@ -288,7 +332,13 @@ final class _Play {
   /// Whether it holds the Mah Jong (and so sets the wish).
   final bool mahJong;
 
-  const _Play(
+  /// Cards of the hand of the same rank as one of its cards, before that
+  /// card in the hand and not played with it. The search plays a rank's
+  /// cards in hand order: a hand that holds one of these must play it
+  /// instead (the same position up to suits, see [_Game._canonical]).
+  int below = 0;
+
+  _Play(
     this.mask,
     this.kind,
     this.length,
@@ -622,8 +672,8 @@ final class _Game {
       sId,
       tHand,
       cHand,
-      _byLength(_plays(tHand)),
-      _byLength(_plays(cHand)),
+      _canonical(_byLength(_plays(tHand)), tHand),
+      _canonical(_byLength(_plays(cHand)), cHand),
       [for (var r = 0; r <= 14; r++) _rankMask(tHand, r)],
       [for (var r = 0; r <= 14; r++) _rankMask(cHand, r)],
       dogTo(tId),
@@ -635,6 +685,38 @@ final class _Game {
 
   static List<_Play> _byLength(List<_Play> plays) =>
       plays..sort((a, b) => b.length - a.length);
+
+  /// Sets [_Play.below] for the plays of [hand] when its suits cannot
+  /// matter: no straight flush (five natural cards of one suit in a row)
+  /// can be made from it. Then cards of one rank are interchangeable for
+  /// every rule (combinations, bombs, points, the wish), so a play and the
+  /// same play with other cards of its ranks lead to the same position up
+  /// to which card is which, and searching one of them (the earliest cards
+  /// in the hand) is enough.
+  static List<_Play> _canonical(List<_Play> plays, List<Card> hand) {
+    for (final suit in CardColor.values) {
+      final ranks = {
+        for (final c in hand)
+          if (c.face.isRank && c.color == suit) c.value.toInt(),
+      };
+      for (final r in ranks) {
+        if (List.generate(5, (k) => r + k).every(ranks.contains)) {
+          return plays;
+        }
+      }
+    }
+    for (final play in plays) {
+      var below = 0;
+      for (var i = 0; i < hand.length; i++) {
+        if (play.mask & (1 << i) == 0 || !hand[i].face.isRank) continue;
+        for (var j = 0; j < i; j++) {
+          if (hand[j].face == hand[i].face) below |= 1 << j;
+        }
+      }
+      play.below = below & ~play.mask;
+    }
+    return plays;
+  }
 
   int get _tFull => (1 << tHand.length) - 1;
   int get _cFull => (1 << cHand.length) - 1;
@@ -648,8 +730,11 @@ final class _Game {
       ? _mustWish(tPlays, t, tRanks[wish], top, wish)
       : _mustWish(cPlays, c, cRanks[wish], top, wish);
 
-  /// W of every legal action of [playerId] at the root.
-  List<(GameAction, int)> rootValues(String playerId) {
+  /// Every legal action of [playerId] at the root and the search of its W
+  /// (fail-soft within the window it is given).
+  List<(GameAction, int Function(int alpha, int beta))> rootActions(
+    String playerId,
+  ) {
     final moverT = playerId == tId;
     final top = _Top.of(state.deck.turn);
     final holderId = state.lastPlayedBy;
@@ -673,27 +758,30 @@ final class _Game {
     final must = _must(t, c, moverT, top, wish);
     final hand = moverT ? tHand : cHand;
     final plays = moverT ? tPlays : cPlays;
-    final out = <(GameAction, int)>[];
+    final out = <(GameAction, int Function(int, int))>[];
     for (final play in plays) {
       if (!top.beatenBy(play) || must && !play.fulfils(wish)) continue;
       if (!play.mahJong) {
         out.add((
           play.action(playerId, hand),
-          _play(t, c, top, holder, moverT, pts, bC, wish, play),
+          (a, b) =>
+              _play(t, c, top, holder, moverT, pts, bC, wish, play, null, a, b),
         ));
         continue;
       }
       for (final w in _wishOptions) {
+        final set = _wishRank(w);
         out.add((
           play.action(playerId, hand, w),
-          _play(t, c, top, holder, moverT, pts, bC, wish, play, _wishRank(w)),
+          (a, b) =>
+              _play(t, c, top, holder, moverT, pts, bC, wish, play, set, a, b),
         ));
       }
     }
     if (!top.isLead && !must) {
       out.add((
         PassAction(playerId: playerId),
-        _pass(t, c, top, holder, moverT, pts, bC, wish),
+        (a, b) => _pass(t, c, top, holder, moverT, pts, bC, wish, a, b),
       ));
     }
     return out;
@@ -726,16 +814,44 @@ final class _Game {
   /// W of the lead position: [t] and [c] the hands (masks over the
   /// starting hands), T leads when [leaderT], C holds [bC] points, [wish]
   /// (live, see [_live]) is wished.
-  int _lead(int t, int c, bool leaderT, int bC, int wish) {
+  ///
+  /// Fail-soft within ([alpha], [beta]) like [_trick]. The table keeps for
+  /// each position the bounds its searches proved (exact once they meet)
+  /// and narrows the window with them.
+  int _lead(
+    int t,
+    int c,
+    bool leaderT,
+    int bC,
+    int wish, [
+    int alpha = _minusInfinity,
+    int beta = _plusInfinity,
+  ]) {
     final key =
         ((((t * (_cFull + 1) + c) * 2) + (leaderT ? 1 : 0)) * 64 +
                 (bC + 25) ~/ 5) *
             16 +
         wish;
-    final known = memo.get(key);
-    if (known != null) return known;
-    final v = _trick(t, c, _Top.lead, _Who.t, leaderT, 0, bC, wish);
-    memo.put(key, v);
+    var lower = _minusInfinity;
+    var upper = _plusInfinity;
+    final i = memo.find(key);
+    if (i >= 0) {
+      lower = memo.lower(i);
+      upper = memo.upper(i);
+      if (lower == upper || lower >= beta) return lower;
+      if (upper <= alpha) return upper;
+    }
+    final a = max(alpha, lower);
+    final b = min(beta, upper);
+    final v = _trick(t, c, _Top.lead, _Who.t, leaderT, 0, bC, wish, a, b);
+    if (v <= a) {
+      upper = v;
+    } else if (v >= b) {
+      lower = v;
+    } else {
+      lower = upper = v;
+    }
+    memo.put(key, lower, upper);
     return v;
   }
 
@@ -764,7 +880,8 @@ final class _Game {
     // else a bound on the side the window was left on. Plays come longest
     // first (going out among the first); the pass last.
     for (final play in plays) {
-      if (play.mask & hand != play.mask || !top.beatenBy(play)) continue;
+      if (play.mask & hand != play.mask || hand & play.below != 0) continue;
+      if (!top.beatenBy(play)) continue;
       if (must && !play.fulfils(wish)) continue;
       final v = _play(
         t,
@@ -834,7 +951,7 @@ final class _Game {
       case _Who.s:
         break;
     }
-    return w + _lead(t, c, returnT, b, wish);
+    return w + _lead(t, c, returnT, b, wish, alpha - w, beta - w);
   }
 
   /// W after [play] with [wish] wished before it; a Mah Jong play sets
@@ -906,7 +1023,7 @@ final class _Game {
     if (play.kind == TurnType.dog) {
       // Only on a lead: no trick, the lead goes on.
       if (out) return moverT ? bC + _points(nc, cHand) : 0;
-      return _lead(nt, nc, moverT ? dogToT : dogToC, bC, wish);
+      return _lead(nt, nc, moverT ? dogToT : dogToC, bC, wish, alpha, beta);
     }
     final p = pts + play.points;
     final next = _Top(play.kind, play.length, top.valueOf(play));
@@ -939,50 +1056,79 @@ final class _Game {
   }
 }
 
-/// Open-addressing table of solved lead positions: keys (integers below
-/// 2^53, stored as doubles so the web build keeps them exact) and their
-/// values, about 10 bytes a position.
+/// Open-addressing table of lead positions: keys (integers below 2^53,
+/// stored as doubles so the web build keeps them exact) and the bounds
+/// proved on their values, about 12 bytes a position.
 final class _Memo {
   Float64List _keys = Float64List(1 << 12)..fillRange(0, 1 << 12, -1);
-  Int16List _values = Int16List(1 << 12);
+  Int16List _lower = Int16List(1 << 12);
+  Int16List _upper = Int16List(1 << 12);
   int size = 0;
+
+  /// Unbounded, as stored (the values themselves stay far inside).
+  static const int _none = 32767;
 
   int _slot(Float64List keys, int key) {
     final mask = keys.length - 1;
-    final low = key % 4294967296;
-    final high = key ~/ 4294967296;
-    var i = (low ^ (low >> 15) ^ (high * 40503)) & mask;
+    var i = _hash(key) & mask;
     while (keys[i] != -1 && keys[i] != key) {
       i = (i + 1) & mask;
     }
     return i;
   }
 
-  int? get(int key) {
-    final i = _slot(_keys, key);
-    return _keys[i] == -1 ? null : _values[i];
+  /// A 32-bit mix of [key] (below 2^53): every product stays below 2^53
+  /// and every bit operation within 32 bits, so the web build computes it
+  /// exactly too.
+  static int _hash(int key) {
+    final low = key % 67108864;
+    final high = key ~/ 67108864;
+    var h = (low * 0x9E3779 + high * 0x85EBCA) % 4294967296;
+    h ^= h ~/ 32768;
+    h = ((h % 2097152) * 0x2C1B3 + (h ~/ 2097152) * 0x165667) % 4294967296;
+    return h ^ (h ~/ 8192);
   }
 
-  void put(int key, int value) {
+  /// The slot of [key], or -1 when it has none.
+  int find(int key) {
+    final i = _slot(_keys, key);
+    return _keys[i] == -1 ? -1 : i;
+  }
+
+  int lower(int slot) {
+    final v = _lower[slot];
+    return v == -_none ? _minusInfinity : v;
+  }
+
+  int upper(int slot) {
+    final v = _upper[slot];
+    return v == _none ? _plusInfinity : v;
+  }
+
+  void put(int key, int lower, int upper) {
     if (2 * (size + 1) > _keys.length) _grow();
     final i = _slot(_keys, key);
     if (_keys[i] == -1) size++;
     _keys[i] = key.toDouble();
-    _values[i] = value;
+    _lower[i] = lower == _minusInfinity ? -_none : lower;
+    _upper[i] = upper == _plusInfinity ? _none : upper;
   }
 
   void _grow() {
-    final keys = Float64List(2 * _keys.length)
-      ..fillRange(0, 2 * _keys.length, -1);
-    final values = Int16List(2 * _keys.length);
+    final n = 2 * _keys.length;
+    final keys = Float64List(n)..fillRange(0, n, -1);
+    final lowers = Int16List(n);
+    final uppers = Int16List(n);
     for (var i = 0; i < _keys.length; i++) {
       final k = _keys[i];
       if (k == -1) continue;
       final j = _slot(keys, k.toInt());
       keys[j] = k;
-      values[j] = _values[i];
+      lowers[j] = _lower[i];
+      uppers[j] = _upper[i];
     }
     _keys = keys;
-    _values = values;
+    _lower = lowers;
+    _upper = uppers;
   }
 }

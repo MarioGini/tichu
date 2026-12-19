@@ -45,8 +45,10 @@ class EndgameSearch {
   final int solveBudget;
 
   /// Solve only when the two hands hold at most this many cards together
-  /// (at most 23). 16 cards take well under a second on one native core
-  /// (a few hundred thousand nodes), 18 up to tens of seconds.
+  /// (at most 23). In play 21-23 cards take about 15 ms on one native
+  /// core, rarely more than 0.2 s; fewer cards far less. A search stops
+  /// after [solveBudget] nodes (1 000 000: about 0.15 s native, 0.25 s on
+  /// the web).
   final int solveMaxCards;
 
   /// Re-deal the worlds with the searcher's card-location model
@@ -121,7 +123,7 @@ class EndgameSearch {
     this.maxActions = 7,
     this.solveOneOnOne = false,
     this.solveBudget = 1000000,
-    this.solveMaxCards = 16,
+    this.solveMaxCards = 23,
     this.beliefWorlds = false,
     this.sampler = WorldSampler.sequential,
     this.minBetterWorlds = 1,

@@ -314,8 +314,9 @@ class Bridge:
                 return {"cards": [card_index(c) for c in cards], "wish": wish}
             case "dragon":
                 return {"to": (seat + 1) % SEATS}
-        msg = f"unknown decision {kind!r}"
-        raise BridgeError(msg)
+            case _:
+                msg = f"unknown decision {kind!r}"
+                raise BridgeError(msg)
 
 
 def main() -> None:

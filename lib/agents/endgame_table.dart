@@ -1,0 +1,793 @@
+import 'dart:typed_data';
+
+import 'package:meta/meta.dart';
+import 'package:tichu/game/engine.dart';
+import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/tichu_data.dart';
+
+/// Exact solver of the one-on-one endgame, a table of solved positions
+/// filled by dynamic programming.
+///
+/// **Setting.** Two players are out, one of each team: F went out first, S
+/// second. F's partner T and S's partner C play on. The round ends when T
+/// or C plays their last card; that player takes the trick on the table,
+/// the other one (last) gives their hand to the opponents and their tricks
+/// to F (`ScoreTracker._computeNormalCardPoints`). Every Tichu call is
+/// decided (F's), double victories are impossible, so the card points (100
+/// in all) are the only thing left to play for, and maximising them is the
+/// same as maximising the chance to win the match (a deterministic game
+/// keeps its optimal moves under any increasing transform of the payoff).
+///
+/// **The payoff.** Let W be the points F's team still gains (its final card
+/// points minus what F and T hold now):
+///
+///   * T goes out first: C is last, C's tricks and hand go to F's team, so
+///     F's team ends with everything but S's tricks: W = the trick T takes
+///     + C's tricks so far (bC) + the points in C's hand.
+///   * C goes out first: T is last, T's tricks go to F (same team), T's hand
+///     to C's team: W = 0 (plus the trick if C goes out with the Dragon,
+///     which C must give to T or F).
+///   * A trick taken before: by T (or given to T or F): W gains its
+///     points; by C: bC gains them; by S: nobody of F's team.
+///
+/// So a position is worth `W` given only the two hands, who leads and bC:
+/// that is the table's key, nothing else of the history matters.
+///
+/// **Dragon gift.** T gives a Dragon trick to C, never to S: if T goes out
+/// first C's tricks come back to F's team, otherwise C keeps them as S
+/// would. C may give it to T or F: either way it is F's team's (C going out
+/// first leaves T's tricks with F). The gift is therefore no decision (the
+/// engine minimax of the tests tries both targets).
+///
+/// **The moves.** Every subset of a hand is classified by the rules
+/// ([_readings]): every combination it makes, the Phoenix standing for
+/// every rank 2..A it can take (both readings of two pairs and a Phoenix),
+/// straight flushes as bombs. A player beats the trick with the same kind
+/// and length but higher, or a bomb (a higher bomb on a bomb), or passes;
+/// a pass ends the trick (the holder is the only other player), a lead must
+/// play. Moves with the same cards and reading lead to the same position
+/// and are merged.
+///
+/// **The recursion.** A trick is played out move by move (alpha-beta
+/// within the trick); when it ends the next lead position is looked up or
+/// solved with a full window, so the table only holds exact values. Every
+/// lead position has fewer cards than the one before (the leader plays at
+/// least one card), so the recursion is well founded, and by induction on
+/// the cards left every stored value is the minimax value of the position.
+/// The tests check the values against a plain minimax on the engine (every
+/// action, both Dragon targets, no table) and the combinations against the
+/// engine's classifier for every subset of sample hands.
+///
+/// **Preconditions** ([applies]): no Mah Jong in either hand and no wish
+/// either hand could fulfil (no wish to choose or obey), and no bomb out of
+/// turn (bots are never offered one, see `AgentDecisions.next`; a human
+/// opponent with a bomb is not covered).
+class EndgameTable {
+  /// At most this many cards in the two hands together. The key packs
+  /// both hands, who leads and bC into an integer below 2^53 (exact on the
+  /// web too), which allows 23.
+  final int maxCards;
+
+  /// Positions solved before giving up (the search then returns null).
+  final int nodeBudget;
+
+  /// Lead positions solved (the table's entries) and trick nodes visited
+  /// in the last [solve].
+  int positions = 0;
+  int nodes = 0;
+
+  EndgameTable({this.maxCards = 20, this.nodeBudget = 50000000})
+    : assert(maxCards <= 23, 'the key must stay below 2^53');
+
+  /// Whether [state] is a one-on-one endgame this table solves exactly, with
+  /// [playerId] to play (or to give a Dragon trick, [toMove] false).
+  static bool applies(
+    GameEngineState state,
+    String playerId, {
+    int maxCards = 20,
+    bool toMove = true,
+  }) {
+    if (state.phase != GamePhase.play) return false;
+    if (state.scoreTracker.state.roundComplete) return false;
+    if (state.scoreTracker.state.finishOrder.length != 2) return false;
+    final active = [
+      for (final p in state.players)
+        if (state.hands[p.id]?.isNotEmpty ?? false) p,
+    ];
+    if (active.length != 2) return false;
+    if (active[0].seat % 2 == active[1].seat % 2) return false;
+    var cards = 0;
+    for (final p in active) {
+      final hand = state.hands[p.id]!;
+      cards += hand.length;
+      if (hand.any((c) => c.face == CardFace.mahJong)) return false;
+      final wish = state.deck.wish;
+      if (wish != CardFace.none && hand.any((c) => c.face == wish)) {
+        return false;
+      }
+    }
+    if (cards > maxCards) return false;
+    if (!toMove) return state.pendingDragonGiveBy == playerId;
+    if (state.pendingDragonGiveBy != null) return false;
+    if (state.players[state.currentPlayerIndex].id != playerId) return false;
+    // A finished player's Dragon trick: that player's own gift decides.
+    final holder = state.lastPlayedBy;
+    if (holder != null &&
+        state.finishedPlayers.contains(holder) &&
+        _isDragonTop(state.deck.turn)) {
+      return false;
+    }
+    return true;
+  }
+
+  static bool _isDragonTop(TichuTurn turn) =>
+      turn.type == TurnType.single &&
+      turn.cards.isNotEmpty &&
+      turn.cards.first.face == CardFace.dragon;
+
+  /// The Dragon gift of [playerId] in a one-on-one endgame: to the other
+  /// player still in the round (never worse, see the class comment).
+  static GiveDragonAction dragonGift(GameEngineState state, String playerId) {
+    final target = state.pendingDragonGiveTargets.firstWhere(
+      (id) => state.hands[id]?.isNotEmpty ?? false,
+    );
+    return GiveDragonAction(playerId: playerId, targetPlayerId: target);
+  }
+
+  /// Every legal action of [playerId] (to move in [state]): each
+  /// combination its hand makes that beats the trick, and the pass when
+  /// the trick is not empty. Combinations with the same cards and reading
+  /// appear once.
+  static List<GameAction> legalActions(GameEngineState state, String playerId) {
+    final hand = state.hands[playerId]!;
+    final top = _Top.of(state.deck.turn);
+    return [
+      for (final play in _plays(hand))
+        if (top.beatenBy(play)) play.action(playerId, hand),
+      if (!top.isLead) PassAction(playerId: playerId),
+    ];
+  }
+
+  /// The exact value of every legal action of [playerId] in [state]: its
+  /// team's round points minus the opponents' (Tichu bonuses included).
+  /// Null when the table does not apply or the search exceeds
+  /// [nodeBudget].
+  List<({GameAction action, int value})>? solve(
+    GameEngineState state,
+    String playerId,
+  ) {
+    if (!applies(state, playerId, maxCards: maxCards)) return null;
+    final game = _Game.of(state, this);
+    nodes = 0;
+    try {
+      return [
+        for (final (action, w) in game.rootValues(playerId))
+          (action: action, value: game.roundDiff(w, playerId)),
+      ];
+    } on _BudgetExceeded {
+      return null;
+    } finally {
+      positions = game.memo.size;
+    }
+  }
+
+  /// The best action of [playerId] and its value (see [solve]); among
+  /// actions of equal value [prefer] when it is one of them, else the
+  /// first.
+  ({GameAction action, int value})? best(
+    GameEngineState state,
+    String playerId, {
+    bool Function(GameAction action)? prefer,
+  }) {
+    final values = solve(state, playerId);
+    if (values == null || values.isEmpty) return null;
+    var best = values.first;
+    for (final v in values) {
+      if (v.value > best.value) best = v;
+    }
+    if (prefer != null) {
+      for (final v in values) {
+        if (v.value == best.value && prefer(v.action)) return v;
+      }
+    }
+    return best;
+  }
+}
+
+class _BudgetExceeded implements Exception {}
+
+/// Every combination of [hand] as the table reads it: the cards (the
+/// Phoenix with the rank it stands for, alone with its value unset), kind,
+/// and value (null for the Phoenix alone, whose value follows the trick).
+@visibleForTesting
+List<({List<Card> cards, TurnType kind, double? value})> combinationsOf(
+  List<Card> hand,
+) => [
+  for (final play in _plays(hand))
+    (
+      cards: (play.action('', hand) as PlayTurnAction).cards,
+      kind: play.kind,
+      value: play.phoenixSingle ? null : play.value / 2,
+    ),
+];
+
+// ---------------------------------------------------------------------------
+// Plays
+// ---------------------------------------------------------------------------
+
+/// A combination of a hand: its cards (a mask over the hand's cards), kind,
+/// length and value (twice the rank value: Phoenix singles are worth x.5).
+final class _Play {
+  final int mask;
+  final TurnType kind;
+  final int length;
+  final int value;
+  final int points;
+
+  /// The rank the Phoenix stands for in a combination (0: none, or the
+  /// Phoenix alone, whose value follows the trick).
+  final int phoenixRank;
+  final bool phoenixSingle;
+
+  const _Play(
+    this.mask,
+    this.kind,
+    this.length,
+    this.value,
+    this.points, {
+    this.phoenixRank = 0,
+    this.phoenixSingle = false,
+  });
+
+  bool get isBomb => kind == TurnType.bomb;
+
+  GameAction action(String playerId, List<Card> hand) => PlayTurnAction(
+    playerId: playerId,
+    cards: [
+      for (var i = 0; i < hand.length; i++)
+        if (mask & (1 << i) != 0)
+          if (hand[i].face == CardFace.phoenix && !phoenixSingle)
+            Card.phoenix(phoenixRank.toDouble())
+          else
+            hand[i],
+    ],
+  );
+}
+
+/// The trick a player answers: empty (a lead) or its top play.
+final class _Top {
+  /// TurnType.empty for a lead.
+  final TurnType kind;
+  final int length;
+  final int value;
+
+  const _Top(this.kind, this.length, this.value);
+
+  static const lead = _Top(TurnType.empty, 0, 0);
+
+  bool get isLead => kind == TurnType.empty;
+
+  bool get isDragon => kind == TurnType.single && value == _dragonValue;
+
+  /// The trick [turn] leaves to answer.
+  factory _Top.of(TichuTurn turn) => switch (turn.type) {
+    TurnType.empty || TurnType.none || TurnType.dog => lead,
+    _ => _Top(turn.type, turn.cards.length, (turn.value * 2).round()),
+  };
+
+  /// The value [play] has on this trick (a Phoenix single: half a rank
+  /// above a single, 1.5 on a lead).
+  int valueOf(_Play play) => !play.phoenixSingle
+      ? play.value
+      : isLead
+      ? 3
+      : value + 1;
+
+  bool beatenBy(_Play play) {
+    if (isLead) return true;
+    if (play.kind == TurnType.dog) return false;
+    if (play.isBomb) return kind != TurnType.bomb || play.value > value;
+    if (play.kind != kind || play.length != length) return false;
+    if (play.phoenixSingle) return !isDragon;
+    return play.value > value;
+  }
+}
+
+const int _dragonValue = 50;
+
+/// Bounds of the values (points, far beyond any score).
+const int _minusInfinity = -1000000;
+const int _plusInfinity = 1000000;
+
+int _cardPoints(Card card) => switch (card.face) {
+  CardFace.five => 5,
+  CardFace.ten || CardFace.king => 10,
+  CardFace.dragon => 25,
+  CardFace.phoenix => -25,
+  _ => 0,
+};
+
+/// Every combination of [hand] (each subset with each reading).
+List<_Play> _plays(List<Card> hand) {
+  final out = <_Play>[];
+  final n = hand.length;
+  final ranks = <int>[];
+  final suits = <int>[];
+  for (var mask = 1; mask < (1 << n); mask++) {
+    ranks.clear();
+    suits.clear();
+    var phoenix = false;
+    var special = false;
+    var count = 0;
+    var points = 0;
+    Card? first;
+    for (var i = 0; i < n; i++) {
+      if (mask & (1 << i) == 0) continue;
+      final card = hand[i];
+      count++;
+      first ??= card;
+      points += _cardPoints(card);
+      if (card.face == CardFace.phoenix) {
+        phoenix = true;
+      } else if (card.face.isRank) {
+        ranks.add(card.value.toInt());
+        suits.add(card.color.index);
+      } else {
+        special = true;
+      }
+    }
+    if (count == 1) {
+      final card = first!;
+      out.add(switch (card.face) {
+        CardFace.dog => _Play(mask, TurnType.dog, 1, 2, points),
+        CardFace.dragon => _Play(
+          mask,
+          TurnType.single,
+          1,
+          _dragonValue,
+          points,
+        ),
+        CardFace.phoenix => _Play(
+          mask,
+          TurnType.single,
+          1,
+          0,
+          points,
+          phoenixSingle: true,
+        ),
+        _ => _Play(mask, TurnType.single, 1, 2 * card.value.toInt(), points),
+      });
+      continue;
+    }
+    if (special) continue; // Dragon, Dog (and Mah Jong) play alone here.
+    for (final r in _readings(ranks, suits, phoenix: phoenix)) {
+      out.add(
+        _Play(mask, r.kind, count, r.value, points, phoenixRank: r.phoenixRank),
+      );
+    }
+  }
+  return out;
+}
+
+typedef _Reading = ({TurnType kind, int value, int phoenixRank});
+
+/// The combinations of natural cards ([ranks] with [suits]) and, when
+/// [phoenix], the Phoenix: for each rank 2..A it can stand for, what the
+/// cards make with a natural card of that rank in no suit (a Phoenix
+/// combination is never a bomb). Readings with the same kind and value
+/// appear once.
+List<_Reading> _readings(
+  List<int> ranks,
+  List<int> suits, {
+  required bool phoenix,
+}) {
+  if (!phoenix) {
+    final r = _natural(ranks, suits);
+    return r == null ? const [] : [(kind: r.$1, value: r.$2, phoenixRank: 0)];
+  }
+  final out = <_Reading>[];
+  final withPhoenix = [...ranks, 0];
+  final noSuit = [...suits, -1];
+  for (var v = 2; v <= 14; v++) {
+    withPhoenix[withPhoenix.length - 1] = v;
+    final r = _natural(withPhoenix, noSuit);
+    if (r == null || r.$1 == TurnType.bomb) continue;
+    if (out.any((o) => o.kind == r.$1 && o.value == r.$2)) continue;
+    out.add((kind: r.$1, value: r.$2, phoenixRank: v));
+  }
+  return out;
+}
+
+/// The combination of two or more cards of [ranks] (2..14) in [suits] (-1:
+/// none, the Phoenix), with twice its value, or null.
+(TurnType, int)? _natural(List<int> ranks, List<int> suits) {
+  final n = ranks.length;
+  final sorted = [...ranks]..sort();
+  final counts = <int, int>{};
+  for (final r in sorted) {
+    counts[r] = (counts[r] ?? 0) + 1;
+  }
+  final top = sorted.last;
+  if (counts.length == 1) {
+    return switch (n) {
+      2 => (TurnType.pair, 2 * top),
+      3 => (TurnType.triplet, 2 * top),
+      4 => (TurnType.bomb, 2 * top),
+      _ => null,
+    };
+  }
+  if (n == 5 && counts.length == 2) {
+    for (final MapEntry(:key, :value) in counts.entries) {
+      if (value == 3) return (TurnType.fullHouse, 2 * key);
+    }
+    return null;
+  }
+  final consecutive = counts.keys.toList()..sort();
+  for (var i = 1; i < consecutive.length; i++) {
+    if (consecutive[i] != consecutive[i - 1] + 1) return null;
+  }
+  if (n >= 5 && counts.length == n) {
+    final flush = suits.every((s) => s >= 0 && s == suits.first);
+    return flush
+        ? (TurnType.bomb, 2 * (20 * (n - 4) + top))
+        : (TurnType.straight, 2 * top);
+  }
+  if (n >= 4 && n.isEven && counts.values.every((c) => c == 2)) {
+    return (TurnType.pairStraight, 2 * top);
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// The game
+// ---------------------------------------------------------------------------
+
+/// Who holds the trick: T, C, or (at the root only) F or S.
+enum _Who { t, c, f, s }
+
+/// The one-on-one endgame of one decision: the two starting hands, their
+/// plays, the seats, and the table of solved lead positions.
+final class _Game {
+  final EndgameTable owner;
+  final GameEngineState state;
+  final String tId;
+  final String cId;
+  final String fId;
+  final String sId;
+  final List<Card> tHand;
+  final List<Card> cHand;
+  final List<_Play> tPlays;
+  final List<_Play> cPlays;
+
+  /// Where the lead goes after a Dog by T / C, and after a trick held by
+  /// F / S: true for T.
+  final bool dogToT;
+  final bool dogToC;
+  final bool fReturnsToT;
+  final bool sReturnsToT;
+  final _Memo memo = _Memo();
+
+  _Game._(
+    this.owner,
+    this.state,
+    this.tId,
+    this.cId,
+    this.fId,
+    this.sId,
+    this.tHand,
+    this.cHand,
+    this.tPlays,
+    this.cPlays,
+    this.dogToT,
+    this.dogToC,
+    this.fReturnsToT,
+    this.sReturnsToT,
+  );
+
+  factory _Game.of(GameEngineState state, EndgameTable owner) {
+    final order = state.scoreTracker.state.finishOrder;
+    final fId = order[0];
+    final sId = order[1];
+    final seat = {for (final p in state.players) p.id: p.seat};
+    final index = {
+      for (var i = 0; i < state.players.length; i++) state.players[i].id: i,
+    };
+    final active = [
+      for (final p in state.players)
+        if (state.hands[p.id]!.isNotEmpty) p.id,
+    ];
+    final tId = active.firstWhere((id) => seat[id]! % 2 == seat[fId]! % 2);
+    final cId = active.firstWhere((id) => id != tId);
+    // nextActiveIndex: the next seat (in player order) still in the round.
+    String nextActive(int from) {
+      var i = (from + 1) % state.players.length;
+      while (!active.contains(state.players[i].id)) {
+        i = (i + 1) % state.players.length;
+      }
+      return state.players[i].id;
+    }
+
+    // The Dog hands the lead to the partner (out), so to the next player
+    // after the partner still in the round.
+    bool dogTo(String id) => nextActive((index[id]! + 2) % 4) == tId;
+    final tHand = List<Card>.of(state.hands[tId]!);
+    final cHand = List<Card>.of(state.hands[cId]!);
+    return _Game._(
+      owner,
+      state,
+      tId,
+      cId,
+      fId,
+      sId,
+      tHand,
+      cHand,
+      _byLength(_plays(tHand)),
+      _byLength(_plays(cHand)),
+      dogTo(tId),
+      dogTo(cId),
+      nextActive(index[fId]!) == tId,
+      nextActive(index[sId]!) == tId,
+    );
+  }
+
+  static List<_Play> _byLength(List<_Play> plays) =>
+      plays..sort((a, b) => b.length - a.length);
+
+  int get _tFull => (1 << tHand.length) - 1;
+  int get _cFull => (1 << cHand.length) - 1;
+
+  /// W of every legal action of [playerId] at the root.
+  List<(GameAction, int)> rootValues(String playerId) {
+    final moverT = playerId == tId;
+    final top = _Top.of(state.deck.turn);
+    final holderId = state.lastPlayedBy;
+    final holder = top.isLead
+        ? _Who.t
+        : holderId == tId
+        ? _Who.t
+        : holderId == cId
+        ? _Who.c
+        : holderId == fId
+        ? _Who.f
+        : _Who.s;
+    var pts = 0;
+    for (final c in state.currentTrickCards) {
+      pts += _cardPoints(c);
+    }
+    final bC = state.scoreTracker.state.playerRoundPoints[cId] ?? 0;
+    final hand = moverT ? tHand : cHand;
+    final plays = moverT ? tPlays : cPlays;
+    final out = <(GameAction, int)>[];
+    for (final play in plays) {
+      if (!top.beatenBy(play)) continue;
+      out.add((
+        play.action(playerId, hand),
+        _play(_tFull, _cFull, top, holder, moverT, pts, bC, play),
+      ));
+    }
+    if (!top.isLead) {
+      out.add((
+        PassAction(playerId: playerId),
+        _pass(_tFull, _cFull, top, holder, moverT, pts, bC),
+      ));
+    }
+    return out;
+  }
+
+  /// The round points of [playerId]'s team minus the opponents' when F's
+  /// team gains [w] more points.
+  int roundDiff(int w, String playerId) {
+    final score = state.scoreTracker.state;
+    final teamF =
+        (score.playerRoundPoints[fId] ?? 0) +
+        (score.playerRoundPoints[tId] ?? 0) +
+        w;
+    var diff = 2 * teamF - 100;
+    // Tichu bonuses: every call is decided (only F can have won).
+    for (final MapEntry(:key, :value) in score.tichuCalls.entries) {
+      if (value == TichuCall.none) continue;
+      final points = value == TichuCall.grandTichu ? 200 : 100;
+      final delta = key == fId ? points : -points;
+      diff += _sameTeam(key, fId) ? delta : -delta;
+    }
+    return _sameTeam(playerId, fId) ? diff : -diff;
+  }
+
+  bool _sameTeam(String a, String b) {
+    int seatOf(String id) => state.players.firstWhere((p) => p.id == id).seat;
+    return seatOf(a) % 2 == seatOf(b) % 2;
+  }
+
+  /// W of the lead position: [t] and [c] the hands (masks over the
+  /// starting hands), T leads when [leaderT], C holds [bC] points.
+  int _lead(int t, int c, bool leaderT, int bC) {
+    final key =
+        (((t * (_cFull + 1) + c) * 2) + (leaderT ? 1 : 0)) * 64 +
+        (bC + 25) ~/ 5;
+    final known = memo.get(key);
+    if (known != null) return known;
+    final v = _trick(t, c, _Top.lead, _Who.t, leaderT, 0, bC);
+    memo.put(key, v);
+    return v;
+  }
+
+  /// W with [moverT] (T, else C) to answer [top], held by [holder], with
+  /// [pts] points in the trick.
+  int _trick(
+    int t,
+    int c,
+    _Top top,
+    _Who holder,
+    bool moverT,
+    int pts,
+    int bC, [
+    int alpha = _minusInfinity,
+    int beta = _plusInfinity,
+  ]) {
+    if (++owner.nodes > owner.nodeBudget) throw _BudgetExceeded();
+    final hand = moverT ? t : c;
+    final plays = moverT ? tPlays : cPlays;
+    var a = alpha;
+    var b = beta;
+    var best = moverT ? _minusInfinity : _plusInfinity;
+    // Fail-soft alpha-beta: the exact value when it lies in (alpha, beta),
+    // else a bound on the side the window was left on. Plays come longest
+    // first (going out among the first); the pass last.
+    for (final play in plays) {
+      if (play.mask & hand != play.mask || !top.beatenBy(play)) continue;
+      final v = _play(t, c, top, holder, moverT, pts, bC, play, a, b);
+      if (moverT) {
+        if (v > best) best = v;
+        if (best > a) a = best;
+      } else {
+        if (v < best) best = v;
+        if (best < b) b = best;
+      }
+      if (a >= b) return best;
+    }
+    if (!top.isLead) {
+      final v = _pass(t, c, top, holder, moverT, pts, bC, a, b);
+      if (moverT ? v > best : v < best) best = v;
+    }
+    return best;
+  }
+
+  int _pass(
+    int t,
+    int c,
+    _Top top,
+    _Who holder,
+    bool moverT,
+    int pts,
+    int bC, [
+    int alpha = _minusInfinity,
+    int beta = _plusInfinity,
+  ]) {
+    final nextT = !moverT;
+    final returnT = switch (holder) {
+      _Who.t => true,
+      _Who.c => false,
+      _Who.f => fReturnsToT,
+      _Who.s => sReturnsToT,
+    };
+    if (nextT != returnT) {
+      // A finished player holds the trick and the lead returns to the
+      // player after the next one: the next one answers.
+      return _trick(t, c, top, holder, nextT, pts, bC, alpha, beta);
+    }
+    var w = 0;
+    var b = bC;
+    switch (holder) {
+      case _Who.t:
+        // T gives a Dragon trick to C.
+        top.isDragon ? b += pts : w += pts;
+      case _Who.c:
+        // C gives a Dragon trick to T or F: F's team's either way.
+        top.isDragon ? w += pts : b += pts;
+      case _Who.f:
+        w += pts;
+      case _Who.s:
+        break;
+    }
+    return w + _lead(t, c, returnT, b);
+  }
+
+  int _play(
+    int t,
+    int c,
+    _Top top,
+    _Who holder,
+    bool moverT,
+    int pts,
+    int bC,
+    _Play play, [
+    int alpha = _minusInfinity,
+    int beta = _plusInfinity,
+  ]) {
+    final nt = moverT ? t & ~play.mask : t;
+    final nc = moverT ? c : c & ~play.mask;
+    final out = (moverT ? nt : nc) == 0;
+    if (play.kind == TurnType.dog) {
+      // Only on a lead: no trick, the lead goes on.
+      if (out) return moverT ? bC + _points(nc, cHand) : 0;
+      return _lead(nt, nc, moverT ? dogToT : dogToC, bC);
+    }
+    final p = pts + play.points;
+    final next = _Top(play.kind, play.length, top.valueOf(play));
+    if (out) {
+      // T out first: T's trick, C's tricks and hand are F's team's. C out
+      // first: nothing more, but a Dragon trick C must give away.
+      if (moverT) return p + bC + _points(nc, cHand);
+      return next.isDragon ? p : 0;
+    }
+    return _trick(
+      nt,
+      nc,
+      next,
+      moverT ? _Who.t : _Who.c,
+      !moverT,
+      p,
+      bC,
+      alpha,
+      beta,
+    );
+  }
+
+  static int _points(int mask, List<Card> hand) {
+    var total = 0;
+    for (var i = 0; i < hand.length; i++) {
+      if (mask & (1 << i) != 0) total += _cardPoints(hand[i]);
+    }
+    return total;
+  }
+}
+
+/// Open-addressing table of solved lead positions: keys (integers below
+/// 2^53, stored as doubles so the web build keeps them exact) and their
+/// values, about 10 bytes a position.
+final class _Memo {
+  Float64List _keys = Float64List(1 << 12)..fillRange(0, 1 << 12, -1);
+  Int16List _values = Int16List(1 << 12);
+  int size = 0;
+
+  int _slot(Float64List keys, int key) {
+    final mask = keys.length - 1;
+    final low = key % 4294967296;
+    final high = key ~/ 4294967296;
+    var i = (low ^ (low >> 15) ^ (high * 40503)) & mask;
+    while (keys[i] != -1 && keys[i] != key) {
+      i = (i + 1) & mask;
+    }
+    return i;
+  }
+
+  int? get(int key) {
+    final i = _slot(_keys, key);
+    return _keys[i] == -1 ? null : _values[i];
+  }
+
+  void put(int key, int value) {
+    if (2 * (size + 1) > _keys.length) _grow();
+    final i = _slot(_keys, key);
+    if (_keys[i] == -1) size++;
+    _keys[i] = key.toDouble();
+    _values[i] = value;
+  }
+
+  void _grow() {
+    final keys = Float64List(2 * _keys.length)
+      ..fillRange(0, 2 * _keys.length, -1);
+    final values = Int16List(2 * _keys.length);
+    for (var i = 0; i < _keys.length; i++) {
+      final k = _keys[i];
+      if (k == -1) continue;
+      final j = _slot(keys, k.toInt());
+      keys[j] = k;
+      values[j] = _values[i];
+    }
+    _keys = keys;
+    _values = values;
+  }
+}

@@ -72,10 +72,14 @@ def lambda_returns(rows: PpoRows, value: torch.Tensor, lam: float) -> torch.Tens
     return out
 
 
-def log_probs(
+def action_logits(
     actor: QNetwork, rows: PpoRows, idx: torch.Tensor, temperature: float
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return the log-probability of each decision's drawn action and each decision's entropy."""
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Return the logits of every action of the decisions ``idx``, each action's decision and each decision's first.
+
+    Logits, decisions (``0 .. len(idx)``) and firsts are as :func:`rl.common.qnet.gather_batch_indices` lays the
+    actions out.
+    """
     act, group, offset = gather_batch_indices(idx, rows.starts)
     st = rows.s[idx].float()
     out = torch.cat(
@@ -87,11 +91,23 @@ def log_probs(
             for i in range(0, act.numel(), EVAL_CHUNK)
         ]
     ).squeeze(-1)
-    z = out * (SCALE / temperature)
-    k = int(idx.numel())
+    return out * (SCALE / temperature), group, offset
+
+
+def log_softmax(z: torch.Tensor, group: torch.Tensor, k: int) -> torch.Tensor:
+    """Return each action's log-probability in the softmax over its decision (``group``, ``k`` decisions)."""
     top = torch.full((k,), float("-inf")).scatter_reduce(0, group, z.detach(), reduce="amax")
     lse = torch.zeros(k).scatter_add_(0, group, (z - top[group]).exp()).log() + top
-    logp = z - lse[group]
+    return z - lse[group]
+
+
+def log_probs(
+    actor: QNetwork, rows: PpoRows, idx: torch.Tensor, temperature: float
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return the log-probability of each decision's drawn action and each decision's entropy."""
+    z, group, offset = action_logits(actor, rows, idx, temperature)
+    k = int(idx.numel())
+    logp = log_softmax(z, group, k)
     entropy = -torch.zeros(k).scatter_add(0, group, logp.exp() * logp)
     return logp[offset + rows.chosen[idx]], entropy
 

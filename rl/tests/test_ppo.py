@@ -17,6 +17,7 @@ import torch
 from rl.common.qnet import QNetwork
 from rl.ppo.call_actor import CallActor, call_inputs, call_log_probs, load_call_actor, save_call_actor
 from rl.ppo.critic import first_out, round_value
+from rl.ppo.distill import agreement, kl_loss
 from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, PLAY, VERSION, load
 from rl.ppo.ppo_train import Learner, PpoConfig, lambda_returns, log_probs, update
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, TOTAL_FEATURE_COUNT
@@ -223,6 +224,20 @@ def test_update_learns_calls_that_pay() -> None:
     with torch.no_grad():
         p = torch.sigmoid(call(*call_inputs(rows, torch.arange(rows.call_rows.numel()))))
     assert float(p.mean()) > 0.6
+
+
+def test_distill_loss_is_zero_for_the_teacher_itself() -> None:
+    """KL(teacher || student) is 0 when the student is the teacher, positive for another net."""
+    torch.manual_seed(0)
+    with tempfile.TemporaryDirectory() as d:
+        _write(Path(d, "a.bin"), [(3, 0, 0, 0, 0, 0, 0, 0, 0), (2, 1, 0, 0, 1, 0, 0, 0, 0)])
+        rows = load([Path(d, "a.bin")])
+    rows.a.normal_()
+    teacher, other = QNetwork(TOTAL_FEATURE_COUNT, [8]), QNetwork(TOTAL_FEATURE_COUNT, [8])
+    with torch.no_grad():
+        assert abs(float(kl_loss(teacher, teacher, rows, rows.plays, 5.0))) < 1e-6
+        assert float(kl_loss(other, teacher, rows, rows.plays, 5.0)) > 0
+        assert agreement(teacher, teacher, rows, 5.0)[1] == 1
 
 
 if __name__ == "__main__":

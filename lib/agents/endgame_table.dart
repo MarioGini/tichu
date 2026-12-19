@@ -1070,13 +1070,23 @@ final class _Memo {
 
   int _slot(Float64List keys, int key) {
     final mask = keys.length - 1;
-    final low = key % 4294967296;
-    final high = key ~/ 4294967296;
-    var i = (low ^ (low >> 15) ^ (high * 40503)) & mask;
+    var i = _hash(key) & mask;
     while (keys[i] != -1 && keys[i] != key) {
       i = (i + 1) & mask;
     }
     return i;
+  }
+
+  /// A 32-bit mix of [key] (below 2^53): every product stays below 2^53
+  /// and every bit operation within 32 bits, so the web build computes it
+  /// exactly too.
+  static int _hash(int key) {
+    final low = key % 67108864;
+    final high = key ~/ 67108864;
+    var h = (low * 0x9E3779 + high * 0x85EBCA) % 4294967296;
+    h ^= h ~/ 32768;
+    h = ((h % 2097152) * 0x2C1B3 + (h ~/ 2097152) * 0x165667) % 4294967296;
+    return h ^ (h ~/ 8192);
   }
 
   /// The slot of [key], or -1 when it has none.

@@ -260,7 +260,7 @@ chosen its move.
 - **Solver** (`endgame_table.dart`). One-on-one endgames are solved exactly:
   every combination of both hands and every wish of the Mah Jong. Lead
   positions are stored by the two hands, the leader, the points that can
-  still change team and the wish while a hand can still fulfil it. Up to 18
+  still change team and the wish while a hand can still fulfil it. Up to 23
   cards and 1 000 000 nodes; beyond that the search decides. A Dragon trick
   goes to the opponent still holding cards.
 

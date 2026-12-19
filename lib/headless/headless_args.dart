@@ -76,7 +76,7 @@ class _HeadlessConfig {
   final List<HeuristicOptions> shadowVariants;
   final bool simd;
 
-  /// The native play-net kernel (`native_kernel/build.sh`) to score with
+  /// The native play-net kernel (`kernels/build_native.sh`) to score with
   /// instead of the Dart scorers; null = Dart.
   final String? nativeKernelPath;
 

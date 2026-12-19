@@ -4,7 +4,7 @@ import 'package:tichu/agents/nn/safetensors.dart';
 
 /// Copies the encoder layers in [file] (tensors
 /// `${prefix}encoder.layers.N.*`) into the buffers of a transformer kernel
-/// (`native_kernel/transformer_kernel.c`, natively and as wasm): [param]
+/// (`kernels/transformer_kernel.c`, natively and as wasm): [param]
 /// returns the float32 buffer of `tf_param(layer, which)` with `length`
 /// floats. Matrices go in transposed (inputs x outputs).
 void fillTransformerKernelParams(

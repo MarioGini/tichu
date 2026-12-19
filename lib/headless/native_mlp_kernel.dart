@@ -4,8 +4,8 @@ import 'dart:typed_data';
 
 import 'package:tichu/agents/nn/mlp.dart';
 
-/// The play net's prefix scorer in native code (`native_kernel/mlp_kernel.c`,
-/// built by `native_kernel/build.sh`) for the headless runner: the same
+/// The play net's prefix scorer in native code (`kernels/mlp_kernel.c`,
+/// built by `kernels/build_native.sh`) for the headless runner: the same
 /// sums as [MlpSimdPrefixScorer], bit for bit, on the CPU's widest vectors.
 ///
 /// One kernel net per [Mlp] (the bots built from one config share their

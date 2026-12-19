@@ -18,8 +18,8 @@ enum TransformerPrecision {
 }
 
 /// The transformer's encoder layers in native code
-/// (`native_kernel/transformer_kernel.c`, in the library
-/// `native_kernel/build.sh` builds) for the headless runner: float32 on the
+/// (`kernels/transformer_kernel.c`, in the library
+/// `kernels/build_native.sh` builds) for the headless runner: float32 on the
 /// CPU's widest vectors (or bf16 on its AMX tiles, [precision]), several
 /// times the Dart layers' speed. The value and play nets take [encoder] as
 /// their [TokenEncoderFactory].

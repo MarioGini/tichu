@@ -16,7 +16,7 @@ void main() {
     dir = Directory.systemTemp.createTempSync('mlp_kernel_');
     final lib = '${dir.path}/libmlp_kernel.so';
     final build = Process.runSync(
-      'native_kernel/build.sh',
+      'kernels/build_native.sh',
       const [],
       environment: {'OUT': lib},
     );

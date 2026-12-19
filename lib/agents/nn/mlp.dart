@@ -315,7 +315,7 @@ class Mlp {
   /// Layer [l]'s weights as float32, column-major with every input row
   /// padded to a multiple of four outputs (`[i * 4 * vec + j]`), and its
   /// padded bias: the layout of the SIMD scorers (and the web's wasm
-  /// kernel, `web_kernel/mlp_kernel.c`).
+  /// kernel, `kernels/mlp_kernel.c`).
   Float32List simdWeightLayout(int l) =>
       Float32List.view(_simdWeights[l].buffer);
   Float32List simdBiasLayout(int l) => Float32List.view(_simdBiases[l].buffer);

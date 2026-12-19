@@ -14,6 +14,6 @@ cd "$(dirname "$0")/.."
 out=${OUT:-build/bin/libmlp_kernel.so}
 mkdir -p "$(dirname "$out")"
 "${CC:-cc}" -O3 -march=native -ffp-contract=off -fno-fast-math -std=c11 \
-  -shared -fPIC -Wall -Wextra -o "$out" native_kernel/mlp_kernel.c \
-  native_kernel/transformer_kernel.c -lm
+  -shared -fPIC -Wall -Wextra -o "$out" kernels/mlp_kernel.c \
+  kernels/transformer_kernel.c -lm
 ls -l "$out"

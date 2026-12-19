@@ -25,7 +25,7 @@ an example.
 ```bash
 uv sync --project rl --group lint
 dart compile exe lib/headless/headless.dart -o build/bin/headless
-native_kernel/build.sh   # optional: native kernels, ~1.4x faster rollouts
+kernels/build_native.sh # optional: native kernels, ~1.4x faster rollouts
 
 # checks (no suppression comments)
 rl/.venv/bin/ruff check . && rl/.venv/bin/ruff format --check . && rl/.venv/bin/ty check
@@ -178,7 +178,7 @@ rl/.venv/bin/python -m rl.value.value_export --net=rl/outputs/value_td_nets/rk_t
     --output=assets/bots/tichu_value_v1.safetensors
 ```
 
-On the web its encoder runs as wasm SIMD (`web_kernel/build.sh`).
+On the web its encoder runs as wasm SIMD (`kernels/build_web.sh`).
 
 ## Belief net
 

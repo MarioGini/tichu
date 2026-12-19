@@ -1,7 +1,7 @@
-// Checks the transformer kernel's wasm build (web_kernel/build.sh) against
+// Checks the transformer kernel's wasm build (kernels/build_web.sh) against
 // a plain float64 JavaScript forward pass of a random encoder, and times
 // it on the value net's shape:
-//   node web_kernel/check_transformer.mjs web/transformer_kernel.wasm
+//   node kernels/web/check_transformer.mjs web/transformer_kernel.wasm
 // Exits non-zero when its output is off (beyond float32 rounding).
 import fs from 'fs';
 

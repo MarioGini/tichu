@@ -99,6 +99,12 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     unawaited(_loadAccount());
     unawaited(_refreshGames());
+    // The bots of the games started from here pass as the options say.
+    unawaited(
+      widget.optionsStore.load().then(
+        (options) => AppBots.schupf = options.botSchupf,
+      ),
+    );
     // The cards load while the player is on home, so the first deal (a
     // game or Watch AI) shows them at once. precacheImage reads
     // MediaQuery, which initState may not use yet.
@@ -307,11 +313,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!_canAct) return;
     _confirmName();
     await _runBusyAction(() async {
+      final options = await widget.optionsStore.load();
+      AppBots.schupf = options.botSchupf;
       final handle = await startSoloMatch(
         _multiplayerBackend,
         displayName: _displayName,
       );
-      final options = await widget.optionsStore.load();
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(

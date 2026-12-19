@@ -43,10 +43,8 @@ class ActionBar extends StatelessWidget {
       minimumSize: minSize,
     );
 
-    final buttons = <Widget>[
-      if (showTurnActions) ...[
-        if (showBomb)
-          _withShortcut(
+    final bomb = showTurnActions && showBomb
+        ? _withShortcut(
             'Bomb (B)',
             OutlinedButton.icon(
               onPressed: isBombEnabled ? onBomb : null,
@@ -60,7 +58,29 @@ class ActionBar extends StatelessWidget {
               ),
               label: const Text('Bomb'),
             ),
-          ),
+          )
+        : null;
+
+    final tichu = showDeclareTichu
+        ? OutlinedButton.icon(
+            onPressed: onDeclareTichu,
+            icon: const Icon(Icons.local_fire_department, size: 18),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: colorScheme.secondary,
+              side: BorderSide(
+                color: colorScheme.secondary.withValues(alpha: 0.6),
+              ),
+              backgroundColor: colorScheme.secondary.withValues(alpha: 0.14),
+              shape: shape,
+              padding: padding,
+              minimumSize: minSize,
+            ),
+            label: const Text('Tichu'),
+          )
+        : null;
+
+    final turnButtons = <Widget>[
+      if (showTurnActions) ...[
         _withShortcut(
           'Pass (P)',
           isPassPreferred
@@ -101,42 +121,40 @@ class ActionBar extends StatelessWidget {
           ),
         ),
       ],
-      if (showDeclareTichu)
-        OutlinedButton.icon(
-          onPressed: onDeclareTichu,
-          icon: const Icon(Icons.local_fire_department, size: 18),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: colorScheme.secondary,
-            side: BorderSide(
-              color: colorScheme.secondary.withValues(alpha: 0.6),
-            ),
-            backgroundColor: colorScheme.secondary.withValues(alpha: 0.14),
-            shape: shape,
-            padding: padding,
-            minimumSize: minSize,
-          ),
-          label: const Text('Tichu'),
-        ),
     ];
 
-    if (buttons.isEmpty) return const SizedBox.shrink();
+    if (bomb == null && tichu == null && turnButtons.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
     return SafeArea(
       top: false,
       bottom: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < buttons.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                buttons[i],
-              ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Bomb and Tichu sit in their own row, in the corners above
+            // Pass and Play, so a tap meant for those cannot hit them.
+            if (bomb != null || tichu != null)
+              Row(children: [?bomb, const Spacer(), ?tichu]),
+            if (turnButtons.isNotEmpty) ...[
+              if (bomb != null || tichu != null) const SizedBox(height: 10),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < turnButtons.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
+                      turnButtons[i],
+                    ],
+                  ],
+                ),
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );

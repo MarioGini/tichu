@@ -110,7 +110,7 @@ class _GameScreenState extends _GameScreenStateBase
     _humanId = _sessionHandle.playerId;
     _selfSeat = _sessionHandle.seat;
     // Move hints come from the same bot the app plays against.
-    _suggestionAgent = AppBots.current.build(_humanId) as SmartAiAgent;
+    _suggestionAgent = AppBots.bots.build(_humanId) as SmartAiAgent;
     _options = widget.options;
     _optionsStore =
         widget.optionsStore ?? const SharedPreferencesGameOptionsStore();

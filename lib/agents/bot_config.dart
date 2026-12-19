@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/heuristic_options.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
@@ -87,6 +88,10 @@ class BotConfig {
   /// promise.
   final bool ruleSchupf;
 
+  /// The heuristic schupf (no [ruleSchupf], no [schupf]) passes the
+  /// partner the strongest card ([DefaultSchupfStrategy.bestToPartner]).
+  final bool bestToPartner;
+
   /// Heuristic rules used for everything not covered by a learned net.
   final HeuristicOptions heuristicOptions;
 
@@ -125,6 +130,7 @@ class BotConfig {
     this.schupfExtended = false,
     this.partnerConvention = PartnerConvention.none,
     this.ruleSchupf = false,
+    this.bestToPartner = false,
     this.calls = const DefaultTichuCallStrategy(),
     this.callMargin = 0,
     this.simdInference = false,
@@ -145,18 +151,42 @@ class BotConfig {
     PlaySelectionStrategy Function(String playerId) strategy,
   ) => _with(endgameSearch, strategy);
 
+  /// This config passing at the schupf as [schupf] says (the app's
+  /// option): [BotSchupf.twoHighCardsOdd] by [RuleSchupfStrategy],
+  /// [BotSchupf.bestToPartner] by the heuristic with [bestToPartner]
+  /// (no learned schupf net).
+  BotConfig withSchupf(BotSchupf schupf) => switch (schupf) {
+    BotSchupf.twoHighCardsOdd => _with(
+      endgameSearch,
+      playStrategy,
+      ruleSchupf: true,
+      bestToPartner: false,
+    ),
+    BotSchupf.bestToPartner => _with(
+      endgameSearch,
+      playStrategy,
+      ruleSchupf: false,
+      bestToPartner: true,
+      noSchupfNet: true,
+    ),
+  };
+
   BotConfig _with(
     EndgameSearch? search,
-    PlaySelectionStrategy Function(String playerId)? strategy,
-  ) => BotConfig(
+    PlaySelectionStrategy Function(String playerId)? strategy, {
+    bool? ruleSchupf,
+    bool? bestToPartner,
+    bool noSchupfNet = false,
+  }) => BotConfig(
     play: play,
     tichu: tichu,
     grandTichu: grandTichu,
     preSchupfTichu: preSchupfTichu,
-    schupf: schupf,
+    schupf: noSchupfNet ? null : schupf,
     schupfExtended: schupfExtended,
-    partnerConvention: partnerConvention,
-    ruleSchupf: ruleSchupf,
+    partnerConvention: noSchupfNet ? PartnerConvention.none : partnerConvention,
+    ruleSchupf: ruleSchupf ?? this.ruleSchupf,
+    bestToPartner: bestToPartner ?? this.bestToPartner,
     calls: calls,
     callMargin: callMargin,
     simdInference: simdInference,
@@ -224,7 +254,7 @@ class BotConfig {
       schupfStrategy: ruleSchupf
           ? RuleSchupfStrategy(calls: calls)
           : schupf == null
-          ? DefaultSchupfStrategy(calls: calls)
+          ? DefaultSchupfStrategy(calls: calls, bestToPartner: bestToPartner)
           : NnSchupfStrategy(
               network: schupf.network,
               extended: schupfExtended,

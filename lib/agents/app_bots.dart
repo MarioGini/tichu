@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'package:tichu/agents/bot_config.dart';
+import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
@@ -23,6 +24,13 @@ import 'package:tichu/services/local/search_workers.dart';
 abstract final class AppBots {
   static BotConfig current = BotConfig.heuristic;
 
+  /// How the bots pass at the schupf: the player's option
+  /// (`GameOptions.botSchupf`), read when a match builds its bots.
+  static BotSchupf schupf = BotSchupf.bestToPartner;
+
+  /// [current] passing by [schupf]: the bots a match plays with.
+  static BotConfig get bots => current.withSchupf(schupf);
+
   /// The searcher's card-location model; null until [load] (uniform worlds).
   static BeliefModel? belief;
 
@@ -40,21 +48,26 @@ abstract final class AppBots {
   /// Short description of the current bots, stored in game records.
   static String describe() => current.play != null
       ? 'play: ${ShippedBots.playPolicyAsset}; '
-            'schupf: ${current.ruleSchupf ? 'rule 2+HC Odd' : ShippedBots.schupfAsset}; '
+            'schupf: ${switch (schupf) {
+              BotSchupf.bestToPartner => 'best to partner',
+              BotSchupf.twoHighCardsOdd => 'rule 2+HC Odd',
+            }}; '
             '${current.endgameSearch != null ? 'endgame search; ' : ''}'
             '${value != null ? 'value: ${ShippedBots.valueAsset}; ' : ''}'
             'calls, dragon: heuristic'
       : 'heuristic';
 
-  /// A match runtime on [engine] whose bots are these: [current]'s, with
+  /// A match runtime on [engine] whose bots are these: [bots], with
   /// their search ([belief], [value], [searchWorkers]), or those of
-  /// [agentFactory] (the workers hold [current]'s bots: not for those).
+  /// [agentFactory] (the workers hold [current]'s bots: not for those;
+  /// the rollouts start after the schupf, so [schupf] does not matter
+  /// there).
   static LocalMatchRuntime matchRuntime({
     required GameEngine engine,
     AgentFactory? agentFactory,
   }) => LocalMatchRuntime(
     engine: engine,
-    agentFactory: agentFactory ?? current.build,
+    agentFactory: agentFactory ?? bots.build,
     belief: belief,
     value: value,
     searchWorkers: agentFactory == null ? () => searchWorkers : null,

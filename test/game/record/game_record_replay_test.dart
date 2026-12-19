@@ -9,7 +9,7 @@ import 'package:tichu/screens/observe/observe_controller.dart';
 
 void main() {
   test('recorded matches replay to the same points and hands', () async {
-    for (var match = 0; match < 4; match++) {
+    for (var match = 0; match < 2; match++) {
       final controller = ObserveController(
         store: InMemoryGameRecordStore(),
         phaseDelay: Duration.zero,

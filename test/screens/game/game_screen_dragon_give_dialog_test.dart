@@ -56,4 +56,44 @@ void main() {
     expect(giveDragonActions, hasLength(1));
     expect(giveDragonActions.single.targetPlayerId, backend.playerAt(3));
   });
+  testWidgets('gives the dragon to the opponent who is out without asking', (
+    tester,
+  ) async {
+    // Bot 1 goes out on the person's three; the person then wins the trick
+    // with the Dragon.
+    final backend = await TestTable.start(
+      tester,
+      TablePosition(
+        hands: [
+          [
+            Card(CardFace.dragon, CardColor.special),
+            Card(CardFace.two, CardColor.red),
+          ],
+          [Card(CardFace.seven, CardColor.black)],
+          [Card(CardFace.eight, CardColor.black)],
+          [Card(CardFace.nine, CardColor.black)],
+        ],
+        trick: [Card(CardFace.three, CardColor.green)],
+        trickBySeat: 0,
+        toMove: 1,
+      ),
+      scripts: {
+        1: [
+          [Card(CardFace.seven, CardColor.black)],
+        ],
+      },
+    );
+    // Bot 1 goes out, the others pass; the Dragon, the only card that
+    // beats the seven, comes preselected.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('Who receives the dragon?'), findsNothing);
+    final giveDragonActions = backend.actions.whereType<GiveDragonAction>();
+    expect(giveDragonActions, hasLength(1));
+    expect(giveDragonActions.single.targetPlayerId, backend.playerAt(1));
+  });
 }

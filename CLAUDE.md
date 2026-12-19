@@ -20,6 +20,7 @@
 ## Toolchain
 
 - Flutter 3.50.2 (Dart 3.14.2). `pubspec.lock` is resolved with this version.
+  `tool/setup.sh` installs or updates the toolchain to the versions CI pins.
 - Check before committing: `flutter analyze` (0 errors/warnings) and `flutter test`.
 - Never silence lints: no `// ignore:` / `// ignore_for_file:` in Dart, no
   `# noqa` / `# type: ignore` / `# pylint: disable` in Python, no rules set to

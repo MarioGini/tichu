@@ -12,27 +12,17 @@ backend alternatives, and local emulation plan.
 
 ## Prerequisites
 
-- Flutter SDK (stable channel)
-- A working C++ toolchain
-- Linux build deps: GTK 3 and Ninja
-- A Chromium-based browser for web runs
-
-Linux deps (Ubuntu/Debian):
+On Ubuntu/Debian one script installs the whole toolchain, or updates it
+after a version bump (system packages, the pinned Flutter, uv and the
+Python environment):
 
 ```
-sudo apt-get update -y
-sudo apt-get install -y ninja-build libgtk-3-dev \
- libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
- lld
+tool/setup.sh
 ```
+
+Web runs also need a Chromium-based browser.
 
 ## Run (end user)
-
-First time only, enable the required platforms:
-
-```
-flutter config --enable-linux-desktop --enable-web
-```
 
 Get dependencies:
 

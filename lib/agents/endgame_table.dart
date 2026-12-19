@@ -32,8 +32,8 @@ import 'package:tichu/game/turn/tichu_data.dart';
 ///   * A trick taken before: by T (or given to T or F): W gains its
 ///     points; by C: bC gains them; by S: nobody of F's team.
 ///
-/// So a position is worth `W` given only the two hands, who leads and bC:
-/// that is the table's key, nothing else of the history matters.
+/// So a position is worth `W` given only the two hands, who leads, bC and
+/// the wish: that is the table's key, nothing else of the history matters.
 ///
 /// **Dragon gift.** T gives a Dragon trick to C, never to S: if T goes out
 /// first C's tricks come back to F's team, otherwise C keeps them as S
@@ -60,14 +60,22 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// action, both Dragon targets, no table) and the combinations against the
 /// engine's classifier for every subset of sample hands.
 ///
-/// **Preconditions** ([applies]): no Mah Jong in either hand and no wish
-/// either hand could fulfil (no wish to choose or obey), and no bomb out of
-/// turn (bots are never offered one, see `AgentDecisions.next`; a human
-/// opponent with a bomb is not covered).
+/// **The wish.** Playing the Mah Jong (alone or in a straight) sets a wish
+/// for any rank or none; a player holding a natural card of the wished
+/// rank who can play it in a combination that beats the trick (a lead: any
+/// combination) must, and may not pass; playing a natural card of the rank
+/// ends the wish (the Phoenix standing for it does not). A wish only
+/// matters while one of the two hands holds a natural card of its rank:
+/// otherwise it is the same as none, so the key holds it normalised that
+/// way, and the Mah Jong's options are none and the ranks still held.
+///
+/// **Preconditions** ([applies]): no bomb out of turn (bots are never
+/// offered one, see `AgentDecisions.next`; a human opponent with a bomb is
+/// not covered).
 class EndgameTable {
   /// At most this many cards in the two hands together. The key packs
-  /// both hands, who leads and bC into an integer below 2^53 (exact on the
-  /// web too), which allows 23.
+  /// both hands, who leads, bC and the wish into an integer below 2^53
+  /// (exact on the web too).
   final int maxCards;
 
   /// Positions solved before giving up (the search then returns null).
@@ -99,13 +107,7 @@ class EndgameTable {
     if (active[0].seat % 2 == active[1].seat % 2) return false;
     var cards = 0;
     for (final p in active) {
-      final hand = state.hands[p.id]!;
-      cards += hand.length;
-      if (hand.any((c) => c.face == CardFace.mahJong)) return false;
-      final wish = state.deck.wish;
-      if (wish != CardFace.none && hand.any((c) => c.face == wish)) {
-        return false;
-      }
+      cards += state.hands[p.id]!.length;
     }
     if (cards > maxCards) return false;
     if (state.pendingDragonGiveBy != null) return false;
@@ -152,10 +154,18 @@ class EndgameTable {
   static List<GameAction> legalActions(GameEngineState state, String playerId) {
     final hand = state.hands[playerId]!;
     final top = _Top.of(state.deck.turn);
+    final plays = _plays(hand);
+    final wish = _wishRank(state.deck.wish);
+    final full = (1 << hand.length) - 1;
+    final must = _mustWish(plays, full, _rankMask(hand, wish), top, wish);
     return [
-      for (final play in _plays(hand))
-        if (top.beatenBy(play)) play.action(playerId, hand),
-      if (!top.isLead) PassAction(playerId: playerId),
+      for (final play in plays)
+        if (top.beatenBy(play) && (!must || play.fulfils(wish)))
+          if (play.mahJong)
+            for (final w in _wishOptions) play.action(playerId, hand, w)
+          else
+            play.action(playerId, hand),
+      if (!top.isLead && !must) PassAction(playerId: playerId),
     ];
   }
 
@@ -207,6 +217,38 @@ class EndgameTable {
 
 class _BudgetExceeded implements Exception {}
 
+/// The wishes the Mah Jong may set: none and every rank 2..A.
+const List<CardFace> _wishOptions = [CardFace.none, ...CardFace.ranks];
+
+/// The rank (2..14) of [wish], 0 for none.
+int _wishRank(CardFace wish) =>
+    wish == CardFace.none ? 0 : Card.getValue(wish).toInt();
+
+/// The cards of [hand] (a mask) that are natural cards of [rank].
+int _rankMask(List<Card> hand, int rank) {
+  var mask = 0;
+  if (rank == 0) return mask;
+  for (var i = 0; i < hand.length; i++) {
+    if (hand[i].face.isRank && hand[i].value.toInt() == rank) mask |= 1 << i;
+  }
+  return mask;
+}
+
+/// Whether the player holding [hand] (a mask over the cards of [plays])
+/// must fulfil [wish] on [top]: it holds a natural card of the rank
+/// ([wishCards], a mask) and a combination with one beats the trick.
+bool _mustWish(List<_Play> plays, int hand, int wishCards, _Top top, int wish) {
+  if (wish == 0 || hand & wishCards == 0) return false;
+  for (final play in plays) {
+    if (play.mask & hand == play.mask &&
+        play.fulfils(wish) &&
+        top.beatenBy(play)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Every combination of [hand] as the table reads it: the cards (the
 /// Phoenix with the rank it stands for, alone with its value unset), kind,
 /// and value (null for the Phoenix alone, whose value follows the trick).
@@ -240,6 +282,12 @@ final class _Play {
   final int phoenixRank;
   final bool phoenixSingle;
 
+  /// The ranks of its natural cards (bit r for rank r).
+  final int ranks;
+
+  /// Whether it holds the Mah Jong (and so sets the wish).
+  final bool mahJong;
+
   const _Play(
     this.mask,
     this.kind,
@@ -248,12 +296,22 @@ final class _Play {
     this.points, {
     this.phoenixRank = 0,
     this.phoenixSingle = false,
+    this.ranks = 0,
+    this.mahJong = false,
   });
 
   bool get isBomb => kind == TurnType.bomb;
 
-  GameAction action(String playerId, List<Card> hand) => PlayTurnAction(
+  /// Whether it plays a natural card of rank [wish] (not none).
+  bool fulfils(int wish) => wish != 0 && ranks & (1 << wish) != 0;
+
+  GameAction action(
+    String playerId,
+    List<Card> hand, [
+    CardFace wish = CardFace.none,
+  ]) => PlayTurnAction(
     playerId: playerId,
+    inputWish: wish,
     cards: [
       for (var i = 0; i < hand.length; i++)
         if (mask & (1 << i) != 0)
@@ -329,6 +387,8 @@ List<_Play> _plays(List<Card> hand) {
     suits.clear();
     var phoenix = false;
     var special = false;
+    var mahJong = false;
+    var rankBits = 0;
     var count = 0;
     var points = 0;
     Card? first;
@@ -343,6 +403,12 @@ List<_Play> _plays(List<Card> hand) {
       } else if (card.face.isRank) {
         ranks.add(card.value.toInt());
         suits.add(card.color.index);
+        rankBits |= 1 << card.value.toInt();
+      } else if (card.face == CardFace.mahJong) {
+        // Rank 1 in a straight, in no suit (never a straight flush).
+        mahJong = true;
+        ranks.add(1);
+        suits.add(-2);
       } else {
         special = true;
       }
@@ -366,14 +432,31 @@ List<_Play> _plays(List<Card> hand) {
           points,
           phoenixSingle: true,
         ),
-        _ => _Play(mask, TurnType.single, 1, 2 * card.value.toInt(), points),
+        _ => _Play(
+          mask,
+          TurnType.single,
+          1,
+          2 * card.value.toInt(),
+          points,
+          ranks: rankBits,
+          mahJong: mahJong,
+        ),
       });
       continue;
     }
-    if (special) continue; // Dragon, Dog (and Mah Jong) play alone here.
+    if (special) continue; // The Dragon and the Dog play alone.
     for (final r in _readings(ranks, suits, phoenix: phoenix)) {
       out.add(
-        _Play(mask, r.kind, count, r.value, points, phoenixRank: r.phoenixRank),
+        _Play(
+          mask,
+          r.kind,
+          count,
+          r.value,
+          points,
+          phoenixRank: r.phoenixRank,
+          ranks: rankBits,
+          mahJong: mahJong,
+        ),
       );
     }
   }
@@ -382,7 +465,8 @@ List<_Play> _plays(List<Card> hand) {
 
 typedef _Reading = ({TurnType kind, int value, int phoenixRank});
 
-/// The combinations of natural cards ([ranks] with [suits]) and, when
+/// The combinations of natural cards ([ranks] with [suits], the Mah Jong
+/// rank 1 in suit -2) and, when
 /// [phoenix], the Phoenix: for each rank 2..A it can stand for, what the
 /// cards make with a natural card of that rank in no suit (a Phoenix
 /// combination is never a bomb). Readings with the same kind and value
@@ -409,8 +493,8 @@ List<_Reading> _readings(
   return out;
 }
 
-/// The combination of two or more cards of [ranks] (2..14) in [suits] (-1:
-/// none, the Phoenix), with twice its value, or null.
+/// The combination of two or more cards of [ranks] (1..14) in [suits] (-1:
+/// the Phoenix, -2: the Mah Jong), with twice its value, or null.
 (TurnType, int)? _natural(List<int> ranks, List<int> suits) {
   final n = ranks.length;
   final sorted = [...ranks]..sort();
@@ -470,6 +554,10 @@ final class _Game {
   final List<_Play> tPlays;
   final List<_Play> cPlays;
 
+  /// The natural cards of each rank (index 2..14) in T's / C's hand.
+  final List<int> tRanks;
+  final List<int> cRanks;
+
   /// Where the lead goes after a Dog by T / C, and after a trick held by
   /// F / S: true for T.
   final bool dogToT;
@@ -489,6 +577,8 @@ final class _Game {
     this.cHand,
     this.tPlays,
     this.cPlays,
+    this.tRanks,
+    this.cRanks,
     this.dogToT,
     this.dogToC,
     this.fReturnsToT,
@@ -534,6 +624,8 @@ final class _Game {
       cHand,
       _byLength(_plays(tHand)),
       _byLength(_plays(cHand)),
+      [for (var r = 0; r <= 14; r++) _rankMask(tHand, r)],
+      [for (var r = 0; r <= 14; r++) _rankMask(cHand, r)],
       dogTo(tId),
       dogTo(cId),
       nextActive(index[fId]!) == tId,
@@ -546,6 +638,15 @@ final class _Game {
 
   int get _tFull => (1 << tHand.length) - 1;
   int get _cFull => (1 << cHand.length) - 1;
+
+  /// [wish] when a natural card of its rank is still in [t] or [c], else
+  /// none (0): nobody can fulfil it any more.
+  int _live(int wish, int t, int c) =>
+      wish != 0 && (t & tRanks[wish] | c & cRanks[wish]) != 0 ? wish : 0;
+
+  bool _must(int t, int c, bool moverT, _Top top, int wish) => moverT
+      ? _mustWish(tPlays, t, tRanks[wish], top, wish)
+      : _mustWish(cPlays, c, cRanks[wish], top, wish);
 
   /// W of every legal action of [playerId] at the root.
   List<(GameAction, int)> rootValues(String playerId) {
@@ -566,20 +667,33 @@ final class _Game {
       pts += _cardPoints(c);
     }
     final bC = state.scoreTracker.state.playerRoundPoints[cId] ?? 0;
+    final t = _tFull;
+    final c = _cFull;
+    final wish = _live(_wishRank(state.deck.wish), t, c);
+    final must = _must(t, c, moverT, top, wish);
     final hand = moverT ? tHand : cHand;
     final plays = moverT ? tPlays : cPlays;
     final out = <(GameAction, int)>[];
     for (final play in plays) {
-      if (!top.beatenBy(play)) continue;
-      out.add((
-        play.action(playerId, hand),
-        _play(_tFull, _cFull, top, holder, moverT, pts, bC, play),
-      ));
+      if (!top.beatenBy(play) || must && !play.fulfils(wish)) continue;
+      if (!play.mahJong) {
+        out.add((
+          play.action(playerId, hand),
+          _play(t, c, top, holder, moverT, pts, bC, wish, play),
+        ));
+        continue;
+      }
+      for (final w in _wishOptions) {
+        out.add((
+          play.action(playerId, hand, w),
+          _play(t, c, top, holder, moverT, pts, bC, wish, play, _wishRank(w)),
+        ));
+      }
     }
-    if (!top.isLead) {
+    if (!top.isLead && !must) {
       out.add((
         PassAction(playerId: playerId),
-        _pass(_tFull, _cFull, top, holder, moverT, pts, bC),
+        _pass(t, c, top, holder, moverT, pts, bC, wish),
       ));
     }
     return out;
@@ -610,20 +724,23 @@ final class _Game {
   }
 
   /// W of the lead position: [t] and [c] the hands (masks over the
-  /// starting hands), T leads when [leaderT], C holds [bC] points.
-  int _lead(int t, int c, bool leaderT, int bC) {
+  /// starting hands), T leads when [leaderT], C holds [bC] points, [wish]
+  /// (live, see [_live]) is wished.
+  int _lead(int t, int c, bool leaderT, int bC, int wish) {
     final key =
-        (((t * (_cFull + 1) + c) * 2) + (leaderT ? 1 : 0)) * 64 +
-        (bC + 25) ~/ 5;
+        ((((t * (_cFull + 1) + c) * 2) + (leaderT ? 1 : 0)) * 64 +
+                (bC + 25) ~/ 5) *
+            16 +
+        wish;
     final known = memo.get(key);
     if (known != null) return known;
-    final v = _trick(t, c, _Top.lead, _Who.t, leaderT, 0, bC);
+    final v = _trick(t, c, _Top.lead, _Who.t, leaderT, 0, bC, wish);
     memo.put(key, v);
     return v;
   }
 
   /// W with [moverT] (T, else C) to answer [top], held by [holder], with
-  /// [pts] points in the trick.
+  /// [pts] points in the trick and [wish] (live) wished.
   int _trick(
     int t,
     int c,
@@ -631,13 +748,15 @@ final class _Game {
     _Who holder,
     bool moverT,
     int pts,
-    int bC, [
+    int bC,
+    int wish, [
     int alpha = _minusInfinity,
     int beta = _plusInfinity,
   ]) {
     if (++owner.nodes > owner.nodeBudget) throw _BudgetExceeded();
     final hand = moverT ? t : c;
     final plays = moverT ? tPlays : cPlays;
+    final must = _must(t, c, moverT, top, wish);
     var a = alpha;
     var b = beta;
     var best = moverT ? _minusInfinity : _plusInfinity;
@@ -646,7 +765,21 @@ final class _Game {
     // first (going out among the first); the pass last.
     for (final play in plays) {
       if (play.mask & hand != play.mask || !top.beatenBy(play)) continue;
-      final v = _play(t, c, top, holder, moverT, pts, bC, play, a, b);
+      if (must && !play.fulfils(wish)) continue;
+      final v = _play(
+        t,
+        c,
+        top,
+        holder,
+        moverT,
+        pts,
+        bC,
+        wish,
+        play,
+        null,
+        a,
+        b,
+      );
       if (moverT) {
         if (v > best) best = v;
         if (best > a) a = best;
@@ -656,8 +789,8 @@ final class _Game {
       }
       if (a >= b) return best;
     }
-    if (!top.isLead) {
-      final v = _pass(t, c, top, holder, moverT, pts, bC, a, b);
+    if (!top.isLead && !must) {
+      final v = _pass(t, c, top, holder, moverT, pts, bC, wish, a, b);
       if (moverT ? v > best : v < best) best = v;
     }
     return best;
@@ -670,7 +803,8 @@ final class _Game {
     _Who holder,
     bool moverT,
     int pts,
-    int bC, [
+    int bC,
+    int wish, [
     int alpha = _minusInfinity,
     int beta = _plusInfinity,
   ]) {
@@ -684,7 +818,7 @@ final class _Game {
     if (nextT != returnT) {
       // A finished player holds the trick and the lead returns to the
       // player after the next one: the next one answers.
-      return _trick(t, c, top, holder, nextT, pts, bC, alpha, beta);
+      return _trick(t, c, top, holder, nextT, pts, bC, wish, alpha, beta);
     }
     var w = 0;
     var b = bC;
@@ -700,9 +834,11 @@ final class _Game {
       case _Who.s:
         break;
     }
-    return w + _lead(t, c, returnT, b);
+    return w + _lead(t, c, returnT, b, wish);
   }
 
+  /// W after [play] with [wish] wished before it; a Mah Jong play sets
+  /// [setWish] (0: none), or, when null, the best wish of the mover.
   int _play(
     int t,
     int c,
@@ -711,17 +847,66 @@ final class _Game {
     bool moverT,
     int pts,
     int bC,
+    int wish,
     _Play play, [
+    int? setWish,
     int alpha = _minusInfinity,
     int beta = _plusInfinity,
   ]) {
     final nt = moverT ? t & ~play.mask : t;
     final nc = moverT ? c : c & ~play.mask;
     final out = (moverT ? nt : nc) == 0;
+    if (play.mahJong && !out) {
+      if (setWish != null) {
+        final w = _live(setWish, nt, nc);
+        return _after(nt, nc, top, moverT, pts, bC, w, play, alpha, beta);
+      }
+      // The mover's wish: none or a rank the opponent holds. A rank nobody
+      // holds is none; one only the mover holds binds only the mover (the
+      // opponent's moves are the same with or without it), so it is worth
+      // at most none.
+      var a = alpha;
+      var b = beta;
+      var best = moverT ? _minusInfinity : _plusInfinity;
+      for (var w = 0; w <= 14; w++) {
+        if (w == 1 ||
+            w != 0 && (moverT ? nc & cRanks[w] : nt & tRanks[w]) == 0) {
+          continue;
+        }
+        final v = _after(nt, nc, top, moverT, pts, bC, w, play, a, b);
+        if (moverT) {
+          if (v > best) best = v;
+          if (best > a) a = best;
+        } else {
+          if (v < best) best = v;
+          if (best < b) b = best;
+        }
+        if (a >= b) break;
+      }
+      return best;
+    }
+    final w = play.fulfils(wish) ? 0 : _live(wish, nt, nc);
+    return _after(nt, nc, top, moverT, pts, bC, w, play, alpha, beta);
+  }
+
+  /// W once [play] left [nt] and [nc] with [wish] (live) wished.
+  int _after(
+    int nt,
+    int nc,
+    _Top top,
+    bool moverT,
+    int pts,
+    int bC,
+    int wish,
+    _Play play,
+    int alpha,
+    int beta,
+  ) {
+    final out = (moverT ? nt : nc) == 0;
     if (play.kind == TurnType.dog) {
       // Only on a lead: no trick, the lead goes on.
       if (out) return moverT ? bC + _points(nc, cHand) : 0;
-      return _lead(nt, nc, moverT ? dogToT : dogToC, bC);
+      return _lead(nt, nc, moverT ? dogToT : dogToC, bC, wish);
     }
     final p = pts + play.points;
     final next = _Top(play.kind, play.length, top.valueOf(play));
@@ -739,6 +924,7 @@ final class _Game {
       !moverT,
       p,
       bC,
+      wish,
       alpha,
       beta,
     );

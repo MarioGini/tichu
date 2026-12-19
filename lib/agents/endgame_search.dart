@@ -1039,7 +1039,7 @@ class EndgameSearcher implements DecisionSearch {
     }
     if (a is PassAction && b is PassAction) return true;
     if (a is PlayTurnAction && b is PlayTurnAction) {
-      return slotKey(a.cards) == slotKey(b.cards);
+      return slotKey(a.cards) == slotKey(b.cards) && a.inputWish == b.inputWish;
     }
     return false;
   }

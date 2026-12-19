@@ -7,6 +7,7 @@ import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
@@ -81,8 +82,11 @@ Set<String> _ruleReadings(List<Card> cards) {
 }
 
 /// A one-on-one endgame built directly: [nT] and [nC] cards for the
-/// players still in the round, the rest of the deck (with the Mah Jong) in
-/// the four players' tricks, the leader to play.
+/// players still in the round (one of them with the Mah Jong when
+/// [mahJong]), the rest of the deck in the four players' tricks, the leader
+/// to play. With [wish], the Mah Jong is played and a rank one of the two
+/// hands holds is wished. [lead] and [answer], when given, are the hands
+/// of the leader and the other player.
 GameEngineState _synthetic(
   GameEngine engine,
   Random rng, {
@@ -91,6 +95,10 @@ GameEngineState _synthetic(
   int bombs = 0,
   bool tichu = false,
   String? heldBy,
+  bool mahJong = false,
+  bool wish = false,
+  List<Card>? lead,
+  List<Card>? answer,
 }) {
   final state = engine.createGame(
     gameId: 'table_${rng.nextInt(1 << 30)}',
@@ -108,11 +116,17 @@ GameEngineState _synthetic(
   final s = _players[sSeat].id;
   final t = _players[(fSeat + 2) % 4].id;
   final c = _players[(sSeat + 2) % 4].id;
+  final fixed = [...?lead, ...?answer];
   final deck = _deck()
-    ..removeWhere((x) => x.face == CardFace.mahJong)
+    ..removeWhere((x) => x.face == CardFace.mahJong || fixed.contains(x))
     ..shuffle(rng);
   final tHand = <Card>[];
   final cHand = <Card>[];
+  if (mahJong) {
+    (rng.nextBool() ? tHand : cHand).add(
+      Card(CardFace.mahJong, CardColor.special),
+    );
+  }
   for (var k = 0; k < bombs; k++) {
     final hand = bombs == 2
         ? (k == 0 ? tHand : cHand)
@@ -161,7 +175,9 @@ GameEngineState _synthetic(
       trick.add(pair.first);
     }
   }
-  deck.add(Card(CardFace.mahJong, CardColor.special));
+  if (!mahJong && !fixed.any((c) => c.face == CardFace.mahJong)) {
+    deck.add(Card(CardFace.mahJong, CardColor.special));
+  }
   for (final card in deck) {
     state.scoreTracker.recordTrick(_players[rng.nextInt(4)].id, [card]);
   }
@@ -175,15 +191,26 @@ GameEngineState _synthetic(
     ..recordPlayerFinished(f, const [])
     ..recordPlayerFinished(s, const []);
   state.finishedPlayers.addAll([f, s]);
+  final ranks = [
+    for (final c in [...tHand, ...cHand])
+      if (c.face.isRank) c.face,
+  ];
+  final wished = wish && ranks.isNotEmpty
+      ? ranks[rng.nextInt(ranks.length)]
+      : CardFace.none;
   if (trick.isEmpty) {
-    state.deck = DeckState(TichuTurn(TurnType.empty, const []), CardFace.none);
+    state.deck = DeckState(TichuTurn(TurnType.empty, const []), wished);
     final leader = rng.nextBool() ? t : c;
+    if (lead != null) {
+      state.hands[leader] = List.of(lead);
+      state.hands[leader == t ? c : t] = List.of(answer!);
+    }
     state.currentPlayerIndex = _players.indexWhere((p) => p.id == leader);
     return state;
   }
   final holder = heldBy == 'f' ? f : s;
   final turn = getTurn(List<Card>.of(trick));
-  state.deck = DeckState(turn, CardFace.none);
+  state.deck = DeckState(turn, wished);
   state.lastPlayedBy = holder;
   state.lastPlayedTurn = turn;
   state.currentTrickCards.addAll(trick);
@@ -245,14 +272,19 @@ Future<List<GameEngineState>> _fromGames(
   return out;
 }
 
-/// Plain minimax on the engine: every legal action, both Dragon targets,
-/// no table; the round points of [team] minus the opponents'.
-int _minimax(GameEngineState s, int team) {
+/// Plain minimax on the engine: every legal action, both Dragon targets;
+/// the round points of [team] minus the opponents'. With [memo], states
+/// already solved are looked up by their whole engine state ([_stateKey]),
+/// independent of the table's key.
+int _minimax(GameEngineState s, int team, [Map<String, int>? memo]) {
   final score = s.scoreTracker.state;
   if (score.roundComplete) {
     final diff = score.teamOneRound - score.teamTwoRound;
     return team == 0 ? diff : -diff;
   }
+  final key = memo == null ? null : _stateKey(s);
+  final known = memo?[key];
+  if (known != null) return known;
   final request = AgentDecisions.next(simulationEngine, s)!;
   final id = request.playerId;
   final options = switch (request) {
@@ -268,16 +300,38 @@ int _minimax(GameEngineState s, int team) {
   for (final a in options) {
     final child = s.copy();
     simulationEngine.applyAction(child, a);
-    final v = _minimax(child, team);
+    final v = _minimax(child, team, memo);
     if (best == null || (maximise ? v > best : v < best)) best = v;
   }
+  if (key != null) memo![key] = best!;
   return best!;
 }
 
+/// Everything of [s] the rest of the round depends on.
+String _stateKey(GameEngineState s) {
+  final score = s.scoreTracker.state;
+  return [
+    for (final p in s.players) _show([...s.hands[p.id]!]..sort(compareCards)),
+    '${s.deck.turn.type.name}:${s.deck.turn.value}',
+    _show(s.deck.turn.cards),
+    s.deck.wish.name,
+    s.currentPlayerIndex,
+    s.lastPlayedBy,
+    _show(s.currentTrickCards),
+    s.consecutivePasses,
+    s.finishedPlayers.join(','),
+    s.pendingDragonGiveBy,
+    s.pendingDragonGiveTargets.join(','),
+    for (final p in s.players) score.playerRoundPoints[p.id] ?? 0,
+    score.finishOrder.join(','),
+  ].join('|');
+}
+
 String _key(GameAction a) => switch (a) {
-  PlayTurnAction(:final cards) =>
+  PlayTurnAction(:final cards, :final inputWish) =>
     '${_show([...cards]..sort(compareCards))}'
-        '@${getTurn(List<Card>.of(cards)).value}',
+        '@${getTurn(List<Card>.of(cards)).value}'
+        '${inputWish == CardFace.none ? '' : ' wish ${inputWish.name}'}',
   PassAction() => 'pass',
   _ => '$a',
 };
@@ -296,6 +350,14 @@ void main() {
         Card(CardFace.phoenix, CardColor.special),
         Card(CardFace.dragon, CardColor.special),
         Card(CardFace.dog, CardColor.special),
+      ],
+      // The Mah Jong in straights, with and without the Phoenix.
+      [
+        Card(CardFace.mahJong, CardColor.special),
+        for (var r = 2; r <= 6; r++) Card(_faceOf(r), _suits[r % 4]),
+        Card(CardFace.eight, CardColor.red),
+        Card(CardFace.phoenix, CardColor.special),
+        Card(CardFace.two, CardColor.blue),
       ],
       // Pairs for pair straights and full houses with the Phoenix.
       [
@@ -371,7 +433,15 @@ void main() {
     final states = [
       ...await _fromGames(engine, 40, maxCards: 20),
       for (var i = 0; i < 40; i++)
-        _synthetic(engine, rng, nT: 7, nC: 7, bombs: i % 3),
+        _synthetic(
+          engine,
+          rng,
+          nT: 7,
+          nC: 7,
+          bombs: i % 3,
+          mahJong: i % 4 == 1,
+          wish: i % 4 == 2,
+        ),
     ];
     for (final s in states) {
       final id = s.players[s.currentPlayerIndex].id;
@@ -428,14 +498,31 @@ void main() {
           heldBy: i.isEven ? 'f' : 's',
         ),
     ];
+    // The Mah Jong in a hand, a wish to obey.
+    for (var i = 0; i < 80; i++) {
+      states.add(
+        _synthetic(
+          engine,
+          rng,
+          nT: 1 + rng.nextInt(4),
+          nC: 1 + rng.nextInt(4),
+          bombs: i % 3,
+          mahJong: i.isEven,
+          wish: i.isOdd,
+          heldBy: i % 4 == 3 ? 'f' : null,
+        ),
+      );
+    }
     // Mid-trick roots: a lead already played.
-    for (var i = 0; i < 40; i++) {
+    for (var i = 0; i < 60; i++) {
       final s = _synthetic(
         engine,
         rng,
         nT: 2 + rng.nextInt(3),
         nC: 2 + rng.nextInt(3),
         bombs: i % 3,
+        mahJong: i % 3 == 1,
+        wish: i % 3 == 2,
       );
       final id = s.players[s.currentPlayerIndex].id;
       final options = EndgameTable.legalActions(s, id)
@@ -466,7 +553,98 @@ void main() {
         compared++;
       }
     }
-    expect(compared, greaterThan(300));
+    expect(compared, greaterThan(500));
+  });
+
+  test('larger positions with the Mah Jong match the engine', () {
+    // Long enough for the wish to change the play several leads later
+    // (the table must key positions by the wish).
+    final rng = Random(6);
+    final memo = <String, int>{};
+    var compared = 0;
+    final states = [
+      // The Mah Jong straight nobody can beat: a wish for the King, which
+      // only the leader holds, stays live for the leads after it (T or C
+      // leading, in all seats).
+      for (var i = 0; i < 6; i++)
+        _synthetic(
+          engine,
+          rng,
+          nT: 0,
+          nC: 0,
+          lead: [
+            Card(CardFace.nine, CardColor.red),
+            Card(CardFace.king, CardColor.red),
+            Card(CardFace.mahJong, CardColor.special),
+            for (var r = 2; r <= 5; r++) Card(_faceOf(r), _suits[r % 4]),
+          ],
+          answer: [
+            Card(CardFace.nine, CardColor.black),
+            Card(CardFace.phoenix, CardColor.special),
+          ],
+        ),
+      for (var i = 0; i < 12; i++)
+        _synthetic(
+          engine,
+          rng,
+          nT: 4 + rng.nextInt(2),
+          nC: 4 + rng.nextInt(2),
+          bombs: i % 3,
+          mahJong: true,
+        ),
+    ];
+    for (final s in states) {
+      final id = s.players[s.currentPlayerIndex].id;
+      final team = s.players.firstWhere((p) => p.id == id).seat % 2;
+      memo.clear();
+      for (final (:action, :value) in EndgameTable().solve(s, id)!) {
+        final child = s.copy();
+        simulationEngine.applyAction(child, action);
+        expect(
+          value,
+          _minimax(child, team, memo),
+          reason: '${_show(s.hands[id]!)} ${_key(action)}',
+        );
+        compared++;
+      }
+    }
+    expect(compared, greaterThan(100));
+  });
+
+  test('the Phoenix does not fulfil the wish', () {
+    // 3 4 5 6 and the Phoenix as the wished seven, a natural seven held.
+    final s = _synthetic(
+      engine,
+      Random(7),
+      nT: 0,
+      nC: 0,
+      lead: [
+        for (var r = 3; r <= 7; r++) Card(_faceOf(r), _suits[r % 4]),
+        Card(CardFace.phoenix, CardColor.special),
+      ],
+      answer: [Card(CardFace.seven, CardColor.red)],
+    );
+    s.deck = DeckState(s.deck.turn, CardFace.seven);
+    final id = s.players[s.currentPlayerIndex].id;
+    final legal = EndgameTable.legalActions(s, id);
+    expect(
+      legal.every(
+        (a) => (a as PlayTurnAction).cards.any((c) => c.face == CardFace.seven),
+      ),
+      isTrue,
+    );
+    final straight = PlayTurnAction(
+      playerId: id,
+      cards: [
+        for (var r = 3; r <= 6; r++) Card(_faceOf(r), _suits[r % 4]),
+        const Card.phoenix(7),
+      ],
+    );
+    expect(legal.map(_key), isNot(contains(_key(straight))));
+    expect(
+      () => simulationEngine.applyAction(s.copy(), straight),
+      throwsA(isA<IllegalActionException>()),
+    );
   });
 
   test('the Dragon gift to the player still in the round is best', () {
@@ -517,16 +695,55 @@ void main() {
     expect(goingOut, 10);
   });
 
-  test('applies only without the Mah Jong or a wish to obey', () {
+  test('the legal actions are exactly the ones the engine accepts', () {
     final rng = Random(5);
-    final s = _synthetic(engine, rng, nT: 3, nC: 3);
-    final id = s.players[s.currentPlayerIndex].id;
-    expect(EndgameTable.applies(s, id), isTrue);
-    final held = s.hands[id]!.firstWhere((c) => c.face.isRank).face;
-    s.deck = DeckState(s.deck.turn, held);
-    expect(EndgameTable.applies(s, id), isFalse);
-    s.deck = DeckState(s.deck.turn, CardFace.none);
-    s.hands[id]!.add(Card(CardFace.mahJong, CardColor.special));
-    expect(EndgameTable.applies(s, id), isFalse);
+    var wishes = 0;
+    for (var i = 0; i < 300; i++) {
+      final s = _synthetic(
+        engine,
+        rng,
+        nT: 2 + rng.nextInt(7),
+        nC: 2 + rng.nextInt(7),
+        bombs: i % 3,
+        mahJong: i % 3 == 1,
+        wish: i % 3 == 2,
+        heldBy: i % 4 == 0 ? 's' : null,
+      );
+      final id = s.players[s.currentPlayerIndex].id;
+      expect(EndgameTable.applies(s, id), isTrue);
+      final hand = s.hands[id]!;
+      final legal = {for (final a in EndgameTable.legalActions(s, id)) _key(a)};
+      if (s.deck.wish != CardFace.none &&
+          hand.any((c) => c.face == s.deck.wish)) {
+        wishes++;
+      }
+      // Every combination the hand makes (complete, see above), with every
+      // wish when it holds the Mah Jong, and the pass.
+      final candidates = <GameAction>[
+        PassAction(playerId: id),
+        for (final combo in combinationsOf(hand))
+          for (final w in [
+            CardFace.none,
+            if (combo.cards.any((c) => c.face == CardFace.mahJong))
+              ...CardFace.ranks,
+          ])
+            PlayTurnAction(playerId: id, cards: combo.cards, inputWish: w),
+      ];
+      for (final a in candidates) {
+        final child = s.copy();
+        if (legal.contains(_key(a))) {
+          simulationEngine.applyAction(child, a);
+        } else {
+          expect(
+            () => simulationEngine.applyAction(child, a),
+            throwsA(isA<IllegalActionException>()),
+            reason:
+                '${_show(hand)} on ${_show(s.deck.turn.cards)} '
+                'wish ${s.deck.wish.name}: ${_key(a)}',
+          );
+        }
+      }
+    }
+    expect(wishes, greaterThan(50));
   });
 }

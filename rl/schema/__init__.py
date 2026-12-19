@@ -1,6 +1,6 @@
 """The canonical feature layout shared with Dart (see :mod:`schema.spec`)."""
 
-from schema.spec import (
+from rl.schema.spec import (
     ACTION_FEATURE_COUNT,
     ACTION_GROUP,
     ACTION_OFFSET,

@@ -466,7 +466,7 @@ class EndgameSearcher implements DecisionSearch {
   final MatchUtility matchModel;
 
   /// Called with every decision the halving search makes (training rows
-  /// for a play net, `rl/play_train.py`).
+  /// for a play net, `rl/play/play_train.py`).
   final void Function(SearchedDecision decision)? onSearched;
 
   EndgameSearcher({

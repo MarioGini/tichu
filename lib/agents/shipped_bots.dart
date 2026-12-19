@@ -39,12 +39,12 @@ abstract final class ShippedBots {
   /// (v8 + schupf v4 + search <= 8) 63.7 %. Calls stay heuristic.
   static const playPolicyAsset = 'assets/bots/tichu_q_v10.safetensors';
 
-  /// Learned schupf v5 (rl/schupf_cf_train.py) on the extended candidate
+  /// Learned schupf v5 (rl/schupf_calls/schupf_cf_train.py) on the extended candidate
   /// set: v10's, and `--ai=v11:schupf=net`. Not in the app ([ruleSchupf]).
   static const schupfAsset = 'assets/bots/tichu_schupf_v5.safetensors';
   static const schupfExtended = true;
 
-  /// Card-location model (rl/belief_train.py, "Belief v2" in
+  /// Card-location model (rl/value/belief_train.py, "Belief net" in
   /// rl/README.md): the endgame search re-deals its worlds with it instead
   /// of uniformly. Belief v2: trained on rule-schupf self-play, with the
   /// structure heads (bombs, high cards per player) that
@@ -59,7 +59,7 @@ abstract final class ShippedBots {
   /// v10's decision-time endgame search and one-on-one solver
   /// (rl/README.md, "Search at decision time").
   ///
-  /// Sequential halving with the net's prior (rl/THEORY.md): the same 56
+  /// Sequential halving with the net's prior (rl/FINDINGS.md): the same 56
   /// rollouts as the former 8 worlds x 7 actions, spent on the moves still
   /// in contention, a challenger only when it beats the net's move by a
   /// standard error. Beats the former search (same nets) 56.0 % ± 1.1,

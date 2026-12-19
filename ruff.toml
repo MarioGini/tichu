@@ -8,8 +8,8 @@
 target-version = "py314"
 line-length = 120
 extend-exclude = ["rl/.venv*", "build", ".dart_tool"]
-# The scripts import each other by module name (run from rl/ by path).
-src = ["rl"]
+# Modules import each other as rl.<folder>.<module> (run with python -m from the root).
+src = ["."]
 
 [lint]
 preview = true
@@ -17,11 +17,11 @@ select = ["ALL"]
 ignore = [
     # Conflicts with another rule or with the formatter:
     "missing-trailing-comma",             # the formatter (ruff's own advice)
-    "incorrect-blank-line-before-class",  # no-blank-line-before-class
-    "multi-line-summary-second-line",     # multi-line-summary-first-line
+    "incorrect-blank-line-before-class-docstring",  # no-blank-line-before-class
+    "multiline-docstring-summary-on-first-line",     # multi-line-summary-first-line
     # Wrong for the whole repo:
     "missing-copyright-notice",           # no file of the repo has a copyright header
-    "implicit-namespace-package",         # rl/ and tool/ hold scripts run by path, not packages
+    "implicit-namespace-package",         # rl/ and tool/ hold scripts, not installed packages
     "print",                              # the scripts are command-line tools: print is their output
     "DOC",                                # comments stay short: no Args/Returns/Raises sections
     "suspicious-subprocess-import",       # launching the headless runner is what the scripts do:
@@ -32,4 +32,4 @@ ignore = [
 
 [lint.per-file-ignores]
 # Tests check with assert against literal expected values.
-"rl/test_*.py" = ["assert", "magic-value-comparison"]
+"rl/tests/*.py" = ["assert", "magic-value-comparison"]

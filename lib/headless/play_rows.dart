@@ -9,7 +9,7 @@ import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// Writes the halving search's decisions as play net training rows
-/// (`headless --play-rows=PATH`, read by `rl/play_train.py`): one JSON line
+/// (`headless --play-rows=PATH`, read by `rl/play/play_train.py`): one JSON line
 /// per decision once its round is over, with the columns of the npz rows
 /// (s, p, z, pick, and per candidate w, f, q, n).
 class PlayRowsWriter {
@@ -87,5 +87,5 @@ class PlayRowsWriter {
 }
 
 /// The state feature columns the value and play nets read (TRICK, SEATS
-/// and SELF end here; `rl/value_inputs.py` SELF.stop).
+/// and SELF end here; `rl/value/value_inputs.py` SELF.stop).
 const int valueStateColumns = 191;

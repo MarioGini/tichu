@@ -27,7 +27,7 @@ import 'package:tichu/headless/external_ai.dart';
 ///   where given, other settings: the search over the last `cards` cards,
 ///   its rollouts cut after `leaf` actions, `budget` rollouts per decision
 ///   (defaults: v11's, [ShippedBots.valueSearch]). With `play=PATH` the
-///   transformer play net at PATH (`rl/play_train.py`) chooses the plays
+///   transformer play net at PATH (`rl/play/play_train.py`) chooses the plays
 ///   and is the search's prior; the rollouts keep v10's play net. It reads
 ///   the card locations of the belief net it carries, whatever `belief=`
 ///   the search uses.

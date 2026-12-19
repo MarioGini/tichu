@@ -45,8 +45,9 @@ class EndgameSearch {
   final int solveBudget;
 
   /// Solve only when the two hands hold at most this many cards together
-  /// (at most 23). 16 cards take well under a second on one native core
-  /// (a few hundred thousand nodes), 18 up to tens of seconds.
+  /// (at most 23). 16 cards take a few tens of milliseconds on one native
+  /// core (at most a few hundred thousand nodes), 18 mostly under a
+  /// second.
   final int solveMaxCards;
 
   /// Re-deal the worlds with the searcher's card-location model

@@ -611,6 +611,41 @@ void main() {
     expect(compared, greaterThan(100));
   });
 
+  test('the table bounds hold: 8-card positions match the engine', () {
+    // Lead positions are searched with narrow windows and their bounds
+    // reused later: a bound stored as exact, or the wrong bound, shows in a
+    // few positions of this size (smaller ones rarely reach a lead twice).
+    final rng = Random(8);
+    final memo = <String, int>{};
+    var compared = 0;
+    for (var i = 0; i < 100; i++) {
+      final s = _synthetic(
+        engine,
+        rng,
+        nT: 4,
+        nC: 4,
+        mahJong: i % 3 == 0,
+        wish: i % 3 == 1,
+        bombs: i % 3,
+        heldBy: i % 5 == 4 ? 'f' : null,
+      );
+      final id = s.players[s.currentPlayerIndex].id;
+      final team = s.players.firstWhere((p) => p.id == id).seat % 2;
+      memo.clear();
+      for (final (:action, :value) in EndgameTable().solve(s, id)!) {
+        final child = s.copy();
+        simulationEngine.applyAction(child, action);
+        expect(
+          value,
+          _minimax(child, team, memo),
+          reason: '${_show(s.hands[id]!)} ${_key(action)}',
+        );
+        compared++;
+      }
+    }
+    expect(compared, greaterThan(500));
+  });
+
   test('the Phoenix does not fulfil the wish', () {
     // 3 4 5 6 and the Phoenix as the wished seven, a natural seven held.
     final s = _synthetic(

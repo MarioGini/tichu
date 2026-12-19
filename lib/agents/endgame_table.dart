@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -50,12 +51,16 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// play. Moves with the same cards and reading lead to the same position
 /// and are merged.
 ///
-/// **The recursion.** A trick is played out move by move (alpha-beta
-/// within the trick); when it ends the next lead position is looked up or
-/// solved with a full window, so the table only holds exact values. Every
-/// lead position has fewer cards than the one before (the leader plays at
-/// least one card), so the recursion is well founded, and by induction on
-/// the cards left every stored value is the minimax value of the position.
+/// **The recursion.** Fail-soft alpha-beta over the moves, through the
+/// tricks and across them: a lead position is searched with the window its
+/// caller has, and the table keeps the bounds each search proved on its
+/// value (a result at or below the window is an upper bound, at or above a
+/// lower bound, inside it the value); a later visit returns at once when
+/// the bounds settle it for its window, else searches the window narrowed
+/// by them. Every lead position has fewer cards than the one before (the
+/// leader plays at least one card), so the recursion is well founded, and
+/// by induction on the cards left every stored bound holds. The root
+/// actions are searched with a full window, so their values are exact.
 /// The tests check the values against a plain minimax on the engine (every
 /// action, both Dragon targets, no table) and the combinations against the
 /// engine's classifier for every subset of sample hands.
@@ -81,8 +86,8 @@ class EndgameTable {
   /// Positions solved before giving up (the search then returns null).
   final int nodeBudget;
 
-  /// Lead positions solved (the table's entries) and trick nodes visited
-  /// in the last [solve].
+  /// Lead positions in the table and trick nodes visited in the last
+  /// [solve].
   int positions = 0;
   int nodes = 0;
 
@@ -726,16 +731,44 @@ final class _Game {
   /// W of the lead position: [t] and [c] the hands (masks over the
   /// starting hands), T leads when [leaderT], C holds [bC] points, [wish]
   /// (live, see [_live]) is wished.
-  int _lead(int t, int c, bool leaderT, int bC, int wish) {
+  ///
+  /// Fail-soft within ([alpha], [beta]) like [_trick]. The table keeps for
+  /// each position the bounds its searches proved (exact once they meet)
+  /// and narrows the window with them.
+  int _lead(
+    int t,
+    int c,
+    bool leaderT,
+    int bC,
+    int wish, [
+    int alpha = _minusInfinity,
+    int beta = _plusInfinity,
+  ]) {
     final key =
         ((((t * (_cFull + 1) + c) * 2) + (leaderT ? 1 : 0)) * 64 +
                 (bC + 25) ~/ 5) *
             16 +
         wish;
-    final known = memo.get(key);
-    if (known != null) return known;
-    final v = _trick(t, c, _Top.lead, _Who.t, leaderT, 0, bC, wish);
-    memo.put(key, v);
+    var lower = _minusInfinity;
+    var upper = _plusInfinity;
+    final i = memo.find(key);
+    if (i >= 0) {
+      lower = memo.lower(i);
+      upper = memo.upper(i);
+      if (lower == upper || lower >= beta) return lower;
+      if (upper <= alpha) return upper;
+    }
+    final a = max(alpha, lower);
+    final b = min(beta, upper);
+    final v = _trick(t, c, _Top.lead, _Who.t, leaderT, 0, bC, wish, a, b);
+    if (v <= a) {
+      upper = v;
+    } else if (v >= b) {
+      lower = v;
+    } else {
+      lower = upper = v;
+    }
+    memo.put(key, lower, upper);
     return v;
   }
 
@@ -834,7 +867,7 @@ final class _Game {
       case _Who.s:
         break;
     }
-    return w + _lead(t, c, returnT, b, wish);
+    return w + _lead(t, c, returnT, b, wish, alpha - w, beta - w);
   }
 
   /// W after [play] with [wish] wished before it; a Mah Jong play sets
@@ -906,7 +939,7 @@ final class _Game {
     if (play.kind == TurnType.dog) {
       // Only on a lead: no trick, the lead goes on.
       if (out) return moverT ? bC + _points(nc, cHand) : 0;
-      return _lead(nt, nc, moverT ? dogToT : dogToC, bC, wish);
+      return _lead(nt, nc, moverT ? dogToT : dogToC, bC, wish, alpha, beta);
     }
     final p = pts + play.points;
     final next = _Top(play.kind, play.length, top.valueOf(play));
@@ -939,13 +972,17 @@ final class _Game {
   }
 }
 
-/// Open-addressing table of solved lead positions: keys (integers below
-/// 2^53, stored as doubles so the web build keeps them exact) and their
-/// values, about 10 bytes a position.
+/// Open-addressing table of lead positions: keys (integers below 2^53,
+/// stored as doubles so the web build keeps them exact) and the bounds
+/// proved on their values, about 12 bytes a position.
 final class _Memo {
   Float64List _keys = Float64List(1 << 12)..fillRange(0, 1 << 12, -1);
-  Int16List _values = Int16List(1 << 12);
+  Int16List _lower = Int16List(1 << 12);
+  Int16List _upper = Int16List(1 << 12);
   int size = 0;
+
+  /// Unbounded, as stored (the values themselves stay far inside).
+  static const int _none = 32767;
 
   int _slot(Float64List keys, int key) {
     final mask = keys.length - 1;
@@ -958,31 +995,46 @@ final class _Memo {
     return i;
   }
 
-  int? get(int key) {
+  /// The slot of [key], or -1 when it has none.
+  int find(int key) {
     final i = _slot(_keys, key);
-    return _keys[i] == -1 ? null : _values[i];
+    return _keys[i] == -1 ? -1 : i;
   }
 
-  void put(int key, int value) {
+  int lower(int slot) {
+    final v = _lower[slot];
+    return v == -_none ? _minusInfinity : v;
+  }
+
+  int upper(int slot) {
+    final v = _upper[slot];
+    return v == _none ? _plusInfinity : v;
+  }
+
+  void put(int key, int lower, int upper) {
     if (2 * (size + 1) > _keys.length) _grow();
     final i = _slot(_keys, key);
     if (_keys[i] == -1) size++;
     _keys[i] = key.toDouble();
-    _values[i] = value;
+    _lower[i] = lower == _minusInfinity ? -_none : lower;
+    _upper[i] = upper == _plusInfinity ? _none : upper;
   }
 
   void _grow() {
-    final keys = Float64List(2 * _keys.length)
-      ..fillRange(0, 2 * _keys.length, -1);
-    final values = Int16List(2 * _keys.length);
+    final n = 2 * _keys.length;
+    final keys = Float64List(n)..fillRange(0, n, -1);
+    final lowers = Int16List(n);
+    final uppers = Int16List(n);
     for (var i = 0; i < _keys.length; i++) {
       final k = _keys[i];
       if (k == -1) continue;
       final j = _slot(keys, k.toInt());
       keys[j] = k;
-      values[j] = _values[i];
+      lowers[j] = _lower[i];
+      uppers[j] = _upper[i];
     }
     _keys = keys;
-    _values = values;
+    _lower = lowers;
+    _upper = uppers;
   }
 }

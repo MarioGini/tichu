@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/game/auto_pass.dart';
 
 /// The player's in-game options, set in the game's options dialog and kept
@@ -13,11 +14,13 @@ class GameOptions {
     this.autoPassMode = AutoPassMode.on,
     this.soundEnabled = true,
     this.aiSuggestionEnabled = true,
+    this.botSchupf = BotSchupf.bestToPartner,
   });
 
   factory GameOptions.fromJson(Map<String, Object?> json) {
     const defaults = GameOptions();
     final autoPass = json['autoPassMode'];
+    final botSchupf = json['botSchupf'];
     return GameOptions(
       opponentDelaySeconds:
           (json['opponentDelaySeconds'] as num?)?.toDouble() ??
@@ -28,6 +31,9 @@ class GameOptions {
       soundEnabled: json['soundEnabled'] as bool? ?? defaults.soundEnabled,
       aiSuggestionEnabled:
           json['aiSuggestionEnabled'] as bool? ?? defaults.aiSuggestionEnabled,
+      botSchupf:
+          BotSchupf.values.where((s) => s.name == botSchupf).firstOrNull ??
+          defaults.botSchupf,
     );
   }
 
@@ -39,16 +45,21 @@ class GameOptions {
   /// Whether the bot's suggested move is preselected in the hand.
   final bool aiSuggestionEnabled;
 
+  /// How the bots pass at the schupf (from the next game on).
+  final BotSchupf botSchupf;
+
   GameOptions copyWith({
     double? opponentDelaySeconds,
     AutoPassMode? autoPassMode,
     bool? soundEnabled,
     bool? aiSuggestionEnabled,
+    BotSchupf? botSchupf,
   }) => GameOptions(
     opponentDelaySeconds: opponentDelaySeconds ?? this.opponentDelaySeconds,
     autoPassMode: autoPassMode ?? this.autoPassMode,
     soundEnabled: soundEnabled ?? this.soundEnabled,
     aiSuggestionEnabled: aiSuggestionEnabled ?? this.aiSuggestionEnabled,
+    botSchupf: botSchupf ?? this.botSchupf,
   );
 
   Map<String, Object?> toJson() => {
@@ -56,6 +67,7 @@ class GameOptions {
     'autoPassMode': autoPassMode.name,
     'soundEnabled': soundEnabled,
     'aiSuggestionEnabled': aiSuggestionEnabled,
+    'botSchupf': botSchupf.name,
   };
 
   @override
@@ -64,7 +76,8 @@ class GameOptions {
       other.opponentDelaySeconds == opponentDelaySeconds &&
       other.autoPassMode == autoPassMode &&
       other.soundEnabled == soundEnabled &&
-      other.aiSuggestionEnabled == aiSuggestionEnabled;
+      other.aiSuggestionEnabled == aiSuggestionEnabled &&
+      other.botSchupf == botSchupf;
 
   @override
   int get hashCode => Object.hash(
@@ -72,6 +85,7 @@ class GameOptions {
     autoPassMode,
     soundEnabled,
     aiSuggestionEnabled,
+    botSchupf,
   );
 }
 

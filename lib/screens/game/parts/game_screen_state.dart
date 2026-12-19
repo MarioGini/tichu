@@ -105,6 +105,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   void _updateOptions(GameOptions options) {
     setState(() => _options = options);
     SoundEffects.enabled = options.soundEnabled;
+    AppBots.schupf = options.botSchupf;
     unawaited(_optionsStore.save(options));
   }
 

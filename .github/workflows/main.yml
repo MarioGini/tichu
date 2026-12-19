@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # The version of the local setup; the tools themselves are pinned in rl/uv.lock.
-      - run: pipx install uv==0.13.8
+      - run: pipx install uv==0.14.0
       - run: uv sync --project rl --group lint
       - run: rl/.venv/bin/ruff check .
       - run: rl/.venv/bin/ruff format --check .

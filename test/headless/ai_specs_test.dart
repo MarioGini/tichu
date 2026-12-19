@@ -8,6 +8,7 @@ import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_ai.dart';
+import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/headless/ai_specs.dart';
 
 const _testNet = 'test/fixtures/value_transformer_test_net.safetensors';
@@ -61,6 +62,25 @@ void main() {
     final net = (loadAi('v11:schupf=net') as BotAi).bot;
     expect(net.ruleSchupf, isFalse);
     expect(net.schupf, isNotNull);
+  });
+
+  test('tichu=X: the Small Tichu threshold, for calls and the rule pass', () {
+    expect(
+      (loadAi('v11') as BotAi).bot.calls.tichuThreshold,
+      DefaultTichuCallStrategy.strengthThreshold,
+    );
+    final lower = (loadAi('v11:tichu=-0.2') as BotAi).bot.calls;
+    expect(lower.tichuThreshold, -0.2);
+    expect(
+      lower.tichuThresholdVsCall,
+      DefaultTichuCallStrategy.strengthThresholdVsCall,
+    );
+    expect(
+      (loadAi('v11:schupf=net,tichu=0.3') as BotAi).bot.calls.tichuThreshold,
+      0.3,
+    );
+    expect(() => loadAi('v11:tichu=low'), throwsFormatException);
+    expect(() => loadAi('heuristic:tichu=0'), throwsFormatException);
   });
 
   test('value-search: the whole round, value-net leaves', () {

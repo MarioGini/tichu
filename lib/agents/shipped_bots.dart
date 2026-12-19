@@ -1,6 +1,7 @@
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+import 'package:tichu/agents/tichu_call_strategy.dart';
 
 /// The shipped bots: the assets and settings the app plays with
 /// (`AppBots`): v11, [config] with [valueSearch] and the value net
@@ -10,16 +11,19 @@ abstract final class ShippedBots {
   /// The shipped bot (v11) around its play net [play] ([playPolicyAsset]):
   /// the one definition the app (`AppBots`) and the headless `--ai=v11`
   /// build, so a duel against `v11` is a duel against the app. [search]:
-  /// [valueSearch], or none without [useEndgameSearch]; the rest is how it
-  /// runs on this platform.
+  /// [valueSearch], or none without [useEndgameSearch]; [calls]: the
+  /// call thresholds (headless `v11:tichu=X` to try others); the rest is
+  /// how it runs on this platform.
   static BotConfig config({
     required LoadedNet play,
     EndgameSearch? search = useEndgameSearch ? valueSearch : null,
+    DefaultTichuCallStrategy calls = const DefaultTichuCallStrategy(),
     bool simdInference = false,
     PrefixScorerFactory? playScorer,
   }) => BotConfig(
     play: play,
     ruleSchupf: ruleSchupf,
+    calls: calls,
     simdInference: simdInference,
     playScorer: playScorer,
     endgameSearch: search,

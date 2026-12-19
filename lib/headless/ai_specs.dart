@@ -10,6 +10,7 @@ import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/tichu_ai.dart';
+import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/headless/external_ai.dart';
 
 /// The AIs a duel can name (`headless --ai=SPEC --opponent-ai=SPEC`):
@@ -31,6 +32,11 @@ import 'package:tichu/headless/external_ai.dart';
 ///   the card locations of the belief net it carries, whatever `belief=`
 ///   the search uses.
 ///
+/// `v10`, `v11` and `value-search` take `tichu=X`: call Small Tichu at
+/// strength X instead of [DefaultTichuCallStrategy.strengthThreshold]
+/// (lower calls more; it also sets which hands the rule pass treats as
+/// Tichu hands).
+///
 /// Each takes `schupf=rule|net`: it passes with the hand-written
 /// [RuleSchupfStrategy] (2+HC Odd, Fuegi's opponent order; its search
 /// reads the partner's promise) or with schupf v5. By default the AI's own: v11 and
@@ -46,7 +52,8 @@ import 'package:tichu/headless/external_ai.dart';
 /// `tool/external/setup.sh` under `build/external` or `$TICHU_EXTERNAL_DIR`):
 ///
 /// - `dave-orr[:bot=NAME]`: a bot of github.com/dave-orr/Tichu-ai, by
-///   default `best` (its strongest: net, search, learned calls).
+///   default `best` (its strongest: since Dec 2026 `dnet2`, one self-play
+///   net for every decision, no search).
 /// - `tichubot[:model=NAME]`: a model of github.com/yDiffraction/TichuBot,
 ///   by default `ppo_r4_2800` (its strongest).
 ///
@@ -54,8 +61,8 @@ import 'package:tichu/headless/external_ai.dart';
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
-    '(each with [:|,]schupf=rule|net, all but heuristic with belief=PATH '
-    'and sampler=sequential|matched|structured) | '
+    '(each with [:|,]schupf=rule|net, all but heuristic with belief=PATH, '
+    'sampler=sequential|matched|structured and tichu=X) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
 /// Whether [spec] names a bot of another project ([ExternalAi]).
@@ -93,6 +100,16 @@ TichuAi loadAi(
       '$spec: sampler=$other (known: sequential, matched, structured)',
     ),
   };
+  final tichuText = options['tichu'];
+  final calls = tichuText == null
+      ? const DefaultTichuCallStrategy()
+      : DefaultTichuCallStrategy(
+          tichuThreshold:
+              double.tryParse(tichuText) ??
+              (throw FormatException(
+                '$spec: tichu=$tichuText is not a number',
+              )),
+        );
   // The shipped play net with [search]; it passes by the rule (the app's
   // bot, [ShippedBots.config]) or with schupf v5.
   BotConfig shipped(EndgameSearch search, {required bool rule}) {
@@ -102,6 +119,7 @@ TichuAi loadAi(
       return ShippedBots.config(
         play: play,
         search: withSampler,
+        calls: calls,
         simdInference: simd,
         playScorer: playScorer,
       );
@@ -110,6 +128,7 @@ TichuAi loadAi(
       play: play,
       schupf: _net(ShippedBots.schupfAsset),
       schupfExtended: ShippedBots.schupfExtended,
+      calls: calls,
       simdInference: simd,
       playScorer: playScorer,
       schupfScorer: schupfScorer,
@@ -131,7 +150,12 @@ TichuAi loadAi(
       _expectOptions(spec, options, const {'schupf'});
       return BotAi(spec, BotConfig(ruleSchupf: ruleSchupf ?? false));
     case 'v10':
-      _expectOptions(spec, options, const {'schupf', 'belief', 'sampler'});
+      _expectOptions(spec, options, const {
+        'schupf',
+        'belief',
+        'sampler',
+        'tichu',
+      });
       return BotAi(
         spec,
         shipped(ShippedBots.endgameSearch, rule: false),
@@ -139,7 +163,12 @@ TichuAi loadAi(
         onSearched: onSearched,
       );
     case 'v11':
-      _expectOptions(spec, options, const {'schupf', 'belief', 'sampler'});
+      _expectOptions(spec, options, const {
+        'schupf',
+        'belief',
+        'sampler',
+        'tichu',
+      });
       return _valueSearch(
         spec,
         shipped(ShippedBots.valueSearch, rule: ShippedBots.ruleSchupf),
@@ -158,6 +187,7 @@ TichuAi loadAi(
         'schupf',
         'belief',
         'sampler',
+        'tichu',
       });
       final value = options['value'];
       if (value == null) {

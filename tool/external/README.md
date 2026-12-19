@@ -5,7 +5,7 @@ runner (`--ai=` / `--opponent-ai=`, `lib/headless/ai_specs.dart`):
 
 | spec | bot | licence |
 |---|---|---|
-| `dave-orr[:bot=NAME]` | [dave-orr/Tichu-ai](https://github.com/dave-orr/Tichu-ai), default `best` (net + search over guessed deals + learned calls), the bot of tichu.squidbox.com | none published: for private evaluation only |
+| `dave-orr[:bot=NAME]` | [dave-orr/Tichu-ai](https://github.com/dave-orr/Tichu-ai), default `best` (since Dec 2026 `dnet2`: one actor-critic self-play net makes every decision, no search), the bot of tichu.squidbox.com | none published: for private evaluation only |
 | `tichubot[:model=NAME]` | [yDiffraction/TichuBot](https://github.com/yDiffraction/TichuBot), default `ppo_r4_2800` (PPO self-play, its strongest) | BSD 2-Clause |
 
 Their code is not in this repository. `tool/external/setup.sh` checks out
@@ -83,7 +83,16 @@ win rate and margin (points per game) are v11's, ± one standard error.
 |---|---|---|---|
 | TichuBot `ppo_r4_2800` | 35.8% ± 2.3 | −209 ± 31 | 0 |
 | TichuBot, before the wish fix | 32.6% ± 2.1 | −224 ± 28 | 8 |
-| dave-orr `best`, before the wish fix | 61.0% ± 2.4 | +411 ± 42 | 14 |
+| dave-orr `best` = `dnet2` (664e4ba, Dec 2026) | 48.2% ± 2.2 | −20 ± 28 | 0 |
+| dave-orr old `best` (search + learned calls), before the wish fix | 61.0% ± 2.4 | +411 ± 42 | 14 |
+
+Against `dnet2` v11 is even in card play (+1.5 card points and +3.0 from
+double wins per round, 4150 rounds) but loses 5.2 per round on calls:
+`dnet2` calls Small Tichu on 0.35 rounds per team against v11's 0.22 and
+makes about two thirds of them. Lowering v11's Small Tichu threshold
+(`--ai=v11:tichu=X`, shipped 0.08) on the same deals: −0.1 wins 48.2% ±
+2.3 (−2 ± 28), −0.25 wins 51.5% ± 2.2 (+8 ± 29); within noise, and not
+checked against other opponents, so the shipped threshold stays.
 
 Almost all of the gap to TichuBot (about 23 points per round) comes from
 Tichu calls: TichuBot gains about +30 per round from its calls, v11 +6.5;

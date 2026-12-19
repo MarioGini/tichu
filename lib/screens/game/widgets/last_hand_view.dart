@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/last_hand.dart';
 import 'package:tichu/game/scoring/score_data.dart';
@@ -14,7 +16,10 @@ class LastHandView extends StatelessWidget {
     required this.localTeam,
   });
 
-  static const double _scale = 0.5;
+  static const double _maxScale = 0.6;
+
+  /// Height of the two text lines and the gaps around the cards.
+  static const double _textHeight = 52;
 
   final LastHand lastHand;
 
@@ -22,7 +27,18 @@ class LastHandView extends StatelessWidget {
   final int localTeam;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _build(
+      context,
+      math.min(
+        _maxScale,
+        math.max(0, constraints.maxHeight - _textHeight) /
+            CardWidget.normalHeight,
+      ),
+    ),
+  );
+
+  Widget _build(BuildContext context, double scale) {
     final textTheme = Theme.of(context).textTheme;
     final cards = lastHand.cards;
     final points = pointsForCards(cards);
@@ -39,11 +55,11 @@ class LastHandView extends StatelessWidget {
         const SizedBox(height: 6),
         OverlappingCardRow(
           itemCount: cards.length,
-          cardWidth: CardWidget.normalWidth * _scale,
-          cardHeight: CardWidget.normalHeight * _scale,
+          cardWidth: CardWidget.normalWidth * scale,
+          cardHeight: CardWidget.normalHeight * scale,
           spacing: 4,
           itemBuilder: (context, index) =>
-              CardWidget(card: cards[index], isSelected: false, scale: _scale),
+              CardWidget(card: cards[index], isSelected: false, scale: scale),
         ),
         const SizedBox(height: 6),
         Text(

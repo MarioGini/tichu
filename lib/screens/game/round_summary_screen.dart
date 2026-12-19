@@ -1,8 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:tichu/game/last_hand.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
-import 'package:tichu/screens/game/widgets/last_hand_view.dart';
 import 'package:tichu/theme/team_colors.dart';
 import 'package:tichu/widgets/game_gradient_background.dart';
 
@@ -18,7 +16,6 @@ class RoundSummaryScreen extends StatefulWidget {
     this.localTeam = 0,
     this.onStartNextRound,
     this.awaitingPlayers,
-    this.lastHand,
   });
 
   final ScoreState scoreState;
@@ -31,9 +28,6 @@ class RoundSummaryScreen extends StatefulWidget {
   /// Names of the other players who have not pressed "Start next round"
   /// yet; named while this player waits for them.
   final ValueListenable<List<String>>? awaitingPlayers;
-
-  /// The cards left at the round's end; null when they do not count.
-  final LastHand? lastHand;
 
   @override
   State<RoundSummaryScreen> createState() => _RoundSummaryScreenState();
@@ -119,13 +113,6 @@ class _RoundSummaryScreenState extends State<RoundSummaryScreen> {
                             scoreState: scoreState,
                             localTeam: localTeam,
                           ),
-                          if (widget.lastHand case final lastHand?) ...[
-                            const SizedBox(height: 12),
-                            LastHandView(
-                              lastHand: lastHand,
-                              localTeam: localTeam,
-                            ),
-                          ],
                           if (isMatchComplete) ...[
                             const SizedBox(height: 12),
                             Text('Target: ${scoreState.targetScore} points'),

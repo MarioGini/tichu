@@ -27,6 +27,7 @@ import 'package:tichu/screens/game/widgets/bomb_overlay.dart';
 import 'package:tichu/screens/game/widgets/game_board.dart';
 import 'package:tichu/screens/game/widgets/grand_tichu_banner.dart';
 import 'package:tichu/screens/game/widgets/keyboard_help_overlay.dart';
+import 'package:tichu/screens/game/widgets/last_hand_view.dart';
 import 'package:tichu/screens/game/widgets/options_dialog.dart';
 import 'package:tichu/screens/game/widgets/phoenix_full_house_dialog.dart';
 import 'package:tichu/screens/game/widgets/player_hand_area.dart';

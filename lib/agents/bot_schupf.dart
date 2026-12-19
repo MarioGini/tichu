@@ -5,7 +5,7 @@ enum BotSchupf {
   /// an even one to the right, an odd one to the left. With both partners
   /// passing this way, an opponent never gets a pair from the team.
   bestToPartner(
-    'Best card to partner',
+    'Best to partner',
     'Strongest card to the partner, two low cards to the opponents '
         '(the even one to the right).',
   ),
@@ -13,7 +13,7 @@ enum BotSchupf {
   /// tichuengine.com's 2+HC Odd: the partner card tells how many high
   /// cards the hand holds, and the partner bot's search reads it.
   twoHighCardsOdd(
-    '2+HC Odd convention',
+    '2+HC Odd',
     'The partner card tells the partner bot how many high cards '
         '(Aces, Phoenix, Dragon) the hand holds.',
   );

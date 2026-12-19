@@ -102,6 +102,13 @@ class PlayerHandArea extends StatelessWidget {
           style: Theme.of(context).textTheme.labelMedium
               ?.copyWith(color: Colors.white),
         ),
+        if (hand.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          CardCountBadge(
+            key: const ValueKey('own-card-count'),
+            count: hand.length,
+          ),
+        ],
         if (showPoints) ...[
           const SizedBox(width: 8),
           Text(

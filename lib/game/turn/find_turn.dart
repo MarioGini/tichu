@@ -5,7 +5,45 @@ import 'package:tichu/game/turn/utils/pair_straight_utils.dart';
 import 'package:tichu/game/turn/utils/straight_utils.dart';
 
 // Returns null for invalid turns. The phoenix has already a dedicated value.
+//
+// A Phoenix value the rules do not allow in the combination (a rank outside
+// 2..A, or not its partners' rank in a pair or triplet) is ignored: the
+// cards are read as if the Phoenix had no value. Values come from clients
+// (`CardDto`), so a pair 7 + Phoenix(9) must not be a pair of nines.
 TichuTurn getTurn(List<Card> cards) {
+  final turn = _detectTurn(cards);
+  if (_phoenixFits(turn)) return turn;
+  return _detectTurn([
+    for (final card in cards)
+      if (card.face == CardFace.phoenix)
+        Card(CardFace.phoenix, CardColor.special)
+      else
+        card,
+  ]);
+}
+
+/// Whether the Phoenix of [turn], if any, stands for a card it may be: in a
+/// combination a rank 2..A, the rank of its partners in a pair or triplet.
+/// A Phoenix single takes its value from the trick (`TurnHandler`).
+bool _phoenixFits(TichuTurn turn) {
+  if (turn.cards.length < 2) return true;
+  final phoenix = turn.cards.where((c) => c.face == CardFace.phoenix);
+  if (phoenix.isEmpty) return true;
+  final value = phoenix.first.value;
+  if (value != value.roundToDouble() ||
+      value < Card.getValue(CardFace.two) ||
+      value > Card.getValue(CardFace.ace)) {
+    return false;
+  }
+  return switch (turn.type) {
+    TurnType.pair || TurnType.triplet => turn.cards.every(
+      (c) => c.face == CardFace.phoenix || c.value == value,
+    ),
+    _ => true,
+  };
+}
+
+TichuTurn _detectTurn(List<Card> cards) {
   TichuTurn detectedTurn;
 
   if (_hasUnassignedPhoenix(cards)) {

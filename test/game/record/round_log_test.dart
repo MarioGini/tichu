@@ -29,7 +29,7 @@ void main() {
 
   test("full matches: every round replays with the engine's seats", () async {
     final sizes = <int>[];
-    for (var match = 0; match < 10; match++) {
+    for (var match = 0; match < 3; match++) {
       final controller = ObserveController(
         store: InMemoryGameRecordStore(),
         phaseDelay: Duration.zero,

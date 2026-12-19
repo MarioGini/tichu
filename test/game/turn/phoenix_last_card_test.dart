@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/game/engine_state.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
@@ -15,14 +16,19 @@ const _players = [
   GamePlayer(id: 'p4', name: 'P4', seat: 3, type: PlayerType.automated),
 ];
 
+final _phoenix = Card(CardFace.phoenix, CardColor.special);
+
 /// A player who goes out with a single Phoenix (two or more others still
 /// holding cards): the others may still beat it or pass; when all pass the
 /// trick (Phoenix -25) goes to the player who went out and the next active
 /// player after them leads.
 void main() {
-  test('going out with the Phoenix: the others answer, then the next player '
-      'leads and the out player takes the trick', () async {
-    final engine = GameEngineImpl(random: Random(4));
+  final engine = GameEngineImpl(random: Random(4));
+
+  /// The first lead of a round, with the leader holding only the Phoenix
+  /// and the others the cards of [others] (in seat order after it).
+  /// Returns the state and the leader's index.
+  Future<(GameEngineState, int)> phoenixLead(List<List<Card>> others) async {
     final state = engine.createGame(
       gameId: 'phoenix_out',
       players: _players,
@@ -30,99 +36,79 @@ void main() {
     );
     engine.startGame(state);
     final agents = {for (final p in _players) p.id: SmartAiAgent(p.id)};
-    var checked = 0;
-    var allPassed = 0;
-    String? outPlayer;
-    int? pointsBefore;
-    var trickPoints = 0;
-    var othersBefore = <String, int>{};
-    var anyPlay = false;
-    final answered = <String>{};
-    var passes = 0;
-    for (
-      var steps = 0;
-      steps < 400000 && (checked < 6 || allPassed < 1);
-      steps++
-    ) {
-      if (state.scoreTracker.state.roundComplete) {
-        outPlayer = null;
-        engine.startNewRound(state);
-        continue;
-      }
+    while (true) {
       final request = AgentDecisions.next(engine, state);
       if (request == null) fail('no pending decision');
+      if (request is TurnRequest) break;
       final action = await AgentDecisions.resolve(
         request,
         agents[request.playerId]!,
         engine.buildSnapshot(state),
         state,
       );
-      if (action == null) continue;
-      final before = state.hands[action.playerId]?.length ?? 0;
-      if (outPlayer != null) {
-        trickPoints = engine.buildSnapshot(state).trickPoints;
-      }
-      final watching = outPlayer;
-      if (watching != null && action is! GiveDragonAction) {
-        answered.add(action.playerId);
-        if (action is PassAction) passes++;
-        if (action is PlayTurnAction) anyPlay = true;
-      }
-      engine.applyAction(state, action);
-      if (watching != null) {
-        final trickOver = state.deck.turn.type == TurnType.empty;
-        if (trickOver || state.scoreTracker.state.roundComplete) {
-          final active = [
-            for (final p in state.players)
-              if (!state.finishedPlayers.contains(p.id)) p.id,
-          ];
-          if (!anyPlay &&
-              passes == answered.length &&
-              state.pendingDragonGiveBy == null &&
-              !state.scoreTracker.state.roundComplete) {
-            // Everyone passed: the out player took the trick, the next
-            // active player after them leads.
-            allPassed++;
-            final points = state.scoreTracker.state.playerRoundPoints;
-            expect(
-              points[watching],
-              pointsBefore! + trickPoints,
-              reason: 'the trick goes to the player who went out',
-            );
-            for (final e in othersBefore.entries) {
-              expect(points[e.key] ?? 0, e.value, reason: '${e.key} unchanged');
-            }
-            final outIndex = state.players.indexWhere((p) => p.id == watching);
-            var next = (outIndex + 1) % 4;
-            while (state.finishedPlayers.contains(state.players[next].id)) {
-              next = (next + 1) % 4;
-            }
-            expect(state.currentPlayerIndex, next);
-            expect(answered, containsAll(active));
-          }
-          checked++;
-          outPlayer = null;
-        }
-        continue;
-      }
-      if (action is PlayTurnAction &&
-          before == 1 &&
-          action.cards.single.face == CardFace.phoenix &&
-          state.finishedPlayers.length <= 2 &&
-          !state.scoreTracker.state.roundComplete) {
-        outPlayer = action.playerId;
-        final points = state.scoreTracker.state.playerRoundPoints;
-        pointsBefore = points[action.playerId] ?? 0;
-        othersBefore = {
-          for (final p in state.players)
-            if (p.id != action.playerId) p.id: points[p.id] ?? 0,
-        };
-        answered.clear();
-        passes = 0;
-        anyPlay = false;
-      }
+      if (action != null) engine.applyAction(state, action);
     }
-    expect(checked, greaterThanOrEqualTo(6));
-    expect(allPassed, greaterThan(0));
+    final leader = state.currentPlayerIndex;
+    state.hands[state.players[leader].id] = [_phoenix];
+    for (var i = 0; i < 3; i++) {
+      state.hands[state.players[(leader + 1 + i) % 4].id] = others[i];
+    }
+    engine.applyAction(
+      state,
+      PlayTurnAction(playerId: state.players[leader].id, cards: [_phoenix]),
+    );
+    return (state, leader);
+  }
+
+  String idAt(GameEngineState state, int index) => state.players[index % 4].id;
+
+  test('when all pass, the out player takes the trick and the next player '
+      'leads', () async {
+    final (state, leader) = await phoenixLead([
+      [Card(CardFace.three, CardColor.red), Card(CardFace.nine, CardColor.red)],
+      [Card(CardFace.five, CardColor.green)],
+      [
+        Card(CardFace.seven, CardColor.blue),
+        Card(CardFace.king, CardColor.blue),
+      ],
+    ]);
+    final out = idAt(state, leader);
+    expect(state.finishedPlayers, contains(out));
+    final before = Map.of(state.scoreTracker.state.playerRoundPoints);
+
+    for (var i = 1; i <= 3; i++) {
+      expect(state.currentPlayerIndex, (leader + i) % 4);
+      engine.applyAction(state, PassAction(playerId: idAt(state, leader + i)));
+    }
+
+    final points = state.scoreTracker.state.playerRoundPoints;
+    expect(points[out], (before[out] ?? 0) - 25);
+    for (var i = 1; i <= 3; i++) {
+      final id = idAt(state, leader + i);
+      expect(points[id] ?? 0, before[id] ?? 0, reason: '$id unchanged');
+    }
+    expect(state.deck.turn.type, TurnType.empty);
+    expect(state.currentPlayerIndex, (leader + 1) % 4);
+  });
+
+  test('the others may still beat it', () async {
+    final (state, leader) = await phoenixLead([
+      [Card(CardFace.three, CardColor.red), Card(CardFace.nine, CardColor.red)],
+      [Card(CardFace.five, CardColor.green)],
+      [
+        Card(CardFace.seven, CardColor.blue),
+        Card(CardFace.king, CardColor.blue),
+      ],
+    ]);
+    final next = idAt(state, leader + 1);
+    engine.applyAction(
+      state,
+      PlayTurnAction(
+        playerId: next,
+        cards: [Card(CardFace.three, CardColor.red)],
+      ),
+    );
+    expect(state.deck.turn.cards.single.face, CardFace.three);
+    expect(state.currentPlayerIndex, (leader + 2) % 4);
   });
 }

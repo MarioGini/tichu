@@ -4,6 +4,9 @@ The actor is the play net (:class:`QNetwork`, one score per legal action, the sh
 Its scores in points divided by the temperature are the logits of the softmax Dart draws the moves from
 (``headless --policy-temperature``), so ``--temperature`` here must be the one the chunk was played with.
 
+The call actor (:mod:`rl.ppo.call_actor`, optional) learns from the same advantages: its decisions sit in the
+seat's sequence before the play they come with.
+
 Advantages: per seat and round, the lambda-return over the seat's own decisions, ending at the round's result
 (us minus them, call bonuses included), minus the critic's value of the decision; standardised per chunk.
 """
@@ -16,10 +19,12 @@ from typing import TYPE_CHECKING, cast
 import torch
 
 from rl.common.qnet import gather_batch_indices
+from rl.ppo.call_actor import call_log_probs
 from rl.ppo.critic import critic_loss, values
 
 if TYPE_CHECKING:
     from rl.common.qnet import QNetwork
+    from rl.ppo.call_actor import CallActor
     from rl.ppo.ppo_data import PpoRows
     from rl.value.value_transformer import CardTransformer
 
@@ -43,6 +48,8 @@ class PpoConfig:
     critic_fraction: float = 1.0  # share of a chunk's decisions the critic trains on
     max_grad_norm: float = 1.0
     target_kl: float = 0.03  # stop the epochs early past this mean KL
+    call_epochs: int = 4
+    call_batch: int = 1024
 
 
 def lambda_returns(rows: PpoRows, value: torch.Tensor, lam: float) -> torch.Tensor:
@@ -100,6 +107,10 @@ class Stats:
     clipped: float = 0.0
     epochs: int = 0
     critic_loss: float = 0.0
+    call_rate: float = 0.0  # share of the call decisions that called
+    call_kl: float = 0.0
+    call_entropy: float = 0.0
+    call_epochs: int = 0
 
 
 @dataclass
@@ -111,16 +122,18 @@ class Learner:
     critic: CardTransformer
     critic_opt: torch.optim.Optimizer
     scale: float  # points per unit of the critic's difference outputs
+    call_actor: CallActor | None = None
+    call_opt: torch.optim.Optimizer | None = None
 
 
 def _all_log_probs(actor: QNetwork, rows: PpoRows, temperature: float) -> torch.Tensor:
-    """Return the log-probability of every decision's drawn action (no gradient)."""
-    every = torch.arange(rows.decisions)
+    """Return the log-probability of every play's drawn action, in the order of ``rows.plays`` (no gradient)."""
+    plays = rows.plays
     with torch.no_grad():
         return torch.cat(
             [
-                log_probs(actor, rows, every[i : i + EVAL_CHUNK], temperature)[0]
-                for i in range(0, rows.decisions, EVAL_CHUNK)
+                log_probs(actor, rows, plays[i : i + EVAL_CHUNK], temperature)[0]
+                for i in range(0, plays.numel(), EVAL_CHUNK)
             ]
         )
 
@@ -135,11 +148,12 @@ def advantages(learner: Learner, rows: PpoRows, cfg: PpoConfig, stats: Stats) ->
 
 
 def _actor_epoch(learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.Tensor, cfg: PpoConfig) -> Stats:
-    """Run one pass of clipped PPO minibatches; return its mean KL, clip share and entropy."""
+    """Run one pass of clipped PPO minibatches over the plays; return its mean KL, clip share and entropy."""
     actor, opt = learner.actor, learner.actor_opt
-    order = torch.randperm(rows.decisions)
+    plays = rows.plays
+    order = plays[torch.randperm(plays.numel())]
     kls, clips, ents = [], [], []
-    for i in range(0, rows.decisions, cfg.batch):
+    for i in range(0, order.numel(), cfg.batch):
         idx = order[i : i + cfg.batch]
         logp, entropy = log_probs(actor, rows, idx, cfg.temperature)
         ratio = (logp - old[idx]).exp()
@@ -153,6 +167,45 @@ def _actor_epoch(learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.
             clips.append(float(((ratio - 1).abs() > cfg.clip).float().mean()))
             ents.append(float(entropy.mean()))
     return Stats(kl=sum(kls) / len(kls), clipped=sum(clips) / len(clips), entropy=sum(ents) / len(ents))
+
+
+def _call_epoch(
+    learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.Tensor, cfg: PpoConfig
+) -> tuple[float, float]:
+    """Run one pass of clipped PPO over the call decisions; return its mean KL and entropy."""
+    actor, opt = cast("CallActor", learner.call_actor), cast("torch.optim.Optimizer", learner.call_opt)
+    order = torch.randperm(rows.call_rows.numel())
+    kls: list[float] = []
+    ents: list[float] = []
+    for i in range(0, order.numel(), cfg.call_batch):
+        calls = order[i : i + cfg.call_batch]
+        a = adv[rows.call_rows[calls]]
+        logp, entropy = call_log_probs(actor, rows, calls)
+        ratio = (logp - old[calls]).exp()
+        policy = -torch.min(ratio * a, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * a).mean()
+        opt.zero_grad(set_to_none=True)
+        (policy - cfg.entropy * entropy.mean()).backward()
+        torch.nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm)
+        opt.step()
+        with torch.no_grad():
+            kls.append(float((old[calls] - logp).mean()))
+            ents.append(float(entropy.mean()))
+    return sum(kls) / len(kls), sum(ents) / len(ents)
+
+
+def _update_calls(learner: Learner, rows: PpoRows, adv: torch.Tensor, cfg: PpoConfig, stats: Stats) -> None:
+    """Run the call actor's PPO epochs (none without a call actor or call decisions)."""
+    actor = learner.call_actor
+    if actor is None or rows.call_rows.numel() == 0:
+        return
+    stats.call_rate = float((rows.chosen[rows.call_rows] == 1).float().mean())
+    with torch.no_grad():
+        old = call_log_probs(actor, rows, torch.arange(rows.call_rows.numel()))[0]
+    for epoch in range(cfg.call_epochs):
+        stats.call_kl, stats.call_entropy = _call_epoch(learner, rows, adv, old, cfg)
+        stats.call_epochs = epoch + 1
+        if stats.call_kl > cfg.target_kl:
+            break
 
 
 def critic_pass(learner: Learner, rows: PpoRows, batch: int, fraction: float = 1.0) -> float:
@@ -177,7 +230,8 @@ def update(learner: Learner, rows: PpoRows, cfg: PpoConfig) -> Stats:
     stats = Stats()
     adv = advantages(learner, rows, cfg, stats)
     learner.actor.eval()
-    old = _all_log_probs(learner.actor, rows, cfg.temperature)
+    old = torch.zeros(rows.decisions)
+    old[rows.plays] = _all_log_probs(learner.actor, rows, cfg.temperature)
     learner.actor.train()
     for epoch in range(cfg.epochs):
         epoch_stats = _actor_epoch(learner, rows, adv, old, cfg)
@@ -186,6 +240,7 @@ def update(learner: Learner, rows: PpoRows, cfg: PpoConfig) -> Stats:
         if stats.kl > cfg.target_kl:
             break
     learner.actor.eval()
+    _update_calls(learner, rows, adv, cfg, stats)
     stats.critic_loss = critic_pass(learner, rows, cfg.critic_batch, cfg.critic_fraction)
     return stats
 

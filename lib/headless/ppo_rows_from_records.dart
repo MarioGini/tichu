@@ -1,8 +1,8 @@
 // PPO rows from the game records of sampled self-play (`headless
 // --format=records --nn-policy=ACTOR --policy-temperature=T`): replays every
 // round in the engine and, for every play decision of the learner seats,
-// writes what the actor saw and chose and what the critic needs
-// (rl/ppo/ppo_data.py reads them).
+// and every Tichu call decision, writes what the actor saw and chose and
+// what the critic needs (rl/ppo/ppo_data.py reads them).
 //
 //   dart compile exe lib/headless/ppo_rows_from_records.dart \
 //       -o build/bin/ppo_rows
@@ -11,13 +11,17 @@
 // A decision is what SmartAiAgent draws from with the play net
 // (`searchableActions`): the wish-filtered legal turns after the
 // partner-Tichu guard, then the pass. Forced moves and decisions where the
-// player can go out (a hard rule) are not written. Rounds whose replay does
+// player can go out (a hard rule) are not written. A call decision is the
+// question SmartAiAgent.selectAction asks before a play while the player
+// may still call and the partner has not called: answered yes by
+// CallTichuAction, no by the play. It comes before that play's decision. Rounds whose replay does
 // not reach the recorded result are skipped (counted on stderr).
 //
 // Output: one JSON header line {"s": state feature count, "a": action
-// feature count, "version": 1}, then one packed little-endian row per
-// decision, in game order:
-//   int32 x 9: action count n, chosen index, match (episode), round,
+// feature count, "c": call feature count, "version": 2}, then one packed
+// little-endian row per decision, in game order:
+//   int32 x 10: kind (0 play, 1 Tichu call), action count n (2 for a
+//     call), chosen index (1 = call), match (episode), round,
 //     seat, decision number of the seat in the round, the seat's team's
 //     round points, the other team's (both with the call bonuses), and
 //     the card-point difference without the call bonuses (the value net's
@@ -29,8 +33,11 @@
 //     right at the decision (0 none, 1 Tichu, 2 Grand Tichu); then the
 //     56 holders per card slot (-1 mine or played, 0 left, 1 partner,
 //     2 right);
-//   float32: the state features, then n x the action features (the play
-//     net's inputs, in the order the actor scored them).
+//   float32, a play: the state features, then n x the action features
+//     (the play net's inputs, in the order the actor scored them);
+//   float32, a call: the call features (callFeatures, which start with
+//     the state features), then the heuristic's margin
+//     (DefaultTichuCallStrategy.tichuMargin).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -38,7 +45,9 @@ import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
+import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
+import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
@@ -48,7 +57,7 @@ import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/headless/recorded_games.dart';
 
-const int _headerInts = 9;
+const int _headerInts = 10;
 const int _headerBytes = 4 + 4 + 56;
 
 int _seatOf(String id) => headlessPlayers.firstWhere((p) => p.id == id).seat;
@@ -58,6 +67,7 @@ String _idAt(int seat) => headlessPlayers[seat % 4].id;
 /// A decision written once its round is over (the outcome fields follow
 /// from the round's end).
 class _Pending {
+  final int kind;
   final int n;
   final int chosen;
   final int seat;
@@ -68,6 +78,7 @@ class _Pending {
   final List<double> features;
 
   _Pending({
+    required this.kind,
     required this.n,
     required this.chosen,
     required this.seat,
@@ -91,6 +102,7 @@ _Pending? _decision(GameSnapshot snapshot, GameAction chosen, int number) {
   final (:turns, :canPass) = options;
   final n = turns.length + (canPass ? 1 : 0);
   if (n < 2) return null;
+  if (chosen is! PlayTurnAction && chosen is! PassAction) return null;
   final index = switch (chosen) {
     PassAction() => canPass ? turns.length : -1,
     PlayTurnAction(:final cards) => turnIndexOf(turns, cards),
@@ -100,27 +112,14 @@ _Pending? _decision(GameSnapshot snapshot, GameAction chosen, int number) {
     _unrepresented++;
     return null;
   }
-  final seat = _seatOf(id);
-  final holders = List<int>.filled(CardKnowledge.slotCount, -1);
-  for (var k = 0; k < 3; k++) {
-    for (final card in snapshot.hands[_idAt(seat + 1 + k)] ?? const <Card>[]) {
-      holders[cardSlot(card)] = k;
-    }
-  }
-  final out = snapshot.scoreState.finishOrder;
   final encoder = FeatureEncoder(snapshot: snapshot, playerId: id);
-  return _Pending(
+  return _pending(
+    snapshot,
+    id,
+    kind: 0,
     n: n,
     chosen: index,
-    seat: seat,
     number: number,
-    firstOut: out.isEmpty ? -1 : (_seatOf(out.first) - seat) % 4,
-    calls: [
-      for (var k = 0; k < 4; k++)
-        (snapshot.scoreState.tichuCalls[_idAt(seat + k)] ?? TichuCall.none)
-            .index,
-    ],
-    holders: holders,
     features: [
       ...encodeStateFeatures(snapshot: snapshot, playerId: id),
       for (final t in turns) ...encoder.actionFeatures(t),
@@ -130,6 +129,66 @@ _Pending? _decision(GameSnapshot snapshot, GameAction chosen, int number) {
           isPass: true,
         ),
     ],
+  );
+}
+
+/// The Tichu call decision of [chosen]'s player in [snapshot], or null
+/// when SmartAiAgent did not ask it (see the file comment).
+_Pending? _callDecision(GameSnapshot snapshot, GameAction chosen, int number) {
+  final id = chosen.playerId;
+  if (chosen is! CallTichuAction && chosen is! PlayTurnAction) return null;
+  if (!SmartAiAgent(id).canStillCallTichu(snapshot)) return null;
+  final partner = _idAt(_seatOf(id) + 2);
+  if ((snapshot.scoreState.tichuCalls[partner] ?? TichuCall.none) !=
+      TichuCall.none) {
+    return null;
+  }
+  return _pending(
+    snapshot,
+    id,
+    kind: 1,
+    n: 2,
+    chosen: chosen is CallTichuAction ? 1 : 0,
+    number: number,
+    features: [
+      ...callFeatures(snapshot, id),
+      const DefaultTichuCallStrategy().tichuMargin(snapshot, id),
+    ],
+  );
+}
+
+/// A decision of [id] in [snapshot] with what the critic reads there.
+_Pending _pending(
+  GameSnapshot snapshot,
+  String id, {
+  required int kind,
+  required int n,
+  required int chosen,
+  required int number,
+  required List<double> features,
+}) {
+  final seat = _seatOf(id);
+  final holders = List<int>.filled(CardKnowledge.slotCount, -1);
+  for (var k = 0; k < 3; k++) {
+    for (final card in snapshot.hands[_idAt(seat + 1 + k)] ?? const <Card>[]) {
+      holders[cardSlot(card)] = k;
+    }
+  }
+  final out = snapshot.scoreState.finishOrder;
+  return _Pending(
+    kind: kind,
+    n: n,
+    chosen: chosen,
+    seat: seat,
+    number: number,
+    firstOut: out.isEmpty ? -1 : (_seatOf(out.first) - seat) % 4,
+    calls: [
+      for (var k = 0; k < 4; k++)
+        (snapshot.scoreState.tichuCalls[_idAt(seat + k)] ?? TichuCall.none)
+            .index,
+    ],
+    holders: holders,
+    features: features,
   );
 }
 
@@ -154,6 +213,7 @@ Uint8List _pack(
             4;
   final data = ByteData(4 * _headerInts + _headerBytes + 4 * d.features.length);
   final ints = [
+    d.kind,
     d.n,
     d.chosen,
     match,
@@ -209,7 +269,12 @@ Future<void> main(List<String> args) async {
     (byEpisode[row['episode'] as int] ??= []).add(row);
   }
   stdout.writeln(
-    jsonEncode({'s': stateFeatureCount, 'a': actionFeatureCount, 'version': 1}),
+    jsonEncode({
+      's': stateFeatureCount,
+      'a': actionFeatureCount,
+      'c': callFeatureCount,
+      'version': 2,
+    }),
   );
   final out = BytesBuilder(copy: false);
   var rounds = 0;
@@ -235,17 +300,15 @@ Future<void> main(List<String> args) async {
         // The player to move (a bomb out of turn is no decision of theirs).
         if (request is TurnRequest &&
             action.playerId == request.playerId &&
-            (action is PlayTurnAction || action is PassAction) &&
             seats.contains(_seatOf(action.playerId))) {
           final seat = _seatOf(action.playerId);
-          final d = _decision(
-            engine.buildSnapshot(state),
-            action,
-            numbers[seat],
-          );
-          if (d != null) {
-            pending.add(d);
-            numbers[seat]++;
+          final snapshot = engine.buildSnapshot(state);
+          for (final decide in [_callDecision, _decision]) {
+            final d = decide(snapshot, action, numbers[seat]);
+            if (d != null) {
+              pending.add(d);
+              numbers[seat]++;
+            }
           }
         }
         try {

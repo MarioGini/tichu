@@ -13,6 +13,7 @@ import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
@@ -116,6 +117,13 @@ Future<void> main(List<String> args) async {
       final double t => PolicySampling(temperature: t, random: random),
       null => null,
     },
+    tichuActor: switch (config.tichuActorPath) {
+      final String path => TichuCallActor.fromBytes(
+        await File(path).readAsBytes(),
+      ),
+      null => null,
+    },
+    callSampling: config.sampleCalls ? random : null,
   );
   final opponentPolicy = await _loadNet(config.opponentPolicyPath);
   final policyFactory = policyConfig

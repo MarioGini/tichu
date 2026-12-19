@@ -360,6 +360,15 @@ class Mlp {
       (_header(bytes).$1['__metadata__'] as Map<String, dynamic>? ?? const {})
           .containsKey('${prefix}layer_sizes');
 
+  /// The string metadata (`__metadata__`) of the safetensors file [bytes].
+  static Map<String, String> metadataOf(Uint8List bytes) => {
+    for (final MapEntry(:key, :value)
+        in (_header(bytes).$1['__metadata__'] as Map<String, dynamic>? ??
+                const <String, dynamic>{})
+            .entries)
+      key: value.toString(),
+  };
+
   /// The JSON header of a safetensors file and where its data starts.
   static (Map<String, dynamic>, int) _header(Uint8List bytes) {
     // Read header length (LE uint64) as two uint32 halves: dart2js (the web

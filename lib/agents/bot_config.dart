@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/bot_schupf.dart';
@@ -10,6 +11,7 @@ import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
@@ -126,6 +128,14 @@ class BotConfig {
   /// argmax (PPO self-play); null in the app.
   final PolicySampling? playSampling;
 
+  /// Tichu calls from a learned call policy (`rl/ppo/call_actor.py`)
+  /// instead of [tichu] or the heuristic; Grand Tichu stays with [calls].
+  final TichuCallActor? tichuActor;
+
+  /// [tichuActor] draws its calls with this (PPO self-play); null = it
+  /// calls when the logit is positive.
+  final Random? callSampling;
+
   const BotConfig({
     this.play,
     this.tichu,
@@ -146,6 +156,8 @@ class BotConfig {
     this.schupfScorer,
     this.playStrategy,
     this.playSampling,
+    this.tichuActor,
+    this.callSampling,
   });
 
   /// This config with [search] as its endgame search (null = off).
@@ -203,6 +215,8 @@ class BotConfig {
     schupfScorer: schupfScorer,
     playStrategy: strategy,
     playSampling: playSampling,
+    tichuActor: tichuActor,
+    callSampling: callSampling,
   );
 
   /// The belief model the play net reads: the one it carries.
@@ -223,6 +237,7 @@ class BotConfig {
     final play = this.play;
     final schupf = this.schupf;
     final playStrategy = this.playStrategy;
+    final tichuActor = this.tichuActor;
     final convention = this.convention;
     final search = convention == PartnerConvention.none
         ? endgameSearch
@@ -246,8 +261,13 @@ class BotConfig {
                     belief: _playBelief(play),
                     sampling: playSampling,
                   )),
-      tichuCallStrategy:
-          tichu == null && grandTichu == null && preSchupfTichu == null
+      tichuCallStrategy: tichuActor != null
+          ? PolicyTichuCallStrategy(
+              tichuActor,
+              heuristic: calls,
+              random: callSampling,
+            )
+          : tichu == null && grandTichu == null && preSchupfTichu == null
           ? calls
           : NnTichuCallStrategy(
               tichuNetwork: tichu?.network,

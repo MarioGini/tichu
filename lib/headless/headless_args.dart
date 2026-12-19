@@ -19,6 +19,14 @@ class _HeadlessConfig {
   /// Points per logit when the policy team's play net draws its turns from
   /// a softmax (PPO self-play); null = argmax.
   final double? policyTemperature;
+
+  /// Tichu call actor of the policy team (`rl/ppo/call_actor.py`); null =
+  /// the call nets or the heuristic.
+  final String? tichuActorPath;
+
+  /// The call actor draws its calls (PPO self-play) instead of calling when
+  /// its logit is positive.
+  final bool sampleCalls;
   final bool mixed;
   final bool swapTeams;
   final int episodeOffset;
@@ -112,6 +120,8 @@ class _HeadlessConfig {
     required this.opponentTichuNetPath,
     required this.epsilon,
     required this.policyTemperature,
+    required this.tichuActorPath,
+    required this.sampleCalls,
     required this.mixed,
     required this.swapTeams,
     required this.episodeOffset,
@@ -183,6 +193,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var showHelp = false;
   var epsilon = 0.0;
   double? policyTemperature;
+  String? tichuActorPath;
+  var sampleCalls = false;
   var mixed = false;
   var swapTeams = false;
   var episodeOffset = 0;
@@ -324,6 +336,14 @@ _HeadlessConfig _parseArgs(List<String> args) {
     }
     if (arg.startsWith('--policy-temperature=')) {
       policyTemperature = double.tryParse(arg.split('=').last) ?? double.nan;
+      continue;
+    }
+    if (arg.startsWith('--tichu-actor=')) {
+      tichuActorPath = arg.split('=').last;
+      continue;
+    }
+    if (arg == '--sample-calls') {
+      sampleCalls = true;
       continue;
     }
     if (arg.startsWith('--nn-policy=')) {
@@ -796,6 +816,12 @@ _HeadlessConfig _parseArgs(List<String> args) {
   if (policyTemperature != null && nnPolicyPath == null) {
     reject('--policy-temperature needs --nn-policy');
   }
+  if (sampleCalls && tichuActorPath == null) {
+    reject('--sample-calls needs --tichu-actor');
+  }
+  if (tichuActorPath != null && tichuNetPath != null) {
+    reject('--tichu-actor and --tichu-net both decide Tichu calls');
+  }
   if (nativeBf16 && nativeKernelPath == null) {
     reject('--native-bf16 needs --native-kernel');
   }
@@ -892,6 +918,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
     opponentTichuNetPath: opponentTichuNetPath,
     epsilon: epsilon,
     policyTemperature: policyTemperature,
+    tichuActorPath: tichuActorPath,
+    sampleCalls: sampleCalls,
     mixed: mixed,
     swapTeams: swapTeams,
     episodeOffset: episodeOffset,
@@ -1054,5 +1082,9 @@ void _printUsage() {
   stdout.writeln(
     '       [--policy-temperature=T]  (the policy team draws its turns '
     'from softmax(points / T) of its play net; PPO self-play, rl/ppo/)',
+  );
+  stdout.writeln(
+    '       [--tichu-actor=PATH] [--sample-calls]  (Tichu calls of the policy '
+    'team from a call actor, rl/ppo/call_actor.py; drawn with --sample-calls)',
   );
 }

@@ -86,6 +86,14 @@ win rate and margin (points per game) are v11's, ± one standard error.
 | dave-orr `best` = `dnet2` (664e4ba, Dec 2026) | 48.2% ± 2.2 | −20 ± 28 | 0 |
 | dave-orr old `best` (search + learned calls), before the wish fix | 61.0% ± 2.4 | +411 ± 42 | 14 |
 
+Against `dnet2` v11 is even in card play (+1.5 card points and +3.0 from
+double wins per round, 4150 rounds) but loses 5.2 per round on calls:
+`dnet2` calls Small Tichu on 0.35 rounds per team against v11's 0.22 and
+makes about two thirds of them. Lowering v11's Small Tichu threshold
+(`--ai=v11:tichu=X`, shipped 0.08) on the same deals: −0.1 wins 48.2% ±
+2.3 (−2 ± 28), −0.25 wins 51.5% ± 2.2 (+8 ± 29); within noise, and not
+checked against other opponents, so the shipped threshold stays.
+
 Almost all of the gap to TichuBot (about 23 points per round) comes from
 Tichu calls: TichuBot gains about +30 per round from its calls, v11 +6.5;
 card points without calls are even. On identical hands where both called

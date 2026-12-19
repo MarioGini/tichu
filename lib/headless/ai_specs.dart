@@ -52,7 +52,8 @@ import 'package:tichu/headless/external_ai.dart';
 /// `tool/external/setup.sh` under `build/external` or `$TICHU_EXTERNAL_DIR`):
 ///
 /// - `dave-orr[:bot=NAME]`: a bot of github.com/dave-orr/Tichu-ai, by
-///   default `best` (its strongest: net, search, learned calls).
+///   default `best` (its strongest: since Dec 2026 `dnet2`, one self-play
+///   net for every decision, no search).
 /// - `tichubot[:model=NAME]`: a model of github.com/yDiffraction/TichuBot,
 ///   by default `ppo_r4_2800` (its strongest).
 ///

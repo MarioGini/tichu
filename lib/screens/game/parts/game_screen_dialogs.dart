@@ -49,30 +49,9 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
     _dragonGiveDialogOpen = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final targetIds = _orderDragonGiveTargetsForDisplay(snapshot);
-      final selectedTarget = await showDialog<String>(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: const Text('Who receives the dragon?'),
-          content: const Text('The trick goes to an opponent.'),
-          actionsAlignment: MainAxisAlignment.center,
-          actions: targetIds.map((targetId) {
-            final name = snapshot.players
-                .firstWhere((player) => player.id == targetId)
-                .name;
-            return TextButton(
-              onPressed: () => Navigator.of(context).pop(targetId),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(110, 44),
-                shape: const StadiumBorder(),
-                backgroundColor: Colors.white.withValues(alpha: 0.08),
-              ),
-              child: Text(name),
-            );
-          }).toList(),
-        ),
-      );
+      final selectedTarget =
+          _finishedDragonGiveTarget(snapshot) ??
+          await _askDragonGiveTarget(snapshot);
 
       _dragonGiveDialogOpen = false;
       if (!mounted) return;
@@ -85,6 +64,45 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
         _showSnack(error.toString());
       }
     });
+  }
+
+  /// The opponent who is already out, when only one of them is: the dragon
+  /// trick goes to them without asking. They can no longer finish last, so
+  /// the points stay theirs, while the other opponent's tricks come to us
+  /// if they finish last.
+  String? _finishedDragonGiveTarget(PlayerSnapshot snapshot) {
+    final finishOrder = snapshot.scoreState.finishOrder;
+    final finished = snapshot.pendingDragonGiveTargets
+        .where(finishOrder.contains)
+        .toList();
+    return finished.length == 1 ? finished.single : null;
+  }
+
+  Future<String?> _askDragonGiveTarget(PlayerSnapshot snapshot) {
+    final targetIds = _orderDragonGiveTargetsForDisplay(snapshot);
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Who receives the dragon?'),
+        content: const Text('The trick goes to an opponent.'),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: targetIds.map((targetId) {
+          final name = snapshot.players
+              .firstWhere((player) => player.id == targetId)
+              .name;
+          return TextButton(
+            onPressed: () => Navigator.of(context).pop(targetId),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(110, 44),
+              shape: const StadiumBorder(),
+              backgroundColor: Colors.white.withValues(alpha: 0.08),
+            ),
+            child: Text(name),
+          );
+        }).toList(),
+      ),
+    );
   }
 
   List<String> _orderDragonGiveTargetsForDisplay(PlayerSnapshot snapshot) {

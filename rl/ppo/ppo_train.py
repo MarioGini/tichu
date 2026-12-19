@@ -40,6 +40,7 @@ class PpoConfig:
     epochs: int = 2
     batch: int = 512  # decisions per minibatch
     critic_batch: int = 256
+    critic_fraction: float = 1.0  # share of a chunk's decisions the critic trains on
     max_grad_norm: float = 1.0
     target_kl: float = 0.03  # stop the epochs early past this mean KL
 
@@ -154,13 +155,13 @@ def _actor_epoch(learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.
     return Stats(kl=sum(kls) / len(kls), clipped=sum(clips) / len(clips), entropy=sum(ents) / len(ents))
 
 
-def critic_pass(learner: Learner, rows: PpoRows, batch: int) -> float:
-    """Fit the critic one pass on the chunk's outcomes; return the mean loss."""
+def critic_pass(learner: Learner, rows: PpoRows, batch: int, fraction: float = 1.0) -> float:
+    """Fit the critic one pass on a random ``fraction`` of the chunk's outcomes; return the mean loss."""
     critic, opt = learner.critic, learner.critic_opt
     critic.train()
-    order = torch.randperm(rows.decisions)
+    order = torch.randperm(rows.decisions)[: max(batch, round(fraction * rows.decisions))]
     losses = []
-    for i in range(0, rows.decisions, batch):
+    for i in range(0, order.numel(), batch):
         loss = critic_loss(critic, learner.scale, rows, order[i : i + batch])
         opt.zero_grad(set_to_none=True)
         loss.backward()
@@ -185,7 +186,7 @@ def update(learner: Learner, rows: PpoRows, cfg: PpoConfig) -> Stats:
         if stats.kl > cfg.target_kl:
             break
     learner.actor.eval()
-    stats.critic_loss = critic_pass(learner, rows, cfg.critic_batch)
+    stats.critic_loss = critic_pass(learner, rows, cfg.critic_batch, cfg.critic_fraction)
     return stats
 
 

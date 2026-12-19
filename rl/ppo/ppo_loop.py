@@ -66,6 +66,7 @@ def _parse_args() -> argparse.Namespace:
     a("--critic-lr", type=float, default=3e-5)
     a("--target-kl", type=float, default=0.03)
     a("--critic-warmup", type=int, default=2, help="chunks that train only the critic")
+    a("--critic-fraction", type=float, default=1.0, help="share of each chunk the critic trains on")
     a("--eval-every", type=int, default=5, help="duel the starting actor every N chunks (0 = never)")
     a("--eval-deals", type=int, default=400)
     a("--shards", type=int, default=8)
@@ -121,6 +122,10 @@ def _setup(args: argparse.Namespace, out: Path) -> tuple[Learner, int]:
         state = torch.load(state_path, weights_only=False)
         for name in ("actor", "critic", "actor_opt", "critic_opt"):
             getattr(learner, name).load_state_dict(state[name])
+        # The learning rates of this call, not the saved ones.
+        for opt, lr in ((learner.actor_opt, args.actor_lr), (learner.critic_opt, args.critic_lr)):
+            for group in opt.param_groups:
+                group["lr"] = lr
         start = int(state["chunk"]) + 1
         print(f"resuming after chunk {start - 1}", flush=True)
     learner.actor.eval()
@@ -162,6 +167,7 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
         epochs=args.epochs,
         batch=args.batch,
         target_kl=args.target_kl,
+        critic_fraction=args.critic_fraction,
     )
     t0 = time.time()
     actor_path = out / "actor.safetensors"
@@ -171,7 +177,7 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
     rows = load([rows_path])
     entry: dict[str, object] = {"chunk": chunk, "decisions": rows.decisions, "play_s": round(t1 - t0)}
     if chunk < args.critic_warmup:
-        entry["critic_loss"] = critic_pass(learner, rows, cfg.critic_batch)
+        entry["critic_loss"] = critic_pass(learner, rows, cfg.critic_batch, cfg.critic_fraction)
         entry["p_chosen"] = chosen_probability(learner.actor, rows, cfg.temperature)
     else:
         entry.update(asdict(update(learner, rows, cfg)))

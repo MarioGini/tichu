@@ -78,13 +78,19 @@ void main() {
       ];
       expect(getTurn(cards), TichuTurn(TurnType.pairStraight, cards));
     });
-    test('phoenixMismatchedValueStillFormsTriplet', () {
+    test('phoenixMismatchedValueFormsTripletOfItsPartners', () {
       final cards = <Card>[
         Card(CardFace.four, CardColor.blue),
         Card(CardFace.four, CardColor.green),
         Card.phoenix(Card.getValue(CardFace.five)),
       ];
-      expect(getTurn(cards), TichuTurn(TurnType.triplet, cards));
+      // The Phoenix stands for a four, not the five it was sent as.
+      final expected = <Card>[
+        Card(CardFace.four, CardColor.blue),
+        Card(CardFace.four, CardColor.green),
+        Card.phoenix(Card.getValue(CardFace.four)),
+      ];
+      expect(getTurn(cards), TichuTurn(TurnType.triplet, expected));
     });
     test('straightFromHandSelection', () {
       final cards = <Card>[

@@ -17,7 +17,7 @@ class DefaultSchupfStrategy implements SchupfStrategy {
   /// the bot will call Tichu with).
   final DefaultTichuCallStrategy calls;
 
-  /// The partner gets the strongest card of the hand (Dragon, Phoenix,
+  /// The partner gets the strongest card of the hand (Phoenix, Dragon,
   /// Ace, ...; not of a bomb if possible) unless this player called
   /// (Grand) Tichu: then a low card. Off: the strongest normal card, or a
   /// low card with a hand that goes out first.
@@ -206,13 +206,13 @@ class DefaultSchupfStrategy implements SchupfStrategy {
     return candidates.first;
   }
 
-  /// Card strength for passing: Dog < Mah Jong < 2 .. A < Phoenix < Dragon
+  /// Card strength for passing: Dog < Mah Jong < 2 .. A < Dragon < Phoenix
   /// (the Phoenix's [Card.value] is negative: it would count as the lowest).
   static int _strength(Card c) => switch (c.face) {
     CardFace.dog => 0,
     CardFace.mahJong => 1,
-    CardFace.phoenix => 15,
-    CardFace.dragon => 16,
+    CardFace.dragon => 15,
+    CardFace.phoenix => 16,
     _ => c.value.toInt(),
   };
 

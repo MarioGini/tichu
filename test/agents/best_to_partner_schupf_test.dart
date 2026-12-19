@@ -37,10 +37,11 @@ void main() {
       },
     );
 
-    test('the Phoenix counts above the Ace', () async {
+    test('the Phoenix counts above the Dragon', () async {
       final action = await strategy.selectSchupfCards(
         aiSnapshot(
           myHand: [
+            Card(CardFace.dragon, CardColor.special),
             Card(CardFace.phoenix, CardColor.special),
             Card(CardFace.ace, CardColor.red),
             Card(CardFace.four, CardColor.red),
@@ -70,7 +71,7 @@ void main() {
         );
         expect(action.toLeft.face, CardFace.three);
         expect(action.toRight.face, CardFace.five);
-        expect(action.toPartner.face, CardFace.dragon);
+        expect(action.toPartner.face, CardFace.phoenix);
       },
     );
 

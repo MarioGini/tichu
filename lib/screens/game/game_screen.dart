@@ -13,6 +13,7 @@ import 'package:tichu/game/game_play_controller.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/last_hand.dart';
 import 'package:tichu/game/player_view_hands.dart';
 import 'package:tichu/game/record/game_record.dart' show cardLabels;
 import 'package:tichu/game/scoring/score_tracker.dart';

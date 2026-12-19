@@ -49,6 +49,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
           scoreState: scoreState,
           localTeam: _localTeam(snapshot),
           awaitingPlayers: _awaitingNextRound,
+          lastHand: lastHandOf(snapshot, _humanId),
           onBackHome: () {
             Navigator.of(context).pop();
             Navigator.of(context).pop();

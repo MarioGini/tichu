@@ -11,6 +11,7 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
+import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/partner_convention.dart';
@@ -111,6 +112,10 @@ Future<void> main(List<String> args) async {
     ruleSchupf: config.schupfRule,
     partnerConvention: config.partnerConvention,
     calls: config.calls,
+    playSampling: switch (config.policyTemperature) {
+      final double t => PolicySampling(temperature: t, random: random),
+      null => null,
+    },
   );
   final opponentPolicy = await _loadNet(config.opponentPolicyPath);
   final policyFactory = policyConfig

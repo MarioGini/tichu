@@ -41,4 +41,18 @@ void main() {
     expect(encodeRecordedAction(single, 1, seatOf), hasLength(4));
     expect(replayed(single).cards.single.face, CardFace.phoenix);
   });
+
+  test('turnIndexOf finds the same cards, else the same class of play', () {
+    final red = Card(CardFace.nine, CardColor.red);
+    final blue = Card(CardFace.nine, CardColor.blue);
+    final turns = [
+      TichuTurn(TurnType.single, [Card(CardFace.three, CardColor.red)]),
+      TichuTurn(TurnType.single, [red]),
+      TichuTurn(TurnType.single, [Card(CardFace.king, CardColor.green)]),
+    ];
+    expect(turnIndexOf(turns, [red]), 1);
+    // The move generator offers one nine; the other suit is the same action.
+    expect(turnIndexOf(turns, [blue]), 1);
+    expect(turnIndexOf(turns, [Card(CardFace.ace, CardColor.red)]), -1);
+  });
 }

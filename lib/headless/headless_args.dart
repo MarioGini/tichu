@@ -15,6 +15,10 @@ class _HeadlessConfig {
   final String? opponentSchupfNetPath;
   final String? opponentTichuNetPath;
   final double epsilon;
+
+  /// Points per logit when the policy team's play net draws its turns from
+  /// a softmax (PPO self-play); null = argmax.
+  final double? policyTemperature;
   final bool mixed;
   final bool swapTeams;
   final int episodeOffset;
@@ -107,6 +111,7 @@ class _HeadlessConfig {
     required this.opponentSchupfNetPath,
     required this.opponentTichuNetPath,
     required this.epsilon,
+    required this.policyTemperature,
     required this.mixed,
     required this.swapTeams,
     required this.episodeOffset,
@@ -177,6 +182,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var outputProvided = false;
   var showHelp = false;
   var epsilon = 0.0;
+  double? policyTemperature;
   var mixed = false;
   var swapTeams = false;
   var episodeOffset = 0;
@@ -314,6 +320,10 @@ _HeadlessConfig _parseArgs(List<String> args) {
     if (arg.startsWith('--epsilon=')) {
       final p = double.tryParse(arg.split('=').last);
       if (p != null && p >= 0 && p <= 1) epsilon = p;
+      continue;
+    }
+    if (arg.startsWith('--policy-temperature=')) {
+      policyTemperature = double.tryParse(arg.split('=').last) ?? double.nan;
       continue;
     }
     if (arg.startsWith('--nn-policy=')) {
@@ -780,6 +790,12 @@ _HeadlessConfig _parseArgs(List<String> args) {
   if (ai == null && playRowsPath != null) {
     reject('--play-rows needs --ai');
   }
+  if (policyTemperature != null && !(policyTemperature > 0)) {
+    reject('--policy-temperature needs a positive number of points');
+  }
+  if (policyTemperature != null && nnPolicyPath == null) {
+    reject('--policy-temperature needs --nn-policy');
+  }
   if (nativeBf16 && nativeKernelPath == null) {
     reject('--native-bf16 needs --native-kernel');
   }
@@ -875,6 +891,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
     opponentSchupfNetPath: opponentSchupfNetPath,
     opponentTichuNetPath: opponentTichuNetPath,
     epsilon: epsilon,
+    policyTemperature: policyTemperature,
     mixed: mixed,
     swapTeams: swapTeams,
     episodeOffset: episodeOffset,
@@ -1034,4 +1051,8 @@ void _printUsage() {
     '[--grand-threshold=5]  (heuristic calls of the policy team)',
   );
   stdout.writeln('       [--epsilon=0.1]');
+  stdout.writeln(
+    '       [--policy-temperature=T]  (the policy team draws its turns '
+    'from softmax(points / T) of its play net; PPO self-play, rl/ppo/)',
+  );
 }

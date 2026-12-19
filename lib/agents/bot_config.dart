@@ -8,6 +8,7 @@ import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
+import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
@@ -121,6 +122,10 @@ class BotConfig {
   /// play net, `TransformerPlayStrategy`); with it, [play] is not used.
   final PlaySelectionStrategy Function(String playerId)? playStrategy;
 
+  /// The play net draws its turns from a softmax instead of taking the
+  /// argmax (PPO self-play); null in the app.
+  final PolicySampling? playSampling;
+
   const BotConfig({
     this.play,
     this.tichu,
@@ -140,6 +145,7 @@ class BotConfig {
     this.playScorer,
     this.schupfScorer,
     this.playStrategy,
+    this.playSampling,
   });
 
   /// This config with [search] as its endgame search (null = off).
@@ -196,6 +202,7 @@ class BotConfig {
     playScorer: playScorer,
     schupfScorer: schupfScorer,
     playStrategy: strategy,
+    playSampling: playSampling,
   );
 
   /// The belief model the play net reads: the one it carries.
@@ -237,6 +244,7 @@ class BotConfig {
                     style: style,
                     outputScale: play.targetStd,
                     belief: _playBelief(play),
+                    sampling: playSampling,
                   )),
       tichuCallStrategy:
           tichu == null && grandTichu == null && preSchupfTichu == null

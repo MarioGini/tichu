@@ -9,6 +9,7 @@ worked and what did not is in [FINDINGS.md](FINDINGS.md).
 | `common/` | MLP and export (`qnet`), training loop (`training`), headless runner, oracle baseline |
 | `data/` | self-play and match records, the Supabase data store, data workers, upgrades of old data |
 | `play/` | play net: rollout loop and trainer, transformer play net |
+| `ppo/` | PPO self-play: sampled play-net actor, value-transformer critic |
 | `value/` | value net and belief net |
 | `schupf_calls/` | schupf and Tichu-call nets |
 | `eval/` | duels, style report |
@@ -160,6 +161,45 @@ From 667k rounds at rate 0.1 (1.95M decisions with at least two legal
 actions; 170 short straight-flush bombs have no action of the play net):
 held-out agreement with TichuBot's move 82.8 % (nll 0.531) after 3 epochs,
 from v10's 68.3 %.
+
+## Play net: PPO self-play
+
+The actor is the play net, its scores divided by a temperature the logits
+of a softmax it samples from (`headless --policy-temperature=T`, T in
+points). The critic is the value transformer, which sees every hand; it
+predicts the round's outcome without the calls, and the trainer adds the
+calls' bonuses from who goes out first, as the search's leaves do. Actor and
+critic are separate nets (an asymmetric actor-critic, as TichuBot and Dave
+Orr's dnet2).
+
+```bash
+dart compile exe lib/headless/headless.dart -o build/bin/headless
+dart compile exe lib/headless/ppo_rows_from_records.dart -o build/bin/ppo_rows
+rl/.venv/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo1 --chunks=100 --chunk-matches=1000
+```
+
+Each chunk:
+
+1. **Self-play.** All four seats play the current actor, sampled; calls,
+   schupf (`--gen-args`, default the 2+HC Odd rule), wish and Dragon as in
+   v11. The game records are kept (`records/`).
+2. **Rows.** `ppo_rows` replays the records: per play decision the actor's
+   inputs and choice, the critic's inputs (true holders, calls, who is out
+   first) and how the round ended.
+3. **Update.** Advantages: per seat and round, the lambda-return over the
+   seat's own decisions, ending at the round's result with the call bonuses,
+   minus the critic's value. One clipped PPO update of the actor (stopped
+   early past `--target-kl`), then one pass of the critic on the outcomes.
+   The first `--critic-warmup` chunks train only the critic. Each chunk is
+   used once; no gate.
+
+Every `--eval-every` chunks the greedy actor duels the starting actor. A
+stopped loop resumes from `state.pt`. The trainer and Dart must use the
+same temperature: the update recomputes the sampling probabilities from the
+net.
+
+Not yet: Tichu calls, schupf, wish and Dragon as actors of their own, and
+play nets with belief inputs.
 
 ## Value net
 

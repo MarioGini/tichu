@@ -20,8 +20,9 @@ error). Nets and bots are described in [README.md](README.md).
 | Halving with the net's prior (`priorWeight` 1) | **56.0 % ± 1.1** vs the grid |
 | v11: search over the whole round, rollouts finished by the value net | **60.5 % ± 1.8** vs v10 with its search |
 | Belief v2 with the structured sampler | **60.1 %** vs v11 with belief v1 |
+| PPO self-play pilot (`rl/ppo`): v10 as the sampled actor (T 10), `tichu_value_v1` as critic, 2 critic-only chunks then 10 PPO chunks of 1000 matches (98 k rounds, 50 min on 4 cores), no search | greedy actor vs v10 **54.5 % ± 1.4**, +38 ± 15 a match (the same 400 deals each time; 52.3 % after 2 chunks, 51.7 % after 6) |
 
-The play net sits at the fixed point of its training signal. Gains came
+The play net sits at the fixed point of its training signal (rollout policy iteration's; PPO moved past it). Gains came
 from new information, from component nets retrained on the current play,
 and from search at decision time.
 

@@ -244,6 +244,25 @@ Held out (nats per unseen card): uniform 0.971, v1 0.926, v2 0.815. Bombs
 58.2 % (+110), structured 60.1 % (+133). The structured sampler costs
 about 10 % more time per searched decision.
 
+### A clone of TichuBot (behaviour cloning)
+
+A play net trained to choose what TichuBot chose in the recorded games
+(`mix-v1`, its seats of tb-tb and v11-tb): a stand-in for TichuBot where
+the real one cannot run, as an opponent of the rollout loop or in a
+search's simulations (`v11:net=PATH`).
+
+```bash
+dart compile exe lib/headless/clone_rows_from_records.dart -o build/bin/clone_rows
+xzcat run.games.jsonl.xz | build/bin/clone_rows --ai=tichubot --rate=0.1 > outputs/clone/rows/run.bin
+rl/.venv/bin/python rl/clone_train.py --rows=outputs/clone/rows \
+    --init-from=assets/bots/tichu_q_v10.safetensors --output=outputs/clone/tb_clone1.safetensors --epochs=3
+```
+
+From 667k rounds at rate 0.1 (1.95M decisions with at least two legal
+actions; 170 short straight-flush bombs have no action of the play net):
+held-out agreement with TichuBot's move 82.8 % (nll 0.531) after 3 epochs,
+from v10's 68.3 %.
+
 ## Data: always the latest layout
 
 - **Caches record `schema_version`.** On load, `rl/data_upgrade.py` pads

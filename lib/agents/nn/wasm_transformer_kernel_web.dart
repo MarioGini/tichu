@@ -16,7 +16,7 @@ extension type _Response(JSObject _) implements JSObject {
   external JSPromise<JSArrayBuffer> arrayBuffer();
 }
 
-/// The kernel build (`web_kernel/build.sh`).
+/// The kernel build (`kernels/build_web.sh`).
 const _kernelFile = 'transformer_kernel.wasm';
 
 Future<Uint8List?> fetchWasmTransformerKernel() async {

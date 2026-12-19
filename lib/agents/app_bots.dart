@@ -85,7 +85,7 @@ abstract final class AppBots {
       kIsWeb && search
           ? fetchWasmTransformerKernel()
           : Future<Uint8List?>.value(),
-      // The web: the play net's wasm SIMD kernel (`web_kernel/`).
+      // The web: the play net's wasm SIMD kernel (`kernels/`).
       kIsWeb ? fetchWasmKernel() : Future<Uint8List?>.value(),
     ).wait;
     // Loading must never stop the app from starting.

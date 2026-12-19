@@ -1,13 +1,16 @@
-// Prefix scorer of the play net for the headless runner (Linux, x86-64):
-// the same computation as MlpSimdPrefixScorer (lib/agents/nn/mlp.dart),
-// with the compiler's widest vectors (AVX2 / AVX-512 with -march=native)
-// instead of Dart's 4-wide Float32x4. Build: native_kernel/build.sh; Dart
-// side: lib/headless/native_mlp_kernel.dart.
+// Prefix scorer of the play net: the same computation as
+// MlpSimdPrefixScorer (lib/agents/nn/mlp.dart), on the target's widest
+// vectors. One source, two builds:
+//   kernels/build_native.sh  headless runner (AVX2 / AVX-512);
+//                            Dart: lib/headless/native_mlp_kernel.dart
+//   kernels/build_web.sh     web app (wasm SIMD128, with web/libc.c);
+//                            Dart: lib/agents/nn/wasm_mlp_kernel_web.dart
 //
 // Exactness: every output receives bias + w_i * x_i over its non-zero
 // inputs in increasing order, one float32 multiply and one float32 add at a
 // time (build with -ffp-contract=off: no fused multiply-add), so scores are
-// bit for bit those of the Dart scorer and runs replay identically.
+// bit for bit those of the Dart scorer and runs replay identically. Only
+// the web's relaxed-SIMD build fuses them (MADD).
 //
 // Layout per layer l (in -> out units), as Mlp.simdWeightLayout: weights
 // column-major, every input row padded to stride(l) = 4 * ceil(out / 4)
@@ -16,6 +19,42 @@
 #include <string.h>
 
 #define MAX_LAYERS 8
+
+// Vectors of VW floats (the widest the target has) and of 4 floats. Rows
+// start at multiples of 4 floats of 64-byte aligned blocks, so 16-byte
+// alignment is all a load may assume.
+#if defined(__AVX512F__)
+#define VW 16
+#elif defined(__AVX__)
+#define VW 8
+#else
+#define VW 4
+#endif
+typedef float vw __attribute__((vector_size(VW * 4), aligned(16)));
+typedef float v4 __attribute__((vector_size(16), aligned(16)));
+
+// a + b * c: one fused instruction in the relaxed-SIMD web build (not bit
+// for bit), a multiply and an add everywhere else.
+#if defined(__wasm_relaxed_simd__)
+#include <wasm_simd128.h>
+#define MADD(a, b, c) \
+  ((v4)wasm_f32x4_relaxed_madd((v128_t)(b), (v128_t)(c), (v128_t)(a)))
+#else
+#define MADD(a, b, c) ((a) + (b) * (c))
+#endif
+
+// Actions scored together by tk_score_all (each weight vector is loaded
+// once for all of them), and vectors per block and action.
+#if defined(__wasm__)
+#define BATCH 2  // the fastest in V8 (kernels/web/check_mlp.mjs)
+#define BV 4
+#elif VW == 16
+#define BATCH 4
+#define BV 4  // 16 accumulators of 32 registers
+#else
+#define BATCH 4
+#define BV 2  // 8 accumulators of 16 registers
+#endif
 
 typedef struct {
   int layers;  // linear layers
@@ -26,7 +65,7 @@ typedef struct {
   float *act[MAX_LAYERS];  // layer outputs of the action being scored
   int *rows;               // non-zero inputs: weight row offsets
   float *xs;               // ... and their values
-  float *bact[4][MAX_LAYERS];  // layer outputs of a batch of actions
+  float *bact[BATCH][MAX_LAYERS];  // layer outputs of a batch of actions
   float *bxs;                  // per non-zero input, its value per action
 } Net;
 
@@ -56,10 +95,10 @@ Net *tk_net_new(int layers, const int *sizes) {
     n->b[l] = zalloc((size_t)s * sizeof(float));
     n->act[l] = zalloc((size_t)s * sizeof(float));
   }
-  for (int b = 0; b < 4; b++)
+  for (int b = 0; b < BATCH; b++)
     for (int l = 0; l < layers; l++)
       n->bact[b][l] = zalloc((size_t)n->stride[l] * sizeof(float));
-  n->bxs = zalloc((size_t)widest * 4 * sizeof(float));
+  n->bxs = zalloc((size_t)widest * BATCH * sizeof(float));
   n->rows = zalloc((size_t)widest * sizeof(int));
   n->xs = zalloc((size_t)widest * sizeof(float));
   return n;
@@ -71,19 +110,6 @@ void *tk_alloc(int bytes) { return zalloc((size_t)bytes); }
 float *tk_net_weights(Net *n, int l) { return n->w[l]; }
 
 float *tk_net_bias(Net *n, int l) { return n->b[l]; }
-
-// Vectors of VW floats (the widest the target has) and of 4 floats. Rows
-// start at multiples of 4 floats of 64-byte aligned blocks, so 16-byte
-// alignment is all a load may assume.
-#if defined(__AVX512F__)
-#define VW 16
-#elif defined(__AVX__)
-#define VW 8
-#else
-#define VW 4
-#endif
-typedef float vw __attribute__((vector_size(VW * 4), aligned(16)));
-typedef float v4 __attribute__((vector_size(16), aligned(16)));
 
 // out[j] = init[j] + sum_k w[rows[k] + j] * xs[k], k in increasing order:
 // blocks of four vectors stay in registers while the inputs are added.
@@ -100,10 +126,10 @@ static void accumulate(float *restrict out, const float *restrict init,
     for (int k = 0; k < n; k++) {
       const vw x = (vw){0} + xs[k];
       const float *r = w + rows[k] + j;
-      a0 = a0 + *(const vw *)r * x;
-      a1 = a1 + *(const vw *)(r + VW) * x;
-      a2 = a2 + *(const vw *)(r + 2 * VW) * x;
-      a3 = a3 + *(const vw *)(r + 3 * VW) * x;
+      a0 = MADD(a0, *(const vw *)r, x);
+      a1 = MADD(a1, *(const vw *)(r + VW), x);
+      a2 = MADD(a2, *(const vw *)(r + 2 * VW), x);
+      a3 = MADD(a3, *(const vw *)(r + 3 * VW), x);
     }
     *(vw *)(out + j) = a0;
     *(vw *)(out + j + VW) = a1;
@@ -113,27 +139,18 @@ static void accumulate(float *restrict out, const float *restrict init,
   for (; j + VW <= len; j += VW) {
     vw a = *(const vw *)(init + j);
     for (int k = 0; k < n; k++) {
-      a = a + *(const vw *)(w + rows[k] + j) * ((vw){0} + xs[k]);
+      a = MADD(a, *(const vw *)(w + rows[k] + j), (vw){0} + xs[k]);
     }
     *(vw *)(out + j) = a;
   }
   for (; j + 4 <= len; j += 4) {
     v4 a = *(const v4 *)(init + j);
     for (int k = 0; k < n; k++) {
-      a = a + *(const v4 *)(w + rows[k] + j) * ((v4){0} + xs[k]);
+      a = MADD(a, *(const v4 *)(w + rows[k] + j), (v4){0} + xs[k]);
     }
     *(v4 *)(out + j) = a;
   }
 }
-
-// Actions scored together by tk_score_all: each weight vector is loaded
-// once for all of them.
-#define BATCH 4
-#if VW == 16
-#define BV 4  // vectors per block and action: 16 accumulators of 32 registers
-#else
-#define BV 2  // 8 accumulators of 16 registers
-#endif
 
 // accumulate for BATCH actions from the same init (a bias):
 // out[b][j] = init[j] + sum_k w[rows[k] + j] * xs[k * BATCH + b].
@@ -151,7 +168,7 @@ static void accumulate4(float *restrict *out, const float *restrict init,
       for (int v = 0; v < BV; v++) wv[v] = *(const vw *)(r + v * VW);
       for (int b = 0; b < BATCH; b++) {
         const vw x = (vw){0} + xs[k * BATCH + b];
-        for (int v = 0; v < BV; v++) a[b][v] = a[b][v] + wv[v] * x;
+        for (int v = 0; v < BV; v++) a[b][v] = MADD(a[b][v], wv[v], x);
       }
     }
     for (int b = 0; b < BATCH; b++)
@@ -163,7 +180,7 @@ static void accumulate4(float *restrict *out, const float *restrict init,
     for (int k = 0; k < n; k++) {
       const v4 wv = *(const v4 *)(w + rows[k] + j);
       for (int b = 0; b < BATCH; b++)
-        a[b] = a[b] + wv * ((v4){0} + xs[k * BATCH + b]);
+        a[b] = MADD(a[b], wv, (v4){0} + xs[k * BATCH + b]);
     }
     for (int b = 0; b < BATCH; b++) *(v4 *)(out[b] + j) = a[b];
   }

@@ -15,7 +15,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPILED_EXE = REPO_ROOT / "build" / "bin" / "headless"
 SEED_STRIDE = 1_000_000
-# The native play-net kernel (native_kernel/build.sh): ~1.4x faster rollouts, the same games. Used when built.
+# The native play-net kernel (kernels/build_native.sh): ~1.4x faster rollouts, the same games. Used when built.
 NATIVE_KERNEL = REPO_ROOT / "build" / "bin" / "libmlp_kernel.so"
 
 

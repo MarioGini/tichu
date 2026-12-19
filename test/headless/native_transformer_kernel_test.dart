@@ -18,12 +18,12 @@ void main() {
   final dir = Directory.systemTemp.createTempSync('transformer_kernel_');
   final lib = '${dir.path}/libmlp_kernel.so';
   final build = Process.runSync(
-    'native_kernel/build.sh',
+    'kernels/build_native.sh',
     const [],
     environment: {'OUT': lib},
   );
   if (build.exitCode != 0) {
-    throw StateError('native_kernel/build.sh: ${build.stdout}${build.stderr}');
+    throw StateError('kernels/build_native.sh: ${build.stdout}${build.stderr}');
   }
   final kernel = NativeTransformerKernel.open(lib);
 

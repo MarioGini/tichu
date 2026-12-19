@@ -6,8 +6,8 @@ import 'package:tichu/agents/nn/wasm_transformer_kernel_stub.dart'
     as impl;
 
 /// The transformer's wasm SIMD kernel as the web app serves it
-/// (`web/transformer_kernel.wasm`: `native_kernel/transformer_kernel.c`
-/// built by `web_kernel/build.sh`). Null natively, when the files were not built, or in browsers without
+/// (`web/transformer_kernel.wasm`: `kernels/transformer_kernel.c`
+/// built by `kernels/build_web.sh`). Null natively, when the files were not built, or in browsers without
 /// wasm SIMD (the encoder then runs in Dart).
 Future<Uint8List?> fetchWasmTransformerKernel() =>
     impl.fetchWasmTransformerKernel();

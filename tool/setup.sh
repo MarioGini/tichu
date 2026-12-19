@@ -23,7 +23,7 @@ uv_version=$(sed -nE 's/.*uv==([0-9.]+).*/\1/p' .github/workflows/main.yml)
 [[ -n "$uv_version" ]] || die "no uv==<version> in workflows/main.yml"
 
 step "System packages"
-# clang and lld build the web's wasm kernels (web_kernel/build.sh).
+# clang and lld build the web's wasm kernels (kernels/build_web.sh).
 packages=(
   git curl unzip xz-utils cmake pkg-config clang lld ninja-build libgtk-3-dev
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev

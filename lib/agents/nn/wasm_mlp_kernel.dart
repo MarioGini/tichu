@@ -7,7 +7,7 @@ import 'package:tichu/agents/nn/wasm_mlp_kernel_stub.dart'
 
 /// The play net's wasm SIMD kernel as the web app serves it
 /// (`web/mlp_kernel_relaxed.wasm`, else `web/mlp_kernel.wasm`; built from
-/// `web_kernel/mlp_kernel.c` by `tool/build_web.sh`): the first build this
+/// `kernels/mlp_kernel.c` by `tool/build_web.sh`): the first build this
 /// browser can run. Null natively, when the files were not built, or in
 /// browsers without wasm SIMD (the bots then score in Dart).
 Future<Uint8List?> fetchWasmKernel() => impl.fetchWasmKernel();

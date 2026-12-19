@@ -4,17 +4,7 @@ part of '../game_screen.dart';
 mixin _GameScreenSeats on _GameScreenStateBase {
   Widget _buildHandArea(BuildContext context, _TableFlags flags) {
     final snapshot = flags.snapshot;
-    final scoreState = flags.scoreState;
-    // The match-end banner expects 0 = the local player's team.
-    final absoluteWinningTeam = scoreState?.winningTeam;
-    final winningTeam = absoluteWinningTeam == null
-        ? null
-        : (absoluteWinningTeam == (_resolveSelfSeat(snapshot) ?? 0) % 2
-              ? 0
-              : 1);
     final lastHand = snapshot == null ? null : lastHandOf(snapshot, _humanId);
-    final showMatchEndBanner =
-        (scoreState?.gameComplete ?? false) && winningTeam != null;
     final handArea = PlayerHandArea(
       // If it is the player's own, the last hand view shows it.
       hand: lastHand == null ? _hand : const [],
@@ -46,20 +36,13 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       onClearSchupfSlot: _clearSchupfSlot,
       onSubmitSchupf: _submitSchupf,
       onAcknowledgeSchupf: _acknowledgeSchupfReceipts,
-      showMatchEndBanner: showMatchEndBanner,
-      winningTeam: winningTeam,
-      onMatchContinue: () => Navigator.of(context).pop(),
     );
     if (lastHand == null) return handArea;
-    // The wide match banner has no room next to the cards in portrait.
-    final stacked =
-        showMatchEndBanner && !isLandscapeTable(MediaQuery.sizeOf(context));
-    return Flex(
-      direction: stacked ? Axis.vertical : Axis.horizontal,
+    return Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        if (stacked) SizedBox(height: 56, child: handArea) else handArea,
+        handArea,
         const SizedBox.square(dimension: 8),
         Flexible(
           child: ConstrainedBox(

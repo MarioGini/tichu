@@ -130,7 +130,7 @@ class _RoundSummaryScreenState extends State<RoundSummaryScreen> {
                                   ? onBackHome
                                   : (_waiting ? null : _startNextRound),
                               child: isMatchComplete
-                                  ? const Text('Back to home')
+                                  ? const Text('Finish')
                                   : _waiting
                                   ? Row(
                                       mainAxisSize: MainAxisSize.min,

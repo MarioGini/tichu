@@ -135,6 +135,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Your team wins!'), findsOneWidget);
+    expect(find.text('Finish'), findsOneWidget);
     // "Your team" column comes first and shows team two's total.
     final yourTotal = tester.getCenter(find.text('1100').last);
     final otherTotal = tester.getCenter(find.text('400').last);

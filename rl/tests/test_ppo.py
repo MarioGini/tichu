@@ -14,13 +14,15 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
-from rl.common.qnet import QNetwork
+from rl.common.qnet import QNetwork, linear_layers
 from rl.ppo.call_actor import CallActor, call_inputs, call_log_probs, load_call_actor, save_call_actor
 from rl.ppo.critic import first_out, round_value
 from rl.ppo.distill import agreement, kl_loss
+from rl.ppo.holders import holder_head, holder_loss
 from rl.ppo.match_value import WIN, lookup, match_value, round_results, totals_before, win_table
 from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, VERSION, load
 from rl.ppo.ppo_train import Learner, PpoConfig, lambda_returns, log_probs, update
+from rl.ppo.widen import widen
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, TOTAL_FEATURE_COUNT
 from rl.value.value_train import CLASSES
 from rl.value.value_transformer import CardTransformer, Layout
@@ -160,6 +162,37 @@ def test_match_value_is_the_win_chance_after_the_round() -> None:
     none = match_value(table, out, 100.0, (torch.zeros(1, 4, dtype=torch.long), nobody, ours, theirs))
     assert torch.allclose(tichu, torch.tensor([WIN]), atol=0.1)
     assert torch.allclose(none, WIN * lookup(table, torch.tensor([910.0]), torch.tensor([940.0])), atol=0.1)
+
+
+def test_widened_net_plays_the_same_and_its_new_units_learn() -> None:
+    """The outputs stay; the new units' output weights get a gradient."""
+    torch.manual_seed(3)
+    net = QNetwork(TOTAL_FEATURE_COUNT, [8, 6, 4])
+    wide = widen(net, [32, 16, 8])
+    x = torch.rand(5, TOTAL_FEATURE_COUNT)
+    assert torch.allclose(wide(x), net(x), atol=1e-6)
+    wide(x).sum().backward()
+    grad = linear_layers(wide)[-1].weight.grad
+    assert grad is not None
+    assert float(grad[0, 4:].abs().sum()) > 0
+
+
+def test_holder_task_learns_who_holds_a_card() -> None:
+    """One unseen card, always with the partner: the loss of the task falls towards zero."""
+    torch.manual_seed(4)
+    with tempfile.TemporaryDirectory() as d:
+        _write(Path(d, "a.bin"), [(2, i % 2, i, 0, 0, 0, 50, 50, 0) for i in range(8)])
+        rows = load([Path(d, "a.bin")])
+    rows.h[:, 7] = 1
+    actor = QNetwork(TOTAL_FEATURE_COUNT, [8, 8])
+    head = holder_head(actor)
+    opt = torch.optim.Adam([*actor.parameters(), *head.parameters()], lr=1e-2)
+    for _ in range(100):
+        opt.zero_grad()
+        loss = holder_loss(actor, head, rows, rows.plays)
+        loss.backward()
+        opt.step()
+    assert float(loss.detach()) < 0.1
 
 
 def test_first_out_splits_double_victories() -> None:

@@ -48,12 +48,13 @@ from rl.eval.duel import duel
 from rl.play.rollout_train import export_play_net
 from rl.ppo.call_actor import CallActor, load_call_actor, save_call_actor
 from rl.ppo.critic import load_critic, save_critic
+from rl.ppo.holders import holder_head
 from rl.ppo.match_value import round_results, win_table
 from rl.ppo.ppo_data import CALL, GRAND, load
 from rl.ppo.ppo_train import Learner, PpoConfig, chosen_probability, critic_pass, update
 
 PPO_ROWS = Path(os.environ.get("TICHU_PPO_ROWS") or REPO_ROOT / "build" / "bin" / "ppo_rows")
-EVAL_SEED = 31_337
+EVAL_SEED = 31_337  # plus the chunk: fresh deals every time
 POLICY_AI = "policy"  # the actor's seats in the records of games against --opponent-ai
 OPPONENT_EPISODES = 10_000_000  # episode offset of each seating against --opponent-ai
 
@@ -87,6 +88,8 @@ def _parse_args() -> argparse.Namespace:
     a("--init-grand-actor", default=None, help="Grand Tichu actor to start from (default: the heuristic's calls)")
     a("--call-lr", type=float, default=1e-4)
     a("--call-epochs", type=int, default=4)
+    a("--holders", type=float, default=0.0, help="weight of the extra task: who holds each unseen card")
+    a("--holder-lr", type=float, default=1e-3)
     a("--opponent-ai", default=None, help="an AI (headless --opponent-ai, e.g. tichubot) the actor also plays")
     a("--opponent-share", type=float, default=0.5, help="share of each chunk's matches against --opponent-ai")
     a("--eval-every", type=int, default=5, help="duel the starting actor every N chunks (0 = never)")
@@ -224,6 +227,10 @@ def _setup(args: argparse.Namespace, out: Path) -> tuple[Learner, int]:
         grand = load_call_actor(Path(args.init_grand_actor)) if args.init_grand_actor else CallActor.fresh()
         learner.grand_actor = grand.to(device)
         learner.grand_opt = torch.optim.Adam(grand.parameters(), lr=args.call_lr)
+    if args.holders:
+        head = holder_head(actor).to(device)
+        learner.holder_head = head
+        learner.holder_opt = torch.optim.Adam(head.parameters(), lr=args.holder_lr)
     start = 0
     state_path = out / "state.pt"
     if state_path.exists():
@@ -249,7 +256,8 @@ def _state_names(learner: Learner) -> tuple[str, ...]:
     """Return the learner's parts a resume restores."""
     calls = ("call_actor", "call_opt") if learner.call_actor is not None else ()
     grand = ("grand_actor", "grand_opt") if learner.grand_actor is not None else ()
-    return ("actor", "critic", "actor_opt", "critic_opt", *calls, *grand)
+    holders = ("holder_head", "holder_opt") if learner.holder_head is not None else ()
+    return ("actor", "critic", "actor_opt", "critic_opt", *calls, *grand, *holders)
 
 
 def _save(learner: Learner, out: Path, chunk: int, args: argparse.Namespace) -> None:
@@ -261,8 +269,11 @@ def _save(learner: Learner, out: Path, chunk: int, args: argparse.Namespace) -> 
     save_critic(learner.critic, learner.scale, out / "critic.safetensors")
 
 
-def _evaluate(args: argparse.Namespace, out: Path, chunk: int) -> dict[str, float]:
-    """Keep the chunk's actors and duel them, greedy, against the starting actor with the heuristic's calls."""
+def _evaluate(args: argparse.Namespace, out: Path, chunk: int, *, calls: bool = True) -> dict[str, float]:
+    """Keep the chunk's actors and duel them, greedy, against the starting actor with the heuristic's calls.
+
+    Without ``calls`` both sides call by the heuristic: the play net's own strength.
+    """
     snapshot = out / "nets" / f"actor_c{chunk:05d}.safetensors"
     snapshot.parent.mkdir(exist_ok=True)
     shutil.copy2(out / "actor.safetensors", snapshot)
@@ -270,11 +281,12 @@ def _evaluate(args: argparse.Namespace, out: Path, chunk: int) -> dict[str, floa
     for kept, current in zip(snapshots, _call_paths(out), strict=True):
         if current.exists():
             shutil.copy2(current, kept)
+    call_args = _call_args(args, snapshots, sample=False) if calls else []
     r = duel(
-        [f"--nn-policy={snapshot}", *_call_args(args, snapshots, sample=False), *shlex.split(args.gen_args)],
+        [f"--nn-policy={snapshot}", *call_args, *shlex.split(args.gen_args)],
         [f"--opponent-policy={args.init_actor}", *shlex.split(args.eval_opponent_args)],
         deals=args.eval_deals,
-        seed=EVAL_SEED,
+        seed=EVAL_SEED + chunk * 1_000_003,
         shards=args.shards,
     )
     return {k: r[k] for k in ("win_rate", "win_rate_se", "margin", "margin_se")}
@@ -288,7 +300,7 @@ def _evaluate_opponent(args: argparse.Namespace, out: Path, chunk: int) -> dict[
         [f"--nn-policy={snapshot}", *_call_args(args, snapshots, sample=False), *shlex.split(args.gen_args)],
         [f"--opponent-ai={args.opponent_ai}"],
         deals=args.eval_deals,
-        seed=EVAL_SEED,
+        seed=EVAL_SEED + chunk * 1_000_003,
         shards=args.shards,
     )
     return {k: r[k] for k in ("win_rate", "win_rate_se", "margin", "margin_se")}
@@ -306,6 +318,7 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
         target_kl=args.target_kl,
         critic_fraction=args.critic_fraction,
         call_epochs=args.call_epochs,
+        holders=args.holders,
     )
     t0 = time.time()
     actor_path = out / "actor.safetensors"
@@ -360,6 +373,8 @@ def main() -> None:
         _save(learner, out, chunk, args)
         if args.eval_every and (chunk + 1) % args.eval_every == 0:
             entry["vs_init"] = _evaluate(args, out, chunk)
+            if learner.call_actor is not None or learner.grand_actor is not None:
+                entry["vs_init_play"] = _evaluate(args, out, chunk, calls=False)
             if args.opponent_ai:
                 entry["vs_opponent"] = _evaluate_opponent(args, out, chunk)
         print("   " + json.dumps(entry), flush=True)

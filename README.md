@@ -20,21 +20,53 @@ The player who creates an online game hosts it on their device, so keep the
 app open until the game is over. If another player drops out, a bot plays
 for them until they are back.
 
-## Run it yourself
+## Build and run
 
-The app runs on the web and on Linux. On Ubuntu/Debian, `tool/setup.sh`
-installs everything needed (Flutter, system packages, Python tools), or
-updates it later.
+The app runs on the web and on Linux.
+
+### Setup
+
+On Ubuntu/Debian, one script installs everything needed (Flutter, system
+packages, Python tools). Rerun it to update after a version bump.
 
 ```
+git clone https://github.com/MarioGini/tichu.git
+cd tichu
 tool/setup.sh
+```
+
+If `flutter` is not found afterwards, add it to your `PATH` as the script
+prints at the end.
+
+### Run
+
+```
 flutter run -d linux     # or: -d chrome
 ```
+
+In the browser the bots are several times slower unless you run
+`tool/build_web.sh` first. It compiles their neural nets to WebAssembly and
+their endgame search to a web worker. Run it again when that code changes.
+
+### Release builds
+
+```
+flutter build linux         # build/linux/x64/release/bundle/tichu
+tool/build_web.sh build     # build/web, includes the step above
+```
+
+The Linux app needs the whole `bundle` folder, not just the executable. The
+web build is static files for any web server. To serve it from a
+subdirectory, add `--base-href /tichu/`; `tool/build_web.sh build` passes
+extra options on to `flutter build web`.
+
+### Online games
 
 Online games use [Supabase](https://supabase.com) to find games and connect
 the players. Without a Supabase project you can still play against the AI.
 To use your own project, set it up as described in
-[doc/multiplayer.md](doc/multiplayer.md) and pass its URL and key:
+[doc/multiplayer.md](doc/multiplayer.md) and pass its URL and key to any of
+the run or build commands above:
 
 ```
 flutter run -d chrome \
@@ -42,8 +74,23 @@ flutter run -d chrome \
   --dart-define=SUPABASE_ANON_KEY=your-anon-key
 ```
 
-For a web release, `tool/build_web.sh build` also compiles the parts that
-make the bots fast in the browser.
+### Tests and checks
+
+CI runs these on every pull request into `develop`:
+
+```
+dart format .
+flutter analyze
+flutter test
+```
+
+For the Python code in `rl/`:
+
+```
+rl/.venv/bin/ruff check .
+rl/.venv/bin/ruff format .
+rl/.venv/bin/ty check
+```
 
 ## More documentation
 

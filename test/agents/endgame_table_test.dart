@@ -14,6 +14,7 @@ import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/game/turn/turn_handler.dart';
 
 const _players = [
   GamePlayer(id: 'p1', name: 'P1', seat: 0, type: PlayerType.automated),
@@ -327,10 +328,12 @@ String _stateKey(GameEngineState s) {
   ].join('|');
 }
 
+// A lone Phoenix's value is the trick's (the engine sets it), so it is
+// left out.
 String _key(GameAction a) => switch (a) {
   PlayTurnAction(:final cards, :final inputWish) =>
     '${_show([...cards]..sort(compareCards))}'
-        '@${getTurn(List<Card>.of(cards)).value}'
+        '${cards.length == 1 && cards.single.face == CardFace.phoenix ? '' : '@${getTurn(List<Card>.of(cards)).value}'}'
         '${inputWish == CardFace.none ? '' : ' wish ${inputWish.name}'}',
   PassAction() => 'pass',
   _ => '$a',
@@ -869,5 +872,38 @@ void main() {
       }
     }
     expect(wishes, greaterThan(50));
+  });
+
+  test('the Phoenix alone takes the value it has on the trick', () {
+    final rng = Random(7);
+    var checked = 0;
+    for (var i = 0; i < 600; i++) {
+      final s = _synthetic(
+        engine,
+        rng,
+        nT: 2 + rng.nextInt(5),
+        nC: 2 + rng.nextInt(5),
+        heldBy: i.isEven ? 's' : 'f',
+      );
+      final id = s.players[s.currentPlayerIndex].id;
+      if (!s.hands[id]!.any((c) => c.face == CardFace.phoenix)) continue;
+      final solved = [for (final e in EndgameTable().solve(s, id)!) e.action];
+      for (final a in [...EndgameTable.legalActions(s, id), ...solved]) {
+        if (a is! PlayTurnAction) continue;
+        // What the headless driver checks: the cards as given beat the
+        // trick.
+        expect(
+          validTurn(s.deck.turn, getTurn(List<Card>.of(a.cards))),
+          isTrue,
+          reason: '${_show(a.cards)} on ${_show(s.deck.turn.cards)}',
+        );
+        if (a.cards.length == 1 &&
+            a.cards.single.face == CardFace.phoenix &&
+            s.deck.turn.cards.isNotEmpty) {
+          checked++;
+        }
+      }
+    }
+    expect(checked, greaterThan(20));
   });
 }

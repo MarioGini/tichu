@@ -24,7 +24,11 @@ class _HeadlessConfig {
   /// the call nets or the heuristic.
   final String? tichuActorPath;
 
-  /// The call actor draws its calls (PPO self-play) instead of calling when
+  /// Grand Tichu call actor of the policy team; null = the call nets or
+  /// the heuristic.
+  final String? grandActorPath;
+
+  /// The call actors draw its calls (PPO self-play) instead of calling when
   /// its logit is positive.
   final bool sampleCalls;
   final bool mixed;
@@ -121,6 +125,7 @@ class _HeadlessConfig {
     required this.epsilon,
     required this.policyTemperature,
     required this.tichuActorPath,
+    required this.grandActorPath,
     required this.sampleCalls,
     required this.mixed,
     required this.swapTeams,
@@ -194,6 +199,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var epsilon = 0.0;
   double? policyTemperature;
   String? tichuActorPath;
+  String? grandActorPath;
   var sampleCalls = false;
   var mixed = false;
   var swapTeams = false;
@@ -340,6 +346,10 @@ _HeadlessConfig _parseArgs(List<String> args) {
     }
     if (arg.startsWith('--tichu-actor=')) {
       tichuActorPath = arg.split('=').last;
+      continue;
+    }
+    if (arg.startsWith('--grand-actor=')) {
+      grandActorPath = arg.split('=').last;
       continue;
     }
     if (arg == '--sample-calls') {
@@ -832,8 +842,11 @@ _HeadlessConfig _parseArgs(List<String> args) {
   if (policyTemperature != null && nnPolicyPath == null) {
     reject('--policy-temperature needs --nn-policy');
   }
-  if (sampleCalls && tichuActorPath == null) {
-    reject('--sample-calls needs --tichu-actor');
+  if (sampleCalls && tichuActorPath == null && grandActorPath == null) {
+    reject('--sample-calls needs --tichu-actor or --grand-actor');
+  }
+  if (grandActorPath != null && grandNetPath != null) {
+    reject('--grand-actor and --grand-net both decide Grand Tichu calls');
   }
   if (tichuActorPath != null && tichuNetPath != null) {
     reject('--tichu-actor and --tichu-net both decide Tichu calls');
@@ -936,6 +949,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
     epsilon: epsilon,
     policyTemperature: policyTemperature,
     tichuActorPath: tichuActorPath,
+    grandActorPath: grandActorPath,
     sampleCalls: sampleCalls,
     mixed: mixed,
     swapTeams: swapTeams,
@@ -1102,7 +1116,8 @@ void _printUsage() {
     'from softmax(points / T) of its play net; PPO self-play, rl/ppo/)',
   );
   stdout.writeln(
-    '       [--tichu-actor=PATH] [--sample-calls]  (Tichu calls of the policy '
-    'team from a call actor, rl/ppo/call_actor.py; drawn with --sample-calls)',
+    '       [--tichu-actor=PATH] [--grand-actor=PATH] [--sample-calls]  '
+    '(Tichu / Grand Tichu calls of the policy team from call actors, '
+    'rl/ppo/call_actor.py; drawn with --sample-calls)',
   );
 }

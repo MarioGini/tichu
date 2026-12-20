@@ -119,6 +119,12 @@ Future<void> main(List<String> args) async {
       ),
       null => null,
     },
+    grandActor: switch (config.grandActorPath) {
+      final String path => TichuCallActor.fromBytes(
+        await File(path).readAsBytes(),
+      ),
+      null => null,
+    },
     callSampling: config.sampleCalls ? random : null,
   );
   final opponentPolicy = await _loadNet(config.opponentPolicyPath);

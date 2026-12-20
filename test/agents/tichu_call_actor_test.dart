@@ -44,7 +44,7 @@ void main() {
   const heuristic = DefaultTichuCallStrategy();
 
   test('a zero correction calls as the heuristic', () async {
-    final strategy = PolicyTichuCallStrategy(_actor());
+    final strategy = PolicyTichuCallStrategy(tichuActor: _actor());
     for (final s in [strong, weak]) {
       expect(
         await strategy.shouldCallTichu(s, aiTestSelfId),
@@ -65,7 +65,7 @@ void main() {
 
   test('a large negative correction never calls, even when drawn', () async {
     final strategy = PolicyTichuCallStrategy(
-      _actor(bias: -1000),
+      tichuActor: _actor(bias: -1000),
       random: Random(1),
     );
     for (var i = 0; i < 20; i++) {
@@ -77,7 +77,7 @@ void main() {
     // Correction that puts the strong hand's logit at 0: half the draws call.
     final margin = heuristic.tichuMargin(strong, aiTestSelfId);
     final strategy = PolicyTichuCallStrategy(
-      _actor(bias: -10 * margin),
+      tichuActor: _actor(bias: -10 * margin),
       random: Random(7),
     );
     var calls = 0;
@@ -97,4 +97,47 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test(
+    'a Grand actor with a zero correction calls Grand as the heuristic',
+    () async {
+      final grandStrong = aiSnapshot(
+        myHand: [
+          Card(CardFace.dragon, CardColor.special),
+          Card(CardFace.phoenix, CardColor.special),
+          card(CardFace.ace),
+          card(CardFace.king),
+          for (final f in CardFace.ranks.take(4)) card(f, CardColor.black),
+        ],
+      );
+      final grandWeak = aiSnapshot(
+        myHand: [
+          card(CardFace.ace),
+          for (final f in CardFace.ranks.take(7)) card(f, CardColor.black),
+        ],
+      );
+      final strategy = PolicyTichuCallStrategy(grandActor: _actor());
+      for (final s in [grandStrong, grandWeak]) {
+        expect(
+          await strategy.shouldCallGrandTichu(s, aiTestSelfId),
+          await heuristic.shouldCallGrandTichu(s, aiTestSelfId),
+        );
+      }
+      expect(
+        await strategy.shouldCallGrandTichu(grandStrong, aiTestSelfId),
+        isTrue,
+      );
+      expect(
+        await strategy.shouldCallGrandTichu(grandWeak, aiTestSelfId),
+        isFalse,
+      );
+      // Its correction moves Grand Tichu only: Tichu stays the heuristic's.
+      final never = PolicyTichuCallStrategy(grandActor: _actor(bias: -1000));
+      expect(
+        await never.shouldCallGrandTichu(grandStrong, aiTestSelfId),
+        isFalse,
+      );
+      expect(await never.shouldCallTichu(strong, aiTestSelfId), isTrue);
+    },
+  );
 }

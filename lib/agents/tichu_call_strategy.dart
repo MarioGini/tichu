@@ -46,8 +46,14 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
     String playerId,
   ) async =>
       !partnerCalledGrand(snapshot, playerId) &&
-      grandStrength(snapshot.hands[playerId] ?? const <Card>[]) >=
-          grandTichuThreshold;
+      grandMargin(snapshot, playerId) >= 0;
+
+  /// [grandStrength] of [playerId]'s first eight cards above
+  /// [grandTichuThreshold], the strength the heuristic calls Grand Tichu
+  /// at.
+  double grandMargin(GameSnapshot snapshot, String playerId) =>
+      grandStrength(snapshot.hands[playerId] ?? const <Card>[]) -
+      grandTichuThreshold;
 
   /// Whether [playerId]'s partner called Grand Tichu: then the team plays
   /// for that call and the player never calls.

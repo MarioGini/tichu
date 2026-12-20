@@ -4,8 +4,8 @@ The actor is the play net (:class:`QNetwork`, one score per legal action, the sh
 Its scores in points divided by the temperature are the logits of the softmax Dart draws the moves from
 (``headless --policy-temperature``), so ``--temperature`` here must be the one the chunk was played with.
 
-The call actor (:mod:`rl.ppo.call_actor`, optional) learns from the same advantages: its decisions sit in the
-seat's sequence before the play they come with.
+The call actors (:mod:`rl.ppo.call_actor`, optional: Tichu and Grand Tichu) learn from the same advantages: a
+Tichu call sits in the seat's sequence before the play it comes with, a Grand Tichu call first.
 
 Advantages: per seat and round, the lambda-return over the seat's own decisions, ending at the round's result
 (us minus them, call bonuses included), minus the critic's value of the decision; standardised per chunk.
@@ -21,6 +21,7 @@ import torch
 from rl.common.qnet import gather_batch_indices
 from rl.ppo.call_actor import call_log_probs
 from rl.ppo.critic import critic_loss, values
+from rl.ppo.ppo_data import CALL, GRAND
 
 if TYPE_CHECKING:
     from rl.common.qnet import QNetwork
@@ -123,10 +124,14 @@ class Stats:
     clipped: float = 0.0
     epochs: int = 0
     critic_loss: float = 0.0
-    call_rate: float = 0.0  # share of the call decisions that called
+    call_rate: float = 0.0  # share of the Tichu call decisions that called
     call_kl: float = 0.0
     call_entropy: float = 0.0
     call_epochs: int = 0
+    grand_rate: float = 0.0  # share of the Grand Tichu decisions that called
+    grand_kl: float = 0.0
+    grand_entropy: float = 0.0
+    grand_epochs: int = 0
 
 
 @dataclass
@@ -140,6 +145,8 @@ class Learner:
     scale: float  # points per unit of the critic's difference outputs
     call_actor: CallActor | None = None
     call_opt: torch.optim.Optimizer | None = None
+    grand_actor: CallActor | None = None
+    grand_opt: torch.optim.Optimizer | None = None
 
 
 def _all_log_probs(actor: QNetwork, rows: PpoRows, temperature: float) -> torch.Tensor:
@@ -186,42 +193,71 @@ def _actor_epoch(learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.
 
 
 def _call_epoch(
-    learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.Tensor, cfg: PpoConfig
+    learning: tuple[CallActor, torch.optim.Optimizer],
+    rows: PpoRows,
+    calls: torch.Tensor,
+    adv_old: tuple[torch.Tensor, torch.Tensor],
+    cfg: PpoConfig,
 ) -> tuple[float, float]:
-    """Run one pass of clipped PPO over the call decisions; return its mean KL and entropy."""
-    actor, opt = cast("CallActor", learner.call_actor), cast("torch.optim.Optimizer", learner.call_opt)
-    order = torch.randperm(rows.call_rows.numel())
+    """Run one pass of clipped PPO over ``calls`` (positions in ``rows.call_rows``); return its mean KL and entropy.
+
+    ``adv_old``: every decision's advantage, and each of ``calls``' log-probability before the update.
+    """
+    actor, opt = learning
+    adv, old = adv_old
+    order = torch.randperm(calls.numel())
     kls: list[float] = []
     ents: list[float] = []
     for i in range(0, order.numel(), cfg.call_batch):
-        calls = order[i : i + cfg.call_batch]
-        a = adv[rows.call_rows[calls]]
-        logp, entropy = call_log_probs(actor, rows, calls)
-        ratio = (logp - old[calls]).exp()
+        idx = order[i : i + cfg.call_batch]
+        a = adv[rows.call_rows[calls[idx]]]
+        logp, entropy = call_log_probs(actor, rows, calls[idx])
+        ratio = (logp - old[idx]).exp()
         policy = -torch.min(ratio * a, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * a).mean()
         opt.zero_grad(set_to_none=True)
         (policy - cfg.entropy * entropy.mean()).backward()
         torch.nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm)
         opt.step()
         with torch.no_grad():
-            kls.append(float((old[calls] - logp).mean()))
+            kls.append(float((old[idx] - logp).mean()))
             ents.append(float(entropy.mean()))
     return sum(kls) / len(kls), sum(ents) / len(ents)
 
 
-def _update_calls(learner: Learner, rows: PpoRows, adv: torch.Tensor, cfg: PpoConfig, stats: Stats) -> None:
-    """Run the call actor's PPO epochs (none without a call actor or call decisions)."""
-    actor = learner.call_actor
-    if actor is None or rows.call_rows.numel() == 0:
-        return
-    stats.call_rate = float((rows.chosen[rows.call_rows] == 1).float().mean())
+def _update_call_actor(
+    learning: tuple[CallActor, torch.optim.Optimizer], rows: PpoRows, kind: int, adv: torch.Tensor, cfg: PpoConfig
+) -> tuple[float, float, float, int]:
+    """Run PPO epochs of the actor in ``learning`` (with its optimizer) on the calls of ``kind``.
+
+    Return the share that called, the last epoch's KL and entropy, and the epochs run.
+    """
+    actor = learning[0]
+    calls = rows.calls_of(kind)
+    if calls.numel() == 0:
+        return 0.0, 0.0, 0.0, 0
+    rate = float((rows.chosen[rows.call_rows[calls]] == 1).float().mean())
     with torch.no_grad():
-        old = call_log_probs(actor, rows, torch.arange(rows.call_rows.numel()))[0]
+        old = call_log_probs(actor, rows, calls)[0]
+    kl = entropy = 0.0
+    epochs = 0
     for epoch in range(cfg.call_epochs):
-        stats.call_kl, stats.call_entropy = _call_epoch(learner, rows, adv, old, cfg)
-        stats.call_epochs = epoch + 1
-        if stats.call_kl > cfg.target_kl:
+        kl, entropy = _call_epoch(learning, rows, calls, (adv, old), cfg)
+        epochs = epoch + 1
+        if kl > cfg.target_kl:
             break
+    return rate, kl, entropy, epochs
+
+
+def _update_calls(learner: Learner, rows: PpoRows, adv: torch.Tensor, cfg: PpoConfig, stats: Stats) -> None:
+    """Run the call actors' PPO epochs (none for an actor the learner lacks or a kind without decisions)."""
+    if learner.call_actor is not None and learner.call_opt is not None:
+        stats.call_rate, stats.call_kl, stats.call_entropy, stats.call_epochs = _update_call_actor(
+            (learner.call_actor, learner.call_opt), rows, CALL, adv, cfg
+        )
+    if learner.grand_actor is not None and learner.grand_opt is not None:
+        stats.grand_rate, stats.grand_kl, stats.grand_entropy, stats.grand_epochs = _update_call_actor(
+            (learner.grand_actor, learner.grand_opt), rows, GRAND, adv, cfg
+        )
 
 
 def critic_pass(learner: Learner, rows: PpoRows, batch: int, fraction: float = 1.0) -> float:

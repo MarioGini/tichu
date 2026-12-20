@@ -1,7 +1,7 @@
 // PPO rows from the game records of sampled self-play (`headless
 // --format=records --nn-policy=ACTOR --policy-temperature=T`): replays every
 // round in the engine and, for every play decision of the learner seats,
-// and every Tichu call decision, writes what the actor saw and chose and
+// and every Tichu and Grand Tichu call decision, writes what the actor saw and chose and
 // what the critic needs (rl/ppo/ppo_data.py reads them).
 //
 //   dart compile exe lib/headless/ppo_rows_from_records.dart \
@@ -18,13 +18,17 @@
 // player can go out (a hard rule) are not written. A call decision is the
 // question SmartAiAgent.selectAction asks before a play while the player
 // may still call and the partner has not called: answered yes by
-// CallTichuAction, no by the play. It comes before that play's decision. Rounds whose replay does
-// not reach the recorded result are skipped (counted on stderr).
+// CallTichuAction, no by the play. It comes before that play's decision.
+// A Grand Tichu decision is the answer to the Grand Tichu request (none
+// when the partner called Grand Tichu), the seat's first decision. Rounds
+// whose replay does not reach the recorded result are skipped (counted on
+// stderr).
 //
 // Output: one JSON header line {"s": state feature count, "a": action
 // feature count, "c": call feature count, "version": 2}, then one packed
 // little-endian row per decision, in game order:
-//   int32 x 10: kind (0 play, 1 Tichu call), action count n (2 for a
+//   int32 x 10: kind (0 play, 1 Tichu call, 2 Grand Tichu call), action
+//     count n (2 for a
 //     call), chosen index (1 = call), match (episode), round,
 //     seat, decision number of the seat in the round, the seat's team's
 //     round points, the other team's (both with the call bonuses), and
@@ -41,7 +45,7 @@
 //     (the play net's inputs, in the order the actor scored them);
 //   float32, a call: the call features (callFeatures, which start with
 //     the state features), then the heuristic's margin
-//     (DefaultTichuCallStrategy.tichuMargin).
+//     (DefaultTichuCallStrategy.tichuMargin, grandMargin for Grand).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -157,6 +161,30 @@ _Pending? _callDecision(GameSnapshot snapshot, GameAction chosen, int number) {
     features: [
       ...callFeatures(snapshot, id),
       const DefaultTichuCallStrategy().tichuMargin(snapshot, id),
+    ],
+  );
+}
+
+/// The Grand Tichu decision of [chosen]'s player in [snapshot], or null
+/// when the player does not decide (the partner called Grand Tichu).
+_Pending? _grandDecision(GameSnapshot snapshot, GameAction chosen, int number) {
+  final id = chosen.playerId;
+  if (DefaultTichuCallStrategy.partnerCalledGrand(snapshot, id)) return null;
+  final called = switch (chosen) {
+    GrandTichuDecisionAction(:final call) => call,
+    CallGrandTichuAction() => true,
+    _ => throw StateError('A Grand Tichu request answered with $chosen'),
+  };
+  return _pending(
+    snapshot,
+    id,
+    kind: 2,
+    n: 2,
+    chosen: called ? 1 : 0,
+    number: number,
+    features: [
+      ...callFeatures(snapshot, id),
+      const DefaultTichuCallStrategy().grandMargin(snapshot, id),
     ],
   );
 }
@@ -311,6 +339,20 @@ Future<void> main(List<String> args) async {
       for (final a in rec['actions'] as List<dynamic>) {
         final action = decodeRecordedAction(a as List<dynamic>);
         final request = AgentDecisions.next(engine, state);
+        if (request is GrandTichuRequest &&
+            action.playerId == request.playerId &&
+            learners.contains(_seatOf(action.playerId))) {
+          final seat = _seatOf(action.playerId);
+          final d = _grandDecision(
+            engine.buildSnapshot(state),
+            action,
+            numbers[seat],
+          );
+          if (d != null) {
+            pending.add(d);
+            numbers[seat]++;
+          }
+        }
         // The player to move (a bomb out of turn is no decision of theirs).
         if (request is TurnRequest &&
             action.playerId == request.playerId &&

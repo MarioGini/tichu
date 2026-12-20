@@ -1,9 +1,9 @@
 """PPO rows (``build/bin/ppo_rows``, ``lib/headless/ppo_rows_from_records.dart``) as torch tensors.
 
-One row per play decision and per Tichu call decision of a learner seat, in game order: the actor's inputs (a
-play: state features, every legal action's features, the drawn action; a call: the call features, the
-heuristic's margin, whether it called) and the critic's (state features, true holders, calls, who is out first),
-with how the round ended.
+One row per play decision and per Tichu and Grand Tichu call decision of a learner seat, in game order: the
+actor's inputs (a play: state features, every legal action's features, the drawn action; a call: the call
+features, the heuristic's margin, whether it called) and the critic's (state features, true holders, calls, who
+is out first), with how the round ended.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ HEAD_INTS = 10  # kind, n, chosen, match, round, seat, number, us, them, v
 HEAD_BYTES = 8 + 56  # first, double, last, first now, calls x 4, holders x 56
 CARDS = 56
 CALL_FEATURE_COUNT = ACTION_OFFSET + RECEIVED  # Dart callFeatureCount
-PLAY, CALL = 0, 1  # decision kinds
+PLAY, CALL, GRAND = 0, 1, 2  # decision kinds: a play, a Tichu call, a Grand Tichu call
 
 
 @dataclass
@@ -37,7 +37,7 @@ class PpoRows:
     s: torch.Tensor  # (D, ACTION_OFFSET) float16 state features
     a: torch.Tensor  # (rows, ACTION_FEATURE_COUNT) float16 action features
     starts: torch.Tensor  # (D + 1,) long
-    kind: torch.Tensor  # (D,) long, PLAY or CALL
+    kind: torch.Tensor  # (D,) long, PLAY, CALL or GRAND
     chosen: torch.Tensor  # (D,) long, index into the play's actions; a call: 1 called, 0 not
     match: torch.Tensor  # (D,) long, unique over the chunk
     round: torch.Tensor  # (D,) long
@@ -51,9 +51,9 @@ class PpoRows:
     first_now: torch.Tensor  # (D,) long, relative seat already out first, -1 nobody
     calls: torch.Tensor  # (D, 4) long, self / left / partner / right: 0 none, 1 Tichu, 2 Grand
     h: torch.Tensor  # (D, 56) int8 holders
-    call_rows: torch.Tensor  # (C,) long, the decisions that are calls
+    call_rows: torch.Tensor  # (C,) long, the decisions that are calls (Tichu or Grand Tichu)
     received: torch.Tensor  # (C, RECEIVED) float16, the call features after the state features
-    margin: torch.Tensor  # (C,) float32, the heuristic's margin (tichuStrength minus its threshold)
+    margin: torch.Tensor  # (C,) float32, the heuristic's margin (its strength minus the threshold it calls at)
 
     @property
     def decisions(self) -> int:
@@ -65,6 +65,10 @@ class PpoRows:
         """The decisions that are plays."""
         return torch.nonzero(self.kind == PLAY).squeeze(1)
 
+    def calls_of(self, kind: int) -> torch.Tensor:
+        """Return the positions in ``call_rows`` of the calls of ``kind`` (CALL or GRAND)."""
+        return torch.nonzero(self.kind[self.call_rows] == kind).squeeze(1)
+
 
 def _rows(body: memoryview) -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """Yield each packed row's header ints, header bytes and floats."""
@@ -74,7 +78,7 @@ def _rows(body: memoryview) -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray
         at += 4 * HEAD_INTS
         b = np.frombuffer(body, np.int8, HEAD_BYTES, at)
         at += HEAD_BYTES
-        size = CALL_FEATURE_COUNT + 1 if int(h[0]) == CALL else ACTION_OFFSET + int(h[1]) * ACTION_FEATURE_COUNT
+        size = CALL_FEATURE_COUNT + 1 if int(h[0]) != PLAY else ACTION_OFFSET + int(h[1]) * ACTION_FEATURE_COUNT
         x = np.frombuffer(body, np.float32, size, at)
         at += 4 * x.size
         yield h, b, x
@@ -93,7 +97,7 @@ def _parse(path: Path) -> dict[str, np.ndarray] | None:
         ints.append(h)
         small.append(b)
         states.append(x[:ACTION_OFFSET].astype(np.float16))
-        if int(h[0]) == CALL:
+        if int(h[0]) != PLAY:
             received.append(x[ACTION_OFFSET:CALL_FEATURE_COUNT].astype(np.float16))
             margin.append(float(x[CALL_FEATURE_COUNT]))
         else:
@@ -144,7 +148,7 @@ def load(paths: list[Path]) -> PpoRows:
         first_now=b[:, 3].clone(),
         calls=b[:, 4:8].clone(),
         h=b[:, 8 : 8 + CARDS].to(torch.int8),
-        call_rows=torch.nonzero(kind == CALL).squeeze(1),
+        call_rows=torch.nonzero(kind != PLAY).squeeze(1),
         received=torch.from_numpy(np.concatenate([p["r"] for p in parts])),
         margin=torch.from_numpy(np.concatenate([p["m"] for p in parts])),
     )

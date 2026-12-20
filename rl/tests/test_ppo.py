@@ -18,7 +18,7 @@ from rl.common.qnet import QNetwork
 from rl.ppo.call_actor import CallActor, call_inputs, call_log_probs, load_call_actor, save_call_actor
 from rl.ppo.critic import first_out, round_value
 from rl.ppo.distill import agreement, kl_loss
-from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, PLAY, VERSION, load
+from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, VERSION, load
 from rl.ppo.ppo_train import Learner, PpoConfig, lambda_returns, log_probs, update
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, TOTAL_FEATURE_COUNT
 from rl.value.value_train import CLASSES
@@ -30,19 +30,21 @@ if TYPE_CHECKING:
 # A row's header ints: action count, chosen index, match, round, seat, decision number, our points, theirs and
 # the card difference.
 Row = tuple[int, int, int, int, int, int, int, int, int]
+Item = Row | tuple[Row, float] | tuple[Row, float, int]
 
 
-def _write(path: Path, rows: Sequence[Row | tuple[Row, float]]) -> None:
+def _write(path: Path, rows: Sequence[Item]) -> None:
     """Write rows as ppo_rows does: the state filled with the row's index, no calls, nobody out.
 
-    A ``(row, margin)`` is a call decision (``row``'s action count 2, chosen 1 = called) with that margin.
+    A ``(row, margin)`` is a Tichu call decision (``row``'s action count 2, chosen 1 = called) with that margin;
+    ``(row, margin, kind)`` a call of that kind (CALL or GRAND).
     """
     with path.open("wb") as fh:
         head = {"s": ACTION_OFFSET, "a": ACTION_FEATURE_COUNT, "c": CALL_FEATURE_COUNT, "version": VERSION}
         fh.write(json.dumps(head).encode() + b"\n")
         for i, item in enumerate(rows):
-            row, margin = item if isinstance(item[0], tuple) else (item, None)
-            fh.write(np.asarray([PLAY if margin is None else CALL, *row], "<i4").tobytes())
+            row, margin, kind = _parts(item)
+            fh.write(np.asarray([kind, *row], "<i4").tobytes())
             fh.write(np.asarray([0, 2, 3, -1, 0, 0, 0, 0], "<i1").tobytes())
             fh.write(np.full(CARDS, -1, "<i1").tobytes())
             if margin is None:
@@ -51,6 +53,16 @@ def _write(path: Path, rows: Sequence[Row | tuple[Row, float]]) -> None:
             else:
                 fh.write(np.full(CALL_FEATURE_COUNT, i, "<f4").tobytes())
                 fh.write(np.asarray([margin], "<f4").tobytes())
+
+
+def _parts(item: Item) -> tuple[Row, float | None, int]:
+    """Return a row item's header ints, margin (None: a play) and kind."""
+    if not isinstance(item[0], tuple):
+        return item, None, PLAY
+    if len(item) == 3:
+        return item
+    row, margin = item
+    return row, margin, CALL
 
 
 def test_rows_join_files() -> None:
@@ -198,7 +210,7 @@ def test_fresh_call_actor_is_the_heuristic() -> None:
 def test_update_learns_calls_that_pay() -> None:
     """Calls at margin 0 that win and passes at margin 0 that lose: the call probability there goes up."""
     torch.manual_seed(0)
-    items: list[Row | tuple[Row, float]] = []
+    items: list[Item] = []
     for m in range(64):
         us, them = (200, 0) if m % 2 == 0 else (0, 100)
         items += [((2, int(us > 0), m, 0, 0, 0, us, them, 0), 0.0), (2, 0, m, 0, 0, 1, us, them, 0)]
@@ -223,6 +235,44 @@ def test_update_learns_calls_that_pay() -> None:
     assert abs(stats.call_rate - 0.5) < 1e-9
     with torch.no_grad():
         p = torch.sigmoid(call(*call_inputs(rows, torch.arange(rows.call_rows.numel()))))
+    assert float(p.mean()) > 0.6
+
+
+def test_grand_actor_learns_its_own_calls() -> None:
+    """Grand calls at margin 0 that win: the Grand actor calls more there; the Tichu actor, with no rows, stays."""
+    torch.manual_seed(0)
+    items: list[Item] = []
+    for m in range(64):
+        us, them = (300, 0) if m % 2 == 0 else (0, 100)
+        items += [((2, int(us > 0), m, 0, 0, 0, us, them, 0), 0.0, GRAND), (2, 0, m, 0, 0, 1, us, them, 0)]
+    with tempfile.TemporaryDirectory() as d:
+        _write(Path(d, "a.bin"), items)
+        rows = load([Path(d, "a.bin")])
+    assert rows.calls_of(GRAND).numel() == 64
+    assert rows.calls_of(CALL).numel() == 0
+    actor = QNetwork(TOTAL_FEATURE_COUNT, [8])
+    call, grand = CallActor.fresh(), CallActor.fresh()
+    before = [p.detach().clone() for p in call.parameters()]
+    critic = CardTransformer(2 * CLASSES, Layout(hands_only=True, context=True, rank_tokens=True), 8, 1, 2)
+    learner = Learner(
+        actor=actor,
+        actor_opt=torch.optim.Adam(actor.parameters(), lr=1e-3),
+        critic=critic,
+        critic_opt=torch.optim.Adam(critic.parameters(), lr=1e-3),
+        scale=100.0,
+        call_actor=call,
+        call_opt=torch.optim.Adam(call.parameters(), lr=1e-2),
+        grand_actor=grand,
+        grand_opt=torch.optim.Adam(grand.parameters(), lr=1e-2),
+    )
+    cfg = PpoConfig(epochs=0, call_epochs=4, call_batch=16, target_kl=10.0)
+    for _ in range(3):
+        stats = update(learner, rows, cfg)
+    assert abs(stats.grand_rate - 0.5) < 1e-9
+    assert stats.call_epochs == 0
+    assert all(map(torch.equal, before, call.parameters(), strict=True))
+    with torch.no_grad():
+        p = torch.sigmoid(grand(*call_inputs(rows, rows.calls_of(GRAND))))
     assert float(p.mean()) > 0.6
 
 

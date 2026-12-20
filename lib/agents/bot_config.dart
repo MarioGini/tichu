@@ -129,11 +129,15 @@ class BotConfig {
   final PolicySampling? playSampling;
 
   /// Tichu calls from a learned call policy (`rl/ppo/call_actor.py`)
-  /// instead of [tichu] or the heuristic; Grand Tichu stays with [calls].
+  /// instead of [tichu] or the heuristic.
   final TichuCallActor? tichuActor;
 
-  /// [tichuActor] draws its calls with this (PPO self-play); null = it
-  /// calls when the logit is positive.
+  /// Grand Tichu calls from a learned call policy instead of [grandTichu]
+  /// or the heuristic.
+  final TichuCallActor? grandActor;
+
+  /// [tichuActor] and [grandActor] draw their calls with this (PPO
+  /// self-play); null = they call when the logit is positive.
   final Random? callSampling;
 
   const BotConfig({
@@ -157,6 +161,7 @@ class BotConfig {
     this.playStrategy,
     this.playSampling,
     this.tichuActor,
+    this.grandActor,
     this.callSampling,
   });
 
@@ -216,6 +221,7 @@ class BotConfig {
     playStrategy: strategy,
     playSampling: playSampling,
     tichuActor: tichuActor,
+    grandActor: grandActor,
     callSampling: callSampling,
   );
 
@@ -237,7 +243,6 @@ class BotConfig {
     final play = this.play;
     final schupf = this.schupf;
     final playStrategy = this.playStrategy;
-    final tichuActor = this.tichuActor;
     final convention = this.convention;
     final search = convention == PartnerConvention.none
         ? endgameSearch
@@ -261,9 +266,10 @@ class BotConfig {
                     belief: _playBelief(play),
                     sampling: playSampling,
                   )),
-      tichuCallStrategy: tichuActor != null
+      tichuCallStrategy: tichuActor != null || grandActor != null
           ? PolicyTichuCallStrategy(
-              tichuActor,
+              tichuActor: tichuActor,
+              grandActor: grandActor,
               heuristic: calls,
               random: callSampling,
             )

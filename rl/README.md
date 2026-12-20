@@ -77,8 +77,8 @@ respond to msg=REMOVE_QUEUE`, boot with `amdgpu.cwsr_enable=0` or update
 
 `ShippedBots.config` builds both, for the app and the headless runner.
 `--ai=v11:schupf=net` uses the schupf net instead. The nets are in
-`assets/bots/`; only nets of the current feature layout load, and older ones
-are in git history. `SmartAiAgent` keeps the hard rules (go out when you can,
+`assets/bots/`; only nets of the current feature layout load
+(`rl.schema.upgrade_net` widens v9 nets), and older ones are in git history. `SmartAiAgent` keeps the hard rules (go out when you can,
 honour the wish). Calls and the wish are heuristic.
 
 A play net with belief inputs carries its belief net in its own file
@@ -93,7 +93,7 @@ embed_belief(Path('old_play.safetensors'), load_belief_net(Path('belief.safetens
 
 ## Feature schema
 
-`schema/feature_spec.json` (v9) is the single source of truth: 373 state and
+`schema/feature_spec.json` (v10) is the single source of truth: 376 state and
 58 action inputs. Dart is the only encoder (`lib/agents/nn/feature_encoder*.dart`),
 and `test/agents/feature_layout_test.dart` checks it against the spec. To
 change it, edit the JSON, then the Dart encoder, then run the Dart tests.

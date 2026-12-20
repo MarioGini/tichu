@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/claim_analysis.dart';
 import 'package:tichu/agents/hand_shape.dart';
+import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_data.dart';
@@ -16,7 +17,7 @@ part 'feature_encoder_state.dart';
 
 /// Fixed-size numeric feature vector for neural network input.
 ///
-/// **Authoritative layout lives in `rl/schema/feature_spec.json` (v7).**
+/// **Authoritative layout lives in `rl/schema/feature_spec.json` (v10).**
 /// `test/agents/feature_layout_test.dart` asserts the constants below match
 /// the spec; edit the spec first, then this file.
 ///
@@ -36,6 +37,7 @@ part 'feature_encoder_state.dart';
 /// | claim          |   3  | safe-finish analysis of my hand (v7)           |
 /// | received       |  51  | schupf card received per sender, by rank (v7)  |
 /// | passed         |  51  | my pass to each player while still held (v8)   |
+/// | partner_signal |   3  | high cards promised by the partner's card (v10)|
 ///
 /// Action suffix (one per legal action): type, strength, which cards it
 /// uses, whether it can be beaten by unseen cards, and the shape of the hand
@@ -60,6 +62,7 @@ const int turnFeatureCount = 1;
 const int claimFeatureCount = 3;
 const int receivedRankFeatureCount = 51;
 const int passedRankFeatureCount = 51;
+const int partnerSignalFeatureCount = 3;
 const int actionFeatureCount = 58;
 
 const int handOffset = 0;
@@ -75,7 +78,8 @@ const int turnOffset = historyOffset + historyFeatureCount; // 267
 const int claimOffset = turnOffset + turnFeatureCount; // 268
 const int receivedOffset = claimOffset + claimFeatureCount; // 271
 const int passedOffset = receivedOffset + receivedRankFeatureCount; // 322
-const int actionOffset = passedOffset + passedRankFeatureCount; // 373
+const int partnerSignalOffset = passedOffset + passedRankFeatureCount; // 373
+const int actionOffset = partnerSignalOffset + partnerSignalFeatureCount; // 376
 
 /// Offset of the after-action claim features within the action part.
 const int actionClaimOffset = 51;
@@ -85,7 +89,7 @@ const int actionBeatOffset = actionClaimOffset + 3; // 54
 
 /// Length of the per-decision state prefix (all groups before `action`).
 const int stateFeatureCount = actionOffset;
-const int totalFeatureCount = stateFeatureCount + actionFeatureCount; // 427
+const int totalFeatureCount = stateFeatureCount + actionFeatureCount; // 434
 
 /// Encode the state prefix for [playerId].
 List<double> encodeStateFeatures({

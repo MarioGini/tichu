@@ -10,7 +10,6 @@ import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
-import 'package:tichu/agents/nn/schupf_actor.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/partner_convention.dart';
@@ -137,12 +136,8 @@ class BotConfig {
   /// or the heuristic.
   final TichuCallActor? grandActor;
 
-  /// Passes from a learned pass policy (`rl/ppo/schupf_actor.py`) instead of
-  /// [schupf] or the rule.
-  final SchupfActor? schupfActor;
-
-  /// The call and schupf actors draw their decisions with this (PPO
-  /// self-play); null = the most likely one.
+  /// [tichuActor] and [grandActor] draw their calls with this (PPO
+  /// self-play); null = they call when the logit is positive.
   final Random? callSampling;
 
   const BotConfig({
@@ -167,7 +162,6 @@ class BotConfig {
     this.playSampling,
     this.tichuActor,
     this.grandActor,
-    this.schupfActor,
     this.callSampling,
   });
 
@@ -184,10 +178,6 @@ class BotConfig {
   /// as before).
   BotConfig withCallActors({TichuCallActor? tichu, TichuCallActor? grand}) =>
       _with(endgameSearch, playStrategy, tichuActor: tichu, grandActor: grand);
-
-  /// This config passing by [actor] (null: as before).
-  BotConfig withSchupfActor(SchupfActor? actor) =>
-      _with(endgameSearch, playStrategy, schupfActor: actor);
 
   /// This config passing at the schupf as [schupf] says (the app's
   /// option): [BotSchupf.twoHighCardsOdd] by [RuleSchupfStrategy],
@@ -217,7 +207,6 @@ class BotConfig {
     bool noSchupfNet = false,
     TichuCallActor? tichuActor,
     TichuCallActor? grandActor,
-    SchupfActor? schupfActor,
   }) => BotConfig(
     play: play,
     tichu: tichu,
@@ -240,7 +229,6 @@ class BotConfig {
     playSampling: playSampling,
     tichuActor: tichuActor ?? this.tichuActor,
     grandActor: grandActor ?? this.grandActor,
-    schupfActor: schupfActor ?? this.schupfActor,
     callSampling: callSampling,
   );
 
@@ -261,7 +249,6 @@ class BotConfig {
   PlayerAgent build(String playerId) {
     final play = this.play;
     final schupf = this.schupf;
-    final schupfActor = this.schupfActor;
     final playStrategy = this.playStrategy;
     final convention = this.convention;
     final search = convention == PartnerConvention.none
@@ -305,13 +292,7 @@ class BotConfig {
               fallback: calls,
               margin: callMargin,
             ),
-      schupfStrategy: schupfActor != null
-          ? PolicySchupfStrategy(
-              actor: schupfActor,
-              rule: RuleSchupfStrategy(calls: calls),
-              random: callSampling,
-            )
-          : ruleSchupf
+      schupfStrategy: ruleSchupf
           ? RuleSchupfStrategy(calls: calls)
           : schupf == null
           ? DefaultSchupfStrategy(calls: calls, bestToPartner: bestToPartner)

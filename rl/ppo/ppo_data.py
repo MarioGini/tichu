@@ -1,6 +1,6 @@
 """PPO rows (``build/bin/ppo_rows``, ``lib/headless/ppo_rows_from_records.dart``) as torch tensors.
 
-One row per play decision, per Tichu and Grand Tichu call decision and per pass of a learner seat, in game order: the
+One row per play decision and per Tichu and Grand Tichu call decision of a learner seat, in game order: the
 actor's inputs (a play: state features, every legal action's features, the drawn action; a call: the call
 features, the heuristic's margin, whether it called) and the critic's (state features, true holders, calls, who
 is out first), with how the round ended.
@@ -15,26 +15,21 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
-from torch.nn import functional
 
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET
 from rl.schupf_calls.call_data import RECEIVED
-from rl.schupf_calls.schupf_train import CONTEXT, CONTEXT_SIZE, HAND, SIZE
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-VERSION = 3
+VERSION = 2
 HEAD_INTS = 10  # kind, n, chosen, match, round, seat, number, us, them, v
 HEAD_BYTES = 8 + 56  # first, double, last, first now, calls x 4, holders x 56
 HEAD_WORDS = HEAD_INTS + HEAD_BYTES // 4
 PARSERS = 4  # files read at once (numpy releases the GIL)
 CARDS = 56
 CALL_FEATURE_COUNT = ACTION_OFFSET + RECEIVED  # Dart callFeatureCount
-PLAY, CALL, GRAND, SCHUPF = 0, 1, 2, 3  # decision kinds: a play, a Tichu call, a Grand Tichu call, a pass of cards
-HAND_CARDS = 14
-PASS_HEAD = HAND_CARDS + CONTEXT_SIZE + 1  # a pass's floats before its options: hand slots, context, the rule's index
-PASSED = 3  # slots of an option: to left, partner, right
+PLAY, CALL, GRAND = 0, 1, 2  # decision kinds: a play, a Tichu call, a Grand Tichu call
 
 
 @dataclass
@@ -44,7 +39,7 @@ class PpoRows:
     s: torch.Tensor  # (D, ACTION_OFFSET) float16 state features
     a: torch.Tensor  # (rows, ACTION_FEATURE_COUNT) float16 action features
     starts: torch.Tensor  # (D + 1,) long
-    kind: torch.Tensor  # (D,) long, PLAY, CALL, GRAND or SCHUPF
+    kind: torch.Tensor  # (D,) long, PLAY, CALL or GRAND
     chosen: torch.Tensor  # (D,) long, index into the play's actions; a call: 1 called, 0 not
     match: torch.Tensor  # (D,) long, unique over the chunk
     round: torch.Tensor  # (D,) long
@@ -62,11 +57,6 @@ class PpoRows:
     h: torch.Tensor  # (D, 56) int8 holders
     call_rows: torch.Tensor  # (C,) long, the decisions that are calls (Tichu or Grand Tichu)
     received: torch.Tensor  # (C, RECEIVED) float16, the call features after the state features
-    pass_rows: torch.Tensor  # (S,) long, the decisions that are passes of cards
-    pass_starts: torch.Tensor  # (S + 1,) long, each pass decision's options in ``pass_slots``
-    pass_base: torch.Tensor  # (S, SIZE) float16, the schupf features without the passed cards
-    pass_slots: torch.Tensor  # (P, 3) int8, every option's slots to left, partner, right
-    pass_rule: torch.Tensor  # (S,) long, the option the rule passes
     margin: torch.Tensor  # (C,) float32, the heuristic's margin (its strength minus the threshold it calls at)
 
     def to(self, device: torch.device) -> PpoRows:
@@ -100,59 +90,34 @@ def _words(path: Path) -> np.ndarray:
     return np.fromfile(path, np.int32, offset=len(line))
 
 
-def _tail(kind: int, n: int) -> int:
-    """Return the floats after the state features of a row of ``kind`` with ``n`` actions."""
-    if kind == PLAY:
-        return n * ACTION_FEATURE_COUNT
-    return PASS_HEAD + n * PASSED if kind == SCHUPF else RECEIVED + 1
-
-
-def _passes(tails: np.ndarray, counts: np.ndarray) -> dict[str, np.ndarray]:
-    """Return the pass decisions' columns from their packed ``tails`` (``counts``: each one's options)."""
-    n = len(counts)
-    lengths = np.stack([np.full(n, PASS_HEAD), counts * PASSED], 1).ravel()
-    is_head = np.repeat(np.tile([True, False], n), lengths)
-    head = tails[is_head].reshape(n, PASS_HEAD)
-    base = np.zeros((n, SIZE), np.float16)
-    np.put_along_axis(base, HAND + head[:, :HAND_CARDS].astype(np.int64), 1.0, 1)
-    base[:, CONTEXT : CONTEXT + CONTEXT_SIZE] = head[:, HAND_CARDS : HAND_CARDS + CONTEXT_SIZE]
-    return {
-        "pb": base,
-        "ps": tails[~is_head].reshape(-1, PASSED).astype(np.int8),
-        "pr": head[:, -1].astype(np.int64),
-        "pn": counts.astype(np.int64),
-    }
-
-
 def _parse(path: Path) -> dict[str, np.ndarray] | None:
     """Read one rows file with whole-array operations (a Python loop only finds where each row starts)."""
     words = _words(path)
     ints = memoryview(words)
     tails: list[int] = []  # each row's floats after the state features
-    kinds: list[int] = []
+    plays: list[bool] = []
     at = 0
     while at < len(ints):
-        kind = ints[at]
-        tail = _tail(kind, ints[at + 1])
+        play = ints[at] == PLAY
+        tail = ints[at + 1] * ACTION_FEATURE_COUNT if play else RECEIVED + 1
         tails.append(tail)
-        kinds.append(kind)
+        plays.append(play)
         at += HEAD_WORDS + ACTION_OFFSET + tail
     if not tails:
         return None
     n = len(tails)
     lengths = np.stack([np.full(n, HEAD_WORDS), np.full(n, ACTION_OFFSET), np.asarray(tails)], 1).ravel()
 
-    def part(chosen: np.ndarray, column: int) -> np.ndarray:
+    def part(chosen: list[bool] | np.ndarray, column: int) -> np.ndarray:
         """Return the words of one column (0 header, 1 state, 2 tail) of the ``chosen`` rows."""
         keep = np.zeros((n, 3), np.bool_)
         keep[:, column] = chosen
         return words[np.repeat(keep.ravel(), lengths)]
 
     every = np.ones(n, np.bool_)
-    kind_of = np.asarray(kinds)
-    play_rows = kind_of == PLAY
+    play_rows = np.asarray(plays)
     header = part(every, 0).reshape(n, HEAD_WORDS)
-    calls = part((kind_of == CALL) | (kind_of == GRAND), 2).view(np.float32).reshape(-1, RECEIVED + 1)
+    calls = part(~play_rows, 2).view(np.float32).reshape(-1, RECEIVED + 1)
     return {
         "i": header[:, :HEAD_INTS].astype(np.int64),
         "b": header[:, HEAD_INTS:].copy().view(np.int8).astype(np.int64),
@@ -160,7 +125,6 @@ def _parse(path: Path) -> dict[str, np.ndarray] | None:
         "a": part(play_rows, 2).view(np.float32).astype(np.float16).reshape(-1, ACTION_FEATURE_COUNT),
         "r": calls[:, :RECEIVED].astype(np.float16),
         "m": calls[:, RECEIVED].copy(),
-        **_passes(part(kind_of == SCHUPF, 2).view(np.float32), header[kind_of == SCHUPF, 1]),
     }
 
 
@@ -201,12 +165,7 @@ def load(paths: list[Path]) -> PpoRows:
         first_now=b[:, 3].clone(),
         calls=b[:, 4:8].clone(),
         h=b[:, 8 : 8 + CARDS].to(torch.int8),
-        call_rows=torch.nonzero((kind == CALL) | (kind == GRAND)).squeeze(1),
-        pass_rows=torch.nonzero(kind == SCHUPF).squeeze(1),
-        pass_starts=functional.pad(torch.from_numpy(np.concatenate([p["pn"] for p in parts])).cumsum(0), (1, 0)),
-        pass_base=torch.from_numpy(np.concatenate([p["pb"] for p in parts])),
-        pass_slots=torch.from_numpy(np.concatenate([p["ps"] for p in parts])),
-        pass_rule=torch.from_numpy(np.concatenate([p["pr"] for p in parts])),
+        call_rows=torch.nonzero(kind != PLAY).squeeze(1),
         received=torch.from_numpy(np.concatenate([p["r"] for p in parts])),
         margin=torch.from_numpy(np.concatenate([p["m"] for p in parts])),
     )

@@ -460,6 +460,84 @@ void main() {
     }
   });
 
+  group('partner signal', () {
+    final ace = c(CardFace.ace);
+    final redAce = c(CardFace.ace, CardColor.red);
+    final dragon = c(CardFace.dragon, CardColor.special);
+
+    SchupfAction pass(String id, Card toPartner) => SchupfAction(
+      playerId: id,
+      toLeft: c(CardFace.two, CardColor.green),
+      toPartner: toPartner,
+      toRight: c(CardFace.three, CardColor.green),
+    );
+
+    /// The group after the partner passed [fromPartner] and played [played].
+    List<double> signal(
+      Card fromPartner, {
+      List<Card> played = const [],
+      Card? gift,
+      Map<String, TichuCall> calls = const {},
+    }) {
+      final snap = fxSnapshot(
+        mine: [c(CardFace.two), fromPartner],
+        others: {
+          aiTestLeftId: [c(CardFace.three)],
+          aiTestPartnerId: [c(CardFace.four)],
+          aiTestRightId: [c(CardFace.five)],
+        },
+        calls: calls,
+        roundLog: [
+          for (final card in played)
+            RoundLogEntry(
+              playerId: aiTestPartnerId,
+              cards: [card],
+              trickType: TurnType.none,
+              trickValue: 0,
+              trickWinner: '',
+            ),
+        ],
+        schupfSelections: {
+          aiTestPartnerId: pass(aiTestPartnerId, fromPartner),
+          aiTestSelfId: pass(aiTestSelfId, gift ?? c(CardFace.six)),
+        },
+      );
+      return encodeStateFeatures(
+        snapshot: snap,
+        playerId: aiTestSelfId,
+      ).sublist(
+        partnerSignalOffset,
+        partnerSignalOffset + partnerSignalFeatureCount,
+      );
+    }
+
+    test('an even or a high card: none kept', () {
+      expect(signal(c(CardFace.eight)), [1, 0, 0]);
+      expect(signal(ace), [1, 0, 0]);
+    });
+
+    test('an odd card: two kept, fewer held as they are played', () {
+      final seven = c(CardFace.seven);
+      expect(signal(seven), [0, 1, 1]);
+      expect(signal(seven, played: [ace]), [0, 1, 0.5]);
+      expect(signal(seven, played: [ace, redAce, dragon]), [0, 1, 0]);
+    });
+
+    test('my gift is not one of the two', () {
+      final seven = c(CardFace.seven);
+      expect(signal(seven, gift: ace, played: [ace]), [0, 1, 1]);
+      expect(signal(seven, gift: ace, played: [ace, dragon]), [0, 1, 0.5]);
+    });
+
+    test('off after a Grand Tichu of the team only', () {
+      final seven = c(CardFace.seven);
+      const grand = TichuCall.grandTichu;
+      expect(signal(seven, calls: {aiTestPartnerId: grand}), [0, 0, 0]);
+      expect(signal(seven, calls: {aiTestSelfId: grand}), [0, 0, 0]);
+      expect(signal(seven, calls: {aiTestLeftId: grand}), [0, 1, 1]);
+    });
+  });
+
   test('claim: state and after-action features', () {
     // Pair of kings + a five; no ace / Phoenix unseen except one ace.
     final kings = [c(CardFace.king), c(CardFace.king, CardColor.red)];

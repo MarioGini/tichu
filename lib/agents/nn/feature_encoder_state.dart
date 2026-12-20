@@ -1,7 +1,7 @@
 part of 'feature_encoder.dart';
 
 /// State-feature groups (hand, played, unseen, trick, seats, self, hand
-/// structure, history, turn, claim, received); layout in
+/// structure, history, turn, claim, received, passed, partner signal); layout in
 /// `rl/schema/feature_spec.json`.
 extension _StateEncoding on FeatureEncoder {
   Float64List _encodeState() {
@@ -41,6 +41,7 @@ extension _StateEncoding on FeatureEncoder {
     }
     _encodeReceived(f);
     _encodePassed(f);
+    _encodePartnerSignal(f);
     return f;
   }
 
@@ -85,6 +86,41 @@ extension _StateEncoding on FeatureEncoder {
       final h = _histIndex(card);
       if (h >= 0) f[passedOffset + (rel - 1) * 17 + h] = 1.0;
     }
+  }
+
+  /// What the card from my partner promises about their high cards under the
+  /// 2+HC Odd rule, and how many promised ones they must still hold. Only in
+  /// the play phase, and not for a person, who does not follow the rule.
+  void _encodePartnerSignal(Float64List f) {
+    if (snapshot.phase != GamePhase.play) return;
+    final partner = _playerAtSeat((_mySeat + 2) % 4);
+    if (partner == null || partner.type != PlayerType.automated) return;
+    final received = snapshot.schupfSelections[partner.id]?.toPartner;
+    if (received == null) return;
+    const convention = PartnerConvention.twoHighCardsOdd;
+    final calls = snapshot.scoreState.tichuCalls;
+    if (!convention.appliesTo(
+      calls[partner.id] ?? TichuCall.none,
+      calls[playerId] ?? TichuCall.none,
+    )) {
+      return;
+    }
+    if (convention.promise(received) == HighCardPromise.zero) {
+      f[partnerSignalOffset] = 1.0;
+      return;
+    }
+    f[partnerSignalOffset + 1] = 1.0;
+    var played = PartnerConvention.highCards([
+      for (final e in snapshot.roundLog)
+        if (e.playerId == partner.id) ...e.cards,
+    ]);
+    final gift = snapshot.schupfSelections[playerId]?.toPartner;
+    if (gift != null &&
+        PartnerConvention.isHighCard(gift) &&
+        !_k.isUnseen(gift)) {
+      played--;
+    }
+    f[partnerSignalOffset + 2] = (2 - played).clamp(0, 2) / 2.0;
   }
 
   /// Per other player (left, partner, right; 22 features each), from the

@@ -23,13 +23,11 @@ from rl.ppo.call_actor import call_log_probs
 from rl.ppo.critic import critic_loss, outputs, values
 from rl.ppo.match_value import match_returns, match_value, totals_before
 from rl.ppo.ppo_data import CALL, GRAND
-from rl.ppo.schupf_actor import pass_log_probs
 
 if TYPE_CHECKING:
     from rl.common.qnet import QNetwork
     from rl.ppo.call_actor import CallActor
     from rl.ppo.ppo_data import PpoRows
-    from rl.ppo.schupf_actor import SchupfActor
     from rl.value.value_transformer import CardTransformer
 
 SCALE = 100.0  # points per unit of the play net's output (its target_std)
@@ -54,9 +52,6 @@ class PpoConfig:
     target_kl: float = 0.03  # stop the epochs early past this mean KL
     call_epochs: int = 4
     call_batch: int = 1024
-    schupf_epochs: int = 2
-    schupf_batch: int = 512
-    schupf_entropy: float = 0.01
 
 
 def lambda_returns(rows: PpoRows, value: torch.Tensor, lam: float, end: torch.Tensor | None = None) -> torch.Tensor:
@@ -138,10 +133,6 @@ class Stats:
     grand_kl: float = 0.0
     grand_entropy: float = 0.0
     grand_epochs: int = 0
-    schupf_rule: float = 0.0  # share of the passes that were the rule's
-    schupf_kl: float = 0.0
-    schupf_entropy: float = 0.0
-    schupf_epochs: int = 0
 
 
 @dataclass
@@ -157,8 +148,6 @@ class Learner:
     call_opt: torch.optim.Optimizer | None = None
     grand_actor: CallActor | None = None
     grand_opt: torch.optim.Optimizer | None = None
-    schupf_actor: SchupfActor | None = None
-    schupf_opt: torch.optim.Optimizer | None = None
     win: torch.Tensor | None = None  # P(win) by match totals: the reward is the match, not the round's points
 
 
@@ -278,38 +267,6 @@ def _update_calls(learner: Learner, rows: PpoRows, adv: torch.Tensor, cfg: PpoCo
         )
 
 
-def _update_schupf(learner: Learner, rows: PpoRows, adv: torch.Tensor, cfg: PpoConfig, stats: Stats) -> None:
-    """Run the schupf actor's PPO epochs (none without the actor or without pass decisions)."""
-    actor, opt = learner.schupf_actor, learner.schupf_opt
-    n = int(rows.pass_rows.numel())
-    if actor is None or opt is None or n == 0:
-        return
-    stats.schupf_rule = float((rows.chosen[rows.pass_rows] == rows.pass_rule).float().mean())
-    every = torch.arange(n, device=adv.device)
-    with torch.no_grad():
-        old = torch.cat([pass_log_probs(actor, rows, idx)[0] for idx in every.split(4096)])
-    # Their own scale: a pass is far from the round's end, its advantages are noisier than a play's.
-    a = adv[rows.pass_rows]
-    a = (a - a.mean()) / (a.std() + 1e-8)
-    for epoch in range(cfg.schupf_epochs):
-        kls: list[float] = []
-        ents: list[float] = []
-        for idx in torch.randperm(n, device=adv.device).split(cfg.schupf_batch):
-            logp, entropy = pass_log_probs(actor, rows, idx)
-            ratio = (logp - old[idx]).exp()
-            policy = -torch.min(ratio * a[idx], ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * a[idx]).mean()
-            opt.zero_grad(set_to_none=True)
-            (policy - cfg.schupf_entropy * entropy.mean()).backward()
-            torch.nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm)
-            opt.step()
-            kls.append(float((old[idx] - logp).detach().mean()))
-            ents.append(float(entropy.detach().mean()))
-        stats.schupf_kl, stats.schupf_entropy = sum(kls) / len(kls), sum(ents) / len(ents)
-        stats.schupf_epochs = epoch + 1
-        if stats.schupf_kl > cfg.target_kl:
-            break
-
-
 def critic_pass(learner: Learner, rows: PpoRows, batch: int, fraction: float = 1.0) -> float:
     """Fit the critic one pass on a random ``fraction`` of the chunk's outcomes; return the mean loss."""
     critic, opt = learner.critic, learner.critic_opt
@@ -343,7 +300,6 @@ def update(learner: Learner, rows: PpoRows, cfg: PpoConfig) -> Stats:
             break
     learner.actor.eval()
     _update_calls(learner, rows, adv, cfg, stats)
-    _update_schupf(learner, rows, adv, cfg, stats)
     stats.critic_loss = critic_pass(learner, rows, cfg.critic_batch, cfg.critic_fraction)
     return stats
 

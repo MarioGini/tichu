@@ -85,8 +85,8 @@ void main() {
   });
 
   test('nets of other input sizes are rejected', () {
-    // 376: the v8 layout, no longer supported.
-    for (final size in [376, 320]) {
+    // 431: the v9 layout (rl/schema/upgrade_net.py widens such nets).
+    for (final size in [431, 320]) {
       expect(
         () => NnPlaySelectionStrategy(
           playerId: aiTestSelfId,

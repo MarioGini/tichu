@@ -1,7 +1,7 @@
 // PPO rows from the game records of sampled self-play (`headless
 // --format=records --nn-policy=ACTOR --policy-temperature=T`): replays every
 // round in the engine and, for every play decision of the learner seats,
-// every Tichu and Grand Tichu call decision and every pass, writes what the actor saw and chose and
+// and every Tichu and Grand Tichu call decision, writes what the actor saw and chose and
 // what the critic needs (rl/ppo/ppo_data.py reads them).
 //
 //   dart compile exe lib/headless/ppo_rows_from_records.dart \
@@ -25,10 +25,9 @@
 // stderr).
 //
 // Output: one JSON header line {"s": state feature count, "a": action
-// feature count, "c": call feature count, "version": 3}, then one packed
+// feature count, "c": call feature count, "version": 2}, then one packed
 // little-endian row per decision, in game order:
-//   int32 x 10: kind (0 play, 1 Tichu call, 2 Grand Tichu call, 3 pass of
-//     cards at the schupf), action
+//   int32 x 10: kind (0 play, 1 Tichu call, 2 Grand Tichu call), action
 //     count n (2 for a
 //     call), chosen index (1 = call), match (episode), round,
 //     seat, decision number of the seat in the round, the seat's team's
@@ -46,10 +45,7 @@
 //     (the play net's inputs, in the order the actor scored them);
 //   float32, a call: the call features (callFeatures, which start with
 //     the state features), then the heuristic's margin
-//     (DefaultTichuCallStrategy.tichuMargin, grandMargin for Grand);
-//   float32, a pass: the state features, the 14 card slots of the hand, the
-//     8 context features, the index of the rule's pass, then n x the slots
-//     to left, partner, right (SchupfOptions).
+//     (DefaultTichuCallStrategy.tichuMargin, grandMargin for Grand).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -58,8 +54,6 @@ import 'dart:typed_data';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
-import 'package:tichu/agents/nn/schupf_actor.dart';
-import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/agent_decisions.dart';
@@ -195,41 +189,6 @@ _Pending? _grandDecision(GameSnapshot snapshot, GameAction chosen, int number) {
   );
 }
 
-/// The pass of [chosen] in [snapshot] among [SchupfOptions].
-Future<_Pending?> _passDecision(
-  GameSnapshot snapshot,
-  SchupfAction chosen,
-  int number,
-) async {
-  final id = chosen.playerId;
-  final options = await SchupfOptions.of(
-    snapshot,
-    id,
-    const RuleSchupfStrategy(),
-  );
-  final index = options.indexOf(chosen);
-  if (index < 0) {
-    _unrepresented++;
-    return null;
-  }
-  final slots = [for (final c in options.hand) cardSlot(c).toDouble()];
-  return _pending(
-    snapshot,
-    id,
-    kind: 3,
-    n: options.passes.length,
-    chosen: index,
-    number: number,
-    features: [
-      ...encodeStateFeatures(snapshot: snapshot, playerId: id),
-      ...slots,
-      ...options.context,
-      options.rule.toDouble(),
-      for (final (l, p, r) in options.passes) ...[slots[l], slots[p], slots[r]],
-    ],
-  );
-}
-
 /// A decision of [id] in [snapshot] with what the critic reads there.
 _Pending _pending(
   GameSnapshot snapshot,
@@ -349,7 +308,7 @@ Future<void> main(List<String> args) async {
       's': stateFeatureCount,
       'a': actionFeatureCount,
       'c': callFeatureCount,
-      'version': 3,
+      'version': 2,
     }),
   );
   final out = BytesBuilder(copy: false);
@@ -385,19 +344,6 @@ Future<void> main(List<String> args) async {
             learners.contains(_seatOf(action.playerId))) {
           final seat = _seatOf(action.playerId);
           final d = _grandDecision(
-            engine.buildSnapshot(state),
-            action,
-            numbers[seat],
-          );
-          if (d != null) {
-            pending.add(d);
-            numbers[seat]++;
-          }
-        }
-        if (action is SchupfAction &&
-            learners.contains(_seatOf(action.playerId))) {
-          final seat = _seatOf(action.playerId);
-          final d = await _passDecision(
             engine.buildSnapshot(state),
             action,
             numbers[seat],

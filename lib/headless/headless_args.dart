@@ -28,9 +28,6 @@ class _HeadlessConfig {
   /// the heuristic.
   final String? grandActorPath;
 
-  /// The schupf actor of the policy team (`rl/ppo/schupf_actor.py`).
-  final String? schupfActorPath;
-
   /// The call actors draw its calls (PPO self-play) instead of calling when
   /// its logit is positive.
   final bool sampleCalls;
@@ -129,7 +126,6 @@ class _HeadlessConfig {
     required this.policyTemperature,
     required this.tichuActorPath,
     required this.grandActorPath,
-    required this.schupfActorPath,
     required this.sampleCalls,
     required this.mixed,
     required this.swapTeams,
@@ -204,7 +200,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
   double? policyTemperature;
   String? tichuActorPath;
   String? grandActorPath;
-  String? schupfActorPath;
   var sampleCalls = false;
   var mixed = false;
   var swapTeams = false;
@@ -355,10 +350,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
     }
     if (arg.startsWith('--grand-actor=')) {
       grandActorPath = arg.split('=').last;
-      continue;
-    }
-    if (arg.startsWith('--schupf-actor=')) {
-      schupfActorPath = arg.split('=').last;
       continue;
     }
     if (arg == '--sample-calls') {
@@ -851,11 +842,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
   if (policyTemperature != null && nnPolicyPath == null) {
     reject('--policy-temperature needs --nn-policy');
   }
-  if (sampleCalls &&
-      tichuActorPath == null &&
-      grandActorPath == null &&
-      schupfActorPath == null) {
-    reject('--sample-calls needs a --tichu-, --grand- or --schupf-actor');
+  if (sampleCalls && tichuActorPath == null && grandActorPath == null) {
+    reject('--sample-calls needs --tichu-actor or --grand-actor');
   }
   if (grandActorPath != null && grandNetPath != null) {
     reject('--grand-actor and --grand-net both decide Grand Tichu calls');
@@ -962,7 +950,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
     policyTemperature: policyTemperature,
     tichuActorPath: tichuActorPath,
     grandActorPath: grandActorPath,
-    schupfActorPath: schupfActorPath,
     sampleCalls: sampleCalls,
     mixed: mixed,
     swapTeams: swapTeams,
@@ -1132,9 +1119,5 @@ void _printUsage() {
     '       [--tichu-actor=PATH] [--grand-actor=PATH] [--sample-calls]  '
     '(Tichu / Grand Tichu calls of the policy team from call actors, '
     'rl/ppo/call_actor.py; drawn with --sample-calls)',
-  );
-  stdout.writeln(
-    '       [--schupf-actor=PATH]  (the policy team passes by a schupf '
-    'actor, rl/ppo/schupf_actor.py; drawn with --sample-calls)',
   );
 }

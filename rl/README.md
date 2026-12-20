@@ -201,15 +201,43 @@ stopped loop resumes from `state.pt`. The trainer and Dart must use the
 same temperature: the update recomputes the sampling probabilities from the
 net.
 
-Not yet: Tichu calls, schupf, wish and Dragon as actors of their own, and
-play nets with belief inputs.
+Options worth knowing:
 
-`assets/bots/tichu_q_ppo1.safetensors` is the best actor so far (run 3 in
+- `--reward=match`: the reward is the match won, not the round's points: a
+  P(win) table by both totals (`ppo/match_value.py`, from the chunk's own
+  rounds) turns each round's end into the change of the win chance.
+- `--call-actor`, `--grand-actor`: the Tichu and Grand Tichu calls learn
+  too (`ppo/call_actor.py`: the heuristic's margin plus a learned
+  correction). Whole AIs take them as `tichu-actor=PATH`, `grand-actor=PATH`.
+- `--entropy=0`: the net trains for the greedy play it is judged by; with a
+  bonus (0.05) PPO settles where bonus and reward cancel (FINDINGS).
+- `--holders=W`: an extra task, who holds each unseen card, read from the
+  second hidden layer (`ppo/holders.py`). `python -m rl.ppo.widen` widens a
+  net so that it still plays the same.
+- Each evaluation also duels the play net alone (`vs_init_play`, both sides
+  with the heuristic's calls), on fresh deals every time.
+
+Not yet: schupf, wish and Dragon as actors of their own, and play nets
+with belief inputs.
+
+`assets/bots/tichu_q_ppo2.safetensors` is the best actor, with its call
+actors `tichu_call_ppo2`, `tichu_grand_ppo2` and critic
+`tichu_critic_ppo2` (FINDINGS, PPO run 4). None of them is in the app. To go
+on from them:
+
+```bash
+N=assets/bots
+rl/.venv-rocm/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo3 --reward=match --entropy=0 --lam=0.5 \
+  --init-actor=$N/tichu_q_ppo2.safetensors --critic=$N/tichu_critic_ppo2.safetensors \
+  --call-actor --grand-actor --init-call-actor=$N/tichu_call_ppo2.safetensors \
+  --init-grand-actor=$N/tichu_grand_ppo2.safetensors --temperature=5 --actor-lr=1e-4 --epochs=2 \
+  --batch=2048 --call-lr=3e-4 --critic-warmup=0 --critic-fraction=0.1 --chunk-matches=2000 \
+  --eval-opponent-args="--opponent-schupf-rule --opponent-policy=$N/tichu_q_ppo1.safetensors" --eval-deals=5000
+```
+
+`assets/bots/tichu_q_ppo1.safetensors` is the actor before it (run 3 in
 FINDINGS: about 0.6 M self-play rounds, 61 % against v10's play net without
-search), `tichu_critic_ppo1` its critic. Neither is in the app. To go on
-from them, pass `--init-actor` and `--critic` with a new `--out-dir`; the
-settings of run 3 were `--temperature=5 --actor-lr=1e-4 --epochs=3
---critic-fraction=0.25`.
+search), `tichu_critic_ppo1` its critic; the duels measure against it.
 
 ## Value net
 

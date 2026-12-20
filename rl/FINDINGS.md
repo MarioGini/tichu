@@ -24,12 +24,37 @@ error). Nets and bots are described in [README.md](README.md).
 | PPO run 2: on from the pilot, actor lr 5e-5, 3 epochs, critic on a quarter of each chunk; 40 chunks (~410 k rounds, 2 h) | 55.0, 55.1, 56.5, 59.0, **59.6**, 57.9, 59.1, 59.3 % every 5 chunks (± 1.4; margin up to +123 ± 15): flat from ~250 k rounds on |
 | PPO tuning from run 2's plateau, ~100 k rounds each, against the plateau net: actor lr 1e-4 / temperature 5 | 51.7 % ± 1.3 / **52.3 % ± 1.1** (+34 ± 13) |
 | PPO run 3: temperature 5 and lr 1e-4 together, from the T 5 branch, 13 more chunks (`tichu_q_ppo1`) | **61.2 % ± 0.9, +148 ± 10** vs v10's play net on 1000 fresh deals (run 2's plateau 59.6 % ± 0.9); 51.0 % ± 0.9 vs that plateau head to head |
+| Learned Tichu and Grand Tichu calls (`--call-actor`, `--grand-actor`) with the match-winning reward (`--reward=match`) | ppo1's play with them vs ppo1 with the heuristic's calls: **54.6–55.1 % ± 0.3** on 10 000 fresh deals; all the gain of the runs before run 4 came from the calls |
+| PPO run 4 (`tichu_q_ppo2`): no entropy bonus, lambda 0.5, match reward, learned calls, 40 chunks of 2000 matches from a net level with ppo1 (49.4 %) | play net alone vs ppo1: 51.0, 52.6, 52.6, 53.7, 52.9, 53.6, 53.8, 54.2 % every 5 chunks (± 0.4); chunk 40 **54.6 % ± 0.3, +61 ± 3** on 10 000 fresh deals, with its calls **59.7 % ± 0.3, +93 ± 4**; vs v10's play net **63.2 % ± 0.3**, with the calls **67.2 % ± 0.3** |
 
 The play net sits at the fixed point of its training signal (rollout policy iteration's; PPO moved past it). Gains came
 from new information, from component nets retrained on the current play,
 and from search at decision time.
 
 ## What did not help
+
+- **An entropy bonus of 0.05** (PPO, 25 chunks): the play net alone fell
+  from 49.8 to 48.7 % ± 0.3 against ppo1. Measured on one chunk, the
+  reward's gradient and the bonus's cancel (0.197 and 0.011 left, noise
+  0.024), and 99 % of the reward's gradient only sharpens the policy: PPO
+  had converged to the play of the sampled policy, which the greedy net
+  does not play. Without the bonus the play net gained (run 4).
+- **The partner's schupf signal as an input** (feature layout v10, three
+  inputs: no high card kept, two kept, how many still held; always right on
+  self-play deals): 49.9 % ± 0.3 head to head against the same training
+  without it. The net uses it a little (50.7 % ± 0.2 against itself with it
+  blanked), so the layout keeps it.
+- **A wider net (1024-512-256) with a card-holder task** (`--holders`),
+  widened so that it first played the same: 49.2–49.6 % for the play net
+  alone over 15 chunks, as at the start. The task's loss fell (0.886 to
+  0.834 nats), the play did not change.
+- **All-action playout labels for PPO**: per second of self-play their
+  signal is about 30 times noisier than PPO's advantages (playouts still
+  play out the round with sampled moves: 120 points between the moves of a
+  decision); lambda 0.5 instead of 0.95 lowers PPO's noise 2.5 times for
+  free.
+- **Learning the schupf** (an experiment, removed): it trades the partner's
+  signal for nothing measurable; the 2+HC Odd rule stays.
 
 - **A wider play net** (512-256-128).
 - **New inputs trained on fresh data only.** The same inputs worked once
@@ -61,6 +86,13 @@ alone promoted nets that lost 48–49 % to their predecessor. The loop
 therefore uses a panel and also asks for ≥ 50 % against the best.
 
 ## Worth knowing
+
+- **Score play and calls apart.** A duel of whole bots hid for several runs
+  that only the calls improved: the evaluations now also duel the play net
+  alone (`vs_init_play`), on fresh deals each time (repeated deals favour
+  the nets that suit them).
+- **Without search against search.** Run 4 at chunk 25 with its calls, no search, against
+  the shipped v11 with its search: 41.8 % ± 1.4, -202 ± 19 (400 deals).
 
 - **Label noise.** Labels of one round share the deal and correlate (+0.4 to
   +0.5). Hold out whole matches and spread labels over many deals.

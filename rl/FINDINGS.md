@@ -93,6 +93,8 @@ therefore uses a panel and also asks for ≥ 50 % against the best.
   the nets that suit them).
 - **Without search against search.** Run 4 at chunk 25 with its calls, no search, against
   the shipped v11 with its search: 41.8 % ± 1.4, -202 ± 19 (400 deals).
+  The same nets inside v11 (its search, belief and schupf; our play net
+  and calls) against the shipped v11: **58.9 % ± 1.5, +97 ± 18** (400 deals).
 
 - **Label noise.** Labels of one round share the deal and correlate (+0.4 to
   +0.5). Hold out whole matches and spread labels over many deals.

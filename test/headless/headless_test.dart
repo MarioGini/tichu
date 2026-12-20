@@ -433,4 +433,44 @@ void main() {
     expect(exitCode, 64);
     exitCode = 0;
   });
+
+  test('--opponent-ai alone plays the policy flags against that AI', () async {
+    final tempDir = await Directory.systemTemp.createTemp('tichu_headless_ai_');
+    final outputFile = File('${tempDir.path}/records.jsonl');
+    try {
+      await headless.main([
+        '--seed=5',
+        '--deal-seed=5',
+        '--target-score=50',
+        '--episodes=1',
+        '--format=records',
+        '--output=${outputFile.path}',
+        '--nn-policy=assets/bots/tichu_q_v10.safetensors',
+        '--policy-temperature=5',
+        '--opponent-ai=heuristic',
+      ]);
+      final lines = await outputFile.readAsLines();
+      expect(lines, isNotEmpty);
+      for (final l in lines) {
+        expect((jsonDecode(l) as Map)['ais'], [
+          'policy',
+          'heuristic',
+          'policy',
+          'heuristic',
+        ]);
+      }
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  test('--opponent-ai alone refuses the opponent flags', () async {
+    await headless.main([
+      '--opponent-ai=v10',
+      '--opponent-policy=assets/bots/tichu_q_v10.safetensors',
+      '--format=none',
+    ]);
+    expect(exitCode, 64);
+    exitCode = 0;
+  });
 }

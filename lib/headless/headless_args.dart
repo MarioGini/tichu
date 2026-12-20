@@ -798,8 +798,24 @@ _HeadlessConfig _parseArgs(List<String> args) {
     showHelp = true;
   }
 
-  if (ai == null && opponentAi != null) {
-    reject('--opponent-ai needs --ai');
+  // --opponent-ai without --ai: the policy team plays the policy flags
+  // (--nn-policy, --policy-temperature, --tichu-actor, ...) as a whole AI
+  // against it, with no search (training against another AI).
+  if (ai == null &&
+      opponentAi != null &&
+      (opponentPolicyPath != null ||
+          opponentSchupfNetPath != null ||
+          opponentTichuNetPath != null ||
+          opponentSchupfRule ||
+          valueNetPath != null ||
+          policySearch != null ||
+          opponentSearch != null ||
+          playRowsPath != null)) {
+    reject(
+      '--opponent-ai brings its own nets and search: no --opponent-policy, '
+      '--opponent-schupf-net, --opponent-tichu-net, --opponent-schupf-rule, '
+      '--value-net, --endgame-search or --play-rows with it',
+    );
   }
   if (ai != null && (schupfRule || opponentSchupfRule)) {
     reject(
@@ -836,7 +852,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
       '--opponent-policy, --value-net or --endgame-search with it',
     );
   }
-  if (ai != null &&
+  if ((ai != null || opponentAi != null) &&
       (epsilon > 0 ||
           callEpsilon > 0 ||
           schupfEpsilon > 0 ||
@@ -847,7 +863,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
           shadowHeuristic ||
           outputFormat == _HeadlessOutputFormat.bcJsonl)) {
     reject(
-      '--ai plays the AIs as they are: no exploration, labels or '
+      '--ai and --opponent-ai play the AIs as they are: no exploration, '
+      'labels or '
       'bc-jsonl output',
     );
   }
@@ -1054,7 +1071,8 @@ void _printUsage() {
     '[--opponent-endgame-min-z=z]',
   );
   stdout.writeln(
-    '       [--ai=SPEC] [--opponent-ai=SPEC]  (whole AIs: $aiSpecHelp)',
+    '       [--ai=SPEC] [--opponent-ai=SPEC]  (whole AIs: $aiSpecHelp; '
+    '--opponent-ai alone: the policy flags, no search, play that AI)',
   );
   stdout.writeln(
     '       [--play-rows=PATH]  (--ai: its searched decisions, play net rows)',

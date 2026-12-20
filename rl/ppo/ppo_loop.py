@@ -12,6 +12,10 @@ Each chunk:
    the actor moves; then every chunk is one PPO update of the actor and one pass of the critic
    (:mod:`rl.ppo.ppo_train`). Every chunk is used once; there is no gate.
 
+With ``--opponent-ai=SPEC`` (e.g. ``tichubot``) ``--opponent-share`` of every chunk's matches are against that AI,
+half from each seating; only the actor's seats there give rows (``ppo_rows --ai=policy``), and the evaluations
+duel it too (``vs_opponent``).
+
 Every ``--eval-every`` chunks the greedy actor duels the starting actor (``--eval-deals`` duplicate deals). The
 state after each chunk is in ``--out-dir/state.pt``, so a stopped loop goes on where it stopped; the records
 of each chunk are kept (``records/``, xz) as the data of later trainers.
@@ -46,6 +50,8 @@ from rl.ppo.ppo_train import Learner, PpoConfig, chosen_probability, critic_pass
 
 PPO_ROWS = REPO_ROOT / "build" / "bin" / "ppo_rows"
 EVAL_SEED = 31_337
+POLICY_AI = "policy"  # the actor's seats in the records of games against --opponent-ai
+OPPONENT_EPISODES = 10_000_000  # episode offset of each seating against --opponent-ai
 
 
 def _parse_args() -> argparse.Namespace:
@@ -74,6 +80,8 @@ def _parse_args() -> argparse.Namespace:
     a("--init-call-actor", default=None, help="call actor to start from (default: one that calls as the heuristic)")
     a("--call-lr", type=float, default=1e-4)
     a("--call-epochs", type=int, default=4)
+    a("--opponent-ai", default=None, help="an AI (headless --opponent-ai, e.g. tichubot) the actor also plays")
+    a("--opponent-share", type=float, default=0.5, help="share of each chunk's matches against --opponent-ai")
     a("--eval-every", type=int, default=5, help="duel the starting actor every N chunks (0 = never)")
     a("--eval-deals", type=int, default=400)
     a("--shards", type=int, default=8)
@@ -88,27 +96,61 @@ def _call_args(args: argparse.Namespace, path: Path, *, sample: bool) -> list[st
     return [f"--tichu-actor={path}", *(["--sample-calls"] if sample else [])]
 
 
+def _opponent_matches(args: argparse.Namespace, base: list[str], seed: int, records: Path) -> None:
+    """Append the matches against ``--opponent-ai`` to ``records``, half from each seating.
+
+    Their episodes move past the self-play's (``OPPONENT_EPISODES`` per seating), so every match keeps its own number.
+    """
+    per_side = round(args.chunk_matches * args.opponent_share / 2)
+    for side, seating in enumerate(([], ["--swap-teams"])):
+        part = records.with_suffix(f".vs{side}")
+        run_headless_sharded(
+            base_args=[*base, f"--opponent-ai={args.opponent_ai}", *seating],
+            seed=seed + side + 1,
+            episodes=per_side,
+            output_path=part,
+            shards=args.shards,
+        )
+        with part.open(encoding="utf-8") as src, records.open("a", encoding="utf-8") as dst:
+            for line in src:
+                if line.strip():
+                    row = json.loads(line)
+                    row["episode"] += OPPONENT_EPISODES * (side + 1)
+                    dst.write(json.dumps(row, separators=(",", ":")) + "\n")
+        part.unlink()
+
+
 def _self_play(args: argparse.Namespace, actor_path: Path, chunk: int, out: Path) -> Path:
-    """Play the chunk's matches and replay them into PPO rows; return the rows file."""
+    """Play the chunk's matches and replay them into PPO rows; return the rows file.
+
+    With ``--opponent-ai`` a share of the matches is against that AI, and only the actor's seats there give rows.
+    """
     records = out / "records" / f"c{chunk:05d}.games.jsonl"
     rows = out / "rows" / f"c{chunk:05d}.bin"
     rows.parent.mkdir(parents=True, exist_ok=True)
+    base = [
+        "--format=records",
+        f"--nn-policy={actor_path}",
+        f"--policy-temperature={args.temperature}",
+        f"--target-score={args.target_score}",
+        *_call_args(args, out / "call_actor.safetensors", sample=True),
+        *shlex.split(args.gen_args),
+    ]
+    seed = args.seed * 1_000_003 + chunk * 7919
+    share = args.opponent_share if args.opponent_ai else 0.0
     run_headless_sharded(
-        base_args=[
-            "--format=records",
-            f"--nn-policy={actor_path}",
-            f"--policy-temperature={args.temperature}",
-            f"--target-score={args.target_score}",
-            *_call_args(args, out / "call_actor.safetensors", sample=True),
-            *shlex.split(args.gen_args),
-        ],
-        seed=args.seed * 1_000_003 + chunk * 7919,
-        episodes=args.chunk_matches,
+        base_args=base,
+        seed=seed,
+        episodes=round(args.chunk_matches * (1 - share)),
         output_path=records,
         shards=args.shards,
     )
+    if args.opponent_ai:
+        _opponent_matches(args, base, seed, records)
     with records.open("rb") as src, rows.open("wb") as dst:
-        res = subprocess.run([str(PPO_ROWS)], stdin=src, stdout=dst, stderr=subprocess.PIPE, check=False)
+        res = subprocess.run(
+            [str(PPO_ROWS), f"--ai={POLICY_AI}"], stdin=src, stdout=dst, stderr=subprocess.PIPE, check=False
+        )
     if res.returncode != 0:
         msg = f"ppo_rows failed: {res.stderr.decode()}"
         raise RuntimeError(msg)
@@ -188,6 +230,20 @@ def _evaluate(args: argparse.Namespace, out: Path, chunk: int) -> dict[str, floa
     return {k: r[k] for k in ("win_rate", "win_rate_se", "margin", "margin_se")}
 
 
+def _evaluate_opponent(args: argparse.Namespace, out: Path, chunk: int) -> dict[str, float]:
+    """Duel the chunk's actor (kept by :func:`_evaluate`), greedy, against ``--opponent-ai``."""
+    snapshot = out / "nets" / f"actor_c{chunk:05d}.safetensors"
+    call_snapshot = out / "nets" / f"call_actor_c{chunk:05d}.safetensors"
+    r = duel(
+        [f"--nn-policy={snapshot}", *_call_args(args, call_snapshot, sample=False), *shlex.split(args.gen_args)],
+        [f"--opponent-ai={args.opponent_ai}"],
+        deals=args.eval_deals,
+        seed=EVAL_SEED,
+        shards=args.shards,
+    )
+    return {k: r[k] for k in ("win_rate", "win_rate_se", "margin", "margin_se")}
+
+
 def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) -> dict[str, object]:
     """Play, replay and learn one chunk; return its log entry."""
     cfg = PpoConfig(
@@ -249,6 +305,8 @@ def main() -> None:
         _save(learner, out, chunk, args)
         if args.eval_every and (chunk + 1) % args.eval_every == 0:
             entry["vs_init"] = _evaluate(args, out, chunk)
+            if args.opponent_ai:
+                entry["vs_opponent"] = _evaluate_opponent(args, out, chunk)
         print("   " + json.dumps(entry), flush=True)
         with (out / "log.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")

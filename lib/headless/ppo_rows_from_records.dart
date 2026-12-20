@@ -8,6 +8,10 @@
 //       -o build/bin/ppo_rows
 //   build/bin/ppo_rows --seats=0,1,2,3 < run.games.jsonl > run.bin
 //
+// With `--ai=NAME`, a record that names its seats' AIs (`ais`, games against
+// `headless --opponent-ai`) has as learner seats those NAME plays (`policy`
+// for the policy flags); records without `ais` keep `--seats`.
+//
 // A decision is what SmartAiAgent draws from with the play net
 // (`searchableActions`): the wish-filtered legal turns after the
 // partner-Tichu guard, then the pass. Forced moves and decisions where the
@@ -249,8 +253,11 @@ Uint8List _pack(
 
 Future<void> main(List<String> args) async {
   var seats = {0, 1, 2, 3};
+  String? learnerAi;
   for (final arg in args) {
-    if (arg.startsWith('--seats=')) {
+    if (arg.startsWith('--ai=')) {
+      learnerAi = arg.substring('--ai='.length);
+    } else if (arg.startsWith('--seats=')) {
       seats = {
         for (final s in arg.substring('--seats='.length).split(','))
           int.parse(s),
@@ -291,6 +298,13 @@ Future<void> main(List<String> args) async {
     for (var i = 0; i < records.length; i++) {
       final rec = records[i];
       dealRecordedRound(engine, state, rec, i);
+      final ais = rec['ais'] as List<dynamic>?;
+      final learners = learnerAi != null && ais != null
+          ? {
+              for (var s = 0; s < ais.length; s++)
+                if (ais[s] == learnerAi) s,
+            }
+          : seats;
       final pending = <_Pending>[];
       final numbers = List<int>.filled(4, 0);
       var illegal = false;
@@ -300,7 +314,7 @@ Future<void> main(List<String> args) async {
         // The player to move (a bomb out of turn is no decision of theirs).
         if (request is TurnRequest &&
             action.playerId == request.playerId &&
-            seats.contains(_seatOf(action.playerId))) {
+            learners.contains(_seatOf(action.playerId))) {
           final seat = _seatOf(action.playerId);
           final snapshot = engine.buildSnapshot(state);
           for (final decide in [_callDecision, _decision]) {

@@ -144,6 +144,70 @@ void main() {
       expect(r.means[1], isNotNull);
     });
 
+    test(
+      'standardised prior: scaling the net scores changes nothing',
+      () async {
+        final scores = <double>[3, -2, 7.5, 1, 0.25, -9];
+        final base = standardisedPrior(scores);
+        for (final c in [0.01, 0.5, 3.0, 5.0, 100.0]) {
+          final scaled = standardisedPrior([for (final s in scores) c * s]);
+          for (var i = 0; i < scores.length; i++) {
+            expect(scaled[i], closeTo(base[i], 1e-9));
+          }
+        }
+        // A shift changes nothing either; the prior has mean 0 and sd 1.
+        final shifted = standardisedPrior([for (final s in scores) s + 40]);
+        for (var i = 0; i < scores.length; i++) {
+          expect(shifted[i], closeTo(base[i], 1e-9));
+        }
+        expect(base.reduce((a, b) => a + b), closeTo(0, 1e-9));
+        expect(standardisedPrior([4, 4, 4]), [0, 0, 0]);
+        expect(standardisedPrior([]), isEmpty);
+      },
+    );
+
+    test(
+      'with the standardised prior the choice ignores the net scale',
+      () async {
+        final truth = <double>[0, 20, 20, 19, -5, 18, 20, 3];
+        final scores = <double>[8, 1, 3, 2.5, -4, 0, 2.9, 1.5];
+        for (final weight in [0.5, 2.0, 8.0]) {
+          HalvingResult? first;
+          for (final c in [1.0, 5.0, 40.0, 0.02]) {
+            final prior = standardisedPrior([for (final s in scores) c * s]);
+            final r = await sequentialHalving(
+              count: truth.length,
+              incumbent: 0,
+              budget: 48,
+              evaluate: _noisy(truth, luck: 20),
+              prior: prior,
+              priorWeight: weight,
+            );
+            first ??= r;
+            expect(r.pick, first.pick, reason: 'weight $weight, scale $c');
+            expect(r.means, first.means);
+            expect(r.samples, first.samples);
+          }
+        }
+      },
+    );
+
+    test('the raw prior does depend on the net scale', () async {
+      // The reason for the standardised prior: with the scores read as
+      // points, scaling them up lets a large prior beat the samples.
+      final truth = <double>[0, 20, 5];
+      Future<int> pick(double c) async => (await sequentialHalving(
+        count: 3,
+        incumbent: 0,
+        budget: 30,
+        evaluate: _noisy(truth, luck: 0),
+        prior: [0, 0 * c, 10 * c],
+        priorWeight: 1,
+      )).pick;
+      expect(await pick(1), 1);
+      expect(await pick(100), 2);
+    });
+
     test('an action that gets stuck is dropped', () async {
       final r = await sequentialHalving(
         count: 3,

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
@@ -45,6 +46,8 @@ import 'package:tichu/headless/external_ai.dart';
 /// `rl/play/rollout_loop.py`) instead of [ShippedBots.playPolicyAsset], as
 /// policy, search prior and rollout policy; and `belief=PATH`: the belief net at PATH
 /// weights the search's worlds instead of [ShippedBots.beliefAsset], and
+/// `prior=points|std` and `priorweight=W`: the search prior's scale
+/// ([EndgameSearch.priorScale]) and weight; and
 /// `sampler=sequential|matched|structured`: how the search deals its worlds
 /// from the belief ([EndgameSearch.sampler]; by default the AI's own: v11's
 /// is `structured`, v10's `sequential`; `structured` needs a belief net
@@ -64,7 +67,7 @@ const aiSpecHelp =
     'heuristic | v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
     '(each with [:|,]schupf=rule|net, all but heuristic with net=PATH, belief=PATH, '
-    'sampler=sequential|matched|structured and tichu=X) | '
+    'sampler=sequential|matched|structured, prior=points|std, priorweight=W and tichu=X) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
 /// Whether [spec] names a bot of another project ([ExternalAi]).
@@ -102,6 +105,20 @@ TichuAi loadAi(
       '$spec: sampler=$other (known: sequential, matched, structured)',
     ),
   };
+  final priorScale = switch (options['prior']) {
+    null => null,
+    'points' => PriorScale.points,
+    'std' => PriorScale.standardised,
+    final other => throw FormatException(
+      '$spec: prior=$other (known: points, std)',
+    ),
+  };
+  final priorWeight = switch (options['priorweight']) {
+    null => null,
+    final text =>
+      double.tryParse(text) ??
+          (throw FormatException('$spec: priorweight=$text is not a number')),
+  };
   final tichuText = options['tichu'];
   final calls = tichuText == null
       ? const DefaultTichuCallStrategy()
@@ -116,7 +133,11 @@ TichuAi loadAi(
   // bot, [ShippedBots.config]) or with schupf v5.
   BotConfig shipped(EndgameSearch search, {required bool rule}) {
     final play = _net(options['net'] ?? ShippedBots.playPolicyAsset);
-    final withSampler = search.copyWith(sampler: sampler);
+    final withSampler = search.copyWith(
+      sampler: sampler,
+      priorScale: priorScale,
+      priorWeight: priorWeight,
+    );
     if (ruleSchupf ?? rule) {
       return ShippedBots.config(
         play: play,
@@ -158,6 +179,8 @@ TichuAi loadAi(
         'belief',
         'sampler',
         'tichu',
+        'prior',
+        'priorweight',
       });
       return BotAi(
         spec,
@@ -172,6 +195,8 @@ TichuAi loadAi(
         'belief',
         'sampler',
         'tichu',
+        'prior',
+        'priorweight',
       });
       return _valueSearch(
         spec,
@@ -193,6 +218,8 @@ TichuAi loadAi(
         'belief',
         'sampler',
         'tichu',
+        'prior',
+        'priorweight',
       });
       final value = options['value'];
       if (value == null) {

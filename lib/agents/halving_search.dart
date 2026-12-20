@@ -177,3 +177,33 @@ Future<HalvingResult> sequentialHalving({
   final variance = (sumSq - n * m * m) / (n - 1);
   return (m, variance <= 0 ? 0 : sqrt(variance / n));
 }
+
+/// How the net's scores become the halving prior.
+enum PriorScale {
+  /// The scores as they are, read as round points (right for nets trained
+  /// to predict points, such as `tichu_q_v10`).
+  points,
+
+  /// [standardisedPrior]: independent of the scale of the net's scores
+  /// (policy-gradient nets output logits times a temperature, whose scale
+  /// is arbitrary and grows with training).
+  standardised,
+}
+
+/// [scores] centred and divided by their standard deviation over the
+/// candidates of one decision: the prior in standard deviations, so a net
+/// whose scores are all multiplied by a constant (a logit scale or a
+/// temperature) ranks, and weighs the net against the samples, the same.
+/// All zero when the candidates tie.
+List<double> standardisedPrior(List<double> scores) {
+  if (scores.isEmpty) return const [];
+  final n = scores.length;
+  final mean = scores.reduce((a, b) => a + b) / n;
+  var sumSq = 0.0;
+  for (final s in scores) {
+    sumSq += (s - mean) * (s - mean);
+  }
+  final deviation = sqrt(sumSq / n);
+  if (deviation == 0) return List.filled(n, 0);
+  return [for (final s in scores) (s - mean) / deviation];
+}

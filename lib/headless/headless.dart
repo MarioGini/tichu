@@ -12,6 +12,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
+import 'package:tichu/agents/nn/schupf_actor.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
@@ -121,6 +122,12 @@ Future<void> main(List<String> args) async {
     },
     grandActor: switch (config.grandActorPath) {
       final String path => TichuCallActor.fromBytes(
+        await File(path).readAsBytes(),
+      ),
+      null => null,
+    },
+    schupfActor: switch (config.schupfActorPath) {
+      final String path => SchupfActor.fromBytes(
         await File(path).readAsBytes(),
       ),
       null => null,

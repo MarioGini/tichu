@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import json
 import lzma
+import os
 import shlex
 import shutil
 import subprocess
@@ -47,10 +48,12 @@ from rl.eval.duel import duel
 from rl.play.rollout_train import export_play_net
 from rl.ppo.call_actor import CallActor, load_call_actor, save_call_actor
 from rl.ppo.critic import load_critic, save_critic
+from rl.ppo.match_value import round_results, win_table
 from rl.ppo.ppo_data import CALL, GRAND, load
 from rl.ppo.ppo_train import Learner, PpoConfig, chosen_probability, critic_pass, update
+from rl.ppo.schupf_actor import load_schupf_actor, save_schupf_actor
 
-PPO_ROWS = REPO_ROOT / "build" / "bin" / "ppo_rows"
+PPO_ROWS = Path(os.environ.get("TICHU_PPO_ROWS") or REPO_ROOT / "build" / "bin" / "ppo_rows")
 EVAL_SEED = 31_337
 POLICY_AI = "policy"  # the actor's seats in the records of games against --opponent-ai
 OPPONENT_EPISODES = 10_000_000  # episode offset of each seating against --opponent-ai
@@ -68,6 +71,7 @@ def _parse_args() -> argparse.Namespace:
     a("--gen-args", default="--schupf-rule", help="extra headless arguments of the self-play (v11's schupf)")
     a("--eval-opponent-args", default="--opponent-schupf-rule", help="the starting actor's other components in duels")
     a("--temperature", type=float, default=10.0, help="points per logit of the sampled policy")
+    a("--reward", choices=("points", "match"), default="points", help="the round's points, or the match won")
     a("--lam", type=float, default=0.95)
     a("--clip", type=float, default=0.2)
     a("--entropy", type=float, default=0.01)
@@ -84,6 +88,9 @@ def _parse_args() -> argparse.Namespace:
     a("--init-grand-actor", default=None, help="Grand Tichu actor to start from (default: the heuristic's calls)")
     a("--call-lr", type=float, default=1e-4)
     a("--call-epochs", type=int, default=4)
+    a("--schupf-actor", action="store_true", help="learn the passes too (a schupf actor)")
+    a("--init-schupf-actor", default="assets/bots/tichu_schupf_v5.safetensors", help="a schupf actor or value net")
+    a("--schupf-lr", type=float, default=1e-4)
     a("--opponent-ai", default=None, help="an AI (headless --opponent-ai, e.g. tichubot) the actor also plays")
     a("--opponent-share", type=float, default=0.5, help="share of each chunk's matches against --opponent-ai")
     a("--eval-every", type=int, default=5, help="duel the starting actor every N chunks (0 = never)")
@@ -93,16 +100,18 @@ def _parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def _call_paths(folder: Path, suffix: str = "") -> tuple[Path, Path]:
-    """Return where the Tichu and the Grand Tichu call actors are in ``folder`` (``suffix``: a chunk's)."""
-    return folder / f"call_actor{suffix}.safetensors", folder / f"grand_actor{suffix}.safetensors"
+def _call_paths(folder: Path, suffix: str = "") -> tuple[Path, Path, Path]:
+    """Return where the Tichu, Grand Tichu and schupf actors are in ``folder`` (``suffix``: a chunk's)."""
+    tichu, grand, schupf = (folder / f"{name}_actor{suffix}.safetensors" for name in ("call", "grand", "schupf"))
+    return tichu, grand, schupf
 
 
-def _call_args(args: argparse.Namespace, paths: tuple[Path, Path], *, sample: bool) -> list[str]:
-    """Return the headless arguments of the call actors at ``paths`` (those ``--call-actor``, ``--grand-actor`` ask)."""
+def _call_args(args: argparse.Namespace, paths: tuple[Path, Path, Path], *, sample: bool) -> list[str]:
+    """Return the headless arguments of the actors at ``paths`` that the options ask for."""
     out = [
         *([f"--tichu-actor={paths[0]}"] if args.call_actor else []),
         *([f"--grand-actor={paths[1]}"] if args.grand_actor else []),
+        *([f"--schupf-actor={paths[2]}"] if args.schupf_actor else []),
     ]
     return [*out, "--sample-calls"] if out and sample else out
 
@@ -221,6 +230,10 @@ def _setup(args: argparse.Namespace, out: Path) -> tuple[Learner, int]:
         grand = load_call_actor(Path(args.init_grand_actor)) if args.init_grand_actor else CallActor.fresh()
         learner.grand_actor = grand.to(device)
         learner.grand_opt = torch.optim.Adam(grand.parameters(), lr=args.call_lr)
+    if args.schupf_actor:
+        schupf = load_schupf_actor(Path(args.init_schupf_actor)).to(device)
+        learner.schupf_actor = schupf
+        learner.schupf_opt = torch.optim.Adam(schupf.parameters(), lr=args.schupf_lr)
     start = 0
     state_path = out / "state.pt"
     if state_path.exists():
@@ -232,6 +245,7 @@ def _setup(args: argparse.Namespace, out: Path) -> tuple[Learner, int]:
         # The learning rates of this call, not the saved ones.
         lrs = [(learner.actor_opt, args.actor_lr), (learner.critic_opt, args.critic_lr)]
         lrs += [(opt, args.call_lr) for opt in (learner.call_opt, learner.grand_opt) if opt is not None]
+        lrs += [(learner.schupf_opt, args.schupf_lr)] if learner.schupf_opt is not None else []
         for opt, lr in lrs:
             for group in opt.param_groups:
                 group["lr"] = lr
@@ -246,7 +260,8 @@ def _state_names(learner: Learner) -> tuple[str, ...]:
     """Return the learner's parts a resume restores."""
     calls = ("call_actor", "call_opt") if learner.call_actor is not None else ()
     grand = ("grand_actor", "grand_opt") if learner.grand_actor is not None else ()
-    return ("actor", "critic", "actor_opt", "critic_opt", *calls, *grand)
+    schupf = ("schupf_actor", "schupf_opt") if learner.schupf_actor is not None else ()
+    return ("actor", "critic", "actor_opt", "critic_opt", *calls, *grand, *schupf)
 
 
 def _save(learner: Learner, out: Path, chunk: int, args: argparse.Namespace) -> None:
@@ -310,11 +325,14 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
     rows_paths = _self_play(args, actor_path, chunk, out)
     t1 = time.time()
     rows = load(rows_paths).to(select_device())
+    if args.reward == "match" and learner.win is None:
+        learner.win = win_table(round_results(rows)).to(rows.us.device)
     entry: dict[str, object] = {
         "chunk": chunk,
         "decisions": rows.decisions,
         "call_decisions": int(rows.calls_of(CALL).numel()),
         "grand_decisions": int(rows.calls_of(GRAND).numel()),
+        "pass_decisions": int(rows.pass_rows.numel()),
         "play_s": round(t1 - t0),
     }
     if chunk < args.critic_warmup:
@@ -332,9 +350,12 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
 def _export(learner: Learner, out: Path) -> None:
     """Write the actors for Dart."""
     export_play_net(learner.actor, out / "actor.safetensors", 0)
-    for actor, path in zip((learner.call_actor, learner.grand_actor), _call_paths(out), strict=True):
+    tichu_path, grand_path, schupf_path = _call_paths(out)
+    for actor, path in ((learner.call_actor, tichu_path), (learner.grand_actor, grand_path)):
         if actor is not None:
             save_call_actor(actor, path)
+    if learner.schupf_actor is not None:
+        save_schupf_actor(learner.schupf_actor, schupf_path)
 
 
 def main() -> None:

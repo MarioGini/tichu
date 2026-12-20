@@ -35,6 +35,7 @@ import shlex
 import shutil
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
@@ -130,8 +131,8 @@ def _opponent_matches(args: argparse.Namespace, base: list[str], seed: int, reco
         part.unlink()
 
 
-def _self_play(args: argparse.Namespace, actor_path: Path, chunk: int, out: Path) -> Path:
-    """Play the chunk's matches and replay them into PPO rows; return the rows file.
+def _self_play(args: argparse.Namespace, actor_path: Path, chunk: int, out: Path) -> list[Path]:
+    """Play the chunk's matches and replay them into PPO rows; return the rows files.
 
     With ``--opponent-ai`` a share of the matches is against that AI, and only the actor's seats there give rows.
     """
@@ -157,24 +158,53 @@ def _self_play(args: argparse.Namespace, actor_path: Path, chunk: int, out: Path
     )
     if args.opponent_ai:
         _opponent_matches(args, base, seed, records)
-    with records.open("rb") as src, rows.open("wb") as dst:
-        res = subprocess.run(
-            [str(PPO_ROWS), f"--ai={POLICY_AI}"], stdin=src, stdout=dst, stderr=subprocess.PIPE, check=False
-        )
-    if res.returncode != 0:
-        msg = f"ppo_rows failed: {res.stderr.decode()}"
-        raise RuntimeError(msg)
-    print(f"   {res.stderr.decode().strip()}", flush=True)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        kept = pool.submit(_compress, records)
+        files = _replay(records, rows, args.shards)
+        kept.result()
+    records.unlink()
+    return files
+
+
+def _compress(records: Path) -> None:
+    """Keep ``records`` as xz."""
     with records.open("rb") as src, lzma.open(records.with_suffix(".jsonl.xz"), "wb") as dst:
         shutil.copyfileobj(src, dst)
-    records.unlink()
-    return rows
+
+
+def _replay(records: Path, rows: Path, shards: int) -> list[Path]:
+    """Replay ``records`` into ``shards`` rows files next to ``rows`` in parallel, whole matches in each."""
+    parts: list[list[bytes]] = [[] for _ in range(shards)]
+    with records.open("rb") as src:
+        for line in src:
+            if line.strip():
+                parts[json.loads(line)["episode"] % shards].append(line)
+
+    def replay(shard: int) -> Path:
+        out = rows.with_suffix(f".{shard:02d}.bin")
+        with out.open("wb") as dst:
+            res = subprocess.run(
+                [str(PPO_ROWS), f"--ai={POLICY_AI}"],
+                input=b"".join(parts[shard]),
+                stdout=dst,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+        if res.returncode != 0:
+            msg = f"ppo_rows failed: {res.stderr.decode()}"
+            raise RuntimeError(msg)
+        print(f"   {res.stderr.decode().strip()}", flush=True)
+        return out
+
+    with ThreadPoolExecutor(max_workers=shards) as pool:
+        return list(pool.map(replay, range(shards)))
 
 
 def _setup(args: argparse.Namespace, out: Path) -> tuple[Learner, int]:
     """Return the learner (resumed from ``out/state.pt`` when there) and the first chunk to run."""
     device = select_device()
     critic, scale = load_critic(Path(args.critic))
+    critic.to(device)
     actor = load_qnetwork_from_safetensors(Path(args.init_actor), device)
     learner = Learner(
         actor=actor,
@@ -185,16 +215,16 @@ def _setup(args: argparse.Namespace, out: Path) -> tuple[Learner, int]:
     )
     if args.call_actor:
         call = load_call_actor(Path(args.init_call_actor)) if args.init_call_actor else CallActor.fresh()
-        learner.call_actor = call
+        learner.call_actor = call.to(device)
         learner.call_opt = torch.optim.Adam(call.parameters(), lr=args.call_lr)
     if args.grand_actor:
         grand = load_call_actor(Path(args.init_grand_actor)) if args.init_grand_actor else CallActor.fresh()
-        learner.grand_actor = grand
+        learner.grand_actor = grand.to(device)
         learner.grand_opt = torch.optim.Adam(grand.parameters(), lr=args.call_lr)
     start = 0
     state_path = out / "state.pt"
     if state_path.exists():
-        state = torch.load(state_path, weights_only=False)
+        state = torch.load(state_path, map_location=device, weights_only=False)
         for name in _state_names(learner):
             # A part this run adds (a new call actor) starts fresh.
             if name in state:
@@ -277,9 +307,9 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
     t0 = time.time()
     actor_path = out / "actor.safetensors"
     _export(learner, out)
-    rows_path = _self_play(args, actor_path, chunk, out)
+    rows_paths = _self_play(args, actor_path, chunk, out)
     t1 = time.time()
-    rows = load([rows_path])
+    rows = load(rows_paths).to(select_device())
     entry: dict[str, object] = {
         "chunk": chunk,
         "decisions": rows.decisions,
@@ -293,7 +323,8 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
     else:
         entry.update(asdict(update(learner, rows, cfg)))
     entry["train_s"] = round(time.time() - t1)
-    rows_path.unlink()
+    for path in rows_paths:
+        path.unlink()
     _export(learner, out)
     return entry
 

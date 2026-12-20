@@ -59,10 +59,10 @@ def lambda_returns(rows: PpoRows, value: torch.Tensor, lam: float) -> torch.Tens
     order = torch.argsort(key * MAX_DECISIONS + rows.number)
     k, z, v = key[order], rows.z[order], value[order]
     n = len(k)
-    last = torch.ones(n, dtype=torch.bool)
+    last = torch.ones(n, dtype=torch.bool, device=k.device)
     last[:-1] = k[1:] != k[:-1]
     ends = torch.nonzero(last).squeeze(1)
-    idx = torch.arange(n)
+    idx = torch.arange(n, device=k.device)
     dist = ends[torch.searchsorted(ends, idx)] - idx  # decisions until the seat's last in the round
     g = z.clone()
     for d in range(1, int(dist.max()) + 1 if n else 1):
@@ -97,8 +97,8 @@ def action_logits(
 
 def log_softmax(z: torch.Tensor, group: torch.Tensor, k: int) -> torch.Tensor:
     """Return each action's log-probability in the softmax over its decision (``group``, ``k`` decisions)."""
-    top = torch.full((k,), float("-inf")).scatter_reduce(0, group, z.detach(), reduce="amax")
-    lse = torch.zeros(k).scatter_add_(0, group, (z - top[group]).exp()).log() + top
+    top = torch.full((k,), float("-inf"), device=z.device).scatter_reduce(0, group, z.detach(), reduce="amax")
+    lse = torch.zeros(k, device=z.device).scatter_add_(0, group, (z - top[group]).exp()).log() + top
     return z - lse[group]
 
 
@@ -109,7 +109,7 @@ def log_probs(
     z, group, offset = action_logits(actor, rows, idx, temperature)
     k = int(idx.numel())
     logp = log_softmax(z, group, k)
-    entropy = -torch.zeros(k).scatter_add(0, group, logp.exp() * logp)
+    entropy = -torch.zeros(k, device=z.device).scatter_add(0, group, logp.exp() * logp)
     return logp[offset + rows.chosen[idx]], entropy
 
 
@@ -174,7 +174,7 @@ def _actor_epoch(learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.
     """Run one pass of clipped PPO minibatches over the plays; return its mean KL, clip share and entropy."""
     actor, opt = learner.actor, learner.actor_opt
     plays = rows.plays
-    order = plays[torch.randperm(plays.numel())]
+    order = plays[torch.randperm(plays.numel(), device=plays.device)]
     kls, clips, ents = [], [], []
     for i in range(0, order.numel(), cfg.batch):
         idx = order[i : i + cfg.batch]
@@ -205,7 +205,7 @@ def _call_epoch(
     """
     actor, opt = learning
     adv, old = adv_old
-    order = torch.randperm(calls.numel())
+    order = torch.randperm(calls.numel(), device=calls.device)
     kls: list[float] = []
     ents: list[float] = []
     for i in range(0, order.numel(), cfg.call_batch):
@@ -264,7 +264,7 @@ def critic_pass(learner: Learner, rows: PpoRows, batch: int, fraction: float = 1
     """Fit the critic one pass on a random ``fraction`` of the chunk's outcomes; return the mean loss."""
     critic, opt = learner.critic, learner.critic_opt
     critic.train()
-    order = torch.randperm(rows.decisions)[: max(batch, round(fraction * rows.decisions))]
+    order = torch.randperm(rows.decisions, device=rows.s.device)[: max(batch, round(fraction * rows.decisions))]
     losses = []
     for i in range(0, order.numel(), batch):
         loss = critic_loss(critic, learner.scale, rows, order[i : i + batch])
@@ -282,7 +282,7 @@ def update(learner: Learner, rows: PpoRows, cfg: PpoConfig) -> Stats:
     stats = Stats()
     adv = advantages(learner, rows, cfg, stats)
     learner.actor.eval()
-    old = torch.zeros(rows.decisions)
+    old = torch.zeros(rows.decisions, device=rows.s.device)
     old[rows.plays] = _all_log_probs(learner.actor, rows, cfg.temperature)
     learner.actor.train()
     for epoch in range(cfg.epochs):

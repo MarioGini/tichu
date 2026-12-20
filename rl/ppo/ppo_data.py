@@ -9,7 +9,8 @@ is out first), with how the round ended.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -19,12 +20,13 @@ from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET
 from rl.schupf_calls.call_data import RECEIVED
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
 VERSION = 2
 HEAD_INTS = 10  # kind, n, chosen, match, round, seat, number, us, them, v
 HEAD_BYTES = 8 + 56  # first, double, last, first now, calls x 4, holders x 56
+HEAD_WORDS = HEAD_INTS + HEAD_BYTES // 4
+PARSERS = 4  # files read at once (numpy releases the GIL)
 CARDS = 56
 CALL_FEATURE_COUNT = ACTION_OFFSET + RECEIVED  # Dart callFeatureCount
 PLAY, CALL, GRAND = 0, 1, 2  # decision kinds: a play, a Tichu call, a Grand Tichu call
@@ -55,6 +57,10 @@ class PpoRows:
     received: torch.Tensor  # (C, RECEIVED) float16, the call features after the state features
     margin: torch.Tensor  # (C,) float32, the heuristic's margin (its strength minus the threshold it calls at)
 
+    def to(self, device: torch.device) -> PpoRows:
+        """Return the rows on ``device``."""
+        return PpoRows(**{f.name: getattr(self, f.name).to(device) for f in fields(self)})
+
     @property
     def decisions(self) -> int:
         """Number of decisions."""
@@ -70,53 +76,60 @@ class PpoRows:
         return torch.nonzero(self.kind[self.call_rows] == kind).squeeze(1)
 
 
-def _rows(body: memoryview) -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
-    """Yield each packed row's header ints, header bytes and floats."""
-    at = 0
-    while at < len(body):
-        h = np.frombuffer(body, np.int32, HEAD_INTS, at)
-        at += 4 * HEAD_INTS
-        b = np.frombuffer(body, np.int8, HEAD_BYTES, at)
-        at += HEAD_BYTES
-        size = CALL_FEATURE_COUNT + 1 if int(h[0]) != PLAY else ACTION_OFFSET + int(h[1]) * ACTION_FEATURE_COUNT
-        x = np.frombuffer(body, np.float32, size, at)
-        at += 4 * x.size
-        yield h, b, x
-
-
-def _parse(path: Path) -> dict[str, np.ndarray] | None:
-    raw = path.read_bytes()
-    end = raw.index(b"\n")
-    head = json.loads(raw[:end])
+def _words(path: Path) -> np.ndarray:
+    """Return the packed rows of ``path`` as int32 words, after checking its header line."""
+    with path.open("rb") as f:
+        line = f.readline()
+    head = json.loads(line)
     want = (ACTION_OFFSET, ACTION_FEATURE_COUNT, CALL_FEATURE_COUNT, VERSION)
     if (head["s"], head["a"], head.get("c"), head.get("version")) != want:
         msg = f"{path}: rows {head}, this trainer reads s, a, c, version = {want}"
         raise SystemExit(msg)
-    ints, small, states, actions, received, margin = [], [], [], [], [], []
-    for h, b, x in _rows(memoryview(raw)[end + 1 :]):
-        ints.append(h)
-        small.append(b)
-        states.append(x[:ACTION_OFFSET].astype(np.float16))
-        if int(h[0]) != PLAY:
-            received.append(x[ACTION_OFFSET:CALL_FEATURE_COUNT].astype(np.float16))
-            margin.append(float(x[CALL_FEATURE_COUNT]))
-        else:
-            actions.append(x[ACTION_OFFSET:].reshape(-1, ACTION_FEATURE_COUNT).astype(np.float16))
-    if not ints:
+    return np.fromfile(path, np.int32, offset=len(line))
+
+
+def _parse(path: Path) -> dict[str, np.ndarray] | None:
+    """Read one rows file with whole-array operations (a Python loop only finds where each row starts)."""
+    words = _words(path)
+    ints = memoryview(words)
+    tails: list[int] = []  # each row's floats after the state features
+    plays: list[bool] = []
+    at = 0
+    while at < len(ints):
+        play = ints[at] == PLAY
+        tail = ints[at + 1] * ACTION_FEATURE_COUNT if play else RECEIVED + 1
+        tails.append(tail)
+        plays.append(play)
+        at += HEAD_WORDS + ACTION_OFFSET + tail
+    if not tails:
         return None
+    n = len(tails)
+    lengths = np.stack([np.full(n, HEAD_WORDS), np.full(n, ACTION_OFFSET), np.asarray(tails)], 1).ravel()
+
+    def part(chosen: list[bool] | np.ndarray, column: int) -> np.ndarray:
+        """Return the words of one column (0 header, 1 state, 2 tail) of the ``chosen`` rows."""
+        keep = np.zeros((n, 3), np.bool_)
+        keep[:, column] = chosen
+        return words[np.repeat(keep.ravel(), lengths)]
+
+    every = np.ones(n, np.bool_)
+    play_rows = np.asarray(plays)
+    header = part(every, 0).reshape(n, HEAD_WORDS)
+    calls = part(~play_rows, 2).view(np.float32).reshape(-1, RECEIVED + 1)
     return {
-        "i": np.stack(ints).astype(np.int64),
-        "b": np.stack(small).astype(np.int64),
-        "s": np.stack(states),
-        "a": np.concatenate(actions) if actions else np.zeros((0, ACTION_FEATURE_COUNT), np.float16),
-        "r": np.stack(received) if received else np.zeros((0, RECEIVED), np.float16),
-        "m": np.asarray(margin, np.float32),
+        "i": header[:, :HEAD_INTS].astype(np.int64),
+        "b": header[:, HEAD_INTS:].copy().view(np.int8).astype(np.int64),
+        "s": part(every, 1).view(np.float32).astype(np.float16).reshape(n, ACTION_OFFSET),
+        "a": part(play_rows, 2).view(np.float32).astype(np.float16).reshape(-1, ACTION_FEATURE_COUNT),
+        "r": calls[:, :RECEIVED].astype(np.float16),
+        "m": calls[:, RECEIVED].copy(),
     }
 
 
 def load(paths: list[Path]) -> PpoRows:
     """Read and join ``ppo_rows`` files (each file's matches are its own)."""
-    parts = [p for p in (_parse(path) for path in paths) if p is not None]
+    with ThreadPoolExecutor(max_workers=PARSERS) as pool:
+        parts = [p for p in pool.map(_parse, paths) if p is not None]
     if not parts:
         msg = f"no rows in {[str(p) for p in paths]}"
         raise SystemExit(msg)

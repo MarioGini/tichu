@@ -85,9 +85,14 @@ class EndgameSearch {
   /// ([maxActions]) and larger hands ([maxCards]).
   final int halvingBudget;
 
-  /// Weight of the net's Q (round points) in the halving score: pulls
-  /// few-sample means toward the net (0 = samples only).
+  /// Weight of the net's scores in the halving score: pulls few-sample
+  /// means toward the net (0 = samples only). Points per point of the
+  /// net's Q with [PriorScale.points], points per standard deviation of
+  /// the decision's scores with [PriorScale.standardized].
   final double priorWeight;
+
+  /// How the halving search reads the net's scores ([PriorScale]).
+  final PriorScale priorScale;
 
   /// A halving challenger must beat the policy's move by this many standard
   /// errors of the paired difference, besides [margin] (0 = margin only).
@@ -111,6 +116,7 @@ class EndgameSearch {
     this.partnerConvention = PartnerConvention.none,
     this.halvingBudget = 0,
     this.priorWeight = 0,
+    this.priorScale = PriorScale.points,
     this.minZ = 0,
     this.leafAfter,
     this.matchUtility = false,
@@ -145,6 +151,7 @@ class EndgameSearch {
     bool? expectedValue,
     int? halvingBudget,
     double? priorWeight,
+    PriorScale? priorScale,
     double? minZ,
     int? leafAfter,
     bool? matchUtility,
@@ -153,6 +160,7 @@ class EndgameSearch {
     partnerConvention: partnerConvention ?? this.partnerConvention,
     halvingBudget: halvingBudget ?? this.halvingBudget,
     priorWeight: priorWeight ?? this.priorWeight,
+    priorScale: priorScale ?? this.priorScale,
     minZ: minZ ?? this.minZ,
     leafAfter: leafAfter ?? this.leafAfter,
     matchUtility: matchUtility ?? this.matchUtility,
@@ -178,7 +186,7 @@ class EndgameSearch {
       'solveOneOnOne: $solveOneOnOne, solveBudget: $solveBudget, '
       'minBetterWorlds: $minBetterWorlds, bombStrata: $bombStrata, '
       'expectedValue: $expectedValue, halvingBudget: $halvingBudget, '
-      'priorWeight: $priorWeight, minZ: $minZ, leafAfter: $leafAfter, '
+      'priorWeight: $priorWeight, priorScale: ${priorScale.name}, minZ: $minZ, leafAfter: $leafAfter, '
       'matchUtility: $matchUtility, partnerConvention: $partnerConvention, '
       'beliefWorlds: $beliefWorlds, sampler: ${sampler.name})';
 }
@@ -739,6 +747,7 @@ class EndgameSearcher implements DecisionSearch {
       evaluate: evaluate,
       prior: q == null ? null : [for (final i in indices) q[i]],
       priorWeight: config.priorWeight,
+      priorScale: config.priorScale,
       margin: config.margin,
       minZ: config.minZ,
     );

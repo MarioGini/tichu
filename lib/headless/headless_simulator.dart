@@ -399,12 +399,10 @@ class _HeadlessSimulator {
           ? await _variantTurns(snapshot, action.playerId)
           : null;
       bcWriter?.step = _recorder?.step;
-      final appliedAction = _applyActionWithRecovery(
-        engine: engine,
-        state: state,
-        snapshot: snapshot,
-        selectedAction: action,
-      );
+      // The engine's rules, as in the app: a bot's illegal move is a bug and
+      // stops the run (an external bot's is caught by its bridge).
+      final appliedAction = _copied(action);
+      engine.applyAction(state, appliedAction);
       steps++;
       for (final observer in observers) {
         await observer.applied(state, appliedAction);
@@ -459,4 +457,14 @@ class _HeadlessSimulator {
     z = ((z ^ (z >> 15)) * 0x846CA68B) & 0xFFFFFFFF;
     return z ^ (z >> 16);
   }
+
+  /// [action] with its own list of cards: the engine keeps the played
+  /// cards, and a bot may reuse its list.
+  static GameAction _copied(GameAction action) => action is PlayTurnAction
+      ? PlayTurnAction(
+          playerId: action.playerId,
+          cards: List<Card>.from(action.cards),
+          inputWish: action.inputWish,
+        )
+      : action;
 }

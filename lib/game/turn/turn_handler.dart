@@ -48,15 +48,14 @@ List<Card> _normalizePhoenixSingle(
     return selectedCards;
   }
 
-  if (card.value != Card.getValue(CardFace.phoenix)) {
-    return selectedCards;
-  }
-
+  // The trick sets a Phoenix single's value, whatever value the client
+  // sent with it (`CardDto`): half a rank above a single, 1.5 on a lead.
   final deckTurn = currentDeck.turn;
   if (deckTurn.type == TurnType.single &&
       deckTurn.cards.isNotEmpty &&
       deckTurn.cards.first.face == CardFace.dragon) {
-    return selectedCards;
+    // It cannot beat the Dragon (an unvalued Phoenix beats nothing).
+    return [Card(CardFace.phoenix, CardColor.special)];
   }
 
   final phoenixValue =

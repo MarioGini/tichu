@@ -226,7 +226,9 @@ void main() {
           ),
         ),
       );
-      expect(find.textContaining('Your team wins'), findsOneWidget);
+      // No result banner on the table: "Continue to score" leads to the
+      // summary, which shows the winner.
+      expect(find.textContaining('Your team wins'), findsNothing);
       expect(find.text('PLAY'), findsNothing);
     });
   }

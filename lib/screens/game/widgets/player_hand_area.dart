@@ -4,13 +4,12 @@ import 'package:material_ui/material_ui.dart' hide Card;
 
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/screens/game/widgets/match_end_banner.dart';
 import 'package:tichu/screens/game/widgets/schupf_layout.dart';
 import 'package:tichu/screens/game/widgets/schupf_panel.dart';
 import 'package:tichu/widgets/hand_display.dart';
 import 'package:tichu/widgets/opponent_display.dart';
 
-/// Builds the human player's hand area: header + hand display (or schupf panel
+/// / receipt panel).
 /// / receipt panel), optionally overlaid with match-end banner.
 class PlayerHandArea extends StatelessWidget {
   const PlayerHandArea({
@@ -41,9 +40,6 @@ class PlayerHandArea extends StatelessWidget {
     required this.onClearSchupfSlot,
     required this.onSubmitSchupf,
     required this.onAcknowledgeSchupf,
-    required this.showMatchEndBanner,
-    required this.winningTeam,
-    required this.onMatchContinue,
   });
 
   // Hand display
@@ -80,11 +76,6 @@ class PlayerHandArea extends StatelessWidget {
   final VoidCallback? onSubmitSchupf;
   final VoidCallback onAcknowledgeSchupf;
 
-  // Match end
-  final bool showMatchEndBanner;
-  final int? winningTeam;
-  final VoidCallback? onMatchContinue;
-
   /// Side of the square tile shown once the hand is played out, matching
   /// the opponents' seat tiles.
   static const double outTileSize = 112;
@@ -102,6 +93,13 @@ class PlayerHandArea extends StatelessWidget {
           style: Theme.of(context).textTheme.labelMedium
               ?.copyWith(color: Colors.white),
         ),
+        if (hand.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          CardCountBadge(
+            key: const ValueKey('own-card-count'),
+            count: hand.length,
+          ),
+        ],
         if (showPoints) ...[
           const SizedBox(width: 8),
           Text(
@@ -220,17 +218,9 @@ class PlayerHandArea extends StatelessWidget {
             )
           : handDisplay;
 
-      // Once the match is over the hand no longer matters: show the result.
-      final handContent = showMatchEndBanner && winningTeam != null
-          ? MatchEndBanner(
-              winningTeam: winningTeam!,
-              onContinue: onMatchContinue,
-            )
-          : baseContent;
-
       return ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight ?? double.infinity),
-        child: handContent,
+        child: baseContent,
       );
     },
   );

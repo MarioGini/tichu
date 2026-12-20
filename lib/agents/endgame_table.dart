@@ -173,9 +173,9 @@ class EndgameTable {
       for (final play in plays)
         if (top.beatenBy(play) && (!must || play.fulfils(wish)))
           if (play.mahJong)
-            for (final w in _wishOptions) play.action(playerId, hand, w)
+            for (final w in _wishOptions) play.action(playerId, hand, top, w)
           else
-            play.action(playerId, hand),
+            play.action(playerId, hand, top),
       if (!top.isLead && !must) PassAction(playerId: playerId),
     ];
   }
@@ -302,7 +302,7 @@ List<({List<Card> cards, TurnType kind, double? value})> combinationsOf(
 ) => [
   for (final play in _plays(hand))
     (
-      cards: (play.action('', hand) as PlayTurnAction).cards,
+      cards: (play.action('', hand, null) as PlayTurnAction).cards,
       kind: play.kind,
       value: play.phoenixSingle ? null : play.value / 2,
     ),
@@ -355,9 +355,14 @@ final class _Play {
   /// Whether it plays a natural card of rank [wish] (not none).
   bool fulfils(int wish) => wish != 0 && ranks & (1 << wish) != 0;
 
+  /// The play as an action on [top]: the Phoenix with the rank it stands
+  /// for, alone with the value it takes on [top] as the move generator
+  /// gives it (half a rank above the single, 1.5 on a lead); with no [top],
+  /// alone as in the hand.
   GameAction action(
     String playerId,
-    List<Card> hand, [
+    List<Card> hand,
+    _Top? top, [
     CardFace wish = CardFace.none,
   ]) => PlayTurnAction(
     playerId: playerId,
@@ -367,6 +372,8 @@ final class _Play {
         if (mask & (1 << i) != 0)
           if (hand[i].face == CardFace.phoenix && !phoenixSingle)
             Card.phoenix(phoenixRank.toDouble())
+          else if (hand[i].face == CardFace.phoenix && top != null)
+            Card.phoenix(top.valueOf(this) / 2)
           else
             hand[i],
     ],
@@ -763,7 +770,7 @@ final class _Game {
       if (!top.beatenBy(play) || must && !play.fulfils(wish)) continue;
       if (!play.mahJong) {
         out.add((
-          play.action(playerId, hand),
+          play.action(playerId, hand, top),
           (a, b) =>
               _play(t, c, top, holder, moverT, pts, bC, wish, play, null, a, b),
         ));
@@ -772,7 +779,7 @@ final class _Game {
       for (final w in _wishOptions) {
         final set = _wishRank(w);
         out.add((
-          play.action(playerId, hand, w),
+          play.action(playerId, hand, top, w),
           (a, b) =>
               _play(t, c, top, holder, moverT, pts, bC, wish, play, set, a, b),
         ));

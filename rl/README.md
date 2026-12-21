@@ -257,6 +257,11 @@ chosen its move.
   plays the surviving moves in the same new worlds and keeps the better half
   by the mean plus the net's Q. The net's move always survives. Another move
   is played only if it beats it by the margin and one standard error.
+  The shipped bots read the net's Q as points (`PriorScale.points`). A PPO
+  net's scores are logits x temperature, whose scale grows with training;
+  `prior=z,pw=W` in an `--ai` spec standardises them within each decision
+  (`PriorScale.standardized`, W points per standard deviation), so the
+  search leans on the net the same whatever its scale (FINDINGS.md).
 - **Solver** (`endgame_solver.dart`). One-on-one endgames are solved exactly
   up to 12 cards and 20 000 positions; beyond that the search decides.
 

@@ -54,6 +54,34 @@ void main() {
     expect(withPhoenix.cards, isNot(contains(spadeFive)));
   });
 
+  test('with every eight in a straight flush, the one that keeps a bomb', () {
+    // Spades 3..8 and reds 4..8: the red eight ends the only red bomb, the
+    // spade eight leaves spades 3..7.
+    final twoFlushes = [
+      for (final face in [
+        CardFace.four,
+        CardFace.five,
+        CardFace.six,
+        CardFace.seven,
+        CardFace.eight,
+      ])
+        Card(face, CardColor.red),
+      for (final face in [
+        CardFace.three,
+        CardFace.four,
+        CardFace.five,
+        CardFace.six,
+        CardFace.seven,
+        CardFace.eight,
+      ])
+        Card(face, CardColor.black),
+    ];
+    final eight = generateLegalTurns(emptyDeck(), twoFlushes).singleWhere(
+      (t) => t.type == TurnType.single && t.cards.single.face == CardFace.eight,
+    );
+    expect(eight.cards.single.color, CardColor.black);
+  });
+
   test('every play once by its shape, every shape of everySuit', () {
     final random = Random(7);
     for (var n = 0; n < 300; n++) {

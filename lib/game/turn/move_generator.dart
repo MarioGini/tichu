@@ -21,7 +21,7 @@ List<TichuTurn> generateLegalTurns(
   final turns = <TichuTurn>[];
   final handCopy = List<Card>.from(hand);
   final bombs = getBombs(List<Card>.from(hand));
-  final suits = everySuit ? null : _SuitChoice(bombs);
+  final suits = everySuit ? null : _SuitChoice(hand, bombs);
 
   if (deck.turn.type == TurnType.none ||
       deck.turn.type == TurnType.empty ||
@@ -73,25 +73,64 @@ List<TichuTurn> generateLegalTurns(
 }
 
 /// Which of the same-rank cards a single, pair or triplet takes: those
-/// outside every straight-flush bomb of the hand first (a four of a kind
-/// is broken by any of its cards).
+/// outside every straight-flush bomb of the hand first; when the play must
+/// take cards of a straight flush, the choice that keeps the most bomb
+/// cards (a four of a kind is broken by any of its cards).
 class _SuitChoice {
+  final List<Card> _hand;
   final Set<Card> _inStraightFlush;
 
-  _SuitChoice(List<TichuTurn> bombs)
+  _SuitChoice(this._hand, List<TichuTurn> bombs)
     : _inStraightFlush = {
         for (final bomb in bombs)
           if (bomb.cards.length >= 5) ...bomb.cards,
       };
 
-  /// The first [count] cards of [sameRank] to play.
+  /// The [count] cards of [sameRank] to play.
   List<Card> take(List<Card> sameRank, int count) {
     if (sameRank.length <= count) return sameRank;
-    if (_inStraightFlush.isEmpty) return sameRank.sublist(0, count);
-    return [
-      ...sameRank.where((c) => !_inStraightFlush.contains(c)),
-      ...sameRank.where(_inStraightFlush.contains),
-    ].sublist(0, count);
+    final free = [
+      for (final c in sameRank)
+        if (!_inStraightFlush.contains(c)) c,
+    ];
+    if (free.length >= count) return free.sublist(0, count);
+    final flush = [
+      for (final c in sameRank)
+        if (_inStraightFlush.contains(c)) c,
+    ];
+    final needed = count - free.length;
+    List<Card>? best;
+    var bestKept = -1;
+    for (final chosen in _subsets(flush, needed)) {
+      final rest = [
+        for (final c in _hand)
+          if (!chosen.contains(c)) c,
+      ];
+      final kept = _straightFlushCards(rest);
+      if (kept > bestKept) {
+        best = chosen;
+        bestKept = kept;
+      }
+    }
+    return [...free, ...best!];
+  }
+
+  static int _straightFlushCards(List<Card> cards) => {
+    for (final bomb in getBombs(cards))
+      if (bomb.cards.length >= 5) ...bomb.cards,
+  }.length;
+
+  /// The subsets of [cards] of [size], in order.
+  static Iterable<List<Card>> _subsets(List<Card> cards, int size) sync* {
+    if (size == 0) {
+      yield const <Card>[];
+      return;
+    }
+    for (var i = 0; i <= cards.length - size; i++) {
+      for (final tail in _subsets(cards.sublist(i + 1), size - 1)) {
+        yield [cards[i], ...tail];
+      }
+    }
   }
 }
 

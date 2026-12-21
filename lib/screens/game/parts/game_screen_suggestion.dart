@@ -113,14 +113,6 @@ mixin _GameScreenSuggestion on _GameScreenStateBase {
           for (final player in snapshot.players)
             player.id: player.id == _humanId && snapshot.canCallTichu,
         },
-        hasBombByPlayer: {
-          for (final player in snapshot.players)
-            player.id: player.id == _humanId && snapshot.hasBombInHand,
-        },
-        canBombByPlayer: {
-          for (final player in snapshot.players)
-            player.id: player.id == _humanId && snapshot.canBomb,
-        },
         grandTichuDecisions: snapshot.grandTichuDecisions,
         schupfCompletedPlayers: snapshot.schupfCompletedPlayers,
         schupfReceipts: {_humanId: snapshot.schupfReceipts},

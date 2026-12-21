@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -19,6 +20,52 @@ void main() {
       expect(playerView.opponentCardCounts[testOpponentLeftId], 1);
       expect(playerView.opponentCardCounts[testOpponentPartnerId], 1);
       expect(playerView.opponentCardCounts[testOpponentRightId], 1);
+    });
+
+    test('buildPlayerSnapshot works out the bomb flags for its player', () {
+      final engine = GameEngineImpl();
+      final bomb = [
+        for (final color in CardColor.values.take(4))
+          fxCard(CardFace.nine, color),
+      ];
+      final humanIndex = testPlayers.indexWhere((p) => p.id == testHumanId);
+      final otherIndex = (humanIndex + 1) % 4;
+      final hands = {
+        testHumanId: bomb,
+        testOpponentLeftId: [fxCard(CardFace.three, CardColor.red)],
+        testOpponentPartnerId: [fxCard(CardFace.four, CardColor.red)],
+        testOpponentRightId: [fxCard(CardFace.five, CardColor.red)],
+      };
+      PlayerSnapshot view(int currentPlayerIndex, {DeckState? deck}) =>
+          engine.buildPlayerSnapshot(
+            engine.buildSnapshot(
+              fxState(
+                phase: GamePhase.play,
+                currentPlayerIndex: currentPlayerIndex,
+                hands: hands,
+                deck: deck,
+              ),
+            ),
+            testHumanId,
+          );
+      final trick = DeckState(
+        TichuTurn(TurnType.single, [fxCard(CardFace.six, CardColor.red)]),
+        CardFace.none,
+      );
+
+      expect(view(humanIndex).hasBombInHand, isTrue);
+      expect(view(humanIndex).canBomb, isTrue);
+      // Off turn, a bomb may only interrupt a trick in progress.
+      expect(view(otherIndex).canBomb, isFalse);
+      expect(view(otherIndex, deck: trick).canBomb, isTrue);
+      final opponent = engine.buildPlayerSnapshot(
+        engine.buildSnapshot(
+          fxState(phase: GamePhase.play, hands: hands, deck: trick),
+        ),
+        testOpponentLeftId,
+      );
+      expect(opponent.hasBombInHand, isFalse);
+      expect(opponent.canBomb, isFalse);
     });
 
     test('shouldPauseForAutomatedOpponent follows guard conditions', () {

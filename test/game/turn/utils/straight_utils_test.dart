@@ -3,37 +3,6 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/utils/straight_utils.dart';
 
 void main() {
-  group('removeDuplicates', () {
-    var uniqueCards = <Card>[];
-    setUp(() {
-      uniqueCards = [
-        Card(CardFace.three, CardColor.green),
-        Card(CardFace.four, CardColor.red),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.six, CardColor.red),
-      ];
-      uniqueCards.sort(compareCards);
-    });
-    test('noDuplicateTest', () {
-      expect(removeDuplicates(uniqueCards), uniqueCards);
-    });
-    test('twoDuplicatesTest', () {
-      final duplicateCards = List<Card>.from(uniqueCards);
-      duplicateCards.add(Card(CardFace.five, CardColor.black));
-      duplicateCards.add(Card(CardFace.six, CardColor.black));
-      duplicateCards.sort(compareCards);
-
-      expect(removeDuplicates(duplicateCards), uniqueCards);
-    });
-    test('threeDuplicatesTest', () {
-      final duplicateCards = List<Card>.from(uniqueCards);
-      duplicateCards.add(Card(CardFace.five, CardColor.black));
-      duplicateCards.add(Card(CardFace.five, CardColor.red));
-      duplicateCards.sort(compareCards);
-
-      expect(removeDuplicates(duplicateCards), uniqueCards);
-    });
-  });
   group('getStraights', () {
     final sixStraight = [
       Card(CardFace.three, CardColor.green),
@@ -195,35 +164,6 @@ void main() {
       final turns = getStraights(straight, desiredLength);
 
       expect(turns, isEmpty);
-    });
-  });
-  group('getStraightPermutations', () {
-    final sevenStraight = [
-      Card(CardFace.two, CardColor.red),
-      Card(CardFace.three, CardColor.green),
-      Card(CardFace.four, CardColor.red),
-      Card(CardFace.five, CardColor.red),
-      Card(CardFace.six, CardColor.red),
-      Card(CardFace.seven, CardColor.red),
-      Card(CardFace.eight, CardColor.red),
-    ];
-    test('getPermutationTest', () {
-      final turns = getStraightPermutations(sevenStraight);
-
-      expect(turns.length, 6);
-      expect(turns.every((element) => isStraight(element.cards)), true);
-      expect(turns[0].value, 8);
-      expect(turns[0].cards.length, 7);
-      expect(turns[1].cards.length, 6);
-      expect(turns[1].value, 8);
-      expect(turns[2].cards.length, 6);
-      expect(turns[2].value, 7);
-      expect(turns[3].cards.length, 5);
-      expect(turns[3].value, 8);
-      expect(turns[4].cards.length, 5);
-      expect(turns[4].value, 7);
-      expect(turns[5].cards.length, 5);
-      expect(turns[5].value, 6);
     });
   });
   group('isStraight', () {

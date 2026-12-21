@@ -303,7 +303,7 @@ class _ExternalPlayer implements AiPlayer {
       }
     }
     final turn = getTurn([for (final i in wanted) _cardFrom(hand, i)]);
-    if (turn == TichuTurn.invalid()) {
+    if (turn.isInvalid) {
       throw ExternalBotException('played $wanted, no combination');
     }
     if (!LegalPlayGuard.isStrictlyLegalTurn(

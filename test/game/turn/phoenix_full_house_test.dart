@@ -3,7 +3,6 @@ import 'package:tichu/game/game_play_controller.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/full_house_utils.dart';
 import 'package:tichu/screens/game/widgets/phoenix_full_house_dialog.dart';
 
 import '../../utils/test_game_fixtures.dart';
@@ -41,7 +40,6 @@ void main() {
       DeckState(TichuTurn(TurnType.empty, const []), CardFace.none),
       [k1, k2, f1, f2, nine1, nine2, phoenix],
     ).where((t) => t.type == TurnType.fullHouse).toList();
-    expect(turns.where(isLowerPhoenixReading), isEmpty);
     // K K K 5 5, K K K 9 9, 9 9 9 5 5: one per set of cards.
     expect(turns.map((t) => t.value).toList()..sort(), [
       Card.getValue(CardFace.nine),

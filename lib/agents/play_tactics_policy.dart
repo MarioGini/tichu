@@ -1,10 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/card_utils.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 
 part 'play_tactics_extras.dart';

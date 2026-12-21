@@ -55,14 +55,14 @@ class DefaultPlaySelectionStrategy implements PlaySelectionStrategy {
     TichuTurn? bestPlay;
     var bestScore = double.negativeInfinity;
 
+    final scoring = turnScorer.prepare(
+      snapshot,
+      snapshot.currentPlayerId,
+      deck,
+      hand,
+    );
     for (final play in plays) {
-      final score = turnScorer.scoreTurn(
-        snapshot,
-        snapshot.currentPlayerId,
-        play,
-        deck,
-        hand,
-      );
+      final score = scoring.score(play);
       if (score > bestScore) {
         bestScore = score;
         bestPlay = play;

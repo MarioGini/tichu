@@ -27,9 +27,9 @@ TichuTurn getTurn(List<Card> cards) {
 /// A Phoenix single takes its value from the trick (`TurnHandler`).
 bool _phoenixFits(TichuTurn turn) {
   if (turn.cards.length < 2) return true;
-  final phoenix = turn.cards.where((c) => c.face == CardFace.phoenix);
-  if (phoenix.isEmpty) return true;
-  final value = phoenix.first.value;
+  final phoenix = _phoenixIn(turn.cards);
+  if (phoenix == null) return true;
+  final value = phoenix.value;
   if (value != value.roundToDouble() ||
       value < Card.getValue(CardFace.two) ||
       value > Card.getValue(CardFace.ace)) {
@@ -48,7 +48,7 @@ TichuTurn _detectTurn(List<Card> cards) {
 
   if (_hasUnassignedPhoenix(cards)) {
     detectedTurn = _resolvePhoenixTurn(cards);
-    if (detectedTurn != TichuTurn.invalid()) {
+    if (!detectedTurn.isInvalid) {
       return detectedTurn;
     }
   }
@@ -78,66 +78,72 @@ TichuTurn _detectTurn(List<Card> cards) {
   return detectedTurn;
 }
 
-bool _hasUnassignedPhoenix(List<Card> cards) => cards.any(
-  (card) =>
-      card.face == CardFace.phoenix &&
-      card.value == Card.getValue(CardFace.phoenix),
-);
+/// The first Phoenix of [cards], or null.
+Card? _phoenixIn(List<Card> cards) {
+  for (final card in cards) {
+    if (card.face == CardFace.phoenix) return card;
+  }
+  return null;
+}
+
+bool _hasUnassignedPhoenix(List<Card> cards) {
+  for (final card in cards) {
+    if (card.face == CardFace.phoenix &&
+        card.value == Card.getValue(CardFace.phoenix)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 TichuTurn _resolvePhoenixTurn(List<Card> cards) {
-  final phoenixCount = cards
-      .where((card) => card.face == CardFace.phoenix)
-      .length;
+  // The cards other than the one Phoenix: [first] and [second] of them.
+  var phoenixCount = 0;
+  Card? first;
+  Card? second;
+  for (final card in cards) {
+    if (card.face == CardFace.phoenix) {
+      phoenixCount++;
+    } else if (first == null) {
+      first = card;
+    } else {
+      second ??= card;
+    }
+  }
   if (phoenixCount != 1) {
     return TichuTurn.invalid();
   }
 
-  if (cards.length == 2) {
-    final nonPhoenix = cards
-        .where((card) => card.face != CardFace.phoenix)
-        .toList();
-    if (nonPhoenix.length == 1 &&
-        !_isForbiddenPairFace(nonPhoenix.first.face)) {
-      final matched = _withPhoenixValue(cards, nonPhoenix.first.value);
-      return TichuTurn(TurnType.pair, matched);
-    }
+  if (cards.length == 2 && !_isForbiddenPairFace(first!.face)) {
+    return TichuTurn(TurnType.pair, _withPhoenixValue(cards, first.value));
   }
 
-  if (cards.length == 3) {
-    final nonPhoenix = cards
-        .where((card) => card.face != CardFace.phoenix)
-        .toList();
-    if (nonPhoenix.length == 2 && nonPhoenix[0].value == nonPhoenix[1].value) {
-      final matched = _withPhoenixValue(cards, nonPhoenix[0].value);
-      return TichuTurn(TurnType.triplet, matched);
-    }
+  if (cards.length == 3 && first!.value == second!.value) {
+    return TichuTurn(TurnType.triplet, _withPhoenixValue(cards, first.value));
   }
 
   if (cards.length == 4) {
-    final pairStraights = getPairStraights(List<Card>.from(cards), 4);
+    final pairStraights = getPairStraights(cards, 4);
     final best = _bestTurn(pairStraights);
     if (best != null) return best;
   }
 
   if (cards.length == 5) {
-    final fullHouses = getFullHouses(List<Card>.from(cards));
+    final fullHouses = getFullHouses(cards);
     final bestFullHouse = _bestTurn(fullHouses);
     if (bestFullHouse != null) return bestFullHouse;
 
-    final straights = getStraights(List<Card>.from(cards), 5);
+    final straights = getStraights(cards, 5);
     final bestStraight = _bestTurn(straights);
     if (bestStraight != null) return bestStraight;
   }
 
   if (cards.length > 5) {
-    final straights = getStraights(List<Card>.from(cards), cards.length);
+    final straights = getStraights(cards, cards.length);
     final bestStraight = _bestTurn(straights);
     if (bestStraight != null) return bestStraight;
 
-    final pairStraights = getPairStraights(
-      List<Card>.from(cards),
-      cards.length,
-    );
+    final pairStraights = getPairStraights(cards, cards.length);
     final bestPairStraight = _bestTurn(pairStraights);
     if (bestPairStraight != null) return bestPairStraight;
   }
@@ -145,15 +151,19 @@ TichuTurn _resolvePhoenixTurn(List<Card> cards) {
   return TichuTurn.invalid();
 }
 
-List<Card> _withPhoenixValue(List<Card> cards, double value) => cards
-    .map((card) => card.face == CardFace.phoenix ? Card.phoenix(value) : card)
-    .toList();
+List<Card> _withPhoenixValue(List<Card> cards, double value) => [
+  for (final card in cards)
+    if (card.face == CardFace.phoenix) Card.phoenix(value) else card,
+];
 
+/// The first of the highest [turns], or null.
 TichuTurn? _bestTurn(List<TichuTurn> turns) {
   if (turns.isEmpty) return null;
-  return turns.reduce(
-    (current, next) => compareTurns(current, next) <= 0 ? current : next,
-  );
+  var best = turns.first;
+  for (var i = 1; i < turns.length; i++) {
+    if (turns[i].value > best.value) best = turns[i];
+  }
+  return best;
 }
 
 // A single card can be either of turn type dog, dragon or single.
@@ -168,9 +178,11 @@ TichuTurn checkForPair(List<Card> cards) {
   var possibleTurn = TichuTurn.invalid();
 
   if (cards.length == 2 &&
-      !cards.any((card) => _isForbiddenPairFace(card.face)) &&
+      !_isForbiddenPairFace(cards[0].face) &&
+      !_isForbiddenPairFace(cards[1].face) &&
       (cards[0].value == cards[1].value ||
-          cards.any((card) => card.face == CardFace.phoenix))) {
+          cards[0].face == CardFace.phoenix ||
+          cards[1].face == CardFace.phoenix)) {
     possibleTurn = TichuTurn(TurnType.pair, cards);
   }
 
@@ -185,24 +197,34 @@ TichuTurn checkForTriplet(List<Card> cards) {
 
   if (cards.length == 3 &&
       ((cards[0].value == cards[1].value && cards[1].value == cards[2].value) ||
-          (cards.any((card) => card.face == CardFace.phoenix) &&
-              cards
-                      .where((card) => card.face != CardFace.phoenix)
-                      .map((card) => card.value)
-                      .toSet()
-                      .length ==
-                  1))) {
+          _phoenixWithOneValue(cards))) {
     possibleTurn = TichuTurn(TurnType.triplet, cards);
   }
 
   return possibleTurn;
 }
 
+/// Whether [cards] hold a Phoenix and the others share one value.
+bool _phoenixWithOneValue(List<Card> cards) {
+  var phoenix = false;
+  double? value;
+  for (final card in cards) {
+    if (card.face == CardFace.phoenix) {
+      phoenix = true;
+    } else if (value == null) {
+      value = card.value;
+    } else if (card.value != value) {
+      return false;
+    }
+  }
+  return phoenix && value != null;
+}
+
 TichuTurn checkForQuartet(List<Card> cards) {
   var possibleTurn = TichuTurn.invalid();
 
   if (cards.length == 4 &&
-      cards.every((element) => element.face != CardFace.phoenix) &&
+      _phoenixIn(cards) == null &&
       cards[0].value == cards[1].value &&
       cards[1].value == cards[2].value &&
       cards[2].value == cards[3].value) {
@@ -219,27 +241,22 @@ TichuTurn checkForQuartet(List<Card> cards) {
 TichuTurn checkFives(List<Card> cards) {
   var possibleTurn = TichuTurn.invalid();
 
-  var fullHouses = getFullHouses(List<Card>.from(cards));
+  final fullHouses = getFullHouses(cards);
   // A Phoenix that already has a value (two pairs + Phoenix, where the
   // player chose which pair it joins) keeps it; otherwise the higher
   // reading.
-  final assigned = cards
-      .where((card) => card.face == CardFace.phoenix)
-      .map((card) => card.value)
-      .where((value) => value != Card.getValue(CardFace.phoenix));
-  if (assigned.isNotEmpty) {
-    final chosen = fullHouses
-        .where((turn) => phoenixValueIn(turn) == assigned.first)
-        .toList();
-    if (chosen.isNotEmpty) fullHouses = chosen;
-  }
-  if (fullHouses.isNotEmpty) {
-    var best = fullHouses.first;
-    for (var i = 1; i < fullHouses.length; i++) {
-      if (fullHouses[i].value > best.value) {
-        best = fullHouses[i];
+  final assigned = _phoenixIn(cards)?.value;
+  TichuTurn? best;
+  if (assigned != null && assigned != Card.getValue(CardFace.phoenix)) {
+    for (final turn in fullHouses) {
+      if (phoenixValueIn(turn) == assigned &&
+          (best == null || turn.value > best.value)) {
+        best = turn;
       }
     }
+  }
+  best ??= _bestTurn(fullHouses);
+  if (best != null) {
     possibleTurn = best;
   } else if (isStraight(cards)) {
     if (uniformColor(cards)) {

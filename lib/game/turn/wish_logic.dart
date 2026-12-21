@@ -1,9 +1,5 @@
+import 'package:tichu/game/turn/hand_masks.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/bomb_utils.dart';
-import 'package:tichu/game/turn/utils/card_utils.dart';
-import 'package:tichu/game/turn/utils/full_house_utils.dart';
-import 'package:tichu/game/turn/utils/pair_straight_utils.dart';
-import 'package:tichu/game/turn/utils/straight_utils.dart';
 
 // Simple state machine that computes next wish based on previous wish and
 // whether the wish has been satisfied or not.
@@ -22,105 +18,94 @@ CardFace computeNextWish(
   }
 }
 
-// Returns true when wish could be played but is not selected.
+/// Whether [turn] disobeys [deck]'s wish: the hand ([cards]) holds the
+/// wished rank and could play it, but [turn] does not.
 bool mahJong(DeckState deck, TichuTurn turn, List<Card> cards) {
-  // We automatically obey in three cases:
-  // - There is no wish.
-  // - We cannot fulfill the wish.
-  // - We fulfill the wish.
-  if (deck.wish == CardFace.none ||
-      cards.every((element) => element.face != deck.wish) ||
-      turn.cards.any((element) => element.face == deck.wish)) {
-    return false;
-  } else {
-    // Player has wish card but it is not selected. Check if it is playable.
-    return canPlayWish(deck, cards);
-  }
+  final wish = deck.wish;
+  return wish != CardFace.none &&
+      _holdsFace(cards, wish) &&
+      !_holdsFace(turn.cards, wish) &&
+      canPlayWish(deck, cards);
 }
 
-// All functions below assume that cards contain the wish card.
+bool _holdsFace(List<Card> cards, CardFace face) {
+  for (final card in cards) {
+    if (card.face == face) return true;
+  }
+  return false;
+}
+
+/// The hand of the wish checks (scratch: each check loads it).
+final HandMasks _hand = HandMasks();
+
+HandMasks _load(List<Card> cards) => _hand..load(cards);
+
+/// Whether [cards] (holding the wished rank) can play it on [deck]'s
+/// trick: in a bomb that beats it, or in a play of the trick's kind that
+/// beats it.
 bool canPlayWish(DeckState deck, List<Card> cards) {
-  // Check whether we have a bomb with the wish and the bomb is playable.
-  if (haveValidWishBomb(deck, cards)) {
-    return true;
-  }
-
-  switch (deck.turn.type) {
-    case TurnType.none:
-      return true;
-    case TurnType.empty:
-      return true;
-    case TurnType.single:
-      return canPlayWishOnSingle(deck, cards);
-    case TurnType.pair:
-      return canPlayWishOnPair(deck, cards);
-    case TurnType.pairStraight:
-      return canPlayWishOnPairStraight(deck, cards);
-    case TurnType.triplet:
-      return canPlayWishOnTriplet(deck, cards);
-    case TurnType.fullHouse:
-      return canPlayWishOnFullHouse(deck, cards);
-    case TurnType.straight:
-      return canPlayWishOnStraight(deck, cards);
-    case TurnType.dog:
-      return true;
-    case TurnType.bomb:
-      return false;
-  }
+  final hand = _load(cards);
+  if (_bombPlaysWish(hand, deck)) return true;
+  final table = deck.turn;
+  final wish = deck.wish;
+  final value = Card.getValue(wish);
+  return switch (table.type) {
+    TurnType.none || TurnType.empty || TurnType.dog => true,
+    TurnType.single => value > table.value,
+    TurnType.pair =>
+      value > table.value && (hand.count(wish) >= 2 || hand.hasPhoenix),
+    TurnType.triplet =>
+      value > table.value &&
+          (hand.count(wish) == 3 || (hand.hasPhoenix && hand.count(wish) == 2)),
+    TurnType.pairStraight => hand.hasPairStraightWith(
+      table.cards.length,
+      table.value,
+      wish.index,
+    ),
+    TurnType.straight => hand.hasStraightWith(
+      table.cards.length,
+      table.value,
+      wish.index,
+    ),
+    TurnType.fullHouse => hand.hasFullHouseWith(table.value, wish.index),
+    TurnType.bomb => false,
+  };
 }
 
-// Returns true when cards contain playable bomb including the wish card.
-bool haveValidWishBomb(DeckState deck, List<Card> cards) {
-  // Get a list of bombs that contain at least one wish card.
-  final wishBombs = getBombs(cards)
-      .where((bomb) => bomb.cards.any((card) => card.face == deck.wish))
-      .toList();
-  wishBombs.sort(compareTurns);
+/// Whether [cards] hold a bomb with the wished rank that may go on
+/// [deck]'s trick (any bomb, on a bomb a higher one).
+bool haveValidWishBomb(DeckState deck, List<Card> cards) =>
+    _bombPlaysWish(_load(cards), deck);
 
-  // We have a playable wish bomb when no bomb is on the deck or when we have a
-  // higher bomb.
-  return wishBombs.isNotEmpty &&
-      (deck.turn.type != TurnType.bomb ||
-          wishBombs.first.value > deck.turn.value);
+bool _bombPlaysWish(HandMasks hand, DeckState deck) {
+  final best = hand.highestBombWith(deck.wish.index);
+  return best != HandMasks.anything &&
+      (deck.turn.type != TurnType.bomb || best > deck.turn.value);
 }
 
 bool canPlayWishOnSingle(DeckState deck, List<Card> cards) =>
-    TichuTurn(TurnType.single, [
-      cards.firstWhere((element) => element.face == deck.wish),
-    ]).value >
-    deck.turn.value;
+    Card.getValue(deck.wish) > deck.turn.value;
 
-bool canPlayWishOnPair(DeckState deck, List<Card> cards) =>
-    // Can play wish when we have at least two of them or one and the phoenix.
-    Card.getValue(deck.wish) > deck.turn.value &&
-    (occurrences(deck.wish, cards) >= 2 ||
-        cards.any((element) => element.face == CardFace.phoenix));
-
-bool canPlayWishOnPairStraight(DeckState deck, List<Card> cards) {
-  final possibleTurns = getPairStraights(cards, deck.turn.cards.length);
-
-  possibleTurns.retainWhere(
-    (element) => element.cards.any((element) => element.face == deck.wish),
-  );
-
-  return possibleTurns.any((element) => element.value > deck.turn.value);
+// Can play wish when we have at least two of them or one and the phoenix.
+bool canPlayWishOnPair(DeckState deck, List<Card> cards) {
+  final hand = _load(cards);
+  return Card.getValue(deck.wish) > deck.turn.value &&
+      (hand.count(deck.wish) >= 2 || hand.hasPhoenix);
 }
 
-bool canPlayWishOnTriplet(DeckState deck, List<Card> cards) =>
-    Card(deck.wish, CardColor.black).value > deck.turn.value &&
-    (occurrences(deck.wish, cards) == 3 ||
-        (cards.any((element) => element.face == CardFace.phoenix) &&
-            occurrences(deck.wish, cards) == 2));
+bool canPlayWishOnPairStraight(DeckState deck, List<Card> cards) => _load(
+  cards,
+).hasPairStraightWith(deck.turn.cards.length, deck.turn.value, deck.wish.index);
 
-bool canPlayWishOnStraight(DeckState deck, List<Card> cards) {
-  final possibleTurns = getStraights(cards, deck.turn.cards.length);
-
-  possibleTurns.retainWhere(
-    (element) => element.cards.any((element) => element.face == deck.wish),
-  );
-
-  return possibleTurns.any((element) => element.value > deck.turn.value);
+bool canPlayWishOnTriplet(DeckState deck, List<Card> cards) {
+  final hand = _load(cards);
+  final count = hand.count(deck.wish);
+  return Card.getValue(deck.wish) > deck.turn.value &&
+      (count == 3 || (hand.hasPhoenix && count == 2));
 }
+
+bool canPlayWishOnStraight(DeckState deck, List<Card> cards) => _load(cards)
+    .hasStraightWith(deck.turn.cards.length, deck.turn.value, deck.wish.index);
 
 /// Whether [face] is a valid wish target (2–A, excluding specials).
 bool isWishableFace(CardFace face) => face.isRank;
@@ -136,12 +121,5 @@ CardFace? defaultWishFaceFromSchupf({
   required Card? toRight,
 }) => toLeft?.face;
 
-bool canPlayWishOnFullHouse(DeckState deck, List<Card> cards) {
-  final possibleTurns = getFullHouses(cards);
-
-  possibleTurns.retainWhere(
-    (element) => element.cards.any((element) => element.face == deck.wish),
-  );
-
-  return possibleTurns.any((element) => element.value > deck.turn.value);
-}
+bool canPlayWishOnFullHouse(DeckState deck, List<Card> cards) =>
+    _load(cards).hasFullHouseWith(deck.turn.value, deck.wish.index);

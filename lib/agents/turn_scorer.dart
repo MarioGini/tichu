@@ -1,13 +1,13 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
-import 'package:tichu/agents/plan_play.dart';
+import 'package:tichu/agents/hand_shape.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/card_utils.dart';
 
 part 'turn_scorer_helpers.dart';
 
@@ -108,69 +108,133 @@ class TurnScorer {
     TichuTurn play,
     DeckState deck,
     List<Card> hand,
-  ) {
-    if (play.cards.length == hand.length) {
+  ) => prepare(snapshot, playerId, deck, hand).score(play);
+
+  /// The scorer of the plays of one decision: what does not depend on the
+  /// play is worked out once.
+  PlayScoring prepare(
+    GameSnapshot snapshot,
+    String playerId,
+    DeckState deck,
+    List<Card> hand,
+  ) => TurnScoring._(this, snapshot, playerId, deck, hand);
+}
+
+/// Scores of the plays of one decision ([TurnScorer.prepare]).
+abstract interface class PlayScoring {
+  /// The score of [play]: higher is better.
+  double score(TichuTurn play);
+}
+
+/// [TurnScorer.scoreTurn] for the plays of one position ([score]).
+class TurnScoring implements PlayScoring {
+  TurnScoring._(
+    this._scorer,
+    GameSnapshot snapshot,
+    String playerId,
+    DeckState deck,
+    this._hand,
+  ) : _knowledge = CardKnowledge.of(snapshot, playerId),
+      _isLeading =
+          deck.turn.type == TurnType.empty ||
+          deck.turn.type == TurnType.none ||
+          deck.turn.type == TurnType.dog,
+      _handSlots = [
+        for (final c in _hand)
+          if (cardSlot(c) >= 0) cardSlot(c),
+      ] {
+    final table = TableRelationships(snapshot, playerId);
+    // Points of the whole trick so far (not just the top combination).
+    _trickPoints = _isLeading
+        ? 0
+        : math.max(snapshot.trickPoints, pointsForCards(deck.turn.cards));
+    final winnerId = deck.currentWinner.isNotEmpty
+        ? deck.currentWinner
+        : snapshot.lastPlayedBy;
+    _opponentWinning =
+        !_isLeading && winnerId != null && table.isOpponent(winnerId);
+    _opponentTichuNearFinish = _opponentTichuNearFinishWinningTrick(
+      snapshot,
+      table,
+      winnerId,
+    );
+    for (final player in table.opponents) {
+      final count = (snapshot.hands[player.id] ?? const <Card>[]).length;
+      if (count > 0 && count < 5) _opponentLow = true;
+      if (count == 1) _opponentAtOne = true;
+    }
+    for (final c in _hand) {
+      if (_isCounted(c.face)) _faceCounts[c.face.index]++;
+    }
+    _lowSingletons = _countLowSingletons(_faceCounts);
+    _estPlays = HandShape.fromSlots(_handSlots).estPlays;
+  }
+
+  final TurnScorer _scorer;
+  final List<Card> _hand;
+  final CardKnowledge _knowledge;
+  final bool _isLeading;
+  final List<int> _handSlots;
+  late final int _trickPoints;
+  late final bool _opponentWinning;
+  late final bool _opponentTichuNearFinish;
+  var _opponentLow = false;
+  var _opponentAtOne = false;
+
+  /// Cards per face of the hand but the Phoenix, Dragon and Dog.
+  final Uint8List _faceCounts = Uint8List(CardFace.values.length);
+  late final int _lowSingletons;
+
+  /// [HandShape.estPlays] of the hand.
+  late final int _estPlays;
+
+  PolicyWeights get _weights => _scorer.weights;
+
+  @override
+  double score(TichuTurn play) {
+    final weights = _weights;
+    if (play.cards.length == _hand.length) {
       return 1000;
     }
 
     var score = 0.0;
-    final knowledge = CardKnowledge.of(snapshot, playerId);
     // Wins the trick for sure (bombs aside): spending high cards on it is
     // not a waste, it converts them into a guaranteed trick and the lead.
-    final sureWin = play.type != TurnType.bomb && knowledge.isUnbeatable(play);
+    final unbeatable = _knowledge.isUnbeatable(play);
+    final sureWin = play.type != TurnType.bomb && unbeatable;
 
-    final isLeading =
-        deck.turn.type == TurnType.empty ||
-        deck.turn.type == TurnType.none ||
-        deck.turn.type == TurnType.dog;
-
-    final isEarly = hand.length >= 9;
-    // Points of the whole trick so far (not just the top combination).
-    final trickPoints = isLeading
-        ? 0
-        : math.max(snapshot.trickPoints, pointsForCards(deck.turn.cards));
+    final isEarly = _hand.length >= 9;
 
     const maxValue = 25.0;
     final lowValueFactor = (maxValue - play.value) / maxValue;
 
-    if (isLeading) {
+    if (_isLeading) {
       score += weights.lowLeadPreference * lowValueFactor;
     }
 
     score += weights.comboEfficiency * play.cards.length;
 
-    const controlCards = <CardFace>{
-      CardFace.dragon,
-      CardFace.phoenix,
-      CardFace.ace,
-    };
-    const highCards = <CardFace>{
-      CardFace.dragon,
-      CardFace.phoenix,
-      CardFace.ace,
-      CardFace.king,
-    };
-
-    final controlCount = play.cards
-        .where((card) => controlCards.contains(card.face))
-        .length;
-    final table = TableRelationships(snapshot, playerId);
-    final winnerId = deck.currentWinner.isNotEmpty
-        ? deck.currentWinner
-        : snapshot.lastPlayedBy;
-    final opponentWinning =
-        !isLeading && winnerId != null && table.isOpponent(winnerId);
-    final sureCapture = sureWin && opponentWinning;
+    // Control cards (Dragon, Phoenix, Ace) and high cards (also the King).
+    var controlCount = 0;
+    var highCount = 0;
+    for (final card in play.cards) {
+      switch (card.face) {
+        case CardFace.dragon || CardFace.phoenix || CardFace.ace:
+          controlCount++;
+          highCount++;
+        case CardFace.king:
+          highCount++;
+        case _:
+      }
+    }
+    final sureCapture = sureWin && _opponentWinning;
 
     if (controlCount > 0 && !sureCapture) {
       score -= weights.controlPreservation * controlCount;
     }
 
     if (isEarly && !sureCapture) {
-      final pointFactor = (trickPoints / 25).clamp(0, 1).toDouble();
-      final highCount = play.cards
-          .where((card) => highCards.contains(card.face))
-          .length;
+      final pointFactor = (_trickPoints / 25).clamp(0, 1).toDouble();
       if (highCount > 0) {
         score -= weights.avoidHighBurn * highCount * (1 - pointFactor);
       }
@@ -178,30 +242,25 @@ class TurnScorer {
 
     // Don't feed own point cards into a trick we are not sure to win
     // (unless an opponent who called Tichu is about to go out with it).
-    if (!sureWin &&
-        !_opponentTichuNearFinishWinningTrick(snapshot, playerId, deck)) {
+    if (!sureWin && !_opponentTichuNearFinish) {
       final ownPoints = pointsForCards(play.cards);
       if (ownPoints > 0) score -= weights.pointGift * ownPoints;
     }
 
     if (weights.planEfficiency != 0) {
-      score -= weights.planEfficiency * PlanPlay.planCost(hand, play);
+      score -= weights.planEfficiency * _planCost(play);
     }
 
-    final beforeSingles = _countLowSingletons(hand);
-    final remaining = _removePlayedCards(hand, play.cards);
-    final afterSingles = _countLowSingletons(remaining);
-    final deltaSingles = beforeSingles - afterSingles;
+    final deltaSingles = _lowSingletons - _lowSingletonsAfter(play);
     if (deltaSingles != 0) {
       score += weights.sheddingRiskyLowSingle * deltaSingles;
     }
 
-    if (_opponentLow(snapshot, playerId) &&
-        _isUnbeatableLine(play, knowledge)) {
+    if (_opponentLow && (play.type == TurnType.bomb || unbeatable)) {
       score += weights.unbeatableLine;
     }
 
-    if (_opponentAtOne(snapshot, playerId)) {
+    if (_opponentAtOne) {
       if (play.cards.length >= 2) {
         score += weights.preferMultiCardWhenOpponentLow;
       } else if (play.type == TurnType.single) {

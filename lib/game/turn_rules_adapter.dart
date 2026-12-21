@@ -33,7 +33,7 @@ class TurnRulesAdapter {
   TichuTurn? firstPlayableBomb(DeckState deck, List<Card> hand) {
     for (final bomb in bombsInHand(hand)) {
       final updated = tryApplyTurn(deck, bomb.cards, CardFace.none, hand: hand);
-      if (updated.turn != TichuTurn.invalid()) {
+      if (!updated.turn.isInvalid) {
         return bomb;
       }
     }

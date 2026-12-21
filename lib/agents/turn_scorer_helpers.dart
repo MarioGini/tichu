@@ -1,46 +1,17 @@
 part of 'turn_scorer.dart';
 
-/// Table predicates and hand helpers used by [TurnScorer].
-extension _ScorerHelpers on TurnScorer {
-  bool _opponentLow(GameSnapshot snapshot, String playerId) {
-    final table = TableRelationships(snapshot, playerId);
-    for (final player in table.opponents) {
-      final count = (snapshot.hands[player.id] ?? const <Card>[]).length;
-      if (count > 0 && count < 5) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  bool _opponentAtOne(GameSnapshot snapshot, String playerId) {
-    final table = TableRelationships(snapshot, playerId);
-    for (final player in table.opponents) {
-      final count = (snapshot.hands[player.id] ?? const <Card>[]).length;
-      if (count == 1) {
-        return true;
-      }
-    }
-    return false;
-  }
-
+/// Table predicates and hand counts used by [TurnScoring].
+extension _ScoringHelpers on TurnScoring {
+  /// An opponent who called Tichu wins the trick with at most two cards
+  /// left.
   bool _opponentTichuNearFinishWinningTrick(
     GameSnapshot snapshot,
-    String playerId,
-    DeckState deck,
+    TableRelationships table,
+    String? winnerId,
   ) {
-    final table = TableRelationships(snapshot, playerId);
-    final winnerId = deck.currentWinner.isNotEmpty
-        ? deck.currentWinner
-        : snapshot.lastPlayedBy;
-    if (winnerId == null) {
+    if (winnerId == null || !table.isOpponent(winnerId)) {
       return false;
     }
-
-    if (!table.isOpponent(winnerId)) {
-      return false;
-    }
-
     final call = snapshot.scoreState.tichuCalls[winnerId] ?? TichuCall.none;
     if (call == TichuCall.none) {
       return false;
@@ -49,46 +20,45 @@ extension _ScorerHelpers on TurnScorer {
     return count > 0 && count <= 2;
   }
 
-  /// Bombs, plus anything the unseen cards provably cannot beat.
-  bool _isUnbeatableLine(TichuTurn play, CardKnowledge knowledge) =>
-      play.type == TurnType.bomb || knowledge.isUnbeatable(play);
-
-  int _countLowSingletons(List<Card> hand) {
-    final normalCards = hand
-        .where(
-          (c) =>
-              c.face != CardFace.phoenix &&
-              c.face != CardFace.dog &&
-              c.face != CardFace.dragon,
-        )
-        .toList();
-    final occurrences = getOccurrenceCount(normalCards);
-    var count = 0;
-    for (final entry in occurrences.entries) {
-      if (entry.value != 1) continue;
-      final value = Card.getValue(entry.key);
-      if (value <= 7) {
-        count += 1;
-      }
-    }
-    return count;
+  /// Extra plays [play] costs: change in plays-to-go-out
+  /// ([HandShape.estPlays]), minus the one play it uses up. 0 = the play is
+  /// a clean part of the plan; > 0 = it breaks a combo.
+  int _planCost(TichuTurn play) {
+    final played = [
+      for (final c in play.cards)
+        if (cardSlot(c) >= 0) cardSlot(c),
+    ];
+    final rest = [
+      for (final slot in _handSlots)
+        if (!played.remove(slot)) slot,
+    ];
+    return HandShape.fromSlots(rest).estPlays - (_estPlays - 1);
   }
 
-  List<Card> _removePlayedCards(List<Card> hand, List<Card> played) {
-    final remaining = List<Card>.from(hand);
-    for (final card in played) {
-      if (card.face == CardFace.phoenix) {
-        final index = remaining.indexWhere((c) => c.face == CardFace.phoenix);
-        if (index != -1) {
-          remaining.removeAt(index);
-        }
-        continue;
-      }
-      final index = remaining.indexWhere((c) => c == card);
-      if (index != -1) {
-        remaining.removeAt(index);
+  /// [_countLowSingletons] of the hand without [play]'s cards.
+  int _lowSingletonsAfter(TichuTurn play) {
+    final counts = Uint8List.fromList(_faceCounts);
+    for (final c in play.cards) {
+      final face = c.face.index;
+      if (_isCounted(c.face) && counts[face] > 0 && _hand.contains(c)) {
+        counts[face]--;
       }
     }
-    return remaining;
+    return _countLowSingletons(counts);
   }
+}
+
+/// The cards the low-singleton count looks at: all but the Phoenix, Dragon
+/// and Dog.
+bool _isCounted(CardFace face) =>
+    face != CardFace.phoenix && face != CardFace.dog && face != CardFace.dragon;
+
+/// The faces held exactly once ([counts] per face index) of value 7 or
+/// less: unpaired low cards, hard to get rid of.
+int _countLowSingletons(Uint8List counts) {
+  var count = 0;
+  for (final face in CardFace.values) {
+    if (counts[face.index] == 1 && Card.getValue(face) <= 7) count++;
+  }
+  return count;
 }

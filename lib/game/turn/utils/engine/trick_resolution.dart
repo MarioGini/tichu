@@ -24,7 +24,7 @@ void applyPlayAction(
     action.inputWish,
     hand: hand,
   );
-  if (updatedDeck.turn == TichuTurn.invalid()) {
+  if (updatedDeck.turn.isInvalid) {
     throw const IllegalActionException('Invalid turn.');
   }
 

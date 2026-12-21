@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +61,24 @@ void main() {
     expect(action.toPartner, dragon);
     expect({ace, dragon}.contains(action.toRight), isFalse);
   });
+
+  test(
+    'draw: passes of three different cards, varied, the likely ones often',
+    () {
+      final passes = _net({(1, ace): 5}).draw(
+        aiSnapshot(myHand: hand),
+        aiTestSelfId,
+        count: 200,
+        temperature: 1,
+        random: Random(1),
+      );
+      for (final p in passes) {
+        expect({p.toLeft, p.toPartner, p.toRight}, hasLength(3));
+      }
+      expect({for (final p in passes) p.toLeft}, hand.toSet());
+      expect(passes.where((p) => p.toPartner == ace).length, greaterThan(140));
+    },
+  );
 
   test('features: hand, calls by seat, pairs (as rl/tests)', () {
     final cards = [

@@ -109,6 +109,11 @@ class _HeadlessSimulator {
   final double schupfRolloutRate;
   final int schupfCandidates;
 
+  /// Draws the schupf labels' candidates (at [schupfTemperature]) instead
+  /// of [SchupfFeatures.candidates]: any cards to anyone.
+  final SchupfNet? schupfNet;
+  final double schupfTemperature;
+
   /// Write a compact record of every round (`--record-games`, bc-jsonl).
   final bool recordGames;
   _GameRecorder? _recorder;
@@ -164,6 +169,8 @@ class _HeadlessSimulator {
     this.shadowVariants = const [],
     this.schupfRolloutRate = 0,
     this.schupfCandidates = 16,
+    this.schupfNet,
+    this.schupfTemperature = 1,
     this.recordGames = false,
     this.schupfExtended = false,
     this.pimcWorlds = 0,

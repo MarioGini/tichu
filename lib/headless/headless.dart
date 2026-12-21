@@ -12,6 +12,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
+import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
@@ -94,12 +95,18 @@ Future<void> main(List<String> args) async {
     exit(64);
   }
   final transformerEncoder = transformerKernel?.encoder;
+  // --schupf-net: the schupf net ([SchupfNet]) or a candidate scorer.
+  final loadedSchupf = await _loadNet(config.schupfNetPath);
+  final schupfNet = loadedSchupf != null && SchupfNet.fits(loadedSchupf.network)
+      ? SchupfNet(loadedSchupf.network)
+      : null;
   final policyConfig = BotConfig(
     play: await _loadNet(config.nnPolicyPath),
     tichu: await _loadNet(config.tichuNetPath),
     grandTichu: await _loadNet(config.grandNetPath),
     preSchupfTichu: await _loadNet(config.preTichuNetPath),
-    schupf: await _loadNet(config.schupfNetPath),
+    schupf: schupfNet == null ? loadedSchupf : null,
+    schupfNet: schupfNet,
     heuristicOptions: config.heuristic,
     simdInference: config.simd,
     playScorer: playScorer,
@@ -246,6 +253,8 @@ Future<void> main(List<String> args) async {
     shadowVariants: config.shadowVariants,
     schupfRolloutRate: config.schupfRolloutRate,
     schupfCandidates: config.schupfCandidates,
+    schupfNet: schupfNet,
+    schupfTemperature: config.schupfTemperature,
     recordGames: config.recordGames,
     schupfExtended: config.schupfExtended || config.schupfLabelExtended,
     pimcWorlds: config.pimcWorlds,

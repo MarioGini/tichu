@@ -102,6 +102,9 @@ class _HeadlessConfig {
   final bool nativeBf16;
   final double schupfRolloutRate;
   final int schupfCandidates;
+
+  /// Temperature the schupf net's candidate passes are drawn at.
+  final double schupfTemperature;
   final int pimcWorlds;
 
   /// Endgame search for the policy / opponent team (null = off).
@@ -173,6 +176,7 @@ class _HeadlessConfig {
     required this.nativeBf16,
     required this.schupfRolloutRate,
     required this.schupfCandidates,
+    required this.schupfTemperature,
     required this.pimcWorlds,
     this.endgameSearch,
     this.opponentEndgameSearch,
@@ -243,6 +247,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var nativeBf16 = false;
   var schupfRolloutRate = 0.0;
   var schupfCandidates = 16;
+  var schupfTemperature = 1.0;
   var pimcWorlds = 0;
   var endgameSearch = false;
   var opponentEndgameSearch = false;
@@ -451,6 +456,10 @@ _HeadlessConfig _parseArgs(List<String> args) {
     if (arg.startsWith('--pimc-worlds=')) {
       final p = int.tryParse(arg.split('=').last);
       if (p != null && p >= 0) pimcWorlds = p;
+      continue;
+    }
+    if (arg.startsWith('--schupf-temperature=')) {
+      schupfTemperature = double.tryParse(arg.split('=').last) ?? 0;
       continue;
     }
     if (arg.startsWith('--schupf-candidates=')) {
@@ -827,6 +836,9 @@ _HeadlessConfig _parseArgs(List<String> args) {
       '--value-net, --endgame-search or --play-rows with it',
     );
   }
+  if (schupfTemperature <= 0) {
+    reject('--schupf-temperature needs a positive number');
+  }
   if (ai != null && (schupfRule || opponentSchupfRule)) {
     reject(
       '--ai brings its own schupf: use schupf=rule in the AI spec, not '
@@ -1005,6 +1017,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
     nativeBf16: nativeBf16,
     schupfRolloutRate: schupfRolloutRate,
     schupfCandidates: schupfCandidates,
+    schupfTemperature: schupfTemperature,
     pimcWorlds: pimcWorlds,
   );
 }
@@ -1062,6 +1075,9 @@ void _printUsage() {
     '       [--native-bf16]  (transformer matrices on AMX; other dims than 32k: float32)',
   );
   stdout.writeln('       [--schupf-rollout-rate=p] [--schupf-candidates=N]');
+  stdout.writeln(
+    '       [--schupf-temperature=T]  (the candidates --schupf-net draws)',
+  );
   stdout.writeln('       [--endgame-search] [--opponent-endgame-search]');
   stdout.writeln('       [--endgame-worlds=8] [--endgame-max-cards=5]');
   stdout.writeln('       [--endgame-margin=10] [--endgame-max-actions=7]');

@@ -1,7 +1,9 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -31,9 +33,12 @@ class SchupfNet implements SchupfStrategy {
 
   final Mlp network;
 
+  /// Whether [network] has the schupf net's shape.
+  static bool fits(Mlp network) =>
+      network.layerSizes.first == inputs && network.layerSizes.last == outputs;
+
   SchupfNet(this.network) {
-    if (network.layerSizes.first != inputs ||
-        network.layerSizes.last != outputs) {
+    if (!fits(network)) {
       throw ArgumentError.value(
         network.layerSizes,
         'network.layerSizes',
@@ -72,19 +77,43 @@ class SchupfNet implements SchupfStrategy {
   Future<SchupfAction> selectSchupfCards(
     GameSnapshot snapshot,
     String playerId,
-  ) async {
+  ) async => _choose(
+    snapshot,
+    playerId,
+    (scores) => scores.indexOf(scores.reduce(max)),
+  );
+
+  /// Passes drawn from the net's own probabilities at [temperature] (above
+  /// 1: more varied), to try out against each other. Repeats are possible.
+  List<SchupfAction> draw(
+    GameSnapshot snapshot,
+    String playerId, {
+    required int count,
+    required double temperature,
+    required Random random,
+  }) {
+    final sampling = PolicySampling(temperature: temperature, random: random);
+    return [
+      for (var i = 0; i < count; i++)
+        _choose(snapshot, playerId, sampling.draw),
+    ];
+  }
+
+  /// [pick] chooses among the cards still in hand, given their scores, for
+  /// left, partner and right in turn.
+  SchupfAction _choose(
+    GameSnapshot snapshot,
+    String playerId,
+    int Function(List<double> scores) pick,
+  ) {
     final hand = List<Card>.of(snapshot.hands[playerId] ?? const []);
     if (hand.length < _slots) {
       throw StateError('Not enough cards to schupf.');
     }
     final scores = network.predictAll(features(hand, snapshot, playerId));
-    Card take(int slot) {
-      double score(Card card) => scores[slot * _deck + cardSlot(card)];
-      final best = hand.reduce((a, b) => score(b) > score(a) ? b : a);
-      hand.remove(best);
-      return best;
-    }
-
+    Card take(int slot) => hand.removeAt(
+      pick([for (final c in hand) scores[slot * _deck + cardSlot(c)]]),
+    );
     final left = take(0);
     final partner = take(1);
     final right = take(2);

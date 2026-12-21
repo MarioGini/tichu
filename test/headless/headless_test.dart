@@ -1,13 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
+import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/headless/headless.dart' as headless;
 import 'package:tichu/headless/recorded_games.dart';
+
+import '../agents/mlp_safetensors_fixture.dart';
 
 void main() {
   test('headless help exits without creating output', () async {
@@ -21,6 +25,38 @@ void main() {
       expect(outputFile.existsSync(), isFalse);
     } finally {
       await tempDir.delete(recursive: true);
+    }
+  });
+
+  test('schupf labels: distinct passes drawn from the schupf net', () async {
+    final dir = Directory.systemTemp.createTempSync('schupf_labels_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final net = '${dir.path}/net.safetensors';
+    File(net).writeAsBytesSync(
+      mlpSafetensors(
+        [SchupfNet.inputs, SchupfNet.outputs],
+        [Float32List(SchupfNet.inputs * SchupfNet.outputs)],
+        [Float32List(SchupfNet.outputs)],
+      ),
+    );
+    await headless.main([
+      '--seed=1',
+      '--rounds=1',
+      '--format=bc-jsonl',
+      '--skip-play-rows',
+      '--schupf-net=$net',
+      '--schupf-rollout-rate=1',
+      '--schupf-candidates=4',
+      '--output=${dir.path}/rows.jsonl',
+    ]);
+    final rows = [
+      for (final line in File('${dir.path}/rows.jsonl').readAsLinesSync())
+        if (jsonDecode(line) case {'cands': final List<dynamic> cands})
+          cands.map((c) => '$c').toSet(),
+    ];
+    expect(rows, hasLength(4));
+    for (final candidates in rows) {
+      expect(candidates, hasLength(4));
     }
   });
 

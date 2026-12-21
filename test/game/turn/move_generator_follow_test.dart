@@ -22,17 +22,18 @@ void main() {
       expect(pairs.first.cards.first.face, CardFace.king);
     });
 
-    test('three-of-a-kind yields all selectable pairs', () {
+    test('three-of-a-kind yields one pair, every suit on request', () {
       final hand = [
         Card(CardFace.ace, CardColor.red),
         Card(CardFace.ace, CardColor.blue),
         Card(CardFace.ace, CardColor.green),
       ];
       final deck = pairDeck(CardFace.two);
-      final turns = generateLegalTurns(deck, hand);
+      List<TichuTurn> pairs(List<TichuTurn> turns) =>
+          turns.where((t) => t.type == TurnType.pair).toList();
 
-      final pairs = turns.where((t) => t.type == TurnType.pair).toList();
-      expect(pairs.length, 3);
+      expect(pairs(generateLegalTurns(deck, hand)).length, 1);
+      expect(pairs(generateLegalTurns(deck, hand, everySuit: true)).length, 3);
     });
 
     test('dragon plus phoenix does not form a pair', () {

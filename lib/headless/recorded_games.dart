@@ -123,11 +123,14 @@ String _cardKey(List<Card> cards) =>
     ([for (final c in cards) cardSlot(c)]..sort()).join(',');
 
 /// What the play net tells apart: the move generator offers one
-/// representative per combination (type, length, rank, Phoenix or not),
-/// whatever its suits.
+/// representative per combination (type, rank, the ranks of its cards
+/// other than the Phoenix, Phoenix or not), whatever its suits. The ranks
+/// tell full houses with the same triplet apart.
 String _classKey(TichuTurn turn) =>
-    '${turn.type.name}|${turn.cards.length}|${turn.value}|'
-    '${turn.cards.any((c) => c.face == CardFace.phoenix)}';
+    '${turn.type.name}|${turn.value}|'
+    '${turn.cards.any((c) => c.face == CardFace.phoenix)}|'
+    '${([for (final c in turn.cards)
+      if (c.face != CardFace.phoenix) c.face.index]..sort()).join(',')}';
 
 /// The index in [turns] of the legal turn that plays [cards]: the same
 /// cards, else their class; -1 when the play net has no such action.

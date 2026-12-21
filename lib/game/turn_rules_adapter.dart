@@ -25,7 +25,7 @@ class TurnRulesAdapter {
   );
 
   List<TichuTurn> legalTurns(DeckState deck, List<Card> hand) =>
-      generateLegalTurns(deck, List<Card>.from(hand));
+      generateLegalTurns(deck, List<Card>.from(hand), everySuit: true);
 
   List<TichuTurn> bombsInHand(List<Card> hand) =>
       getBombs(List<Card>.from(hand));

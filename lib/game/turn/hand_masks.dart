@@ -22,6 +22,13 @@ final List<Card> _rankCards = [
 Card _card(int v, int color) => _rankCards[(v - _two) * _suits + color];
 
 final Card _mahJongCard = Card(CardFace.mahJong, CardColor.special);
+final Card _dragonCard = Card(CardFace.dragon, CardColor.special);
+final Card _dogCard = Card(CardFace.dog, CardColor.special);
+
+/// Face indices of the Dragon and the Dog ([CardFace] after the ace: the
+/// Dragon, the Phoenix, the Dog).
+const int _dragon = _ace + 1;
+const int _dog = _ace + 3;
 
 /// The Phoenix played as each value 0..14.
 final List<Card> _phoenixAs = [
@@ -81,6 +88,11 @@ class HandMasks {
   final Int8List _candPhoenix = Int8List(64);
   int _candidates = 0;
   final Int32List _seen = Int32List(256);
+
+  /// The places (in the order of the hand) of a rank's cards a single, pair
+  /// or triplet takes ([_choose]), and of its straight-flush cards.
+  final Int8List _pick = Int8List(_suits);
+  final Int8List _flush = Int8List(_suits);
 
   void load(List<Card> hand) {
     for (var i = 0; i < _faces; i++) {
@@ -216,11 +228,112 @@ class HandMasks {
     return false;
   }
 
-  void singles(List<TichuTurn> out, List<Card> hand, TichuTurn? table) {
+  /// The cards of a single, pair or triplet of the rank of face index [v]
+  /// in [_pick]; returns their number. With [everySuit] all of them (in the
+  /// order of the hand). Else [k] of them: those outside every
+  /// straight-flush bomb first (in the order of the hand); when the play
+  /// must take cards of a straight flush, the choice that keeps the most
+  /// straight-flush cards (the first such in the order of the hand).
+  int _choose(int v, int k, {required bool everySuit}) {
+    final n = _count[v];
+    if (everySuit || n <= k || v < _two || v > _ace) {
+      for (var i = 0; i < n; i++) {
+        _pick[i] = i;
+      }
+      return n;
+    }
+    var picked = 0;
+    var flushCards = 0;
+    for (var i = 0; i < n; i++) {
+      final color = _colorAt(v, i);
+      if (_flushMask(_suitMask[color]) & (1 << v) == 0) {
+        if (picked < k) _pick[picked++] = i;
+      } else {
+        _flush[flushCards++] = i;
+      }
+    }
+    if (picked == k) return k;
+    final needed = k - picked;
+    // Subsets of the straight-flush cards of [needed], in order, by bits
+    // over [_flush].
+    var best = 0;
+    var bestKept = -1;
+    for (var subset = 0; subset < 1 << flushCards; subset++) {
+      if (_bitCount(subset) != needed) continue;
+      var kept = 0;
+      for (var color = 0; color < _suits; color++) {
+        var m = _suitMask[color];
+        for (var j = 0; j < flushCards; j++) {
+          if (subset & (1 << j) != 0 && _colorAt(v, _flush[j]) == color) {
+            m &= ~(1 << v);
+          }
+        }
+        kept += _bitCount(_flushMask(m));
+      }
+      if (kept > bestKept || (kept == bestKept && _before(subset, best))) {
+        best = subset;
+        bestKept = kept;
+      }
+    }
+    for (var j = 0; j < flushCards; j++) {
+      if (best & (1 << j) != 0) _pick[picked++] = _flush[j];
+    }
+    return k;
+  }
+
+  /// Whether the subset [a] of [_flush] comes before [b] in the order of
+  /// the hand (lexicographic by their cards' places).
+  static bool _before(int a, int b) {
+    for (var j = 0; j < 4; j++) {
+      final inA = a & (1 << j) != 0;
+      final inB = b & (1 << j) != 0;
+      if (inA != inB) return inA;
+    }
+    return false;
+  }
+
+  static int _bitCount(int m) {
+    var count = 0;
+    for (var x = m; x != 0; x &= x - 1) {
+      count++;
+    }
+    return count;
+  }
+
+  /// The values of [m] in a run of at least five.
+  static int _flushMask(int m) {
+    final starts = m & (m >> 1) & (m >> 2) & (m >> 3) & (m >> 4);
+    return starts |
+        (starts << 1) |
+        (starts << 2) |
+        (starts << 3) |
+        (starts << 4);
+  }
+
+  int _colorAt(int v, int i) => (_colors[v] >> (2 * i)) & 3;
+
+  /// The [i]th card of face index [v] in the order of the hand.
+  Card _faceCard(int v, int i) => switch (v) {
+    _mahJong => _mahJongCard,
+    _dragon => _dragonCard,
+    _dog => _dogCard,
+    _ => _inHand(v, i),
+  };
+
+  /// Singles of each face in the order of the hand (each rank one card,
+  /// see [_choose]), then the Phoenix.
+  void singles(
+    List<TichuTurn> out,
+    TichuTurn? table, {
+    required bool everySuit,
+  }) {
     final above = table?.value ?? anything;
-    for (final card in hand) {
-      if (card.face != CardFace.phoenix && card.value > above) {
-        out.add(TichuTurn(TurnType.single, [card]));
+    for (var g = 0; g < _faces; g++) {
+      final v = _faceOrder[g];
+      final n = _choose(v, 1, everySuit: everySuit);
+      for (var i = 0; i < n; i++) {
+        final card = _faceCard(v, _pick[i]);
+        if (card.value > above) out.add(TichuTurn(TurnType.single, [card]));
       }
     }
     if (!_phoenix) return;
@@ -232,52 +345,61 @@ class HandMasks {
     }
   }
 
-  /// Pairs of each rank in the order of the hand: two of its cards, then
-  /// each card with the Phoenix.
-  void pairs(List<TichuTurn> out, double above) {
+  /// Pairs of each rank in the order of the hand ([_choose]): two of its
+  /// cards, then a card with the Phoenix.
+  void pairs(List<TichuTurn> out, double above, {required bool everySuit}) {
     for (var g = 0; g < _faces; g++) {
       final v = _faceOrder[g];
       if (v < _two || v > _ace || v <= above) continue;
-      final n = _count[v];
+      final n = _choose(v, 2, everySuit: everySuit);
       for (var i = 0; i < n - 1; i++) {
         for (var j = i + 1; j < n; j++) {
-          out.add(TichuTurn(TurnType.pair, [_inHand(v, i), _inHand(v, j)]));
+          out.add(
+            TichuTurn(TurnType.pair, [
+              _inHand(v, _pick[i]),
+              _inHand(v, _pick[j]),
+            ]),
+          );
         }
       }
       if (!_phoenix) continue;
-      for (var i = 0; i < n; i++) {
-        out.add(TichuTurn(TurnType.pair, [_inHand(v, i), _phoenixAs[v]]));
+      final m = _choose(v, 1, everySuit: everySuit);
+      for (var i = 0; i < m; i++) {
+        out.add(
+          TichuTurn(TurnType.pair, [_inHand(v, _pick[i]), _phoenixAs[v]]),
+        );
       }
     }
   }
 
-  /// Triplets of each rank in the order of the hand: three of its cards,
-  /// then two with the Phoenix.
-  void triplets(List<TichuTurn> out, double above) {
+  /// Triplets of each rank in the order of the hand ([_choose]): three of
+  /// its cards, then two with the Phoenix.
+  void triplets(List<TichuTurn> out, double above, {required bool everySuit}) {
     for (var g = 0; g < _faces; g++) {
       final v = _faceOrder[g];
-      final n = _count[v];
-      if (n < 2 || v <= above) continue;
+      if (_count[v] < 2 || v < _two || v > _ace || v <= above) continue;
+      final n = _choose(v, 3, everySuit: everySuit);
       for (var i = 0; i < n - 2; i++) {
         for (var j = i + 1; j < n - 1; j++) {
           for (var k = j + 1; k < n; k++) {
             out.add(
               TichuTurn(TurnType.triplet, [
-                _inHand(v, i),
-                _inHand(v, j),
-                _inHand(v, k),
+                _inHand(v, _pick[i]),
+                _inHand(v, _pick[j]),
+                _inHand(v, _pick[k]),
               ]),
             );
           }
         }
       }
       if (!_phoenix) continue;
-      for (var i = 0; i < n - 1; i++) {
-        for (var j = i + 1; j < n; j++) {
+      final m = _choose(v, 2, everySuit: everySuit);
+      for (var i = 0; i < m - 1; i++) {
+        for (var j = i + 1; j < m; j++) {
           out.add(
             TichuTurn(TurnType.triplet, [
-              _inHand(v, i),
-              _inHand(v, j),
+              _inHand(v, _pick[i]),
+              _inHand(v, _pick[j]),
               _phoenixAs[v],
             ]),
           );

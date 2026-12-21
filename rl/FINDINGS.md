@@ -52,6 +52,26 @@ and from search at decision time.
   more worlds per label, three-player exact solving, lead rollouts, a
   Tichu rule before the schupf.
 
+- **A scale-free search prior** (`prior=z`, Dec 2026). The halving prior
+  read as points leans on a PPO net about twice as hard as on v10 (median
+  spread of the candidates' scores 29.7 against 14.3). Standardised per
+  decision, against the shipped v11 (400 deals x 2 each):
+
+  | Play net | Prior | Win rate | Margin |
+  |---|---|---|---|
+  | ppo1 | points, weight 1 (shipped rule) | 52.5 % ± 1.3 | +45 ± 15 |
+  | ppo1 | standardised, 8 per sd | 55.0 % ± 1.4 | +68 ± 15 |
+  | ppo1 | standardised, 15 per sd | 54.1 % ± 1.4 | +64 ± 16 |
+  | ppo1 | standardised, 30 per sd | 54.8 % ± 1.4 | +54 ± 17 |
+  | v10 | standardised, 8 per sd | 51.0 % ± 1.3 | +12 ± 14 |
+  | v10 | standardised, 15 per sd | 50.2 % ± 1.3 | -3 ± 14 |
+  | v10 | standardised, 30 per sd | 47.9 % ± 1.3 | -26 ± 14 |
+
+  Head to head on new deals, ppo1 with 8 per sd against ppo1 with points:
+  50.5 % ± 1.3, +12 ± 15. The prior was not what held ppo1 back; the
+  standardised one is the safe default for nets of arbitrary scale, not a
+  gain by itself. Not shipped.
+
 Gates: a single opponent is too noisy for steps of about 1 pp, and a panel
 alone promoted nets that lost 48–49 % to their predecessor. The loop
 therefore uses a panel and also asks for ≥ 50 % against the best.

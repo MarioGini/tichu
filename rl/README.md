@@ -217,6 +217,25 @@ Options worth knowing:
 - Each evaluation also duels the play net alone (`vs_init_play`, both sides
   with the heuristic's calls), on fresh deals every time.
 
+### Calls against a panel
+
+The call actors of a PPO run learn in self-play, against a defender that
+plays as they do. Against TichuBot, which stops calls much more often,
+ppo2's learned Grand Tichu calls lose (Dec 2026: ppo2 net with the heuristic's
+calls −171 per match, with both learned calls −278). `ppo/call_loop.py`
+keeps the play fixed, a whole AI with its search (`--ai`, by default v11
+with the ppo2 net), and learns only its calls, from matches against
+several opponents (`--opponent=SHARE:SPEC`, `self` for the learner itself);
+`headless --sample-calls` draws the calls of `--ai` specs with
+`tichu-actor=` / `grand-actor=`. Returns are taken from the round's end
+(`--lam=1`) and the critic keeps learning on the panel's games.
+
+```bash
+dart compile exe lib/headless/ppo_rows_from_records.dart -o build/bin/ppo_rows
+rl/.venv/bin/python -m rl.ppo.call_loop --out-dir=rl/outputs/calls1 --chunks=40 \
+  --opponent=0.6:tichubot --opponent=0.15:dave-orr --opponent=0.25:self --eval=tichubot --eval=self
+```
+
 Not yet: schupf, wish and Dragon as actors of their own, and play nets
 with belief inputs.
 

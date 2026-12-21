@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
@@ -85,7 +86,9 @@ bool isExternalAiSpec(String spec) =>
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
 /// layers (the native kernels; null = Dart); [onSearched]
-/// receives the decisions its search makes.
+/// receives the decisions its search makes. With [callSampling] its
+/// learned call actors (`tichu-actor`, `grand-actor`) draw their calls
+/// ([BotConfig.callSampling]: PPO on the calls of a whole AI).
 TichuAi loadAi(
   String spec, {
   PrefixScorerFactory? playScorer,
@@ -93,6 +96,7 @@ TichuAi loadAi(
   bool simd = false,
   TokenEncoderFactory? transformerEncoder,
   void Function(SearchedDecision decision)? onSearched,
+  Random? callSampling,
 }) {
   final (name, options) = _split(spec);
   // null: the AI's own (v11's is the app's, [ShippedBots.ruleSchupf]).
@@ -172,10 +176,12 @@ TichuAi loadAi(
     null => null,
     final path => TichuCallActor.fromBytes(File(path).readAsBytesSync()),
   };
-  BotConfig shipped(EndgameSearch search, {required bool rule}) => plain(
-    search,
-    rule: rule,
-  ).withCallActors(tichu: actor('tichu-actor'), grand: actor('grand-actor'));
+  BotConfig shipped(EndgameSearch search, {required bool rule}) =>
+      plain(search, rule: rule).withCallActors(
+        tichu: actor('tichu-actor'),
+        grand: actor('grand-actor'),
+        sampling: callSampling,
+      );
 
   BeliefModel belief() =>
       BeliefModel(_net(options['belief'] ?? ShippedBots.beliefAsset).network);

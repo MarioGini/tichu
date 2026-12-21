@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -108,6 +109,12 @@ void main() {
     final one = (loadAi('v11:grand-actor=$path') as BotAi).bot;
     expect(one.tichuActor, isNull);
     expect(one.grandActor, isNotNull);
+    expect(one.callSampling, isNull);
+    final random = Random(1);
+    final drawn =
+        (loadAi('v11:grand-actor=$path', callSampling: random) as BotAi).bot;
+    expect(drawn.callSampling, same(random));
+    expect(drawn.endgameSearch, isNotNull);
   });
 
   test('value-search: the whole round, value-net leaves', () {

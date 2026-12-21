@@ -169,6 +169,8 @@ Future<void> main(List<String> args) async {
     transformerEncoder: transformerEncoder,
     // Rows of the --ai side only.
     onSearched: rows ? playRows?.add : null,
+    // --sample-calls: every call actor in the game draws its calls.
+    callSampling: config.sampleCalls ? random : null,
   );
   final ais = switch ((aiSpec, config.opponentAi)) {
     (final String spec, final opponent) => [

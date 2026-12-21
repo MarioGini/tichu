@@ -842,8 +842,12 @@ _HeadlessConfig _parseArgs(List<String> args) {
   if (policyTemperature != null && nnPolicyPath == null) {
     reject('--policy-temperature needs --nn-policy');
   }
-  if (sampleCalls && tichuActorPath == null && grandActorPath == null) {
-    reject('--sample-calls needs --tichu-actor or --grand-actor');
+  if (sampleCalls &&
+      tichuActorPath == null &&
+      grandActorPath == null &&
+      ai == null &&
+      opponentAi == null) {
+    reject('--sample-calls needs --tichu-actor, --grand-actor or an --ai');
   }
   if (grandActorPath != null && grandNetPath != null) {
     reject('--grand-actor and --grand-net both decide Grand Tichu calls');
@@ -1118,6 +1122,7 @@ void _printUsage() {
   stdout.writeln(
     '       [--tichu-actor=PATH] [--grand-actor=PATH] [--sample-calls]  '
     '(Tichu / Grand Tichu calls of the policy team from call actors, '
-    'rl/ppo/call_actor.py; drawn with --sample-calls)',
+    'rl/ppo/call_actor.py; drawn with --sample-calls, which also draws '
+    'the calls of --ai specs with tichu-actor= / grand-actor=)',
   );
 }

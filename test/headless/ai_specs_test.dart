@@ -8,7 +8,9 @@ import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
+import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
+import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_ai.dart';
@@ -115,6 +117,28 @@ void main() {
         (loadAi('v11:grand-actor=$path', callSampling: random) as BotAi).bot;
     expect(drawn.callSampling, same(random));
     expect(drawn.endgameSearch, isNotNull);
+  });
+
+  test('schupf-net: passes with that net, the search reads no promise', () {
+    final dir = Directory.systemTemp.createTempSync('schupf_net_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/net.safetensors';
+    File(path).writeAsBytesSync(
+      mlpSafetensors(
+        [SchupfNet.inputs, SchupfNet.outputs],
+        [Float32List(SchupfNet.inputs * SchupfNet.outputs)],
+        [Float32List(SchupfNet.outputs)],
+      ),
+    );
+    final bot = (loadAi('v11:schupf-net=$path') as BotAi).bot;
+    expect(bot.convention, PartnerConvention.none);
+    final agent = bot.build('p1') as SmartAiAgent;
+    expect(agent.schupfStrategy, isA<SchupfNet>());
+    expect(agent.endgameSearch!.partnerConvention, PartnerConvention.none);
+    expect(
+      () => loadAi('v11:schupf=rule,schupf-net=$path'),
+      throwsFormatException,
+    );
   });
 
   test('value-search: the whole round, value-net leaves', () {

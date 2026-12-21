@@ -8,6 +8,7 @@ import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
+import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
@@ -49,6 +50,9 @@ import 'package:tichu/headless/hybrid_ai.dart';
 /// Grand Tichu calls of a learned call policy (`rl/ppo/call_actor.py`)
 /// instead of the heuristic's.
 ///
+/// They also take `schupf-net=PATH`: pass with the [SchupfNet] at PATH, free
+/// to pass any card (its search reads no partner's promise).
+///
 /// Each takes `schupf=rule|net`: it passes with the hand-written
 /// [RuleSchupfStrategy] (2+HC Odd, Fuegi's opponent order; its search
 /// reads the partner's promise) or with schupf v5. By default the AI's own: v11 and
@@ -82,7 +86,7 @@ const aiSpecHelp =
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
     '(each with [:|,]schupf=rule|net, all but heuristic with net=PATH, belief=PATH, '
     'sampler=sequential|matched|structured, prior=points|z, pw=W, tichu=X, '
-    'tichu-actor=PATH and grand-actor=PATH; '
+    'tichu-actor=PATH, grand-actor=PATH and schupf-net=PATH; '
     'v11 also tichubot=PART+PART: TichuBot makes those decisions) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
@@ -115,7 +119,12 @@ TichuAi loadAi(
       throw FormatException('$spec: tichubot= is an option of v11 only');
     }
     final parts = hybridParts(spec, text);
-    if (parts.contains(HybridPart.schupf)) options['schupf'] = 'net';
+    if (parts.contains(HybridPart.schupf)) {
+      if (options.containsKey('schupf-net')) {
+        throw FormatException('$spec: TichuBot decides the schupf');
+      }
+      options['schupf'] = 'net';
+    }
     if (parts.contains(HybridPart.tichu)) {
       // The Tichu question is TichuBot's: the bot itself never calls.
       if (options.containsKey('tichu') || options.containsKey('tichu-actor')) {
@@ -216,12 +225,21 @@ TichuAi loadAi(
     null => null,
     final path => TichuCallActor.fromBytes(File(path).readAsBytesSync()),
   };
-  BotConfig shipped(EndgameSearch search, {required bool rule}) =>
-      plain(search, rule: rule).withCallActors(
-        tichu: actor('tichu-actor'),
-        grand: actor('grand-actor'),
-        sampling: callSampling,
+  BotConfig shipped(EndgameSearch search, {required bool rule}) {
+    final bot = plain(search, rule: rule).withCallActors(
+      tichu: actor('tichu-actor'),
+      grand: actor('grand-actor'),
+      sampling: callSampling,
+    );
+    final schupfNet = options['schupf-net'];
+    if (schupfNet == null) return bot;
+    if (ruleSchupf != null) {
+      throw FormatException(
+        '$spec: schupf= and schupf-net= exclude each other',
       );
+    }
+    return bot.withSchupfNet(SchupfNet(_net(schupfNet).network));
+  }
 
   BeliefModel belief() =>
       BeliefModel(_net(options['belief'] ?? ShippedBots.beliefAsset).network);
@@ -239,6 +257,7 @@ TichuAi loadAi(
     case 'v10':
       _expectOptions(spec, options, const {
         'schupf',
+        'schupf-net',
         'net',
         'belief',
         'sampler',
@@ -257,6 +276,7 @@ TichuAi loadAi(
     case 'v11':
       _expectOptions(spec, options, const {
         'schupf',
+        'schupf-net',
         'net',
         'belief',
         'sampler',
@@ -283,6 +303,7 @@ TichuAi loadAi(
         'cards',
         'budget',
         'schupf',
+        'schupf-net',
         'belief',
         'sampler',
         'prior',

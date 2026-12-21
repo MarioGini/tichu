@@ -46,8 +46,14 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
     String playerId,
   ) async =>
       !partnerCalledGrand(snapshot, playerId) &&
-      grandStrength(snapshot.hands[playerId] ?? const <Card>[]) >=
-          grandTichuThreshold;
+      grandMargin(snapshot, playerId) >= 0;
+
+  /// [grandStrength] of [playerId]'s first eight cards above
+  /// [grandTichuThreshold], the strength the heuristic calls Grand Tichu
+  /// at.
+  double grandMargin(GameSnapshot snapshot, String playerId) =>
+      grandStrength(snapshot.hands[playerId] ?? const <Card>[]) -
+      grandTichuThreshold;
 
   /// Whether [playerId]'s partner called Grand Tichu: then the team plays
   /// for that call and the player never calls.
@@ -78,12 +84,17 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
   }
 
   @override
-  Future<bool> shouldCallTichu(GameSnapshot snapshot, String playerId) async {
-    if (partnerCalledGrand(snapshot, playerId)) return false;
+  Future<bool> shouldCallTichu(GameSnapshot snapshot, String playerId) async =>
+      !partnerCalledGrand(snapshot, playerId) &&
+      tichuMargin(snapshot, playerId) >= 0;
+
+  /// [tichuStrength] of [playerId]'s hand above the threshold the
+  /// heuristic calls at: [tichuThresholdVsCall] when an opponent already
+  /// called (calling against a call rarely pays: it needs a stronger hand,
+  /// but is not forbidden), [tichuThreshold] otherwise.
+  double tichuMargin(GameSnapshot snapshot, String playerId) {
     final hand = snapshot.hands[playerId] ?? const <Card>[];
     final mySeat = snapshot.players.firstWhere((q) => q.id == playerId).seat;
-    // Calling against an opponent who already called rarely pays: needs a
-    // stronger hand, but is not forbidden.
     final opponentCalled = snapshot.players.any(
       (p) =>
           p.id != playerId &&
@@ -91,7 +102,7 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
           (snapshot.scoreState.tichuCalls[p.id] ?? TichuCall.none) !=
               TichuCall.none,
     );
-    return tichuStrength(hand) >=
+    return tichuStrength(hand) -
         (opponentCalled ? tichuThresholdVsCall : tichuThreshold);
   }
 

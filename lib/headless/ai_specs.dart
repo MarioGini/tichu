@@ -7,6 +7,7 @@ import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
@@ -42,6 +43,10 @@ import 'package:tichu/headless/external_ai.dart';
 /// (lower calls more; it also sets which hands the rule pass treats as
 /// Tichu hands).
 ///
+/// They also take `tichu-actor=PATH` and `grand-actor=PATH`: the Tichu and
+/// Grand Tichu calls of a learned call policy (`rl/ppo/call_actor.py`)
+/// instead of the heuristic's.
+///
 /// Each takes `schupf=rule|net`: it passes with the hand-written
 /// [RuleSchupfStrategy] (2+HC Odd, Fuegi's opponent order; its search
 /// reads the partner's promise) or with schupf v5. By default the AI's own: v11 and
@@ -69,7 +74,8 @@ const aiSpecHelp =
     'heuristic | v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
     '(each with [:|,]schupf=rule|net, all but heuristic with net=PATH, belief=PATH, '
-    'sampler=sequential|matched|structured, prior=points|z, pw=W and tichu=X) | '
+    'sampler=sequential|matched|structured, prior=points|z, pw=W, tichu=X, '
+    'tichu-actor=PATH and grand-actor=PATH) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
 /// Whether [spec] names a bot of another project ([ExternalAi]).
@@ -134,7 +140,7 @@ TichuAi loadAi(
         );
   // The shipped play net with [search]; it passes by the rule (the app's
   // bot, [ShippedBots.config]) or with schupf v5.
-  BotConfig shipped(EndgameSearch search, {required bool rule}) {
+  BotConfig plain(EndgameSearch search, {required bool rule}) {
     final play = _net(options['net'] ?? ShippedBots.playPolicyAsset);
     final withSampler = search.copyWith(
       sampler: sampler,
@@ -162,6 +168,15 @@ TichuAi loadAi(
     );
   }
 
+  TichuCallActor? actor(String key) => switch (options[key]) {
+    null => null,
+    final path => TichuCallActor.fromBytes(File(path).readAsBytesSync()),
+  };
+  BotConfig shipped(EndgameSearch search, {required bool rule}) => plain(
+    search,
+    rule: rule,
+  ).withCallActors(tichu: actor('tichu-actor'), grand: actor('grand-actor'));
+
   BeliefModel belief() =>
       BeliefModel(_net(options['belief'] ?? ShippedBots.beliefAsset).network);
   int option(String key, int fallback) {
@@ -184,6 +199,8 @@ TichuAi loadAi(
         'prior',
         'pw',
         'tichu',
+        'tichu-actor',
+        'grand-actor',
       });
       return BotAi(
         spec,
@@ -200,6 +217,8 @@ TichuAi loadAi(
         'prior',
         'pw',
         'tichu',
+        'tichu-actor',
+        'grand-actor',
       });
       return _valueSearch(
         spec,
@@ -223,6 +242,8 @@ TichuAi loadAi(
         'prior',
         'pw',
         'tichu',
+        'tichu-actor',
+        'grand-actor',
       });
       final value = options['value'];
       if (value == null) {

@@ -109,14 +109,17 @@ LEGACY_ACTION_FEATURE_COUNT = 51
 # the current one with later groups missing at the end of the state prefix:
 # v4 (252: before `history`), v5 (318: before `turn`), v6 (319: before
 # `claim` / `received`) with the first LEGACY_ACTION_FEATURE_COUNT action
-# features; v7 (376: before `passed`) and v8 with 54 of them.
+# features; v7 (376: before `passed`) and v8 (427: before
+# `partner_signal`) with 54 of them; v9 (431): the v8 state with all of them.
 LEGACY_STATE_PREFIX = {
     SPEC.group(g).offset + LEGACY_ACTION_FEATURE_COUNT: SPEC.group(g).offset for g in ("history", "turn", "claim")
 }
 # Action features of the v7-v8 layouts (before the v9 beatability group).
 V8_ACTION_FEATURE_COUNT = 54
 LEGACY_STATE_PREFIX[SPEC.group("passed").offset + V8_ACTION_FEATURE_COUNT] = SPEC.group("passed").offset
-LEGACY_STATE_PREFIX[STATE_FEATURE_COUNT + V8_ACTION_FEATURE_COUNT] = STATE_FEATURE_COUNT
+V9_STATE_FEATURE_COUNT = SPEC.group("partner_signal").offset
+LEGACY_STATE_PREFIX[V9_STATE_FEATURE_COUNT + V8_ACTION_FEATURE_COUNT] = V9_STATE_FEATURE_COUNT
+LEGACY_STATE_PREFIX[V9_STATE_FEATURE_COUNT + ACTION_FEATURE_COUNT] = V9_STATE_FEATURE_COUNT
 
 
 def _pad(rows: np.ndarray, width: int) -> np.ndarray:

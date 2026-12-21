@@ -1,9 +1,10 @@
-import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+
+import 'mlp_safetensors_fixture.dart';
 
 void main() {
   group('MlpPrefixScorer', () {
@@ -59,7 +60,7 @@ void main() {
           ]),
       ];
       final (net, _, _) = Mlp.fromSafetensorsBytes(
-        _safetensors(sizes, weights, biases),
+        mlpSafetensors(sizes, weights, biases),
       );
       const prefixLength = 25;
       final simd = net.simdPrefixScorer(prefixLength);
@@ -100,38 +101,4 @@ void main() {
       );
     });
   });
-}
-
-/// A safetensors file of an MLP with the given float32 weights (row-major
-/// (out, in)) and biases, as `rl/common/qnet.py` exports it.
-Uint8List _safetensors(
-  List<int> sizes,
-  List<Float32List> weights,
-  List<Float32List> biases,
-) {
-  final header = <String, Object>{
-    '__metadata__': {'layer_sizes': jsonEncode(sizes)},
-  };
-  final data = BytesBuilder();
-  for (var l = 0; l < weights.length; l++) {
-    for (final (name, t, shape) in [
-      ('weight', weights[l], [sizes[l + 1], sizes[l]]),
-      ('bias', biases[l], [sizes[l + 1]]),
-    ]) {
-      final start = data.length;
-      data.add(t.buffer.asUint8List());
-      header['layer.$l.$name'] = {
-        'dtype': 'F32',
-        'shape': shape,
-        'data_offsets': [start, data.length],
-      };
-    }
-  }
-  final json = utf8.encode(jsonEncode(header));
-  final len = ByteData(8)..setUint64(0, json.length, Endian.little);
-  return (BytesBuilder()
-        ..add(len.buffer.asUint8List())
-        ..add(json)
-        ..add(data.takeBytes()))
-      .takeBytes();
 }

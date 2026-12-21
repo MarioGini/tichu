@@ -9,6 +9,7 @@ worked and what did not is in [FINDINGS.md](FINDINGS.md).
 | `common/` | MLP and export (`qnet`), training loop (`training`), headless runner, oracle baseline |
 | `data/` | self-play and match records, the Supabase data store, data workers, upgrades of old data |
 | `play/` | play net: rollout loop and trainer, transformer play net |
+| `ppo/` | PPO self-play: sampled play-net actor, value-transformer critic |
 | `value/` | value net and belief net |
 | `schupf_calls/` | schupf and Tichu-call nets |
 | `eval/` | duels, style report |
@@ -76,8 +77,8 @@ respond to msg=REMOVE_QUEUE`, boot with `amdgpu.cwsr_enable=0` or update
 
 `ShippedBots.config` builds both, for the app and the headless runner.
 `--ai=v11:schupf=net` uses the schupf net instead. The nets are in
-`assets/bots/`; only nets of the current feature layout load, and older ones
-are in git history. `SmartAiAgent` keeps the hard rules (go out when you can,
+`assets/bots/`; only nets of the current feature layout load
+(`rl.schema.upgrade_net` widens v9 nets), and older ones are in git history. `SmartAiAgent` keeps the hard rules (go out when you can,
 honour the wish). Calls and the wish are heuristic.
 
 A play net with belief inputs carries its belief net in its own file
@@ -92,7 +93,7 @@ embed_belief(Path('old_play.safetensors'), load_belief_net(Path('belief.safetens
 
 ## Feature schema
 
-`schema/feature_spec.json` (v9) is the single source of truth: 373 state and
+`schema/feature_spec.json` (v10) is the single source of truth: 376 state and
 58 action inputs. Dart is the only encoder (`lib/agents/nn/feature_encoder*.dart`),
 and `test/agents/feature_layout_test.dart` checks it against the spec. To
 change it, edit the JSON, then the Dart encoder, then run the Dart tests.
@@ -160,6 +161,83 @@ From 667k rounds at rate 0.1 (1.95M decisions with at least two legal
 actions; 170 short straight-flush bombs have no action of the play net):
 held-out agreement with TichuBot's move 82.8 % (nll 0.531) after 3 epochs,
 from v10's 68.3 %.
+
+## Play net: PPO self-play
+
+The actor is the play net, its scores divided by a temperature the logits
+of a softmax it samples from (`headless --policy-temperature=T`, T in
+points). The critic is the value transformer, which sees every hand; it
+predicts the round's outcome without the calls, and the trainer adds the
+calls' bonuses from who goes out first, as the search's leaves do. Actor and
+critic are separate nets (an asymmetric actor-critic, as TichuBot and Dave
+Orr's dnet2).
+
+```bash
+dart compile exe lib/headless/headless.dart -o build/bin/headless
+dart compile exe lib/headless/ppo_rows_from_records.dart -o build/bin/ppo_rows
+rl/.venv/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo1 --chunks=100 --chunk-matches=1000
+```
+
+Each chunk:
+
+1. **Self-play.** All four seats play the current actor, sampled; calls,
+   schupf (`--gen-args`, default the 2+HC Odd rule), wish and Dragon as in
+   v11. The game records are kept (`records/`).
+2. **Rows.** `ppo_rows` replays the records: per play decision the actor's
+   inputs and choice, the critic's inputs (true holders, calls, who is out
+   first) and how the round ended.
+3. **Update.** Advantages: per seat and round, the lambda-return over the
+   seat's own decisions, ending at the round's result with the call bonuses,
+   minus the critic's value. One clipped PPO update of the actor (stopped
+   early past `--target-kl`), then one pass of the critic on the outcomes.
+   The first `--critic-warmup` chunks train only the critic. Each chunk is
+   used once; no gate.
+
+The update runs on the GPU when torch sees one (`rl/.venv-rocm`, see Setup), else
+on the CPU; the replay runs in `--shards` processes.
+
+Every `--eval-every` chunks the greedy actor duels the starting actor. A
+stopped loop resumes from `state.pt`. The trainer and Dart must use the
+same temperature: the update recomputes the sampling probabilities from the
+net.
+
+Options worth knowing:
+
+- `--reward=match`: the reward is the match won, not the round's points: a
+  P(win) table by both totals (`ppo/match_value.py`, from the chunk's own
+  rounds) turns each round's end into the change of the win chance.
+- `--call-actor`, `--grand-actor`: the Tichu and Grand Tichu calls learn
+  too (`ppo/call_actor.py`: the heuristic's margin plus a learned
+  correction). Whole AIs take them as `tichu-actor=PATH`, `grand-actor=PATH`.
+- `--entropy=0`: the net trains for the greedy play it is judged by; with a
+  bonus (0.05) PPO settles where bonus and reward cancel (FINDINGS).
+- `--holders=W`: an extra task, who holds each unseen card, read from the
+  second hidden layer (`ppo/holders.py`). `python -m rl.ppo.widen` widens a
+  net so that it still plays the same.
+- Each evaluation also duels the play net alone (`vs_init_play`, both sides
+  with the heuristic's calls), on fresh deals every time.
+
+Not yet: schupf, wish and Dragon as actors of their own, and play nets
+with belief inputs.
+
+`assets/bots/tichu_q_ppo2.safetensors` is the best actor, with its call
+actors `tichu_call_ppo2`, `tichu_grand_ppo2` and critic
+`tichu_critic_ppo2` (FINDINGS, PPO run 4). None of them is in the app. To go
+on from them:
+
+```bash
+N=assets/bots
+rl/.venv-rocm/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo3 --reward=match --entropy=0 --lam=0.5 \
+  --init-actor=$N/tichu_q_ppo2.safetensors --critic=$N/tichu_critic_ppo2.safetensors \
+  --call-actor --grand-actor --init-call-actor=$N/tichu_call_ppo2.safetensors \
+  --init-grand-actor=$N/tichu_grand_ppo2.safetensors --temperature=5 --actor-lr=1e-4 --epochs=2 \
+  --batch=2048 --call-lr=3e-4 --critic-warmup=0 --critic-fraction=0.1 --chunk-matches=2000 \
+  --eval-opponent-args="--opponent-schupf-rule --opponent-policy=$N/tichu_q_ppo1.safetensors" --eval-deals=5000
+```
+
+`assets/bots/tichu_q_ppo1.safetensors` is the actor before it (run 3 in
+FINDINGS: about 0.6 M self-play rounds, 61 % against v10's play net without
+search), `tichu_critic_ppo1` its critic; the duels measure against it.
 
 ## Value net
 

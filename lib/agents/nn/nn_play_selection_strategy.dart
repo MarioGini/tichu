@@ -5,6 +5,7 @@ import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -71,6 +72,11 @@ class NnPlaySelectionStrategy
   /// Points per unit of the net's output (its `target_std`).
   final double outputScale;
 
+  /// Draw the turn from a softmax over the point values instead of taking
+  /// the argmax (PPO self-play, headless `--policy-temperature`); null in
+  /// the app.
+  final PolicySampling? sampling;
+
   /// The action features of a decision, back to back, and their scores.
   Float64List _actionBuffer = Float64List(32 * actionFeatureCount);
   Float64List _values = Float64List(32);
@@ -84,6 +90,7 @@ class NnPlaySelectionStrategy
     this.style = StyleBias.none,
     this.outputScale = 100,
     this.belief,
+    this.sampling,
   }) {
     final expected =
         totalFeatureCount + (belief == null ? 0 : beliefInputCount);
@@ -150,6 +157,13 @@ class NnPlaySelectionStrategy
       throw StateError('No legal plays and pass is illegal.');
     }
     if (legalTurns.length == 1 && !canPass) return legalTurns.first;
+    final sampling = this.sampling;
+    if (sampling != null) {
+      final i = sampling.draw(
+        pointValues(snapshot, legalTurns, canPass: canPass),
+      );
+      return i < legalTurns.length ? legalTurns[i] : null;
+    }
     return _argmax(snapshot, legalTurns, canPass: canPass);
   }
 

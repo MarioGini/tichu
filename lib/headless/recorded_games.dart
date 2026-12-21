@@ -3,6 +3,7 @@ import 'package:tichu/game/card_identifiers.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// The seats of headless games, and of the games they record.
@@ -114,4 +115,26 @@ void dealRecordedRound(
     state.hands[headlessPlayers[seat].id] = cards.sublist(0, 8);
     state.reservedHands[headlessPlayers[seat].id] = cards.sublist(8);
   }
+}
+
+/// Order-independent identity of a card set (the Phoenix by its slot, so
+/// its assigned value does not matter).
+String _cardKey(List<Card> cards) =>
+    ([for (final c in cards) cardSlot(c)]..sort()).join(',');
+
+/// What the play net tells apart: the move generator offers one
+/// representative per combination (type, length, rank, Phoenix or not),
+/// whatever its suits.
+String _classKey(TichuTurn turn) =>
+    '${turn.type.name}|${turn.cards.length}|${turn.value}|'
+    '${turn.cards.any((c) => c.face == CardFace.phoenix)}';
+
+/// The index in [turns] of the legal turn that plays [cards]: the same
+/// cards, else their class; -1 when the play net has no such action.
+int turnIndexOf(List<TichuTurn> turns, List<Card> cards) {
+  final exact = _cardKey(cards);
+  final i = turns.indexWhere((t) => _cardKey(t.cards) == exact);
+  if (i >= 0) return i;
+  final cls = _classKey(getTurn(cards));
+  return turns.indexWhere((t) => _classKey(t) == cls);
 }

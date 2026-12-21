@@ -28,7 +28,7 @@ void main() {
 
   for (final (sizes, prefixLength) in [
     ([40, 36, 20, 9, 1], 25),
-    ([431, 256, 128, 64, 1], 373),
+    ([434, 256, 128, 64, 1], 376),
     ([30, 1], 18),
   ]) {
     test('matches the SIMD scorer bit for bit for layers $sizes', () {

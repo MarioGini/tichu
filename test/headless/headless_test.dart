@@ -9,6 +9,12 @@ import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/headless/headless.dart' as headless;
 import 'package:tichu/headless/recorded_games.dart';
 
+/// A whole AI that plays fast: the value search over the last cards only,
+/// with the small test value net.
+const _smallSearch =
+    'value-search:value=test/fixtures/value_transformer_test_net.safetensors,'
+    'cards=4,budget=4,leaf=2';
+
 void main() {
   test('headless help exits without creating output', () async {
     final tempDir = await Directory.systemTemp.createTemp(
@@ -328,7 +334,7 @@ void main() {
           await headless.main([
             '--seed=5',
             '--episodes=1',
-            '--ai=v10',
+            '--ai=$_smallSearch',
             flag,
             '--output=${output.path}',
           ]);
@@ -375,7 +381,6 @@ void main() {
   test('--ai plays whole AIs per team, each with its own search', () async {
     final tempDir = await Directory.systemTemp.createTemp('tichu_headless_ai_');
     final outputFile = File('${tempDir.path}/duel.jsonl');
-    const value = 'value=test/fixtures/value_transformer_test_net.safetensors';
     try {
       await headless.main([
         '--seed=5',
@@ -384,8 +389,8 @@ void main() {
         '--episodes=1',
         '--format=summary',
         '--output=${outputFile.path}',
-        '--ai=value-search:$value,cards=6,budget=8,leaf=2',
-        '--opponent-ai=v10',
+        '--ai=$_smallSearch',
+        '--opponent-ai=$_smallSearch,schupf=net',
       ]);
       final row = jsonDecode((await outputFile.readAsLines()).single) as Map;
       expect(row['done'], isTrue);
@@ -406,17 +411,17 @@ void main() {
         '--format=records',
         '--swap-teams',
         '--output=${outputFile.path}',
-        '--ai=v10',
-        '--opponent-ai=v10:schupf=rule',
+        '--ai=$_smallSearch',
+        '--opponent-ai=$_smallSearch,schupf=net',
       ]);
       final lines = await outputFile.readAsLines();
       expect(lines, isNotEmpty);
       for (final l in lines) {
         expect((jsonDecode(l) as Map)['ais'], [
-          'v10:schupf=rule',
-          'v10',
-          'v10:schupf=rule',
-          'v10',
+          '$_smallSearch,schupf=net',
+          _smallSearch,
+          '$_smallSearch,schupf=net',
+          _smallSearch,
         ]);
       }
     } finally {
@@ -426,7 +431,7 @@ void main() {
 
   test('--ai refuses the single-net flags', () async {
     await headless.main([
-      '--ai=v10',
+      '--ai=$_smallSearch',
       '--nn-policy=assets/bots/tichu_q_v10.safetensors',
       '--format=none',
     ]);
@@ -447,16 +452,16 @@ void main() {
         '--output=${outputFile.path}',
         '--nn-policy=assets/bots/tichu_q_v10.safetensors',
         '--policy-temperature=5',
-        '--opponent-ai=v10',
+        '--opponent-ai=$_smallSearch',
       ]);
       final lines = await outputFile.readAsLines();
       expect(lines, isNotEmpty);
       for (final l in lines) {
         expect((jsonDecode(l) as Map)['ais'], [
           'policy',
-          'v10',
+          _smallSearch,
           'policy',
-          'v10',
+          _smallSearch,
         ]);
       }
     } finally {
@@ -466,7 +471,7 @@ void main() {
 
   test('--opponent-ai alone refuses the opponent flags', () async {
     await headless.main([
-      '--opponent-ai=v10',
+      '--opponent-ai=$_smallSearch',
       '--opponent-policy=assets/bots/tichu_q_v10.safetensors',
       '--format=none',
     ]);

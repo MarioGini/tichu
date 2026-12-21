@@ -19,22 +19,9 @@ const _testNet = 'test/fixtures/value_transformer_test_net.safetensors';
 const _testPlayNet = 'test/fixtures/play_transformer_test_net.safetensors';
 
 void main() {
-  test('heuristic: no longer an AI (every bot plays with a play net)', () {
-    expect(() => loadAi('heuristic'), throwsFormatException);
-  });
-
-  test('v10: the shipped bot and its endgame search', () {
-    final ai = loadAi('v10') as BotAi;
-    expect(ai.search!.value, isNull);
-    expect(ai.player('p1').playerId, 'p1');
-    expect(
-      ai.bot.endgameSearch.toString(),
-      ShippedBots.endgameSearch.toString(),
-    );
-  });
-
   test('v11: the shipped value net and value search', () {
     final ai = loadAi('v11') as BotAi;
+    expect(ai.player('p1').playerId, 'p1');
     expect(ai.search!.value, isA<TransformerLeafEvaluator>());
     expect(ai.bot.endgameSearch.toString(), ShippedBots.valueSearch.toString());
     final search = ai.bot.endgameSearch!;
@@ -58,9 +45,6 @@ void main() {
       (loadAi('value-search:value=$_testNet') as BotAi).bot.ruleSchupf,
       isTrue,
     );
-    // The former bots keep schupf v5 unless asked.
-    expect((loadAi('v10') as BotAi).bot.ruleSchupf, isFalse);
-    expect((loadAi('v10:schupf=rule') as BotAi).bot.ruleSchupf, isTrue);
     final net = (loadAi('v11:schupf=net') as BotAi).bot;
     expect(net.ruleSchupf, isFalse);
     expect(net.schupf, isNotNull);
@@ -133,7 +117,7 @@ void main() {
 
   test('net=: that play net plays, in place of the shipped one', () {
     const net = 'test/fixtures/belief_input_play_net.safetensors';
-    for (final spec in ['v10', 'v11', 'value-search:value=$_testNet']) {
+    for (final spec in ['v11', 'value-search:value=$_testNet']) {
       expect((loadAi(spec) as BotAi).bot.play.belief, isNull);
       final ai = loadAi('$spec${spec.contains(':') ? ',' : ':'}net=$net');
       expect((ai as BotAi).bot.play.belief, isNotNull);
@@ -145,10 +129,6 @@ void main() {
     expect(
       (loadAi('v11') as BotAi).bot.endgameSearch!.sampler,
       WorldSampler.structured,
-    );
-    expect(
-      (loadAi('v10') as BotAi).bot.endgameSearch!.sampler,
-      WorldSampler.sequential,
     );
     expect(
       (loadAi(
@@ -174,10 +154,6 @@ void main() {
       WorldSampler.matched,
     );
     expect(
-      (loadAi('v10:sampler=matched') as BotAi).bot.endgameSearch!.sampler,
-      WorldSampler.matched,
-    );
-    expect(
       (loadAi(
         'value-search:value=$_testNet,sampler=structured',
       ) as BotAi).bot.endgameSearch!.sampler,
@@ -188,7 +164,6 @@ void main() {
 
   test('bad specs are refused', () {
     expect(() => loadAi('v99'), throwsFormatException);
-    expect(() => loadAi('v10:leaf=3'), throwsFormatException);
     expect(() => loadAi('value-search'), throwsFormatException);
     expect(() => loadAi('value-search:$_testNet'), throwsFormatException);
     expect(

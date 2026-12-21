@@ -13,8 +13,7 @@
 // Prints the position, the policy's move, for each move the mean round
 // result for the mover's team over the worlds and in how many worlds it is
 // better / worse than the policy's move, its result with the real hands,
-// what v10's decision rule and the expected-value rule pick on these worlds,
-// and what the app's search (v11) and v10's pick on their own worlds.
+// and what the app's search (v11) picks on its own worlds.
 import 'dart:io';
 import 'dart:math';
 
@@ -222,32 +221,9 @@ Future<void> main(List<String> args) async {
       '${real[i]?.toStringAsFixed(0) ?? '-'}',
     );
   }
-  const shipped = ShippedBots.endgameSearch;
-  // v10's decision rule (full rollouts, a margin over the policy's move).
-  for (final expectedValue in [false, true]) {
-    final pick = pickEndgameAction(
-      values,
-      chosen,
-      shipped.margin,
-      minBetterWorlds: shipped.minBetterWorlds,
-      expectedValue: expectedValue,
-    );
-    stdout.writeln(
-      "${expectedValue ? 'Expected-value rule' : "v10's rule"} "
-      'on these worlds: ${_label(actions[pick]!)}',
-    );
-  }
-
-  // The searches themselves (their own worlds): the app's (v11: the value
-  // search, value-net leaves), then v10's with both decision rules.
-  final searches = [
-    ('Search as shipped (v11)', ShippedBots.valueSearch),
-    for (final expectedValue in [false, true])
-      (
-        "v10's search${expectedValue ? ' + expectedValue' : ''}",
-        shipped.copyWith(expectedValue: expectedValue),
-      ),
-  ];
+  // The app's search on its own worlds (v11: the value search, value-net
+  // leaves).
+  final searches = [('Search as shipped (v11)', ShippedBots.valueSearch)];
   for (final (label, search) in searches) {
     final searcher = EndgameSearcher(
       rolloutAgent: rollout,

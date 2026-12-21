@@ -133,7 +133,7 @@ A play head on the value net's trunk, trained on the search's own values:
 
 ```bash
 # 1. the value-search AI's searched decisions
-build/bin/headless --ai=value-search:value=V.safetensors --opponent-ai=v10 \
+build/bin/headless --ai=value-search:value=V.safetensors --opponent-ai=v11 \
     --mixed --episodes=200 --play-rows=rl/outputs/play/rows01.jsonl
 # 2. train from the value net's .pt; --belief-net: the belief of the AI that wrote the rows
 rl/.venv/bin/python -m rl.play.play_train --data='rl/outputs/play/*.jsonl' \
@@ -311,8 +311,7 @@ files). Skip the rest of such a file.
 ## Evaluation
 
 ```bash
-# side B defaults to v10 with its search
-rl/.venv/bin/python -m rl.eval.duel --a="--ai=v11" --deals=600
+# side B defaults to v11, the app's bot
 rl/.venv/bin/python -m rl.eval.duel --a="--ai=value-search:value=V.safetensors,leaf=8" --deals=600
 # single nets, without search
 rl/.venv/bin/python -m rl.eval.duel --a="--nn-policy=A.safetensors" --deals=1000

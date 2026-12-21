@@ -27,7 +27,7 @@ void main() {
     );
     engine.startGame(state);
     final ai = BotAi(
-      'v10 net, small search',
+      'play net, small search',
       BotConfig(
         play: LoadedNet.fromBytes(
           File(ShippedBots.playPolicyAsset).readAsBytesSync(),

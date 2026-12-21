@@ -31,11 +31,11 @@ extension _Rollouts on _HeadlessSimulator {
       return null;
     }
 
-    final chosenKey = chosen is PlayTurnAction ? _slotKey(chosen.cards) : null;
-    var chosenIndex = chosen is PassAction ? count - 1 : -1;
-    for (var i = 0; i < legalTurns.length && chosenIndex < 0; i++) {
-      if (_slotKey(legalTurns[i].cards) == chosenKey) chosenIndex = i;
-    }
+    final chosenIndex = switch (chosen) {
+      PassAction() => count - 1,
+      PlayTurnAction(:final cards) => turnIndexOf(legalTurns, cards),
+      _ => -1,
+    };
 
     var indices = [for (var i = 0; i < count; i++) i];
     if (count > rolloutMaxActions) {
@@ -76,10 +76,5 @@ extension _Rollouts on _HeadlessSimulator {
       }
     }
     return (diff: values, own: own);
-  }
-
-  String _slotKey(List<Card> cards) {
-    final slots = [for (final c in cards) cardSlot(c)]..sort();
-    return slots.join(',');
   }
 }

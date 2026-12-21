@@ -333,7 +333,8 @@ class _BcTransitionWriter {
       // --shadow-heuristics: index each variant would have chosen (-1 = n/a).
       if (variants != null)
         'shadow_indices': [
-          for (final v in variants) _indexOf(legalPlayFeatures.keys, v),
+          for (final v in variants)
+            _actionIndex(legalPlayFeatures.turns, legalPlayFeatures.canPass, v),
         ],
       // --shadow-heuristic: what the heuristic would have done here.
       if (shadow != null) ...{

@@ -55,4 +55,32 @@ void main() {
     expect(turnIndexOf(turns, [blue]), 1);
     expect(turnIndexOf(turns, [Card(CardFace.ace, CardColor.red)]), -1);
   });
+
+  test('turnIndexOf tells full houses with the same triplet apart', () {
+    Card c(CardFace face, CardColor color) => Card(face, color);
+    final fives = [
+      c(CardFace.five, CardColor.red),
+      c(CardFace.five, CardColor.blue),
+      c(CardFace.five, CardColor.green),
+    ];
+    final turns = [
+      getTurn([
+        ...fives,
+        c(CardFace.three, CardColor.red),
+        c(CardFace.three, CardColor.blue),
+      ]),
+      getTurn([
+        ...fives,
+        c(CardFace.seven, CardColor.red),
+        c(CardFace.seven, CardColor.blue),
+      ]),
+    ];
+    final played = [
+      c(CardFace.five, CardColor.black),
+      ...fives.skip(1),
+      c(CardFace.seven, CardColor.red),
+      c(CardFace.seven, CardColor.blue),
+    ];
+    expect(turnIndexOf(turns, played), 1);
+  });
 }

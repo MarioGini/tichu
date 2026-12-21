@@ -4,9 +4,9 @@ enum BotSchupf {
   /// The schupf net (`SchupfNet`): any card to anyone, by what the hand
   /// needs; no rule the partner could read.
   learned(
-    'Learned',
-    'The strongest: the bot passes whatever suits its hand best and keeps '
-        'to no rule.',
+    'Schupf net',
+    'The strongest: a net picks any card for anyone, by what suits the '
+        'hand, not by a rule.',
   ),
 
   /// The strongest card to the partner, the two lowest to the opponents:

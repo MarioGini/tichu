@@ -112,6 +112,10 @@ class _HeadlessSimulator {
   /// Draws the schupf labels' candidates (at [schupfTemperature]) instead
   /// of [SchupfFeatures.candidates]: any cards to anyone.
   final SchupfNet? schupfNet;
+
+  /// Simulates the labelled Tichu decisions as the bots' search does
+  /// (belief worlds); null = on uniform deals ([pimcWorlds]).
+  final EndgameSearcher? callSearcher;
   final double schupfTemperature;
 
   /// Write a compact record of every round (`--record-games`, bc-jsonl).
@@ -170,6 +174,7 @@ class _HeadlessSimulator {
     this.schupfRolloutRate = 0,
     this.schupfCandidates = 16,
     this.schupfNet,
+    this.callSearcher,
     this.schupfTemperature = 1,
     this.recordGames = false,
     this.schupfExtended = false,

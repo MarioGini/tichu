@@ -81,7 +81,20 @@ extension _Exploration on _HeadlessSimulator {
       'nocall_points': without.$1,
       'nocall_first': without.$2,
     };
-    if (kind == 'tichu' && pimcWorlds > 0) {
+    final searcher = callSearcher;
+    if (kind == 'tichu' && pimcWorlds > 0 && searcher != null) {
+      // Decision-time simulation as the bots do it (EndgameSearch.callWorlds).
+      final agent = agentFactory(
+        playerId,
+        state.players.firstWhere((p) => p.id == playerId).seat,
+      );
+      _lastCallDetails!['call_advantages'] = await searcher.callAdvantages(
+        state: state,
+        playerId: playerId,
+        config: ShippedBots.search.copyWith(callWorlds: pimcWorlds),
+        play: await agent.selectTurn(simulationEngine.buildSnapshot(state)),
+      );
+    } else if (kind == 'tichu' && pimcWorlds > 0) {
       // Decision-time simulation (PIMC): the same two playouts on guessed
       // deals of the cards this player cannot see.
       var sum = 0.0;

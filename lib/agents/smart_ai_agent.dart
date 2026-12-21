@@ -2,6 +2,7 @@ import 'package:tichu/agents/dragon_give_strategy.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/heuristic_options.dart';
 import 'package:tichu/agents/legal_play_guard.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/play_selection_strategy.dart';
 import 'package:tichu/agents/play_tactics_policy.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
@@ -105,6 +106,20 @@ class SmartAiAgent extends PlayerAgent {
     }
     return turn;
   }
+
+  /// Whether calling Tichu is open: [canStillCallTichu], and the partner
+  /// has not called.
+  bool mayCallTichu(GameSnapshot snapshot) =>
+      canStillCallTichu(snapshot) && !_partnerAlreadyCalled(snapshot);
+
+  /// The Tichu call actor's logit; null when no actor makes the calls.
+  double? tichuLogit(GameSnapshot snapshot) => switch (tichuCallStrategy) {
+    final PolicyTichuCallStrategy policy => policy.tichuLogit(
+      snapshot,
+      playerId,
+    ),
+    _ => null,
+  };
 
   /// No call yet and no card played yet this round.
   bool canStillCallTichu(GameSnapshot snapshot) =>

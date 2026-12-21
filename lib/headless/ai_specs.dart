@@ -53,6 +53,11 @@ import 'package:tichu/headless/hybrid_ai.dart';
 /// Grand Tichu calls of a learned call policy (`rl/ppo/call_actor.py`)
 /// instead of the heuristic's.
 ///
+/// They also take `cw=N,cl=W,cb=B`: the Tichu decision is played out in N
+/// worlds with and without the call, and calls when the mean advantage plus
+/// W times the call actor's logit plus B is positive
+/// ([EndgameSearch.callWorlds]; 0: the actor alone).
+///
 /// They also take `schupf-net=PATH`: pass with the [SchupfNet] at PATH, free
 /// to pass any card (its search reads no partner's promise).
 ///
@@ -88,7 +93,7 @@ const aiSpecHelp =
     'heuristic | v10 | v11 | v12 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
     '(each with [:|,]schupf=rule|net, all but heuristic with net=PATH, belief=PATH, '
-    'sampler=sequential|matched|structured, prior=points|z, pw=W, tichu=X, '
+    'sampler=sequential|matched|structured, prior=points|z, pw=W, tichu=X, cw=N, cl=W, cb=B, '
     'tichu-actor=PATH, grand-actor=PATH and schupf-net=PATH; '
     'v11 also tichubot=PART+PART: TichuBot makes those decisions) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
@@ -198,6 +203,13 @@ TichuAi loadAi(
             (throw FormatException(
               '$spec: pw=$priorWeightText is not a number',
             ));
+  double? number(String key) {
+    final text = options[key];
+    if (text == null) return null;
+    return double.tryParse(text) ??
+        (throw FormatException('$spec: $key=$text is not a number'));
+  }
+
   final tichuText = options['tichu'];
   final calls = tichuText == null
       ? const DefaultTichuCallStrategy()
@@ -216,6 +228,9 @@ TichuAi loadAi(
       sampler: sampler,
       priorScale: priorScale,
       priorWeight: priorWeight,
+      callWorlds: number('cw')?.toInt(),
+      callLogitWeight: number('cl'),
+      callBias: number('cb'),
     );
     if (ruleSchupf ?? rule) {
       return ShippedBots.v11(
@@ -280,6 +295,9 @@ TichuAi loadAi(
         'sampler',
         'prior',
         'pw',
+        'cw',
+        'cl',
+        'cb',
         'tichu',
         'tichu-actor',
         'grand-actor',
@@ -299,6 +317,9 @@ TichuAi loadAi(
         'sampler',
         'prior',
         'pw',
+        'cw',
+        'cl',
+        'cb',
         'tichu',
         'tichu-actor',
         'grand-actor',
@@ -325,6 +346,9 @@ TichuAi loadAi(
         'sampler',
         'prior',
         'pw',
+        'cw',
+        'cl',
+        'cb',
         'tichu',
         'tichu-actor',
         'grand-actor',

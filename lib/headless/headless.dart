@@ -17,6 +17,7 @@ import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/partner_convention.dart';
+import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/agents/tichu_ai.dart';
@@ -255,6 +256,15 @@ Future<void> main(List<String> args) async {
     schupfCandidates: config.schupfCandidates,
     schupfNet: schupfNet,
     schupfTemperature: config.schupfTemperature,
+    callSearcher: config.pimcWorlds == 0
+        ? null
+        : switch (await _loadNet(config.beliefNetPath)) {
+            final net? => EndgameSearcher(
+              rolloutAgent: agentFactory,
+              belief: BeliefModel(net.network),
+            ),
+            null => null,
+          },
     recordGames: config.recordGames,
     schupfExtended: config.schupfExtended || config.schupfLabelExtended,
     pimcWorlds: config.pimcWorlds,

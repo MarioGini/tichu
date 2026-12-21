@@ -111,11 +111,25 @@ class EndgameSearch {
   /// search only.
   final bool matchUtility;
 
+  /// Worlds the Tichu decision plays out, with the call and without it
+  /// (0 = off: the bot's call strategy decides alone).
+  final int callWorlds;
+
+  /// The searched Tichu decision calls when the call's mean advantage
+  /// (round points), plus [callLogitWeight] times the call actor's logit,
+  /// plus [callBias], is positive. The playouts overrate the call, hence
+  /// a negative bias.
+  final double callLogitWeight;
+  final double callBias;
+
   /// The searching team's partner-passing convention: worlds must keep the
   /// partner's high-card promise ([conventionAccept]).
   final PartnerConvention partnerConvention;
 
   const EndgameSearch({
+    this.callWorlds = 0,
+    this.callLogitWeight = 0,
+    this.callBias = 0,
     this.partnerConvention = PartnerConvention.none,
     this.halvingBudget = 0,
     this.priorWeight = 0,
@@ -159,7 +173,13 @@ class EndgameSearch {
     int? leafAfter,
     bool? matchUtility,
     PartnerConvention? partnerConvention,
+    int? callWorlds,
+    double? callLogitWeight,
+    double? callBias,
   }) => EndgameSearch(
+    callWorlds: callWorlds ?? this.callWorlds,
+    callLogitWeight: callLogitWeight ?? this.callLogitWeight,
+    callBias: callBias ?? this.callBias,
     partnerConvention: partnerConvention ?? this.partnerConvention,
     halvingBudget: halvingBudget ?? this.halvingBudget,
     priorWeight: priorWeight ?? this.priorWeight,
@@ -501,6 +521,93 @@ class EndgameSearcher implements DecisionSearch {
     if (agent is! SmartAiAgent) return chosen;
     final config = agent.endgameSearch;
     if (config == null || config.worlds < 1) return chosen;
+    if (config.callWorlds > 0 &&
+        chosen.playerId == agent.playerId &&
+        (chosen is CallTichuAction || chosen is PlayTurnAction)) {
+      final decided = await _refineCall(state, agent, config, chosen);
+      if (decided is CallTichuAction) return decided;
+      return _refinePlay(state: state, agent: agent, chosen: decided);
+    }
+    return _refinePlay(state: state, agent: agent, chosen: chosen);
+  }
+
+  /// The Tichu call, or the play to make without it: [chosen] is the call
+  /// strategy's answer (the call, or the play it makes instead).
+  Future<GameAction> _refineCall(
+    GameEngineState state,
+    SmartAiAgent agent,
+    EndgameSearch config,
+    GameAction chosen,
+  ) async {
+    final snapshot = simulationEngine.buildSnapshot(state);
+    if (!agent.mayCallTichu(snapshot)) return chosen;
+    final play = chosen is CallTichuAction
+        ? await agent.selectTurn(snapshot)
+        : chosen;
+    final advantages = await callAdvantages(
+      state: state,
+      playerId: agent.playerId,
+      config: config,
+      play: play,
+    );
+    if (advantages.isEmpty) return chosen;
+    final mean = advantages.reduce((a, b) => a + b) / advantages.length;
+    final score =
+        mean +
+        config.callLogitWeight * (agent.tichuLogit(snapshot) ?? 0) +
+        config.callBias;
+    return score > 0 ? CallTichuAction(playerId: agent.playerId) : play;
+  }
+
+  /// What calling Tichu gains [playerId]'s team over making [play] without
+  /// a call, in round points: one value per world of
+  /// [EndgameSearch.callWorlds], both played out to the end of the round.
+  Future<List<double>> callAdvantages({
+    required GameEngineState state,
+    required String playerId,
+    required EndgameSearch config,
+    required GameAction play,
+  }) async {
+    final random = Random(searchSeed(state, playerId));
+    final (:holders, :dealer, :accept) = _dealing(
+      state,
+      simulationEngine.buildSnapshot(state),
+      playerId,
+      config,
+      random,
+    );
+    final points = await _rollOutWorlds(
+      state,
+      [
+        for (var w = 0; w < config.callWorlds; w++)
+          dealUnseen(
+            state,
+            playerId,
+            random,
+            holders: holders,
+            dealer: dealer,
+            accept: accept,
+          ),
+      ],
+      {0: CallTichuAction(playerId: playerId), 1: play},
+      2,
+    );
+    rollouts += 2 * config.callWorlds;
+    final team = state.players.firstWhere((p) => p.id == playerId).seat % 2;
+    return [
+      for (final lead in teamLeads(points, team))
+        if ((lead[0], lead[1]) case (final call?, final none?)) call - none,
+    ];
+  }
+
+  /// [refine] for a play or a pass.
+  Future<GameAction> _refinePlay({
+    required GameEngineState state,
+    required SmartAiAgent agent,
+    required GameAction chosen,
+  }) async {
+    final config = agent.endgameSearch;
+    if (config == null) return chosen;
     if (chosen is! PlayTurnAction && chosen is! PassAction) return chosen;
     final playerId = agent.playerId;
     if (chosen.playerId != playerId) return chosen;

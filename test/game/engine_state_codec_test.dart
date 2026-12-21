@@ -73,6 +73,7 @@ void main() {
     ).hands['p1']!;
     for (final action in <GameAction>[
       const PassAction(playerId: 'p2'),
+      const CallTichuAction(playerId: 'p2'),
       PlayTurnAction(playerId: 'p1', cards: card.take(2).toList()),
     ]) {
       final back = decodeSearchAction(

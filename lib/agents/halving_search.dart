@@ -1,5 +1,45 @@
 import 'dart:math';
 
+/// How [sequentialHalving] reads the net's scores as a prior.
+enum PriorScale {
+  /// As points: right for a net trained to predict round points
+  /// (`tichu_q_v10`), but a PPO net's scores are logits x temperature, of
+  /// arbitrary scale that grows with training, so the search would lean on
+  /// it ever more.
+  points,
+
+  /// Standardised within the decision: (score - mean) / standard deviation
+  /// over the candidates, so `priorWeight` is points per standard
+  /// deviation and the net's scale and offset drop out. The log-softmax
+  /// of these at any temperature ranks the same up to its weight (it
+  /// differs from them by a constant), so this covers that prior too.
+  standardized;
+
+  /// [scores] as this prior (unchanged for [points]; all zero for
+  /// [standardized] when the scores are all equal).
+  List<double> scaled(List<double> scores) => switch (this) {
+    points => scores,
+    standardized => standardizedScores(scores),
+  };
+}
+
+/// (x - mean) / standard deviation (population) of [scores]; zeros when
+/// they are all equal.
+List<double> standardizedScores(List<double> scores) {
+  if (scores.isEmpty) return const [];
+  final m = scores.reduce((a, b) => a + b) / scores.length;
+  var sumSq = 0.0;
+  for (final x in scores) {
+    sumSq += (x - m) * (x - m);
+  }
+  final sd = sqrt(sumSq / scores.length);
+  // Equal up to rounding: no preference.
+  if (!(sd > 1e-12 * max(1, m.abs()))) {
+    return List<double>.filled(scores.length, 0);
+  }
+  return [for (final x in scores) (x - m) / sd];
+}
+
 /// Outcome of [sequentialHalving].
 class HalvingResult {
   /// The action to play (the incumbent unless a challenger beat it).
@@ -54,8 +94,9 @@ typedef WorldEvaluator = Future<List<List<double?>>> Function(
 ///
 /// The challenger replaces the incumbent only if its paired mean advantage
 /// exceeds [margin] and [minZ] standard errors. [prior] (one per action,
-/// e.g. the net's Q in points) breaks near-ties toward the net while the
-/// samples are few; with [priorWeight] 0 only the samples count.
+/// e.g. the net's scores) breaks near-ties toward the net while the
+/// samples are few, read as [priorScale] says; with [priorWeight] 0 only
+/// the samples count.
 Future<HalvingResult> sequentialHalving({
   required int count,
   required int incumbent,
@@ -63,6 +104,7 @@ Future<HalvingResult> sequentialHalving({
   required WorldEvaluator evaluate,
   List<double>? prior,
   double priorWeight = 0,
+  PriorScale priorScale = PriorScale.points,
   double margin = 0,
   double minZ = 0,
 }) async {
@@ -111,7 +153,10 @@ Future<HalvingResult> sequentialHalving({
   double mean(int a) => values[a].isEmpty
       ? 0
       : values[a].reduce((x, y) => x + y) / values[a].length;
-  double score(int a) => mean(a) + (prior == null ? 0 : priorWeight * prior[a]);
+  final bonus = prior == null
+      ? null
+      : [for (final p in priorScale.scaled(prior)) priorWeight * p];
+  double score(int a) => mean(a) + (bonus == null ? 0 : bonus[a]);
 
   final rounds = max(1, (log(count) / ln2).ceil());
   while (alive.length > 2 && budget - spent >= alive.length) {

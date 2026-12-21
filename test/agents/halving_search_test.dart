@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/halving_search.dart';
@@ -143,6 +144,94 @@ void main() {
       expect(r.pick, 2);
       expect(r.means[1], isNotNull);
     });
+
+    test('standardised scores: mean 0, deviation 1, zeros when equal', () {
+      final z = standardizedScores([3, 7, -2, 12]);
+      final mean = z.reduce((a, b) => a + b) / z.length;
+      final variance =
+          z.map((x) => (x - mean) * (x - mean)).reduce((a, b) => a + b) /
+          z.length;
+      expect(mean, closeTo(0, 1e-12));
+      expect(variance, closeTo(1, 1e-12));
+      expect(z[3], greaterThan(z[1]));
+      expect(standardizedScores([5, 5, 5]), [0, 0, 0]);
+      expect(standardizedScores(const []), isEmpty);
+    });
+
+    test("a standardised prior ignores the net's scale and offset", () async {
+      // Random decisions: the net's scores times a constant (a PPO net's
+      // logits x temperature as it trains) plus an offset give the same
+      // pick and the same worlds per action.
+      final random = Random(7);
+      // Decisions where the prior changed the worlds per action.
+      var priorMattered = 0;
+      for (var d = 0; d < 40; d++) {
+        final count = 2 + random.nextInt(10);
+        final truth = [
+          for (var a = 0; a < count; a++) random.nextDouble() * 40 - 20,
+        ];
+        final prior = [
+          for (var a = 0; a < count; a++) random.nextDouble() * 30 - 15,
+        ];
+        Future<HalvingResult> search(double scale, double offset) =>
+            sequentialHalving(
+              count: count,
+              incumbent: d % count,
+              budget: 56,
+              evaluate: _noisy(truth, seed: d),
+              prior: [for (final p in prior) scale * p + offset],
+              priorWeight: 15,
+              priorScale: PriorScale.standardized,
+              minZ: 1,
+            );
+        final base = await search(1, 0);
+        final plain = await sequentialHalving(
+          count: count,
+          incumbent: d % count,
+          budget: 56,
+          evaluate: _noisy(truth, seed: d),
+          minZ: 1,
+        );
+        if (!listEquals(plain.samples, base.samples)) priorMattered++;
+        for (final (scale, offset) in const [
+          (0.1, 0.0),
+          (2.5, 0.0),
+          (45.0, 0.0),
+          (3.0, -120.0),
+        ]) {
+          final other = await search(scale, offset);
+          expect(other.pick, base.pick, reason: 'decision $d x $scale');
+          expect(other.samples, base.samples, reason: 'decision $d x $scale');
+        }
+      }
+      expect(priorMattered, greaterThan(5));
+    });
+
+    test(
+      'a prior read as points leans on the net as its scores grow',
+      () async {
+        // Challenger 1 is truly best, but the net ranks it last. With the
+        // scores as points, growing them drops 1 in the first round; the
+        // standardised prior keeps it whatever the scale.
+        final truth = <double>[0, 30, 8, 6, 4, 2, 0, -2];
+        final prior = <double>[0, -1, 1, 1, 1, 1, 1, 1];
+        Future<int> pick(double scale, PriorScale priorScale) async =>
+            (await sequentialHalving(
+              count: truth.length,
+              incumbent: 0,
+              budget: 56,
+              evaluate: _noisy(truth, luck: 0),
+              prior: [for (final p in prior) scale * p],
+              priorWeight: priorScale == PriorScale.points ? 1 : 5,
+              priorScale: priorScale,
+            )).pick;
+        expect(await pick(1, PriorScale.points), 1);
+        expect(await pick(40, PriorScale.points), isNot(1));
+        for (final scale in const [1.0, 40.0]) {
+          expect(await pick(scale, PriorScale.standardized), 1);
+        }
+      },
+    );
 
     test('an action that gets stuck is dropped', () async {
       final r = await sequentialHalving(

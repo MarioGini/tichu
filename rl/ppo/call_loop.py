@@ -164,7 +164,7 @@ def _play(args: argparse.Namespace, learner_ai: str, chunk: int, records: Path) 
     return played
 
 
-def _replay(records: Path, rows: Path, learner_ai: str, shards: int) -> list[Path]:
+def replay_rows(records: Path, rows: Path, learner_ai: str, shards: int) -> list[Path]:
     """Replay ``records`` into ``shards`` rows files of the learner's seats, whole matches in each."""
     parts: list[list[bytes]] = [[] for _ in range(shards)]
     with records.open("rb") as src:
@@ -269,7 +269,7 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
     t1 = time.time()
     rows = out / "rows" / f"c{chunk:05d}.bin"
     rows.parent.mkdir(exist_ok=True)
-    rows_paths = _replay(records, rows, learner_ai, max(1, args.shards or 4))
+    rows_paths = replay_rows(records, rows, learner_ai, max(1, args.shards or 4))
     with records.open("rb") as src, lzma.open(records.with_suffix(".jsonl.xz"), "wb") as dst:
         shutil.copyfileobj(src, dst)
     records.unlink()

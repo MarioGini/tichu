@@ -236,6 +236,18 @@ rl/.venv/bin/python -m rl.ppo.call_loop --out-dir=rl/outputs/calls1 --chunks=40 
   --opponent=0.6:tichubot --opponent=0.15:dave-orr --opponent=0.25:self --eval=tichubot --eval=self
 ```
 
+`ppo/first_out.py` learns the same calls with far less noise: per kind,
+a net predicts who goes out first and the rest of the round's points from
+the call inputs and whether the seat calls, on every seat-round of the
+learner in such records (called or not). The gain of calling (bonus times
+2 P(first) - 1, plus the change in the rest) is distilled into call actors
+(`tichu_actor.safetensors`, `grand_actor.safetensors`); the summary gives
+the calibration per opponent.
+
+```bash
+rl/.venv/bin/python -m rl.ppo.first_out --records='rl/outputs/calls1/records/*.xz' --out-dir=rl/outputs/first_out1
+```
+
 Not yet: schupf, wish and Dragon as actors of their own, and play nets
 with belief inputs.
 

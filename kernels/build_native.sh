@@ -3,7 +3,7 @@
 # transformer_kernel.c: the value / play transformer's encoder) for
 # this machine's CPU into build/bin/libmlp_kernel.so ($OUT instead).
 # The headless runner loads it with --native-kernel=<path>
-# (rl/common/headless_runner.py passes it when the file exists).
+# (rl/common/headless_runner.py always passes it and builds it when missing).
 #
 # -ffp-contract=off keeps one multiply and one add per term (no FMA), so
 # the play net's scores are bit for bit those of the Dart SIMD scorer. The

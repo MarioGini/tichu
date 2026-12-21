@@ -26,7 +26,7 @@ an example.
 ```bash
 uv sync --project rl --group lint
 dart compile exe lib/headless/headless.dart -o build/bin/headless
-kernels/build_native.sh # optional: native kernels, ~1.4x faster rollouts
+kernels/build_native.sh # native kernels, ~2x faster rollouts (the scripts build them when missing)
 
 # checks (no suppression comments)
 rl/.venv/bin/ruff check . && rl/.venv/bin/ruff format --check . && rl/.venv/bin/ty check
@@ -46,8 +46,9 @@ VIRTUAL_ENV=rl/.venv uv pip install "torch>=2.15.0" "numpy>=2.5.4" "safetensors>
 | `TICHU_NATIVE_BF16=0` | float32 instead of bf16 on CPUs with AMX |
 | `TICHU_TORCH_THREADS` | limit the trainer's threads |
 
-The scripts use `build/bin/libmlp_kernel.so` when it exists. Build it on each
-machine (`-march=native`). The MLP kernel gives bit for bit the same scores.
+The scripts always use `build/bin/libmlp_kernel.so`, and build it for this
+machine (`-march=native`) when it is missing or older than `kernels/`; a copy
+from another machine may not run. The MLP kernel gives bit for bit the same scores.
 The transformer kernel rounds differently with AVX-512, without it, and in
 bf16, so compare bots on one machine with the same flags. bf16 makes a v11
 match about 1.25x faster, at an RMS cost of 0.25 points per value.

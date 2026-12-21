@@ -34,8 +34,6 @@ class GameSnapshot {
   final bool opponentAwaitingConfirmation;
   final GamePhase phase;
   final Map<String, bool> canCallTichuByPlayer;
-  final Map<String, bool> hasBombByPlayer;
-  final Map<String, bool> canBombByPlayer;
   final Map<String, bool> grandTichuDecisions;
   final List<String> schupfCompletedPlayers;
   final Map<String, List<SchupfReceipt>> schupfReceipts;
@@ -73,8 +71,6 @@ class GameSnapshot {
     required this.opponentAwaitingConfirmation,
     required this.phase,
     this.canCallTichuByPlayer = const {},
-    this.hasBombByPlayer = const {},
-    this.canBombByPlayer = const {},
     required this.grandTichuDecisions,
     required this.schupfCompletedPlayers,
     required this.schupfReceipts,

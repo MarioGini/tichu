@@ -18,10 +18,6 @@ GameSnapshot buildGameSnapshot(
   bool opponentAwaitingConfirmation = false,
 }) {
   final currentPlayer = state.players[state.currentPlayerIndex];
-  final hasBombByPlayer = {
-    for (final player in state.players)
-      player.id: hasBombInHand(state.hands[player.id] ?? const <Card>[]),
-  };
   final snapshotHands = {
     for (final entry in state.hands.entries)
       entry.key: List<Card>.from(entry.value),
@@ -68,12 +64,6 @@ GameSnapshot buildGameSnapshot(
       for (final player in state.players)
         player.id: canPlayerCallTichu(state, player.id),
     },
-    hasBombByPlayer: hasBombByPlayer,
-    canBombByPlayer: {
-      for (final player in state.players)
-        player.id:
-            hasBombByPlayer[player.id]! && _canPlayerBombNow(state, player.id),
-    },
     grandTichuDecisions: Map<String, bool>.of(state.grandTichuDecisions),
     schupfCompletedPlayers: List<String>.from(state.schupfSelections.keys),
     schupfSelections: Map<String, SchupfAction>.of(
@@ -111,8 +101,13 @@ bool _same<T extends Object>(List<T> kept, List<T> list) {
 }
 
 /// [snapshot] as seen by [playerId]: own hand, card counts for the others.
+///
+/// The bomb flags are worked out here, for this player only: the full
+/// snapshot does not carry them, so training, simulations and replays,
+/// which never build a player view, do not pay for them.
 PlayerSnapshot buildPlayerView(GameSnapshot snapshot, String playerId) {
   final hand = snapshot.hands[playerId] ?? <Card>[];
+  final hasBomb = hasBombInHand(hand);
   final opponentCardCounts = <String, int>{};
   for (final entry in snapshot.hands.entries) {
     if (entry.key == playerId) continue;
@@ -144,8 +139,8 @@ PlayerSnapshot buildPlayerView(GameSnapshot snapshot, String playerId) {
     opponentAwaitingConfirmation: snapshot.opponentAwaitingConfirmation,
     phase: snapshot.phase,
     canCallTichu: snapshot.canCallTichuByPlayer[playerId] ?? false,
-    hasBombInHand: snapshot.hasBombByPlayer[playerId] ?? false,
-    canBomb: snapshot.canBombByPlayer[playerId] ?? false,
+    hasBombInHand: hasBomb,
+    canBomb: hasBomb && _canPlayerBombNow(snapshot, playerId),
     grandTichuDecisions: Map<String, bool>.from(snapshot.grandTichuDecisions),
     schupfCompletedPlayers: List<String>.from(snapshot.schupfCompletedPlayers),
     schupfReceipts: List<SchupfReceipt>.from(
@@ -186,13 +181,12 @@ bool canPlayerCallTichu(GameEngineState state, String playerId) {
 }
 
 /// Whether a player who holds a bomb may play it now.
-bool _canPlayerBombNow(GameEngineState state, String playerId) {
-  if (state.phase != GamePhase.play) return false;
-  if (state.pendingDragonGiveBy == playerId) return false;
+bool _canPlayerBombNow(GameSnapshot snapshot, String playerId) {
+  if (snapshot.phase != GamePhase.play) return false;
+  if (snapshot.pendingDragonGiveBy == playerId) return false;
 
-  final currentPlayer = state.players[state.currentPlayerIndex].id;
-  final deckType = state.deck.turn.type;
-  if (currentPlayer != playerId &&
+  final deckType = snapshot.deck.turn.type;
+  if (snapshot.currentPlayerId != playerId &&
       (deckType == TurnType.empty || deckType == TurnType.none)) {
     return false;
   }

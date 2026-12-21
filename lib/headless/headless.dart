@@ -265,6 +265,13 @@ Future<void> main(List<String> args) async {
             ),
             null => null,
           },
+    callLabelAi: switch (config.callLabelAi) {
+      null => null,
+      final spec => switch (load(spec)) {
+        final BotAi ai => ai,
+        _ => throw FormatException('--call-label-ai=$spec is not our bot'),
+      },
+    },
     recordGames: config.recordGames,
     schupfExtended: config.schupfExtended || config.schupfLabelExtended,
     pimcWorlds: config.pimcWorlds,

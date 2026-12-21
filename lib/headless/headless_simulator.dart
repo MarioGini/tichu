@@ -116,6 +116,10 @@ class _HeadlessSimulator {
   /// Simulates the labelled Tichu decisions as the bots' search does
   /// (belief worlds); null = on uniform deals ([pimcWorlds]).
   final EndgameSearcher? callSearcher;
+
+  /// Also plays both branches of every labelled call out with this AI, its
+  /// search included (`search_cf`; null = with the plain bots only).
+  final BotAi? callLabelAi;
   final double schupfTemperature;
 
   /// Write a compact record of every round (`--record-games`, bc-jsonl).
@@ -175,6 +179,7 @@ class _HeadlessSimulator {
     this.schupfCandidates = 16,
     this.schupfNet,
     this.callSearcher,
+    this.callLabelAi,
     this.schupfTemperature = 1,
     this.recordGames = false,
     this.schupfExtended = false,

@@ -107,6 +107,9 @@ class _HeadlessConfig {
   final double schupfTemperature;
   final int pimcWorlds;
 
+  /// The searching bot that also plays out the call labels.
+  final String? callLabelAi;
+
   /// Endgame search for the policy / opponent team (null = off).
   final EndgameSearch? endgameSearch;
   final EndgameSearch? opponentEndgameSearch;
@@ -178,6 +181,7 @@ class _HeadlessConfig {
     required this.schupfCandidates,
     required this.schupfTemperature,
     required this.pimcWorlds,
+    required this.callLabelAi,
     this.endgameSearch,
     this.opponentEndgameSearch,
   });
@@ -249,6 +253,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var schupfCandidates = 16;
   var schupfTemperature = 1.0;
   var pimcWorlds = 0;
+  String? callLabelAi;
   var endgameSearch = false;
   var opponentEndgameSearch = false;
   var endgameSolve = false;
@@ -451,6 +456,10 @@ _HeadlessConfig _parseArgs(List<String> args) {
     if (arg.startsWith('--schupf-rollout-rate=')) {
       final p = double.tryParse(arg.split('=').last);
       if (p != null && p >= 0 && p <= 1) schupfRolloutRate = p;
+      continue;
+    }
+    if (arg.startsWith('--call-label-ai=')) {
+      callLabelAi = arg.substring('--call-label-ai='.length);
       continue;
     }
     if (arg.startsWith('--pimc-worlds=')) {
@@ -1019,6 +1028,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
     schupfCandidates: schupfCandidates,
     schupfTemperature: schupfTemperature,
     pimcWorlds: pimcWorlds,
+    callLabelAi: callLabelAi,
   );
 }
 

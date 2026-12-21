@@ -22,10 +22,12 @@ extension _Exploration on _HeadlessSimulator {
     Future<(int, bool)?> playOut({
       required bool call,
       GameEngineState? base,
+      BotAi? by,
     }) async {
       final fork = (base ?? state).copy();
       final forkAgents = {
-        for (final p in fork.players) p.id: agentFactory(p.id, p.seat),
+        for (final p in fork.players)
+          p.id: by == null ? agentFactory(p.id, p.seat) : by.bot.build(p.id),
       };
       final preDecided = {..._preSchupfDecided};
       if (kind == 'grand') {
@@ -57,14 +59,25 @@ extension _Exploration on _HeadlessSimulator {
         final snap = simulationEngine.buildSnapshot(fork);
         // The decider keeps the counterfactual: no Tichu in the
         // no-call branch (selectTurn never calls).
-        final action =
+        final chosen =
             kind == 'tichu' &&
                 request is TurnRequest &&
                 request.playerId == playerId
             ? await agent.selectTurn(snap)
             : await AgentDecisions.resolve(request, agent, snap, fork);
-        if (action == null) continue;
-        simulationEngine.applyAction(fork, action);
+        if (chosen == null) continue;
+        final search = by?.search;
+        simulationEngine.applyAction(
+          fork,
+          search == null
+              ? chosen
+              : await search.refineRequest(
+                  request,
+                  state: fork,
+                  agent: agent,
+                  chosen: chosen,
+                ),
+        );
       }
       return null;
     }
@@ -81,6 +94,15 @@ extension _Exploration on _HeadlessSimulator {
       'nocall_points': without.$1,
       'nocall_first': without.$2,
     };
+    // The same two branches played by the searching bot (--call-label-ai).
+    if (callLabelAi case final BotAi ai) {
+      final searchedCall = await playOut(call: true, by: ai);
+      final searchedNone = await playOut(call: false, by: ai);
+      if (searchedCall != null && searchedNone != null) {
+        _lastCallDetails!['search_cf'] = searchedCall.$1 - searchedNone.$1;
+        _lastCallDetails!['search_call_first'] = searchedCall.$2;
+      }
+    }
     final searcher = callSearcher;
     if (kind == 'tichu' && pimcWorlds > 0 && searcher != null) {
       // Decision-time simulation as the bots do it (EndgameSearch.callWorlds).

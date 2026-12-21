@@ -126,7 +126,9 @@ def groups(starts: np.ndarray) -> np.ndarray:
 
 def infer_version(s_width: int, a_width: int) -> int:
     """Guess the schema version of an untagged cache from its widths."""
-    if a_width >= ACTION_FEATURE_COUNT and s_width >= STATE_FEATURE_COUNT:
+    if s_width >= STATE_FEATURE_COUNT:
+        return CURRENT
+    if a_width >= ACTION_FEATURE_COUNT and s_width >= SPEC.group("partner_signal").offset:
         return 9
     if s_width >= SPEC.group("passed").offset + 51:
         return 8
@@ -146,7 +148,10 @@ def _beat(d: dict[str, Any]) -> None:
 UPGRADES = [(9, _beat)]
 
 # (version, group): features older data cannot provide.
-UNRECOVERABLE = [(8, "passed: which card I passed to whom (not in the old features)")]
+UNRECOVERABLE = [
+    (8, "passed: which card I passed to whom (not in the old features)"),
+    (10, "partner_signal: high cards the partner promised (make the rows again from the game records)"),
+]
 
 
 def upgrade(d: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:

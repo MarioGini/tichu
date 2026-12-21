@@ -45,6 +45,8 @@ class PpoRows:
     round: torch.Tensor  # (D,) long
     seat: torch.Tensor  # (D,) long
     number: torch.Tensor  # (D,) long, the seat's decision number in the round
+    us: torch.Tensor  # (D,) float32, the seat's team's points of the round, call bonuses included
+    them: torch.Tensor  # (D,) float32, the other team's
     z: torch.Tensor  # (D,) float32, us minus them with the call bonuses (points)
     v: torch.Tensor  # (D,) float32, us minus them without them (the critic's label)
     first: torch.Tensor  # (D,) long, relative seat out first at the round's end
@@ -153,6 +155,8 @@ def load(paths: list[Path]) -> PpoRows:
         round=i[:, 4].clone(),
         seat=i[:, 5].clone(),
         number=i[:, 6].clone(),
+        us=i[:, 7].float(),
+        them=i[:, 8].float(),
         z=(i[:, 7] - i[:, 8]).float(),
         v=i[:, 9].float(),
         first=b[:, 0].clone(),

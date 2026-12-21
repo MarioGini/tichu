@@ -1,15 +1,20 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
+import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/headless/ai_specs.dart';
+
+import '../agents/mlp_safetensors_fixture.dart';
 
 const _testNet = 'test/fixtures/value_transformer_test_net.safetensors';
 const _testPlayNet = 'test/fixtures/play_transformer_test_net.safetensors';
@@ -81,6 +86,28 @@ void main() {
     );
     expect(() => loadAi('v11:tichu=low'), throwsFormatException);
     expect(() => loadAi('heuristic:tichu=0'), throwsFormatException);
+  });
+
+  test('tichu-actor and grand-actor: learned calls, the search kept', () {
+    final dir = Directory.systemTemp.createTempSync('call_actor_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/actor.safetensors';
+    File(path).writeAsBytesSync(
+      mlpSafetensors(
+        [callFeatureCount, 1],
+        [Float32List(callFeatureCount)],
+        [Float32List(1)],
+        metadata: {TichuCallActor.marginWeightKey: '5.0'},
+      ),
+    );
+    final both =
+        (loadAi('v11:tichu-actor=$path,grand-actor=$path') as BotAi).bot;
+    expect(both.tichuActor!.marginWeight, 5);
+    expect(both.grandActor, isNotNull);
+    expect(both.endgameSearch, isNotNull);
+    final one = (loadAi('v11:grand-actor=$path') as BotAi).bot;
+    expect(one.tichuActor, isNull);
+    expect(one.grandActor, isNotNull);
   });
 
   test('value-search: the whole round, value-net leaves', () {

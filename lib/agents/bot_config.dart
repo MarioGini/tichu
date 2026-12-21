@@ -174,6 +174,11 @@ class BotConfig {
     PlaySelectionStrategy Function(String playerId) strategy,
   ) => _with(endgameSearch, strategy);
 
+  /// This config calling Tichu by [tichu] and Grand Tichu by [grand] (null:
+  /// as before).
+  BotConfig withCallActors({TichuCallActor? tichu, TichuCallActor? grand}) =>
+      _with(endgameSearch, playStrategy, tichuActor: tichu, grandActor: grand);
+
   /// This config passing at the schupf as [schupf] says (the app's
   /// option): [BotSchupf.twoHighCardsOdd] by [RuleSchupfStrategy],
   /// [BotSchupf.bestToPartner] by the heuristic with [bestToPartner]
@@ -200,6 +205,8 @@ class BotConfig {
     bool? ruleSchupf,
     bool? bestToPartner,
     bool noSchupfNet = false,
+    TichuCallActor? tichuActor,
+    TichuCallActor? grandActor,
   }) => BotConfig(
     play: play,
     tichu: tichu,
@@ -220,8 +227,8 @@ class BotConfig {
     schupfScorer: schupfScorer,
     playStrategy: strategy,
     playSampling: playSampling,
-    tichuActor: tichuActor,
-    grandActor: grandActor,
+    tichuActor: tichuActor ?? this.tichuActor,
+    grandActor: grandActor ?? this.grandActor,
     callSampling: callSampling,
   );
 

@@ -75,7 +75,7 @@ def kl_loss(student: QNetwork, teacher: QNetwork, rows: PpoRows, idx: torch.Tens
         lt = log_softmax(zt, group, k)
     zs, _, _ = action_logits(student, rows, idx, temperature)
     ls = log_softmax(zs, group, k)
-    return torch.zeros(k).scatter_add(0, group, lt.exp() * (lt - ls)).mean()
+    return torch.zeros(k, device=zs.device).scatter_add(0, group, lt.exp() * (lt - ls)).mean()
 
 
 def agreement(student: QNetwork, teacher: QNetwork, rows: PpoRows, temperature: float) -> tuple[float, float]:
@@ -91,9 +91,12 @@ def agreement(student: QNetwork, teacher: QNetwork, rows: PpoRows, temperature: 
             best = []
             for net in (teacher, student):
                 z, group, _ = action_logits(net, rows, idx, temperature)
-                top = torch.full((k,), float("-inf")).scatter_reduce(0, group, z, reduce="amax")
-                first = torch.full((k,), z.numel()).scatter_reduce(
-                    0, group, torch.where(z == top[group], torch.arange(z.numel()), z.numel()), reduce="amin"
+                top = torch.full((k,), float("-inf"), device=z.device).scatter_reduce(0, group, z, reduce="amax")
+                first = torch.full((k,), z.numel(), device=z.device).scatter_reduce(
+                    0,
+                    group,
+                    torch.where(z == top[group], torch.arange(z.numel(), device=z.device), z.numel()),
+                    reduce="amin",
                 )
                 best.append(first)
             same += int((best[0] == best[1]).sum())
@@ -104,9 +107,9 @@ def _train_file(
     student: QNetwork, teacher: QNetwork, opt: torch.optim.Optimizer, path: Path, args: argparse.Namespace
 ) -> float:
     """Run one pass over the play decisions of the rows file ``path``; return the mean loss."""
-    rows = load([path])
+    rows = load([path]).to(select_device())
     plays = rows.plays
-    order = plays[torch.randperm(plays.numel())]
+    order = plays[torch.randperm(plays.numel(), device=plays.device)]
     student.train()
     losses = []
     for i in range(0, order.numel(), args.batch):
@@ -133,11 +136,11 @@ def main() -> None:
     student = (
         load_qnetwork_from_safetensors(Path(args.init), select_device())
         if args.init
-        else QNetwork(TOTAL_FEATURE_COUNT, [int(h) for h in args.hidden.split(",")])
+        else QNetwork(TOTAL_FEATURE_COUNT, [int(h) for h in args.hidden.split(",")]).to(select_device())
     )
     opt = torch.optim.Adam(student.parameters(), lr=args.lr)
     rows_files = _rows_files(files, Path(args.rows_dir) if args.rows_dir else out.parent / "rows")
-    val = load([rows_files[-1]])
+    val = load([rows_files[-1]]).to(select_device())
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, args.epochs * (len(rows_files) - 1))
     for epoch in range(args.epochs):
         for path in rows_files[:-1]:

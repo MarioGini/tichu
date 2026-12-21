@@ -14,12 +14,15 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
-from rl.common.qnet import QNetwork
+from rl.common.qnet import QNetwork, linear_layers
 from rl.ppo.call_actor import CallActor, call_inputs, call_log_probs, load_call_actor, save_call_actor
 from rl.ppo.critic import first_out, round_value
 from rl.ppo.distill import agreement, kl_loss
+from rl.ppo.holders import holder_head, holder_loss
+from rl.ppo.match_value import WIN, lookup, match_value, round_results, totals_before, win_table
 from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, VERSION, load
 from rl.ppo.ppo_train import Learner, PpoConfig, lambda_returns, log_probs, update
+from rl.ppo.widen import widen
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, TOTAL_FEATURE_COUNT
 from rl.value.value_train import CLASSES
 from rl.value.value_transformer import CardTransformer, Layout
@@ -113,6 +116,83 @@ def test_round_value_adds_the_calls() -> None:
     assert torch.allclose(round_value(out, 100.0, tichu, nobody), torch.tensor([40.0 + 100 + 200]), atol=1e-3)
     # Left is already out first: own Tichu fails, left's Grand is made.
     assert torch.allclose(round_value(out, 100.0, tichu, torch.tensor([1])), torch.tensor([40.0 - 100 - 200]))
+
+
+def test_win_table_knows_the_score() -> None:
+    """Equal totals are even, a lead helps, the sides mirror each other, 1000 points win."""
+    table = win_table(torch.tensor([[100.0, 0.0], [60.0, 40.0], [200.0, 0.0]]))
+
+    def at(ours: float, theirs: float) -> float:
+        return float(lookup(table, torch.tensor([ours]), torch.tensor([theirs])))
+
+    assert abs(at(300, 300) - 0.5) < 1e-4
+    assert abs(at(700, 400) + at(400, 700) - 1) < 1e-4
+    assert 0.5 < at(500, 400) < at(900, 400) < 1
+    assert at(1000, 900) == 1
+    assert at(900, 1100) == 0
+
+
+def test_match_totals_add_up_the_rounds() -> None:
+    """The totals before a round are the earlier rounds', from the seat's side; each round counts once."""
+    with tempfile.TemporaryDirectory() as d:
+        _write(
+            Path(d, "a.bin"),
+            [
+                (2, 0, 0, 0, 0, 0, 170, 30, 40),
+                (2, 0, 0, 0, 1, 0, 30, 170, -40),
+                (2, 0, 0, 1, 1, 0, 200, 0, 200),
+                (2, 0, 0, 2, 2, 0, 50, 50, 0),
+            ],
+        )
+        rows = load([Path(d, "a.bin")])
+    ours, theirs = totals_before(rows)
+    assert ours.tolist() == [0, 0, 30, 170]
+    assert theirs.tolist() == [0, 0, 170, 230]
+    assert round_results(rows).tolist() == [[170, 30], [0, 200], [50, 50]]
+
+
+def test_match_value_is_the_win_chance_after_the_round() -> None:
+    """A sure first out with a Tichu at 850 wins the match; without the call it may not."""
+    table = win_table(torch.tensor([[100.0, 0.0], [60.0, 40.0]]))
+    out = torch.full((1, 2 * CLASSES), -30.0)
+    out[0, 2 + 4 * 0 + 1] = 30.0  # self first, left last
+    out[0, CLASSES + 2 + 1] = 0.2  # 60 to 40 at scale 100
+    nobody, ours, theirs = torch.full((1,), -1), torch.tensor([850.0]), torch.tensor([900.0])
+    tichu = match_value(table, out, 100.0, (torch.tensor([[1, 0, 0, 0]]), nobody, ours, theirs))
+    none = match_value(table, out, 100.0, (torch.zeros(1, 4, dtype=torch.long), nobody, ours, theirs))
+    assert torch.allclose(tichu, torch.tensor([WIN]), atol=0.1)
+    assert torch.allclose(none, WIN * lookup(table, torch.tensor([910.0]), torch.tensor([940.0])), atol=0.1)
+
+
+def test_widened_net_plays_the_same_and_its_new_units_learn() -> None:
+    """The outputs stay; the new units' output weights get a gradient."""
+    torch.manual_seed(3)
+    net = QNetwork(TOTAL_FEATURE_COUNT, [8, 6, 4])
+    wide = widen(net, [32, 16, 8])
+    x = torch.rand(5, TOTAL_FEATURE_COUNT)
+    assert torch.allclose(wide(x), net(x), atol=1e-6)
+    wide(x).sum().backward()
+    grad = linear_layers(wide)[-1].weight.grad
+    assert grad is not None
+    assert float(grad[0, 4:].abs().sum()) > 0
+
+
+def test_holder_task_learns_who_holds_a_card() -> None:
+    """One unseen card, always with the partner: the loss of the task falls towards zero."""
+    torch.manual_seed(4)
+    with tempfile.TemporaryDirectory() as d:
+        _write(Path(d, "a.bin"), [(2, i % 2, i, 0, 0, 0, 50, 50, 0) for i in range(8)])
+        rows = load([Path(d, "a.bin")])
+    rows.h[:, 7] = 1
+    actor = QNetwork(TOTAL_FEATURE_COUNT, [8, 8])
+    head = holder_head(actor)
+    opt = torch.optim.Adam([*actor.parameters(), *head.parameters()], lr=1e-2)
+    for _ in range(100):
+        opt.zero_grad()
+        loss = holder_loss(actor, head, rows, rows.plays)
+        loss.backward()
+        opt.step()
+    assert float(loss.detach()) < 0.1
 
 
 def test_first_out_splits_double_victories() -> None:

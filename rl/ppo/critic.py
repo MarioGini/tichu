@@ -98,15 +98,20 @@ def critic_inputs(rows: PpoRows, idx: torch.Tensor) -> tuple[torch.Tensor, torch
 
 
 @torch.no_grad()
-def values(net: CardTransformer, scale: float, rows: PpoRows) -> torch.Tensor:
-    """Return the value (points, calls included) of every decision."""
+def outputs(net: CardTransformer, rows: PpoRows) -> torch.Tensor:
+    """Return the net's raw outputs of every decision."""
     net.eval()
     out = []
     for i in range(0, rows.decisions, CHUNK):
         idx = torch.arange(i, min(i + CHUNK, rows.decisions), device=rows.s.device)
         s, h = critic_inputs(rows, idx)
-        out.append(round_value(cast("torch.Tensor", net(s, h)), scale, rows.calls[idx], rows.first_now[idx]))
+        out.append(cast("torch.Tensor", net(s, h)))
     return torch.cat(out)
+
+
+def values(net: CardTransformer, scale: float, rows: PpoRows) -> torch.Tensor:
+    """Return the value (points, calls included) of every decision."""
+    return round_value(outputs(net, rows), scale, rows.calls, rows.first_now)
 
 
 def critic_loss(net: CardTransformer, scale: float, rows: PpoRows, idx: torch.Tensor) -> torch.Tensor:

@@ -81,15 +81,12 @@ extension _HeuristicTurn on SmartAiAgent {
       return _buildPlayAction(snapshot, partnerGrandDogLead, deck, hand);
     }
 
-    var validPlays = playTacticsPolicy.filterWishValidPlays(
+    // The legal turns are the move generator's: only the wish is left to
+    // check.
+    final validPlays = playTacticsPolicy.filterWishValidPlays(
       deck: deck,
       legalTurns: legalTurns,
       hand: hand,
-    );
-    validPlays = LegalPlayGuard.strictLegalTurnsFromCandidates(
-      deck: deck,
-      hand: hand,
-      candidates: validPlays,
     );
 
     if (validPlays.isEmpty) {

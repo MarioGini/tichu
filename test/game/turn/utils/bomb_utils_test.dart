@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/card_identifiers.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/utils/bomb_utils.dart';
-import 'package:tichu/game/turn/utils/card_utils.dart';
 
 void main() {
   group('getBombs', () {
@@ -213,13 +212,14 @@ void main() {
   });
 }
 
-/// getBombs as it was before the bit-mask shortcut.
+/// getBombs as a search over the card lists.
 List<TichuTurn> _referenceBombs(List<Card> cards) {
   final bombTurns = <TichuTurn>[];
-  final occurrenceCount = getOccurrenceCount(cards);
-  final bombFaces = occurrenceCount.keys
-      .where((element) => occurrenceCount[element] == 4)
-      .toList();
+  // Faces held four times, in the order of their first card.
+  final bombFaces = [
+    for (final face in {for (final c in cards) c.face})
+      if (cards.where((c) => c.face == face).length == 4) face,
+  ];
   for (final bombFace in bombFaces) {
     bombTurns.add(
       TichuTurn(

@@ -12,13 +12,21 @@ class _StubScorer extends TurnScorer {
   final Map<TurnType, double> scores;
 
   @override
-  double scoreTurn(
+  PlayScoring prepare(
     GameSnapshot snapshot,
     String playerId,
-    TichuTurn play,
     DeckState deck,
     List<Card> hand,
-  ) => scores[play.type] ?? 0;
+  ) => _StubScoring(scores);
+}
+
+class _StubScoring implements PlayScoring {
+  _StubScoring(this.scores);
+
+  final Map<TurnType, double> scores;
+
+  @override
+  double score(TichuTurn play) => scores[play.type] ?? 0;
 }
 
 void main() {

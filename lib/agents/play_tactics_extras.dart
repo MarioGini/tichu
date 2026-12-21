@@ -96,15 +96,14 @@ extension PlayTacticsExtras on PlayTacticsPolicy {
 
     // Count how many times each face appears in the hand (ignoring specials
     // like phoenix which can substitute for anything).
-    final normalCards = hand
-        .where(
-          (c) =>
-              c.face != CardFace.phoenix &&
-              c.face != CardFace.dog &&
-              c.face != CardFace.dragon,
-        )
-        .toList();
-    final occurrences = getOccurrenceCount(normalCards);
+    final occurrences = Uint8List(CardFace.values.length);
+    for (final c in hand) {
+      if (c.face != CardFace.phoenix &&
+          c.face != CardFace.dog &&
+          c.face != CardFace.dragon) {
+        occurrences[c.face.index]++;
+      }
+    }
 
     final hasNaturalWinningSingle = singles.any((t) {
       final face = t.cards.first.face;
@@ -125,7 +124,7 @@ extension PlayTacticsExtras on PlayTacticsPolicy {
       if (face == CardFace.phoenix) {
         return !hasNaturalWinningSingle;
       }
-      return (occurrences[face] ?? 0) == 1;
+      return occurrences[face.index] == 1;
     }).toList();
 
     if (singletonPlays.isEmpty) return null;

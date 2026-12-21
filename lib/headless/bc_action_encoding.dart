@@ -9,14 +9,12 @@ extension _BcActionEncoding on _BcTransitionWriter {
   ({
     List<List<double>> features,
     int chosenIndex,
-    int shadowIndex,
     List<TichuTurn> turns,
     bool canPass,
   })?
   _legalPlayActionFeatures({
     required GameSnapshot snapshot,
     required GameAction chosen,
-    GameAction? shadow,
   }) {
     final (:legalTurns, :canPass) = _decisionActions(snapshot, chosen.playerId);
     final encoder = FeatureEncoder(
@@ -36,7 +34,6 @@ extension _BcActionEncoding on _BcTransitionWriter {
     return (
       features: features,
       chosenIndex: chosenIndex,
-      shadowIndex: _actionIndex(legalTurns, canPass, shadow),
       turns: legalTurns,
       canPass: canPass,
     );
@@ -45,7 +42,7 @@ extension _BcActionEncoding on _BcTransitionWriter {
   /// Index of [action] among [turns] (+ pass at the end when [canPass]):
   /// the same cards, else the same play in other suits (the move generator
   /// offers each play once, see [turnIndexOf]); -1 when absent.
-  int _actionIndex(List<TichuTurn> turns, bool canPass, GameAction? action) =>
+  int _actionIndex(List<TichuTurn> turns, bool canPass, GameAction action) =>
       switch (action) {
         PassAction() => canPass ? turns.length : -1,
         PlayTurnAction(:final cards) => turnIndexOf(turns, cards),
@@ -132,13 +129,6 @@ extension _BcActionEncoding on _BcTransitionWriter {
     CardFace.none => '?',
     _ => rankLabel(face),
   };
-
-  String _describe(GameAction action) {
-    if (action is PassAction) return 'pass';
-    if (action is! PlayTurnAction) return action.runtimeType.toString();
-    final cards = [for (final c in action.cards) c.face.name]..sort();
-    return cards.join('+');
-  }
 }
 
 /// The legal actions of [playerId]'s play-phase turn, in the order the net

@@ -11,7 +11,7 @@ worked and what did not is in [FINDINGS.md](FINDINGS.md).
 | `play/` | play net: rollout loop and trainer, transformer play net |
 | `ppo/` | PPO self-play: sampled play-net actor, value-transformer critic |
 | `value/` | value net and belief net |
-| `schupf_calls/` | schupf and Tichu-call nets |
+| `schupf_calls/` | schupf net |
 | `eval/` | duels, style report |
 | `schema/` | feature layout shared with Dart |
 | `tests/` | checks that CI runs |
@@ -78,8 +78,9 @@ respond to msg=REMOVE_QUEUE`, boot with `amdgpu.cwsr_enable=0` or update
 `ShippedBots.config` builds both, for the app and the headless runner.
 `--ai=v11:schupf=net` uses the schupf net instead. The nets are in
 `assets/bots/`; only nets of the current feature layout load
-(`rl.schema.upgrade_net` widens v9 nets), and older ones are in git history. `SmartAiAgent` keeps the hard rules (go out when you can,
-honour the wish). Calls and the wish are heuristic.
+(`rl.schema.upgrade_net` widens v9 nets), and older ones are in git history. `BotAgent` keeps the hard rules (go out when you can,
+honour the wish, never go out ahead of a calling partner). Calls, the wish
+and the Dragon gift are hand-written (`lib/agents/ai_strategy.md`).
 
 A play net with belief inputs carries its belief net in its own file
 (`belief.*`, `embed_belief` in `common/qnet.py`) and always runs with that
@@ -132,7 +133,7 @@ A play head on the value net's trunk, trained on the search's own values:
 
 ```bash
 # 1. the value-search AI's searched decisions
-build/bin/headless --ai=value-search:value=V.safetensors --opponent-ai=v10 \
+build/bin/headless --ai=value-search:value=V.safetensors --opponent-ai=v11 \
     --mixed --episodes=200 --play-rows=rl/outputs/play/rows01.jsonl
 # 2. train from the value net's .pt; --belief-net: the belief of the AI that wrote the rows
 rl/.venv/bin/python -m rl.play.play_train --data='rl/outputs/play/*.jsonl' \
@@ -310,8 +311,7 @@ files). Skip the rest of such a file.
 ## Evaluation
 
 ```bash
-# side B defaults to v10 with its search
-rl/.venv/bin/python -m rl.eval.duel --a="--ai=v11" --deals=600
+# side B defaults to v11, the app's bot
 rl/.venv/bin/python -m rl.eval.duel --a="--ai=value-search:value=V.safetensors,leaf=8" --deals=600
 # single nets, without search
 rl/.venv/bin/python -m rl.eval.duel --a="--nn-policy=A.safetensors" --deals=1000

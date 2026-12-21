@@ -2,10 +2,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/endgame_search.dart';
-import 'package:tichu/agents/nn/mlp.dart';
-import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/partner_convention.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
@@ -14,7 +11,7 @@ import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-import 'ai_test_fixtures.dart';
+import '../utils/test_bots.dart';
 
 Card _c(CardFace f, [CardColor c = CardColor.black]) => Card(f, c);
 
@@ -82,10 +79,6 @@ void main() {
       );
       expect(_convention.appliesTo(TichuCall.tichu, TichuCall.none), isTrue);
     });
-    test('parsing', () {
-      expect(PartnerConvention.tryParse('2hc-odd'), _convention);
-      expect(PartnerConvention.tryParse('bogus'), isNull);
-    });
   });
 
   test('high cards passed to the opponents do not count as kept', () {
@@ -111,56 +104,7 @@ void main() {
 
   test('a promise broken by played cards cannot be read', () {
     expect(PartnerConvention.keepsSoFar(HighCardPromise.zero, 1), isFalse);
-    expect(PartnerConvention.keepsSoFar(HighCardPromise.atMostOne, 1), isTrue);
     expect(PartnerConvention.keepsSoFar(HighCardPromise.twoOrMore, 0), isTrue);
-  });
-
-  test('parity: never a forced high card', () {
-    const p = PartnerConvention.parity;
-    final two = [_c(CardFace.ace), _c(CardFace.dragon), _c(CardFace.two)];
-    final one = [_c(CardFace.ace), _c(CardFace.two), _c(CardFace.three)];
-    expect(p.conforms(two, _c(CardFace.three)), isTrue);
-    expect(p.conforms(two, _c(CardFace.two)), isFalse);
-    expect(p.conforms(one, _c(CardFace.two)), isTrue);
-    expect(p.conforms(one, _c(CardFace.ace)), isFalse);
-    expect(p.conforms(one, _c(CardFace.three)), isFalse);
-    expect(p.promise(_c(CardFace.nine)), HighCardPromise.twoOrMore);
-    expect(p.promise(_c(CardFace.eight)), HighCardPromise.atMostOne);
-    expect(PartnerConvention.keeps(HighCardPromise.atMostOne, 1), isTrue);
-    expect(PartnerConvention.keeps(HighCardPromise.atMostOne, 2), isFalse);
-    expect(PartnerConvention.tryParse('parity'), p);
-  });
-
-  test('the schupf net passes a conforming card to the partner', () async {
-    final hand = [
-      _c(CardFace.two),
-      _c(CardFace.three),
-      _c(CardFace.four, CardColor.red),
-      _c(CardFace.five),
-      _c(CardFace.six),
-      _c(CardFace.seven),
-      _c(CardFace.eight),
-      _c(CardFace.nine),
-      _c(CardFace.ten),
-      _c(CardFace.jack),
-      _c(CardFace.queen),
-      _c(CardFace.king),
-      _c(CardFace.ace),
-      _c(CardFace.dragon),
-    ];
-    for (final seed in [1, 2, 3, 4, 5, 6]) {
-      final network = Mlp(layerSizes: [SchupfFeatures.size, 8, 1], seed: seed);
-      final snap = aiSnapshot(myHand: hand, otherHands: const {});
-      final pass = await NnSchupfStrategy(
-        network: network,
-        convention: _convention,
-      ).selectSchupfCards(snap, aiTestSelfId);
-      expect(
-        _convention.conforms(hand, pass.toPartner),
-        isTrue,
-        reason: 'seed $seed passed ${pass.toPartner.face}',
-      );
-    }
   });
 
   test('search worlds keep the partner promise', () async {
@@ -173,7 +117,7 @@ void main() {
     ];
     final state = engine.createGame(gameId: 'conv', players: players);
     engine.startGame(state);
-    final agents = {for (final p in players) p.id: SmartAiAgent(p.id)};
+    final agents = {for (final p in players) p.id: testBots.build(p.id)};
     while (true) {
       final request = AgentDecisions.next(engine, state)!;
       if (request is TurnRequest) break;

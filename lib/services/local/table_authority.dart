@@ -67,7 +67,7 @@ class TableAuthority extends _LocalTableBase
     with _LocalLobbyApi, _LocalMatchApi
     implements GameSessionService {
   TableAuthority({
-    super.runtimeFactory,
+    required super.runtimeFactory,
     super.projectionEngine,
     super.projectionStore,
     super.heartbeatConfig,

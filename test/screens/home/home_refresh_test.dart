@@ -7,7 +7,11 @@ import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 
+import '../../utils/test_bots.dart';
+
 class _CountingAuthority extends TableAuthority {
+  _CountingAuthority() : super(runtimeFactory: testRuntime);
+
   int listCalls = 0;
 
   @override

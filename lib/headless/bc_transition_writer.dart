@@ -34,60 +34,6 @@ class _BcTransitionWriter {
 
   _BcTransitionWriter({required this.output, required this.episode});
 
-  /// One row per explored/logged Tichu or Grand Tichu decision:
-  ///   {"episode", "round", "team", "call": "tichu"|"grand",
-  ///    "called": bool, "explore": bool, "state_features": [...]}
-  void emitCallDecision({
-    required String kind,
-    required GameSnapshot snapshot,
-    required String playerId,
-    required bool called,
-    required bool explored,
-    double? counterfactual,
-    Map<String, Object?>? cfDetails,
-  }) {
-    output.writeln(
-      jsonEncode(<String, Object?>{
-        'episode': episode,
-        'round': snapshot.scoreState.roundNumber,
-        'team': _teamForPlayer(snapshot, playerId),
-        'call': kind,
-        // Exact R(call) - R(no call) for this deal, in points (optional).
-        'cf': ?counterfactual,
-        if (counterfactual != null && cfDetails != null) ...cfDetails,
-        'seat': snapshot.players.firstWhere((p) => p.id == playerId).seat,
-        // Heuristic hand strength (for calibrating the call threshold).
-        'strength': DefaultTichuCallStrategy.tichuStrength(
-          snapshot.hands[playerId] ?? const <Card>[],
-        ),
-        'opp_called': snapshot.players.any(
-          (p) =>
-              p.seat % 2 !=
-                  snapshot.players.firstWhere((q) => q.id == playerId).seat %
-                      2 &&
-              (snapshot.scoreState.tichuCalls[p.id] ?? TichuCall.none) !=
-                  TichuCall.none,
-        ),
-        'hand': [
-          for (final c in snapshot.hands[playerId] ?? const <Card>[])
-            cardSlot(c),
-        ],
-        'oracle': _oracle(snapshot, playerId),
-        'called': called,
-        if (explored) 'explore': true,
-        'state_features': encodeStateFeatures(
-          snapshot: snapshot,
-          playerId: playerId,
-        ),
-        // Received schupf cards [from left, partner, right] (-1 = none yet).
-        'received': [
-          for (final (_, card) in receivedSchupfCards(snapshot, playerId))
-            if (card == null) -1 else cardSlot(card),
-        ],
-      }),
-    );
-  }
-
   /// One row per schupf decision (features built in Python from it, see
   /// `SchupfFeatures`):
   ///   {"episode", "round", "team", "schupf": true, "hand": [slots...],
@@ -151,66 +97,6 @@ class _BcTransitionWriter {
       }),
     );
   }
-
-  /// One row per labelled Dragon gift or Mah Jong wish
-  /// (`--side-rollout-rate`, see `_labelSideDecision`).
-  void emitSideDecision({
-    required String kind,
-    required GameSnapshot snapshot,
-    required String playerId,
-    required List<Object> options,
-    required List<double?> values,
-    required int chosen,
-    required int trickPoints,
-  }) {
-    final score = snapshot.scoreState;
-    output.writeln(
-      jsonEncode(<String, Object?>{
-        'episode': episode,
-        'round': score.roundNumber,
-        'team': _teamForPlayer(snapshot, playerId),
-        'side': kind,
-        'seat': snapshot.players.firstWhere((p) => p.id == playerId).seat,
-        'options': options,
-        'values': values,
-        'chosen': chosen,
-        if (kind == 'dragon') 'trick_points': trickPoints,
-        // Per seat: cards in hand, card points won so far, call (0/1/2),
-        // finishing position (0 = still in).
-        'cards_by_seat': [
-          for (var seat = 0; seat < 4; seat++)
-            (snapshot.hands[_idAt(snapshot, seat)] ?? const <Card>[]).length,
-        ],
-        'points_by_seat': [
-          for (var seat = 0; seat < 4; seat++)
-            score.playerRoundPoints[_idAt(snapshot, seat)] ?? 0,
-        ],
-        'call_by_seat': [
-          for (var seat = 0; seat < 4; seat++)
-            switch (score.tichuCalls[_idAt(snapshot, seat)]) {
-              TichuCall.tichu => 1,
-              TichuCall.grandTichu => 2,
-              _ => 0,
-            },
-        ],
-        'finish_seats': [
-          for (final id in score.finishOrder)
-            snapshot.players.firstWhere((p) => p.id == id).seat,
-        ],
-        'hand': [
-          for (final c in snapshot.hands[playerId] ?? const <Card>[])
-            cardSlot(c),
-        ],
-        'state_features': encodeStateFeatures(
-          snapshot: snapshot,
-          playerId: playerId,
-        ),
-      }),
-    );
-  }
-
-  String _idAt(GameSnapshot snapshot, int seat) =>
-      snapshot.players.firstWhere((p) => p.seat == seat).id;
 
   void emitRoundEnd(GameSnapshot after, {Map<int, int>? cardsLeftAtFirstOut}) {
     final score = after.scoreState;
@@ -282,12 +168,9 @@ class _BcTransitionWriter {
     required GameSnapshot before,
     required GameAction action,
     required bool explored,
-    GameAction? shadow,
     List<double?>? rollouts,
     List<double?>? rolloutsOwn,
-    List<List<double?>>? rolloutWorlds,
     bool describe = false,
-    List<GameAction?>? variants,
   }) {
     if (before.phase != GamePhase.play) return;
     if (before.currentPlayerId != action.playerId) return;
@@ -296,7 +179,6 @@ class _BcTransitionWriter {
     final legalPlayFeatures = _legalPlayActionFeatures(
       snapshot: before,
       chosen: action,
-      shadow: shadow,
     );
     if (legalPlayFeatures == null) return;
 
@@ -326,27 +208,7 @@ class _BcTransitionWriter {
       if (rolloutsOwn != null &&
           rolloutsOwn.length == legalPlayFeatures.features.length)
         'q_rollout_own': rolloutsOwn,
-      // --rollout-worlds: the same actions rolled out in re-dealt worlds.
-      if (rolloutWorlds != null && rolloutWorlds.isNotEmpty)
-        'q_rollout_worlds': rolloutWorlds,
       if (describe) 'desc': _describePosition(before, action.playerId),
-      // --shadow-heuristics: index each variant would have chosen (-1 = n/a).
-      if (variants != null)
-        'shadow_indices': [
-          for (final v in variants)
-            _actionIndex(legalPlayFeatures.turns, legalPlayFeatures.canPass, v),
-        ],
-      // --shadow-heuristic: what the heuristic would have done here.
-      if (shadow != null) ...{
-        'shadow_index': legalPlayFeatures.shadowIndex,
-        'leading':
-            before.deck.turn.type == TurnType.empty ||
-            before.deck.turn.type == TurnType.none,
-        'trick_type': before.deck.turn.type.name,
-        'chosen_desc': _describe(action),
-        'shadow_desc': _describe(shadow),
-        'hand_size': (before.hands[action.playerId] ?? const <Card>[]).length,
-      },
     };
     output.writeln(jsonEncode(record));
   }

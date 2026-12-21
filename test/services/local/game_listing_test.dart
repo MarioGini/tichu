@@ -3,12 +3,14 @@ import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/services/local/table_authority.dart';
 
+import '../../utils/test_bots.dart';
+
 void main() {
   group('Game listing', () {
     late TableAuthority service;
 
     setUp(() {
-      service = TableAuthority();
+      service = TableAuthority(runtimeFactory: testRuntime);
     });
 
     test('returns assembling public lobbies', () async {

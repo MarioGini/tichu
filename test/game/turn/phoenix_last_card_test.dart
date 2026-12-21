@@ -1,13 +1,14 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine_state.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+
+import '../../utils/test_bots.dart';
 
 const _players = [
   GamePlayer(id: 'p1', name: 'P1', seat: 0, type: PlayerType.automated),
@@ -35,7 +36,7 @@ void main() {
       targetScore: 1000000,
     );
     engine.startGame(state);
-    final agents = {for (final p in _players) p.id: SmartAiAgent(p.id)};
+    final agents = {for (final p in _players) p.id: testBots.build(p.id)};
     while (true) {
       final request = AgentDecisions.next(engine, state);
       if (request == null) fail('no pending decision');

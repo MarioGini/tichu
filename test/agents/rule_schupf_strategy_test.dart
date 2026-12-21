@@ -7,7 +7,6 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -316,18 +315,16 @@ void main() {
       0,
       1,
     );
-    const search = EndgameSearch(maxCards: 14);
+    const search = EndgameSearch(maxCards: 14, halvingBudget: 8);
     final rule = BotConfig(play: play, ruleSchupf: true, endgameSearch: search);
     expect(rule.convention, _convention);
-    final agent = rule.build(aiTestSelfId) as SmartAiAgent;
+    final agent = rule.build(aiTestSelfId);
     expect(agent.schupfStrategy, isA<RuleSchupfStrategy>());
     expect(agent.endgameSearch!.partnerConvention, _convention);
     final net = BotConfig(play: play, endgameSearch: search);
     expect(net.convention, PartnerConvention.none);
     expect(
-      (net.build(
-        aiTestSelfId,
-      ) as SmartAiAgent).endgameSearch!.partnerConvention,
+      net.build(aiTestSelfId).endgameSearch!.partnerConvention,
       PartnerConvention.none,
     );
   });

@@ -3,7 +3,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-abstract class TichuCallStrategy {
+abstract interface class TichuCallStrategy {
   Future<bool> shouldCallGrandTichu(GameSnapshot snapshot, String playerId);
   Future<bool> shouldCallTichu(GameSnapshot snapshot, String playerId);
 

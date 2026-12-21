@@ -4,12 +4,11 @@ part of 'table_authority.dart';
 /// (mixin) and private helpers (extensions) on top of it.
 abstract class _LocalTableBase {
   _LocalTableBase({
-    LocalMatchRuntime Function()? runtimeFactory,
+    required this._runtimeFactory,
     GameEngine? projectionEngine,
     GameTableProjectionStore? projectionStore,
     this._heartbeatConfig = HeartbeatConfig.disabled,
-  }) : _runtimeFactory = runtimeFactory ?? LocalMatchRuntime.new,
-       _projectionEngine = projectionEngine ?? GameEngineImpl(),
+  }) : _projectionEngine = projectionEngine ?? GameEngineImpl(),
        _projectionStore =
            projectionStore ?? const NoopGameTableProjectionStore() {
     if (_heartbeatConfig.enabled) {

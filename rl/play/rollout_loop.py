@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rollout policy iteration for the play net (the loop that produced v4 to v6).
 
-Each iteration: 1) the best bot plays the fixed nets, the league, the heuristic variants and itself,
+Each iteration: 1) the best bot plays the fixed nets, the league and itself,
 with every legal action of sampled decisions played out (``headless --rollout-rate``); 2)
 ``rollout_train.py`` trains a candidate on the data of all iterations; 3) the candidate must beat the
 best net in a duplicate duel by ``--promote-z`` standard errors, then again on fresh deals
@@ -177,7 +177,6 @@ class Loop:
     best: Path
     cur_schupf: Path  # the learner's schupf net (the retrain may replace it)
     history: list[dict[str, Any]]
-    opponents: list[str]  # heuristic specs
     fixed_nets: list[str]
     own_schupf: list[str]  # the learner's schupf flags
     opp_schupf: list[str]  # the fixed nets' schupf flags
@@ -372,12 +371,11 @@ def _parse_args() -> argparse.Namespace:
     a("--iterations", type=int, default=3)
     a("--out-dir", default=str(REPO_ROOT / "rl" / "outputs" / "rollout_loop"))
     a("--init-policy", default="assets/bots/tichu_q_v10.safetensors")
-    a("--mixed-episodes", type=int, default=2400, help="matches vs heuristics, fixed nets and league per iteration")
+    a("--mixed-episodes", type=int, default=2400, help="matches vs the fixed nets and the league per iteration")
     a("--self-episodes", type=int, default=1000, help="self-play matches per iteration")
-    a("--opponents", default="", help="heuristic specs for the mixed games, ';'-separated ('latest' = as written)")
     a("--opponent-nets", default="", help="fixed play nets to train and measure against, ';'-separated")
-    a("--schupf-net", default=SCHUPF, help="the learner's schupf net in every game and duel ('' = heuristic)")
-    a("--opponent-schupf-net", default=SCHUPF, help="schupf net of the --opponent-nets team ('' = heuristic)")
+    a("--schupf-net", default=SCHUPF, help="the learner's schupf net in every game and duel ('' = hand-written)")
+    a("--opponent-schupf-net", default=SCHUPF, help="schupf net of the --opponent-nets team ('' = hand-written)")
     a("--train-args", default="", help="extra rollout_train.py arguments")
     a("--rollout-rate", type=float, default=0.5)
     a("--gen-args", default="", help="extra headless arguments for every data run")
@@ -434,7 +432,6 @@ def _setup(args: argparse.Namespace) -> Loop:
         best=best,
         cur_schupf=cur_schupf,
         history=json.loads(history_path.read_text()) if history_path.exists() else [],
-        opponents=[o for o in args.opponents.split(";") if o],
         fixed_nets=[o for o in args.opponent_nets.split(";") if o],
         own_schupf=own,
         opp_schupf=opp,
@@ -445,16 +442,12 @@ def _setup(args: argparse.Namespace) -> Loop:
 def _generate_data(lp: Loop, it: int, opponent_nets: list[str], common: list[str]) -> None:
     args = lp.args
     seed = args.seed + 10_000 * it
-    per = max(1, args.mixed_episodes // (2 * max(1, len(lp.opponents) + len(opponent_nets))))
+    per = max(1, args.mixed_episodes // (2 * max(1, len(opponent_nets))))
     runs = []  # (file, seed, episodes, extra args)
     for i, net in enumerate(opponent_nets):
         for swap in (False, True):
             extra = ["--mixed", f"--opponent-policy={net}", *lp.opp_schupf, *(["--swap-teams"] if swap else [])]
             runs.append((f"it{it:02d}_net{i}{'b' if swap else 'a'}.npz", seed + 2000 + 100 * i + int(swap), per, extra))
-    for i, spec in enumerate(lp.opponents):
-        for swap in (False, True):
-            extra = ["--mixed", f"--opponent-heuristic={spec}", *(["--swap-teams"] if swap else [])]
-            runs.append((f"it{it:02d}_mix{i}{'b' if swap else 'a'}.npz", seed + 100 * i + int(swap), per, extra))
     if args.self_episodes > 0:
         runs.append((f"it{it:02d}_self.npz", seed + 5000, args.self_episodes, []))
     for name, s, episodes, extra in runs:
@@ -536,14 +529,7 @@ def _gate(lp: Loop, it: int, cand: Path, opponent_nets: list[str], entry: dict[s
 
 
 def _measure(lp: Loop, cand: Path, opponent_nets: list[str], entry: dict[str, Any]) -> None:
-    """Duel the candidate against the heuristics and (without the panel gate) the opponent nets."""
-    for spec in lp.opponents:
-        r = lp.duel([f"--nn-policy={cand}", *lp.own_schupf], [f"--opponent-heuristic={spec}"], seed=PANEL_SEED)
-        entry[f"vs_heuristic[{spec}]"] = r
-        print(
-            f"   vs heuristic [{spec}]: {r['win_rate']:.1f}% ± {r['win_rate_se']:.1f} margin {r['margin']:+.0f}",
-            flush=True,
-        )
+    """Duel the candidate against the opponent nets (without the panel gate)."""
     for net in opponent_nets if lp.args.gate != "panel" else []:
         r = lp.duel(
             [f"--nn-policy={cand}", *lp.own_schupf], [f"--opponent-policy={net}", *lp.opp_schupf], seed=PANEL_SEED

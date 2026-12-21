@@ -18,11 +18,29 @@ import numpy as np
 import torch
 
 from rl.common.oracle import fit_baseline, oracle_onehot
-from rl.common.qnet import select_device
+from rl.common.qnet import QNetwork, export_safetensors, select_device
 from rl.common.training import Recipe, regress
-from rl.schupf_calls.call_train import export
+from rl.schema import SPEC
 
 SCALE = 100.0
+
+
+def export(model: QNetwork, path: Path, *, val_mse: float, n: int) -> None:
+    """Write a schupf net (round point difference) for Dart."""
+    export_safetensors(
+        model,
+        path,
+        target_std=SCALE,
+        metadata={
+            "kind": "schupf_value",
+            "target": "round_points_diff",
+            "val_mse": f"{val_mse:.6f}",
+            "training_rows": str(n),
+            "schema_version": str(SPEC.version),
+        },
+    )
+
+
 HAND, LEFT, PARTNER, RIGHT, CONTEXT, SIZE = 0, 56, 112, 168, 224, 232
 CONTEXT_SIZE = 8  # [grand, tichu] for me, partner, left, right
 
@@ -110,7 +128,7 @@ def main() -> None:
         f"[schupf] val_mse={mse:.4f} (var={float(y.var()):.4f})  "
         f"model rates heuristic passes {gap:+.1f} pts above perturbed ones"
     )
-    export(model, Path(args.output), kind="schupf_value", val_mse=mse, n=x.shape[0])
+    export(model, Path(args.output), val_mse=mse, n=x.shape[0])
     print(f"[schupf] saved {args.output}")
 
 

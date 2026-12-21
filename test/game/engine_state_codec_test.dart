@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
+import 'package:tichu/agents/bot_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/engine_state_codec.dart';
@@ -10,6 +10,8 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
+
+import '../utils/test_bots.dart';
 
 const _players = [
   GamePlayer(id: 'p1', name: 'P1', seat: 0, type: PlayerType.automated),
@@ -29,7 +31,7 @@ void main() {
       final engine = GameEngineImpl(random: Random(11));
       final state = engine.createGame(gameId: 'codec', players: _players);
       engine.startGame(state);
-      final agents = {for (final p in _players) p.id: SmartAiAgent(p.id)};
+      final agents = {for (final p in _players) p.id: testBots.build(p.id)};
       var checked = 0;
       var playedOut = 0;
       for (var steps = 0; steps < 3000; steps++) {
@@ -43,9 +45,9 @@ void main() {
         expect(jsonEncode(encodeEngineState(copy)), json);
         checked++;
         if (steps % 25 == 0) {
-          // Fresh heuristic bots are deterministic: same state, same result.
-          Map<String, SmartAiAgent> bots() => {
-            for (final p in _players) p.id: SmartAiAgent(p.id),
+          // Fresh bots are deterministic: same state, same result.
+          Map<String, BotAgent> bots() => {
+            for (final p in _players) p.id: testBots.build(p.id),
           };
           final a = await playOutRound(state.copy(), bots());
           final b = await playOutRound(copy, bots());

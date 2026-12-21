@@ -59,16 +59,15 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:tichu/agents/bot_agent.dart';
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
-import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/move_generator.dart';
@@ -94,7 +93,7 @@ Future<int> _playOut(
   double noise,
   Random random,
 ) async {
-  final agents = <String, PlayerAgent>{
+  final agents = <String, BotAgent>{
     for (final p in headlessPlayers) p.id: config.build(p.id),
   };
   while (!fork.scoreTracker.state.roundComplete) {
@@ -110,7 +109,7 @@ Future<int> _playOut(
       );
       final pass = LegalPlayGuard.canPass(deck: snapshot.deck, hand: hand);
       final i = random.nextInt(turns.length + (pass ? 1 : 0));
-      final agent = agents[request.playerId]! as SmartAiAgent;
+      final agent = agents[request.playerId]!;
       action = i < turns.length
           ? agent.playActionFor(snapshot, turns[i])
           : PassAction(playerId: request.playerId);

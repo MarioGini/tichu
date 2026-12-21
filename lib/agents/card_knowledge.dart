@@ -11,7 +11,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// Requires a full-information [GameSnapshot] (local engine / headless); in
 /// other phases nothing is tracked and every query answers conservatively.
 ///
-/// Shared by the heuristic agent and the NN feature encoder. Use
+/// Shared by the hand-written strategies and the NN feature encoder. Use
 /// [CardKnowledge.of] to get a per-snapshot cached instance.
 class CardKnowledge {
   final String playerId;

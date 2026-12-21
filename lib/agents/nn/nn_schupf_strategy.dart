@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/mlp.dart';
-import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -138,10 +137,6 @@ class NnSchupfStrategy implements SchupfStrategy {
   /// have been trained on such labels, `headless --schupf-extended`).
   final bool extended;
 
-  /// Partner-passing convention: the best candidate that keeps it is
-  /// passed (any candidate when none does or it is off).
-  final PartnerConvention convention;
-
   /// Scores the candidate passes; null = in Dart ([MlpColumnScorer]).
   /// The headless runner passes the native kernel's.
   late final ColumnScorer _scorer = scorer ?? MlpColumnScorer(network);
@@ -150,7 +145,6 @@ class NnSchupfStrategy implements SchupfStrategy {
   NnSchupfStrategy({
     required this.network,
     this.extended = false,
-    this.convention = PartnerConvention.none,
     this.scorer,
   }) {
     if (network.inputSize != SchupfFeatures.size) {
@@ -211,10 +205,6 @@ class NnSchupfStrategy implements SchupfStrategy {
     final table = TableRelationships(snapshot, playerId);
     final calls = snapshot.scoreState.tichuCalls;
     final partnerCall = calls[table.partnerId] ?? TichuCall.none;
-    final useConvention = convention.appliesTo(
-      calls[playerId] ?? TichuCall.none,
-      partnerCall,
-    );
     // A partner who called Grand Tichu gets our strongest card (not the
     // Dog), whatever the net prefers: such deals are rare in its training
     // data and it undervalues the high cards for them. It is always a
@@ -226,18 +216,11 @@ class NnSchupfStrategy implements SchupfStrategy {
     var bestL = 0;
     var bestP = 1;
     var bestR = 2;
-    var bestConforming = false;
     for (var i = 0; i < candidates.length; i++) {
       final (l, p, r) = candidates[i];
       if (grandGift != null && p != grandGift) continue;
       final q = values[i];
-      final conforming =
-          useConvention &&
-          convention.conforms(hand, hand[p], toOpponents: [hand[l], hand[r]]);
-      // A conforming pass beats every other one.
-      if (bestConforming && !conforming) continue;
-      if (q > best || (conforming && !bestConforming)) {
-        bestConforming = conforming;
+      if (q > best) {
         best = q;
         bestL = l;
         bestP = p;

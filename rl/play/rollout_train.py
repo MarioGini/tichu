@@ -75,17 +75,8 @@ _MISSING: dict[str, list[str]] = {}
 
 
 def _labels(row: dict[str, Any]) -> list[float | None]:
-    """Return the action labels (with --rollout-worlds: the mean over the real and re-dealt worlds)."""
-    q = row["q_rollout"]
-    worlds = row.get("q_rollout_worlds")
-    if not worlds:
-        return [None if v is None else float(v) for v in q]
-    return [
-        None
-        if v is None
-        else (v + sum(w[i] for w in worlds if w[i] is not None)) / (1 + sum(1 for w in worlds if w[i] is not None))
-        for i, v in enumerate(q)
-    ]
+    """Return the action labels (None: not rolled out)."""
+    return [None if v is None else float(v) for v in row["q_rollout"]]
 
 
 def _upgraded(d: dict[str, Any], path: Path) -> dict[str, Any]:

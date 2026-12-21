@@ -1,15 +1,14 @@
 import 'dart:math';
 
+import 'package:tichu/agents/bot_agent.dart';
+import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/endgame_table.dart';
 import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
-import 'package:tichu/agents/match_utility.dart';
 import 'package:tichu/agents/matched_dealer.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/partner_convention.dart';
-import 'package:tichu/agents/play_selection_strategy.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -19,16 +18,12 @@ import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
 export 'package:tichu/agents/matched_dealer.dart'
     show Deal, MatchedDealer, StructureFilter, UnseenCards, WorldSampler;
 
 /// Settings of the decision-time endgame search (see [EndgameSearcher]).
 class EndgameSearch {
-  /// Re-dealt worlds per searched decision.
-  final int worlds;
-
   /// Search only decisions with at most this many cards in hand.
   final int maxCards;
 
@@ -61,29 +56,8 @@ class EndgameSearch {
   /// `ShippedBots.valueSearch`).
   final WorldSampler sampler;
 
-  /// A deviation must be strictly better than the policy's move in at
-  /// least this many worlds. With 1 (the shipped rule) a single world with
-  /// a large swing (90 points in 1 of 8 worlds is a mean of 11) can
-  /// override the policy while every other world is a tie (game 13cb);
-  /// 2 is not yet validated in a duel.
-  final int minBetterWorlds;
-
-  /// Sample the worlds in two strata, with and without a bomb in another
-  /// player's hand, and weight them by the bomb's probability (estimated
-  /// from [bombProbes] cheap re-deals). Without it a rare bomb shows up in
-  /// 0, 1 or 2 of the [worlds] by chance and decides on that noise.
-  final bool bombStrata;
-  final int bombProbes;
-
-  /// Decide by the expected advantage alone (the weighted mean over the
-  /// worlds, see [bombStrata]): deviate to the action whose mean beats the
-  /// policy's move by more than [margin], even if it is worse in some
-  /// worlds. Otherwise the deviation must also be no worse in every world
-  /// and strictly better in [minBetterWorlds].
-  final bool expectedValue;
-
-  /// Rollouts per searched decision for [sequentialHalving] (0 = off: the
-  /// fixed [worlds] x [maxActions] grid). The budget flows to the moves
+  /// Rollouts per searched decision for [sequentialHalving]. The budget
+  /// flows to the moves
   /// still in contention, so a search can afford more candidates
   /// ([maxActions]) and larger hands ([maxCards]).
   final int halvingBudget;
@@ -103,27 +77,20 @@ class EndgameSearch {
 
   /// Truncated rollouts: stop each playout at the first turn after this
   /// many actions and let the value net ([EndgameSearcher.value]) estimate
-  /// the rest of the round (null = play to the end). Halving search only.
+  /// the rest of the round (null = play to the end).
   final int? leafAfter;
-
-  /// Score rollouts in match-win probability ([MatchUtility], in points of
-  /// equal value at the current score) instead of round points. Halving
-  /// search only.
-  final bool matchUtility;
 
   /// The searching team's partner-passing convention: worlds must keep the
   /// partner's high-card promise ([conventionAccept]).
   final PartnerConvention partnerConvention;
 
   const EndgameSearch({
+    required this.halvingBudget,
     this.partnerConvention = PartnerConvention.none,
-    this.halvingBudget = 0,
     this.priorWeight = 0,
     this.priorScale = PriorScale.points,
     this.minZ = 0,
     this.leafAfter,
-    this.matchUtility = false,
-    this.worlds = 8,
     this.maxCards = 5,
     this.margin = 10,
     this.maxActions = 7,
@@ -132,14 +99,9 @@ class EndgameSearch {
     this.solveMaxCards = 23,
     this.beliefWorlds = false,
     this.sampler = WorldSampler.sequential,
-    this.minBetterWorlds = 1,
-    this.bombStrata = false,
-    this.bombProbes = 256,
-    this.expectedValue = false,
   });
 
   EndgameSearch copyWith({
-    int? worlds,
     int? maxCards,
     double? margin,
     int? maxActions,
@@ -148,16 +110,11 @@ class EndgameSearch {
     int? solveMaxCards,
     bool? beliefWorlds,
     WorldSampler? sampler,
-    int? minBetterWorlds,
-    bool? bombStrata,
-    int? bombProbes,
-    bool? expectedValue,
     int? halvingBudget,
     double? priorWeight,
     PriorScale? priorScale,
     double? minZ,
     int? leafAfter,
-    bool? matchUtility,
     PartnerConvention? partnerConvention,
   }) => EndgameSearch(
     partnerConvention: partnerConvention ?? this.partnerConvention,
@@ -166,8 +123,6 @@ class EndgameSearch {
     priorScale: priorScale ?? this.priorScale,
     minZ: minZ ?? this.minZ,
     leafAfter: leafAfter ?? this.leafAfter,
-    matchUtility: matchUtility ?? this.matchUtility,
-    worlds: worlds ?? this.worlds,
     maxCards: maxCards ?? this.maxCards,
     margin: margin ?? this.margin,
     maxActions: maxActions ?? this.maxActions,
@@ -176,113 +131,36 @@ class EndgameSearch {
     solveMaxCards: solveMaxCards ?? this.solveMaxCards,
     beliefWorlds: beliefWorlds ?? this.beliefWorlds,
     sampler: sampler ?? this.sampler,
-    minBetterWorlds: minBetterWorlds ?? this.minBetterWorlds,
-    bombStrata: bombStrata ?? this.bombStrata,
-    bombProbes: bombProbes ?? this.bombProbes,
-    expectedValue: expectedValue ?? this.expectedValue,
   );
 
   @override
   String toString() =>
-      'EndgameSearch(worlds: $worlds, maxCards: $maxCards, '
-      'margin: $margin, maxActions: $maxActions, '
-      'solveOneOnOne: $solveOneOnOne, solveBudget: $solveBudget, '
-      'minBetterWorlds: $minBetterWorlds, bombStrata: $bombStrata, '
-      'expectedValue: $expectedValue, halvingBudget: $halvingBudget, '
-      'priorWeight: $priorWeight, priorScale: ${priorScale.name}, minZ: $minZ, leafAfter: $leafAfter, '
-      'matchUtility: $matchUtility, partnerConvention: $partnerConvention, '
+      'EndgameSearch(maxCards: $maxCards, margin: $margin, '
+      'maxActions: $maxActions, solveOneOnOne: $solveOneOnOne, '
+      'solveBudget: $solveBudget, halvingBudget: $halvingBudget, '
+      'priorWeight: $priorWeight, priorScale: ${priorScale.name}, '
+      'minZ: $minZ, leafAfter: $leafAfter, '
+      'partnerConvention: $partnerConvention, '
       'beliefWorlds: $beliefWorlds, sampler: ${sampler.name})';
 }
 
-/// The decision rule: index of the action to play given rollout values
-/// `values[world][action]` and the policy's choice [chosen].
-///
-/// Deviates only to an action that is no worse than [chosen] in every
-/// world, strictly better in at least [minBetterWorlds] of them (capped at
-/// the number of worlds) and better on average by more than [margin];
-/// among those the one with the highest mean advantage. Null values (not
-/// rolled out, stuck) make an action ineligible; a world where [chosen] is
-/// null keeps [chosen]. [weights] (summing to 1, one per world) weight the
-/// mean; equal weights by default. With [expectedValue] only the weighted
-/// mean counts (no per-world conditions).
-int pickEndgameAction(
-  List<List<double?>> values,
-  int chosen,
-  double margin, {
-  int minBetterWorlds = 1,
-  List<double>? weights,
-  bool expectedValue = false,
-}) {
-  if (values.isEmpty) return chosen;
-  final needBetter = min(minBetterWorlds, values.length);
-  final count = values.first.length;
-  var best = chosen;
-  var bestAdvantage = margin;
-  for (var a = 0; a < count; a++) {
-    if (a == chosen) continue;
-    var sum = 0.0;
-    var better = 0;
-    var ok = true;
-    for (var w = 0; w < values.length; w++) {
-      final va = values[w][a];
-      final vc = values[w][chosen];
-      if (va == null || vc == null || (va < vc && !expectedValue)) {
-        ok = false;
-        break;
-      }
-      if (va > vc) better++;
-      sum += (va - vc) * (weights?[w] ?? 1 / values.length);
-    }
-    if (!ok || (!expectedValue && better < needBetter)) continue;
-    final advantage = sum;
-    if (advantage > bestAdvantage) {
-      bestAdvantage = advantage;
-      best = a;
-    }
-  }
-  return best;
-}
-
-/// A copy of [state] in which the cards [actorId] cannot see are dealt
-/// anew: it keeps the actor's hand, the cards played, every hand size, and
-/// the cards the actor passed in this round's schupf that the receiver
-/// still holds; the other unseen cards are dealt uniformly at random.
-///
-/// With [canonicalPool] the unseen cards are put in a fixed order before
-/// shuffling, so the world depends only on [random] and what the actor
-/// knows (not on where the cards really are).
+/// The other players' hands with the cards [actorId] cannot see in [state]
+/// dealt anew: every hand size stays, and so do the cards the actor passed
+/// in this round's schupf that the receiver still holds; the other unseen
+/// cards are dealt uniformly at random. They are put in a fixed order
+/// before shuffling, so the deal depends only on [random] and what the
+/// actor knows (not on where the cards really are).
 ///
 /// With [holders] (`holders[slot][k]`, k = 0 left opponent, 1 partner,
 /// 2 right opponent, from [BeliefModel]) each card goes to a player in
 /// proportion to that probability times the room left in their hand,
-/// instead of uniformly: the world reflects what the play revealed.
-GameEngineState redealWorld(
-  GameEngineState state,
-  String actorId,
-  Random random, {
-  bool canonicalPool = true,
-  List<List<double>>? holders,
-}) {
-  final world = state.copy();
-  dealUnseen(
-    state,
-    actorId,
-    random,
-    canonicalPool: canonicalPool,
-    holders: holders,
-  ).forEach((id, hand) => world.hands[id] = hand);
-  return world;
-}
-
-/// The hands of the other players in a re-deal of [state] as
-/// [redealWorld] makes it, without copying the state. With [dealer] (built
-/// for the same state and actor) the pool is dealt by it instead of by
-/// [holders].
+/// instead of uniformly: the deal reflects what the play revealed. With
+/// [dealer] (built for the same state and actor) the pool is dealt by it
+/// instead.
 Deal dealUnseen(
   GameEngineState state,
   String actorId,
   Random random, {
-  bool canonicalPool = true,
   List<List<double>>? holders,
   MatchedDealer? dealer,
   bool Function(Deal deal)? accept,
@@ -299,7 +177,6 @@ Deal dealUnseen(
         state,
         actorId,
         random,
-        canonicalPool: canonicalPool,
         holders: holders,
         dealer: dealer,
       );
@@ -308,7 +185,7 @@ Deal dealUnseen(
     return deal;
   }
   if (dealer != null) return dealer.deal(random);
-  final unseen = UnseenCards.of(state, actorId, canonicalPool: canonicalPool);
+  final unseen = UnseenCards.of(state, actorId);
   final others = unseen.others;
   final pinned = unseen.pinned;
   final pool = unseen.pool..shuffle(random);
@@ -427,13 +304,13 @@ abstract interface class RolloutWorkers {
 /// Decision-time endgame search, run by a driver that owns the game state
 /// (the headless simulator, the app's `AiTurnRunner`).
 ///
-/// For an on-turn play decision of a [SmartAiAgent] with
-/// [SmartAiAgent.endgameSearch] set, at most `maxCards` cards in hand, two
+/// For an on-turn play decision of a [BotAgent] with
+/// [BotAgent.endgameSearch] set, at most `maxCards` cards in hand, two
 /// or more actions and no finishing move, it rolls out every action
-/// (capped) in `worlds` re-deals of the unseen cards ([redealWorld]) with
-/// fresh bots from [rolloutAgent] playing all four seats to the end of the
-/// round, and switches from the policy's move to another one by
-/// [pickEndgameAction].
+/// (capped) in re-deals of the unseen cards ([dealUnseen]) with fresh bots
+/// from [rolloutAgent] playing all four seats, shares the rollouts out by
+/// [sequentialHalving], and switches from the policy's move to another one
+/// that beats it clearly.
 ///
 /// The rollouts call the agents directly (never the searcher), so the
 /// rollout bots play plain and the search cannot recurse. The worlds use a
@@ -472,9 +349,6 @@ class EndgameSearcher implements DecisionSearch {
   /// ([EndgameSearch.leafAfter]).
   final LeafEvaluator? value;
 
-  /// Match-win model for [EndgameSearch.matchUtility].
-  final MatchUtility matchModel;
-
   /// Called with every decision the halving search makes (training rows
   /// for a play net, `rl/play/play_train.py`).
   final void Function(SearchedDecision decision)? onSearched;
@@ -485,7 +359,6 @@ class EndgameSearcher implements DecisionSearch {
     this.belief,
     this.workers,
     this.value,
-    this.matchModel = const MatchUtility(),
     this.onSearched,
   });
 
@@ -498,9 +371,9 @@ class EndgameSearcher implements DecisionSearch {
     required PlayerAgent agent,
     required GameAction chosen,
   }) async {
-    if (agent is! SmartAiAgent) return chosen;
+    if (agent is! BotAgent) return chosen;
     final config = agent.endgameSearch;
-    if (config == null || config.worlds < 1) return chosen;
+    if (config == null) return chosen;
     if (chosen is! PlayTurnAction && chosen is! PassAction) return chosen;
     final playerId = agent.playerId;
     if (chosen.playerId != playerId) return chosen;
@@ -533,7 +406,7 @@ class EndgameSearcher implements DecisionSearch {
     if (hand.isEmpty || hand.length > config.maxCards) return chosen;
 
     final snapshot = simulationEngine.buildSnapshot(state);
-    final options = agent.searchableActions(snapshot);
+    final options = searchableActions(snapshot, playerId);
     if (options == null) return chosen;
     final turns = options.turns;
     final count = turns.length + (options.canPass ? 1 : 0);
@@ -561,76 +434,17 @@ class EndgameSearcher implements DecisionSearch {
         chosenIndex: chosenIndex,
         maxActions: config.maxActions,
       );
-      if (config.halvingBudget > 0) {
-        return await _halving(
-          state: state,
-          snapshot: snapshot,
-          agent: agent,
-          config: config,
-          turns: turns,
-          canPass: options.canPass,
-          indices: indices,
-          chosenIndex: chosenIndex,
-          chosen: chosen,
-        );
-      }
-      final actions = <int, GameAction>{
-        for (final i in indices)
-          i: i == chosenIndex
-              ? chosen
-              : i >= turns.length
-              ? PassAction(playerId: playerId)
-              : agent.playActionFor(snapshot, turns[i]),
-      };
-      final team = current.seat % 2;
-      final random = Random(searchSeed(state, playerId));
-      final (:holders, :dealer, :accept) = _dealing(
-        state,
-        snapshot,
-        playerId,
-        config,
-        random,
+      return await _halving(
+        state: state,
+        snapshot: snapshot,
+        agent: agent,
+        config: config,
+        turns: turns,
+        canPass: options.canPass,
+        indices: indices,
+        chosenIndex: chosenIndex,
+        chosen: chosen,
       );
-      final (deals, weights) = config.bombStrata
-          ? _bombStrataDeals(
-              state,
-              playerId,
-              random,
-              holders,
-              dealer,
-              config,
-              accept,
-            )
-          : (
-              [
-                for (var w = 0; w < config.worlds; w++)
-                  dealUnseen(
-                    state,
-                    playerId,
-                    random,
-                    holders: holders,
-                    dealer: dealer,
-                    accept: accept,
-                  ),
-              ],
-              null,
-            );
-      final values = teamLeads(
-        await _rollOutWorlds(state, deals, actions, count),
-        team,
-      );
-      rollouts += deals.length * actions.length;
-      final pick = pickEndgameAction(
-        values,
-        chosenIndex,
-        config.margin,
-        minBetterWorlds: config.minBetterWorlds,
-        weights: weights,
-        expectedValue: config.expectedValue,
-      );
-      if (pick == chosenIndex) return chosen;
-      switches++;
-      return actions[pick]!;
     } finally {
       stopwatch.stop();
     }
@@ -639,11 +453,11 @@ class EndgameSearcher implements DecisionSearch {
   /// The [EndgameSearch.halvingBudget] search: [sequentialHalving] over
   /// the candidate [indices] (into [turns], then pass), each evaluated by a
   /// playout in belief-weighted re-deals, optionally truncated by the value
-  /// net and scored in match utility.
+  /// net.
   Future<GameAction> _halving({
     required GameEngineState state,
     required GameSnapshot snapshot,
-    required SmartAiAgent agent,
+    required BotAgent agent,
     required EndgameSearch config,
     required List<TichuTurn> turns,
     required bool canPass,
@@ -662,15 +476,7 @@ class EndgameSearcher implements DecisionSearch {
         else
           agent.playActionFor(snapshot, turns[i]),
     ];
-    final strategy = agent.playSelectionStrategy;
-    final q = switch (strategy) {
-      final PointValuePolicy policy => policy.pointValues(
-        snapshot,
-        turns,
-        canPass: canPass,
-      ),
-      _ => null,
-    };
+    final q = agent.playPolicy.pointValues(snapshot, turns, canPass: canPass);
     final random = Random(searchSeed(state, playerId));
     final (:holders, :dealer, :accept) = _dealing(
       state,
@@ -685,25 +491,10 @@ class EndgameSearcher implements DecisionSearch {
     if (leafAfter != null && value == null) {
       throw StateError('leafAfter needs a value net');
     }
-    final score = state.scoreTracker.state;
-    final usTotal = (team == 0 ? score.teamOneTotal : score.teamTwoTotal)
-        .toDouble();
-    final themTotal = (team == 0 ? score.teamTwoTotal : score.teamOneTotal)
-        .toDouble();
 
-    /// The value of round points (team one, team two) for this team.
-    double valueOf((double, double) points) {
-      final (us, them) = team == 0 ? points : (points.$2, points.$1);
-      return config.matchUtility
-          ? matchModel.pointsEquivalent(
-              us: usTotal,
-              them: themTotal,
-              usRound: us,
-              themRound: them,
-              target: score.targetScore,
-            )
-          : us - them;
-    }
+    /// Round points (team one, team two) as this team's lead.
+    double valueOf((double, double) points) =>
+        team == 0 ? points.$1 - points.$2 : points.$2 - points.$1;
 
     Future<List<List<double?>>> evaluate(
       List<int> worlds,
@@ -744,7 +535,7 @@ class EndgameSearcher implements DecisionSearch {
       incumbent: indices.indexOf(chosenIndex),
       budget: config.halvingBudget,
       evaluate: evaluate,
-      prior: q == null ? null : [for (final i in indices) q[i]],
+      prior: [for (final i in indices) q[i]],
       priorWeight: config.priorWeight,
       priorScale: config.priorScale,
       margin: config.margin,
@@ -917,54 +708,11 @@ class EndgameSearcher implements DecisionSearch {
     );
   }
 
-  /// Deals in two strata, with and without a bomb in another player's
-  /// hand, about half each, and their weights: the bomb probability
-  /// (share of [EndgameSearch.bombProbes] re-deals with a bomb) spread
-  /// over the bomb deals, the rest over the others. Plain deals with
-  /// equal weights when the probes show no bomb or only bombs.
-  static (List<Deal>, List<double>?) _bombStrataDeals(
-    GameEngineState state,
-    String playerId,
-    Random random,
-    List<List<double>>? holders,
-    MatchedDealer? dealer,
-    EndgameSearch config,
-    bool Function(Deal deal)? accept,
-  ) {
-    final bomb = <Deal>[];
-    final plain = <Deal>[];
-    for (var i = 0; i < config.bombProbes; i++) {
-      final hands = dealUnseen(
-        state,
-        playerId,
-        random,
-        holders: holders,
-        dealer: dealer,
-        accept: accept,
-      );
-      (hands.values.any(hasBombInHand) ? bomb : plain).add(hands);
-    }
-    if (bomb.isEmpty || plain.isEmpty) {
-      final all = bomb.isEmpty ? plain : bomb;
-      return (all.take(config.worlds).toList(), null);
-    }
-    final p = bomb.length / config.bombProbes;
-    final nBomb = min(bomb.length, max(1, config.worlds ~/ 2));
-    final nPlain = min(plain.length, config.worlds - nBomb);
-    return (
-      [...bomb.take(nBomb), ...plain.take(nPlain)],
-      [
-        for (var i = 0; i < nBomb; i++) p / nBomb,
-        for (var i = 0; i < nPlain; i++) (1 - p) / nPlain,
-      ],
-    );
-  }
-
   /// Indices of the actions to roll out: all of them, or (above
   /// [maxActions]) the policy's move, pass, and the plays with the
   /// highest Q.
   static List<int> _candidates(
-    SmartAiAgent agent,
+    BotAgent agent,
     GameSnapshot snapshot,
     List<TichuTurn> turns, {
     required bool canPass,
@@ -975,12 +723,9 @@ class EndgameSearcher implements DecisionSearch {
     final all = [for (var i = 0; i < count; i++) i];
     if (count <= maxActions) return all;
     final keep = <int>{chosenIndex, if (canPass) turns.length};
-    final strategy = agent.playSelectionStrategy;
-    final order = [for (var i = 0; i < turns.length; i++) i];
-    if (strategy case final PointValuePolicy policy) {
-      final q = policy.pointValues(snapshot, turns, canPass: false);
-      order.sort((a, b) => q[b].compareTo(q[a]));
-    }
+    final q = agent.playPolicy.pointValues(snapshot, turns, canPass: false);
+    final order = [for (var i = 0; i < turns.length; i++) i]
+      ..sort((a, b) => q[b].compareTo(q[a]));
     for (final i in order) {
       if (keep.length >= maxActions) break;
       keep.add(i);
@@ -1033,7 +778,7 @@ class EndgameSearcher implements DecisionSearch {
     required PlayerAgent agent,
     required GiveDragonAction chosen,
   }) async {
-    if (agent is! SmartAiAgent) return chosen;
+    if (agent is! BotAgent) return chosen;
     final config = agent.endgameSearch;
     if (config == null || !config.solveOneOnOne) return chosen;
     final gift = EndgameTable.dragonGift(state, agent.playerId);

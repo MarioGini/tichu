@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/endgame_table.dart';
 import 'package:tichu/agents/legal_play_guard.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -15,6 +14,8 @@ import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/turn_handler.dart';
+
+import '../utils/test_bots.dart';
 
 const _players = [
   GamePlayer(id: 'p1', name: 'P1', seat: 0, type: PlayerType.automated),
@@ -228,7 +229,7 @@ GameEngineState _synthetic(
   return state;
 }
 
-/// One-on-one positions from heuristic games (mid-trick roots, tricks
+/// One-on-one positions from self-play games (mid-trick roots, tricks
 /// held by players already out), at most [maxCards] cards.
 Future<List<GameEngineState>> _fromGames(
   GameEngine engine,
@@ -242,7 +243,7 @@ Future<List<GameEngineState>> _fromGames(
     targetScore: 100000,
   );
   engine.startGame(state);
-  final agents = {for (final p in _players) p.id: SmartAiAgent(p.id)};
+  final agents = {for (final p in _players) p.id: testBots.build(p.id)};
   var round = -1;
   for (var steps = 0; out.length < n && steps < 200000; steps++) {
     final score = state.scoreTracker.state;

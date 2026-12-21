@@ -9,8 +9,6 @@ const Map<CardFace, int> cardPoints = {
   CardFace.phoenix: -25,
 };
 
-int pointsForCard(Card card) => _facePoints(card.face);
-
 int pointsForCards(Iterable<Card> cards) {
   var total = 0;
   if (cards is List<Card>) {

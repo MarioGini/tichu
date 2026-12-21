@@ -7,6 +7,8 @@ import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 
+import '../../utils/test_bots.dart';
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -14,7 +16,7 @@ void main() {
     tester.view.physicalSize = const Size(800, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final authority = TableAuthority();
+    final authority = TableAuthority(runtimeFactory: testRuntime);
     await tester.pumpWidget(
       MaterialApp(
         home: HomeScreen(

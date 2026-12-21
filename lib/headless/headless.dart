@@ -2,24 +2,16 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:tichu/agents/bot_agent.dart';
 import 'package:tichu/agents/bot_config.dart';
-import 'package:tichu/agents/endgame_search.dart';
-import 'package:tichu/agents/heuristic_options.dart';
-import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/legal_play_guard.dart';
-import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
-import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
-import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
-import 'package:tichu/agents/nn/value_transformer.dart';
-import 'package:tichu/agents/partner_convention.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
+import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/agents/tichu_ai.dart';
-import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -49,9 +41,7 @@ part 'headless_exploration.dart';
 part 'headless_game_records.dart';
 part 'headless_rollouts.dart';
 part 'headless_schupf_labels.dart';
-part 'headless_side_labels.dart';
 part 'headless_simulator.dart';
-part 'headless_worlds.dart';
 part 'summary_writer.dart';
 
 const _defaultTargetScore = 1000;
@@ -71,9 +61,10 @@ Future<void> main(List<String> args) async {
 
   final random = config.seed == null ? Random() : Random(config.seed);
 
-  // The policy team uses every learned component given on the command line;
-  // the opponent team uses --opponent-policy for play (or the heuristic) and
-  // heuristic calls / schupf.
+  // The policy team uses every learned component given on the command line
+  // (the shipped play net without --nn-policy); the opponent team plays
+  // --opponent-policy (or the policy team's play net) with the call rules
+  // and the hand-written schupf, unless its own nets are given.
   final nativeKernelPath = config.nativeKernelPath;
   final kernel = nativeKernelPath == null
       ? null
@@ -94,21 +85,17 @@ Future<void> main(List<String> args) async {
     exit(64);
   }
   final transformerEncoder = transformerKernel?.encoder;
+  final policyPlay = await _readNet(
+    config.nnPolicyPath ?? ShippedBots.playPolicyAsset,
+  );
   final policyConfig = BotConfig(
-    play: await _loadNet(config.nnPolicyPath),
-    tichu: await _loadNet(config.tichuNetPath),
-    grandTichu: await _loadNet(config.grandNetPath),
-    preSchupfTichu: await _loadNet(config.preTichuNetPath),
+    play: policyPlay,
     schupf: await _loadNet(config.schupfNetPath),
-    heuristicOptions: config.heuristic,
     simdInference: config.simd,
     playScorer: playScorer,
     schupfScorer: schupfScorer,
-    style: config.style,
     schupfExtended: config.schupfExtended,
     ruleSchupf: config.schupfRule,
-    partnerConvention: config.partnerConvention,
-    calls: config.calls,
     playSampling: switch (config.policyTemperature) {
       final double t => PolicySampling(temperature: t, random: random),
       null => null,
@@ -128,31 +115,18 @@ Future<void> main(List<String> args) async {
     callSampling: config.sampleCalls ? random : null,
   );
   final opponentPolicy = await _loadNet(config.opponentPolicyPath);
-  final policyFactory = policyConfig
-      .withEndgameSearch(config.endgameSearch)
-      .build;
   final opponentSchupf = await _loadNet(config.opponentSchupfNetPath);
-  final opponentTichu = await _loadNet(config.opponentTichuNetPath);
   final opponentConfig = BotConfig(
-    play: opponentPolicy,
+    play: opponentPolicy ?? policyPlay,
     schupf: opponentSchupf,
-    tichu: opponentTichu,
-    heuristicOptions: config.opponentHeuristic,
     simdInference: config.simd,
     playScorer: playScorer,
     schupfScorer: schupfScorer,
-    style: config.opponentStyle,
     schupfExtended: config.opponentSchupfExtended,
     ruleSchupf: config.opponentSchupfRule,
-    partnerConvention: config.opponentPartnerConvention,
   );
-  final opponentFactory = opponentConfig
-      .withEndgameSearch(config.opponentEndgameSearch)
-      .build;
 
   final PlayerAgent Function(String, int) agentFactory;
-  // The bots that play the endgame-search rollouts: the same bots, plain.
-  final PlayerAgent Function(String, int) plainFactory;
   // Whole AIs (--ai): each team plays its own, nets and search included;
   // --swap-teams seats [ai] on the odd seats as in the duels below.
   final aiSpec = config.ai;
@@ -185,25 +159,21 @@ Future<void> main(List<String> args) async {
   TichuAi aiAt(int seat) => ais![seat.isEven != config.swapTeams ? 0 : 1];
   if (ais != null) {
     // The AIs make every decision (_HeadlessSimulator.aiPlayer).
-    agentFactory = plainFactory = (playerId, seat) =>
+    agentFactory = (playerId, seat) =>
         throw StateError('--ai seats play through their AI');
   } else if (opponentPolicy != null ||
       opponentSchupf != null ||
       config.opponentSchupfRule ||
       config.mixed) {
-    plainFactory = (playerId, seat) => seat.isEven != config.swapTeams
-        ? policyConfig.build(playerId)
-        : opponentConfig.build(playerId);
     // Self-play / mixed mode: team0 (even seats) plays the loaded policy,
-    // team1 (odd seats) plays the frozen opponent policy (or the heuristic).
+    // team1 (odd seats) plays the frozen opponent policy.
     // --swap-teams flips this so duplicate evaluation can replay the same
     // deals with the policy on the other seats.
     agentFactory = (playerId, seat) => seat.isEven != config.swapTeams
-        ? policyFactory(playerId)
-        : opponentFactory(playerId);
+        ? policyConfig.build(playerId)
+        : opponentConfig.build(playerId);
   } else {
-    agentFactory = (playerId, _) => policyFactory(playerId);
-    plainFactory = (playerId, _) => policyConfig.build(playerId);
+    agentFactory = (playerId, _) => policyConfig.build(playerId);
   }
 
   final simulator = _HeadlessSimulator(
@@ -219,37 +189,21 @@ Future<void> main(List<String> args) async {
     agentFactory: agentFactory,
     episodeOffset: config.episodeOffset,
     dealSeed: config.dealSeed,
-    callEpsilon: config.callEpsilon,
     schupfEpsilon: config.schupfEpsilon,
-    shadowHeuristic: config.shadowHeuristic,
     skipPlayRows: config.skipPlayRows,
-    counterfactualCalls: config.counterfactualCalls,
-    counterfactualRate: config.counterfactualRate,
     rolloutRate: config.rolloutRate,
     rolloutMaxActions: config.rolloutMaxActions,
-    rolloutWorlds: config.rolloutWorlds,
-    sideRolloutRate: config.sideRolloutRate,
-    worldsMinCards: config.worldsMinCards,
-    labelMaxCards: config.labelMaxCards,
-    // Which seats get rollout labels: by default the policy team when it
-    // plays a different opponent (--mixed / --opponent-policy), else all.
+    // Which seats get rollout labels: the policy team when it plays a
+    // different opponent (--mixed / --opponent-policy), else all.
     isLearnerSeat:
-        (opponentPolicy != null || opponentSchupf != null || config.mixed) &&
-            config.labelSeats != 'all'
-        ? (seat) =>
-              (seat.isEven != config.swapTeams) ==
-              (config.labelSeats == 'policy')
+        opponentPolicy != null || opponentSchupf != null || config.mixed
+        ? (seat) => seat.isEven != config.swapTeams
         : (_) => true,
     describe: config.describe,
-    shadowVariants: config.shadowVariants,
     schupfRolloutRate: config.schupfRolloutRate,
     schupfCandidates: config.schupfCandidates,
     recordGames: config.recordGames,
     schupfExtended: config.schupfExtended || config.schupfLabelExtended,
-    pimcWorlds: config.pimcWorlds,
-    searches: ais != null
-        ? const {}
-        : await _sharedSearch(config, plainFactory, transformerEncoder),
     aiPlayer: ais == null
         ? null
         : (playerId, seat) => aiAt(seat).player(playerId),
@@ -288,35 +242,10 @@ String _cardToken(Card card) {
   return '${card.face.name}-${card.color.name}';
 }
 
-/// One endgame searcher for every seat (the bots' `--endgame-search`
-/// settings decide where it applies); none without a search.
-Future<Map<int, DecisionSearch>> _sharedSearch(
-  _HeadlessConfig config,
-  PlayerAgent Function(String, int) plainFactory,
-  TokenEncoderFactory? transformerEncoder,
-) async {
-  if (config.endgameSearch == null && config.opponentEndgameSearch == null) {
-    return const {};
-  }
-  final searcher = EndgameSearcher(
-    rolloutAgent: plainFactory,
-    belief: switch (await _loadNet(config.beliefNetPath)) {
-      final LoadedNet net => BeliefModel(net.network),
-      null => null,
-    },
-    value: switch (config.valueNetPath) {
-      final String path when path.isNotEmpty => loadLeafEvaluator(
-        await File(path).readAsBytes(),
-        encoder: transformerEncoder,
-      ),
-      _ => null,
-    },
-  );
-  return {for (var seat = 0; seat < 4; seat++) seat: searcher};
-}
+Future<LoadedNet?> _loadNet(String? path) async =>
+    path == null || path.isEmpty ? null : _readNet(path);
 
-Future<LoadedNet?> _loadNet(String? path) async {
-  if (path == null || path.isEmpty) return null;
+Future<LoadedNet> _readNet(String path) async {
   final file = File(path);
   if (!file.existsSync()) {
     throw StateError('Network file does not exist: $path');

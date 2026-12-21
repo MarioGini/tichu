@@ -17,10 +17,6 @@ import 'package:tichu/headless/external_ai.dart';
 
 /// The AIs a duel can name (`headless --ai=SPEC --opponent-ai=SPEC`):
 ///
-/// - `heuristic`: the hand-written bot, no search.
-/// - `v10`: the former bot: play net v10, schupf v5, heuristic calls, the
-///   belief endgame search over the last `maxCards` (12) cards with full
-///   rollouts ([ShippedBots.endgameSearch]).
 /// - `v11`: the app's bot ([ShippedBots.config]): play net v10, the 2+HC
 ///   Odd passes, the value search of [ShippedBots.valueSearch] with the
 ///   value net [ShippedBots.valueAsset].
@@ -34,7 +30,7 @@ import 'package:tichu/headless/external_ai.dart';
 ///   the card locations of the belief net it carries, whatever `belief=`
 ///   the search uses.
 ///
-/// `v10`, `v11` and `value-search` take `prior=points|z`: the halving
+/// `v11` and `value-search` take `prior=points|z`: the halving
 /// search reads the play net's scores as points (the AI's own) or
 /// standardised within each decision ([PriorScale.standardized]), and
 /// `pw=W`: the prior's weight (points per point or per standard
@@ -45,19 +41,18 @@ import 'package:tichu/headless/external_ai.dart';
 ///
 /// They also take `tichu-actor=PATH` and `grand-actor=PATH`: the Tichu and
 /// Grand Tichu calls of a learned call policy (`rl/ppo/call_actor.py`)
-/// instead of the heuristic's.
+/// instead of the call rules.
 ///
 /// Each takes `schupf=rule|net`: it passes with the hand-written
 /// [RuleSchupfStrategy] (2+HC Odd, Fuegi's opponent order; its search
-/// reads the partner's promise) or with schupf v5. By default the AI's own: v11 and
-/// value-search pass by the rule, v10 and heuristic do not. The searching
-/// AIs take `net=PATH`: the play net at PATH (a Q net of
+/// reads the partner's promise) or with schupf v5; by default by the rule.
+/// They take `net=PATH`: the play net at PATH (a Q net of
 /// `rl/play/rollout_loop.py`) instead of [ShippedBots.playPolicyAsset], as
 /// policy, search prior and rollout policy; and `belief=PATH`: the belief net at PATH
 /// weights the search's worlds instead of [ShippedBots.beliefAsset], and
 /// `sampler=sequential|matched|structured`: how the search deals its worlds
-/// from the belief ([EndgameSearch.sampler]; by default the AI's own: v11's
-/// is `structured`, v10's `sequential`; `structured` needs a belief net
+/// from the belief ([EndgameSearch.sampler]; by default v11's,
+/// `structured`; `structured` needs a belief net
 /// with structure heads, else it is `matched`).
 ///
 /// Bots of other projects, through their bridges ([ExternalAi], set up by
@@ -71,9 +66,9 @@ import 'package:tichu/headless/external_ai.dart';
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
-    'heuristic | v10 | v11 | '
+    'v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
-    '(each with [:|,]schupf=rule|net, all but heuristic with net=PATH, belief=PATH, '
+    '(each with [:|,]schupf=rule|net, net=PATH, belief=PATH, '
     'sampler=sequential|matched|structured, prior=points|z, pw=W, tichu=X, '
     'tichu-actor=PATH and grand-actor=PATH) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
@@ -187,27 +182,6 @@ TichuAi loadAi(
   }
 
   switch (name) {
-    case 'heuristic':
-      _expectOptions(spec, options, const {'schupf'});
-      return BotAi(spec, BotConfig(ruleSchupf: ruleSchupf ?? false));
-    case 'v10':
-      _expectOptions(spec, options, const {
-        'schupf',
-        'net',
-        'belief',
-        'sampler',
-        'prior',
-        'pw',
-        'tichu',
-        'tichu-actor',
-        'grand-actor',
-      });
-      return BotAi(
-        spec,
-        shipped(ShippedBots.endgameSearch, rule: false),
-        belief: belief(),
-        onSearched: onSearched,
-      );
     case 'v11':
       _expectOptions(spec, options, const {
         'schupf',

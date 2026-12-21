@@ -21,8 +21,7 @@ from torch import nn
 
 from rl.common.qnet import QNetwork, gather_batch_indices
 from rl.common.training import Objective, Schedule, centred, expand, fit, permute_suit_blocks, random_suit_perms
-from rl.schupf_calls.call_train import export
-from rl.schupf_calls.schupf_train import SIZE, encode
+from rl.schupf_calls.schupf_train import SIZE, encode, export
 
 SCALE = 100.0
 # The bot's own pass and two alternatives at least.
@@ -146,7 +145,7 @@ def main() -> None:
         Schedule(epochs=args.epochs, batch=args.batch_decisions, lr=args.lr, weight_decay=args.weight_decay),
         Objective(loss=loss, evaluate=evaluate_epoch),
     )
-    export(model, Path(args.output), kind="schupf_value", val_mse=0.0, n=x.shape[0])
+    export(model, Path(args.output), val_mse=0.0, n=x.shape[0])
     print(
         f"saved {args.output} (best held-out gain {best:+.1f} pts/round; own pass vs average candidate "
         f"{last[0].own_vs_mean:+.1f})"

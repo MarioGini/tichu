@@ -1,97 +1,53 @@
-# Tichu AI Agent Strategy Contract
+# How the bots decide
 
-This file is the implementation-locked strategy contract for the heuristic
-bot (`SmartAiAgent`). Every rule listed here is present in code today.
+A bot is a [BotAgent](bot_agent.dart), built by
+[BotConfig.build](bot_config.dart): the one way bots are made, by the app
+([app_bots.dart](app_bots.dart), [shipped_bots.dart](shipped_bots.dart)),
+the authority server and the headless runner. Each decision has its own
+component behind its own interface, so a learned one can replace any
+hand-written one:
 
-## 0) What the app plays with
+| Decision | Interface | Learned | Hand-written (rules below) |
+|---|---|---|---|
+| Play / pass | [PlayPolicy](play_policy.dart) | play net ([NnPlaySelectionStrategy](nn/nn_play_selection_strategy.dart)), transformer play net ([TransformerPlayStrategy](nn/play_transformer.dart)); the endgame search on top | none: every bot plays with a net |
+| Tichu / Grand Tichu calls | [TichuCallStrategy](tichu_call_strategy.dart) | call actors ([PolicyTichuCallStrategy](nn/tichu_call_actor.dart)) | R1, `DefaultTichuCallStrategy` (the shipped bot) |
+| Schupf | [SchupfStrategy](schupf_strategy.dart) | schupf net ([NnSchupfStrategy](nn/nn_schupf_strategy.dart)) | R2, `RuleSchupfStrategy` (the shipped bot) or `DefaultSchupfStrategy` |
+| Mah Jong wish | [WishStrategy](wish_strategy.dart) | — | R3, `DefaultWishStrategy` |
+| Dragon gift | [DragonGiveStrategy](dragon_give_strategy.dart) | — | R4, `DefaultDragonGiveStrategy` |
 
-The app's bots ([shipped_bots.dart](shipped_bots.dart),
-[app_bots.dart](app_bots.dart)) are not the heuristic:
+To add a learned component: implement its interface, then give
+`BotConfig` a field for it and choose it in `BotConfig.build`.
 
-| Decision | Shipped bot | Heuristic |
-|---|---|---|
-| Play (lead / follow / bomb) | trained play net + search over the round, rollouts finished by the value net / one-on-one solver | R1-R4, R10, R12 |
-| Schupf | trained schupf net over candidate passes | R8 |
-| Tichu / Grand Tichu calls | heuristic (R7) | R7 |
-| Mahjong wish | heuristic (R6) | R6 |
-| Dragon give | heuristic (R9) | R9 |
-| Partner-Tichu guard, wish compliance | both (R2 `guard`, R5) | both |
-
-The heuristic play and schupf rules run only before the nets load, if
-loading fails, in tests, and as the `heuristic` bot in headless duels.
-R6, R7 and R9 decide for every bot. The schupf net's candidates use the
-same odd-left / even-right convention as R8.
-
-The rule set was cut down on 2026-11-17: every rule and `TurnScorer` weight
-was scored on exact rollout values (`headless --shadow-heuristics`, see
-[rl/README.md](../../rl/README.md)) and in duplicate duels, and rules
-without measurable value were deleted (section 3b). The heuristic before
-that is commit 92aed27.
+The app waits for its nets: `AppBots.load` starts at startup and
+everything that plays with the bots awaits it (`HomeScreen.loadBots`).
+Tests play with `testBots` (the shipped play net, `test/utils/test_bots.dart`).
 
 ---
 
-## 1) Runtime Goal
-- Play a tempo-aware, partner-supporting game that preserves control cards
-  early and does not waste strength.
-- Keep decision flow deterministic and testable.
+## Hard rules (every bot)
+
+Applied before the play policy is asked
+([bot_turn_rules.dart](bot_turn_rules.dart), `botTurnOptions`); the
+policy chooses only among what is left, and a search only among
+`searchableActions`:
+
+- Nothing beats the trick, or the hand is empty: pass.
+- A turn that violates an active wish is never offered
+  ([../game/turn/wish_logic.dart](../game/turn/wish_logic.dart)).
+- When a turn plays out the whole hand, only the finishing turns are
+  offered (no pass).
+- The partner called (Grand) Tichu, has cards left and nobody is out yet:
+  never go out ahead of them; pass if every turn would, and when leading
+  play anything but the last cards.
+- No (Grand) Tichu call after the partner called one.
+- Tichu is decided with the bot's first card: while it passes it keeps the
+  option (`BotAgent.selectAction`).
 
 ---
 
-## 2) Decision Pipeline (authoritative)
-1. Build legal turns (wish enforcement included).
-2. Hard rules: go out when possible; never go out ahead of a partner who
-   called Tichu (R2).
-3. Tactical shortcuts, in order: partner support pass, Mahjong opening lead,
-   partner finish lead, early Dog lead, Dog lead for a Grand Tichu partner,
-   singleton response.
-4. Score the remaining candidates with `TurnScorer` (R10), pick the maximum
-   (tie-break: lower turn value).
-5. Swap a chosen multi-card combination for the cheapest equivalent one
-   (R12).
+## Hand-written rules
 
-Primary wiring: [smart_ai_agent.dart](smart_ai_agent.dart),
-[smart_ai_heuristic_turn.dart](smart_ai_heuristic_turn.dart)
-
----
-
-## 3) Rule Set (must hold)
-
-### R1 — Empty/No-Legal Safety
-- If the hand is empty or nothing beats the trick, pass.
-- Code: [smart_ai_agent.dart](smart_ai_agent.dart)
-
-### R2 — Partner Protection
-- Partner is winning the trick: pass, unless it is a low single (below 10)
-  and nobody called; with a calling partner pass on anything they can hold
-  (`partner_pass`).
-- Partner called Tichu and is still in: never go out ahead of them
-  (`guard`).
-- Code: [play_tactics_policy.dart](play_tactics_policy.dart),
-  [smart_ai_agent.dart](smart_ai_agent.dart)
-
-### R3 — Partner Finish Enablement
-- Leading, partner called Tichu and has exactly 1 card: lead the lowest
-  single (prefer non-Dragon) (`partner_finish_lead`).
-- Code: [play_tactics_policy.dart](play_tactics_policy.dart)
-
-### R4 — Mahjong Lead Preference
-- Opening lead of the game with the Mahjong and no active wish: prefer
-  Mahjong straights, otherwise the best Mahjong play (`mahjong_lead`).
-- Code: [play_tactics_policy.dart](play_tactics_policy.dart)
-
-### R5 — Wish Compliance
-- Turns that violate an active wish are never played (wish logic).
-- Code: [play_tactics_policy.dart](play_tactics_policy.dart),
-  [../game/turn/wish_logic.dart](../game/turn/wish_logic.dart)
-
-### R6 — Mahjong Wish Selection
-- Preferred wish source is the last card schupfed to the next player when
-  valid and still useful.
-- Fallback order: first missing among A, K, Q, J, 10; else no wish.
-- Code: [smart_ai_agent.dart](smart_ai_agent.dart),
-  [wish_strategy.dart](wish_strategy.dart)
-
-### R7 — Tichu Calls
+### R1 — Tichu calls (`DefaultTichuCallStrategy`)
 - Never before the schupf.
 - Grand Tichu when the first eight cards reach strength 5:
   `3 Dragon + 3 Phoenix + 1/Ace + 1/3 per King or Queen + 2/four of a kind
@@ -101,11 +57,13 @@ Primary wiring: [smart_ai_agent.dart](smart_ai_agent.dart),
   - 0.35 * plays-to-go-out - 0.7 if holding the Dog` reaches -0.1
   (0.5 when an opponent already called), calibrated on exact
   counterfactual call values.
-- Never call when the partner already called.
-- Code: [tichu_call_strategy.dart](tichu_call_strategy.dart),
-  [smart_ai_agent.dart](smart_ai_agent.dart)
 
-### R8 — Schupf Conventions
+### R2 — Schupf
+`RuleSchupfStrategy` (the shipped bot): tichuengine.com's 2+HC Odd to the
+partner, Fuegi's order to the opponents; the team's search reads the
+partner's promise ([partner_convention.dart](partner_convention.dart)).
+
+`DefaultSchupfStrategy`:
 - Reject schupf when hand has <3 cards.
 - An opponent called (Grand) Tichu and the partner did not: give that
   opponent the Dog.
@@ -113,106 +71,33 @@ Primary wiring: [smart_ai_agent.dart](smart_ai_agent.dart),
   ranks right, so an opponent never gets two cards of one rank from us.
 - Never break up a bomb when another card can be passed.
 - Partner card: partner called, so pass the strongest non-Dog card. I
-  called or hold a Tichu hand (R7), so pass a low card. Otherwise pass the
-  strongest normal card.
-- Code: [schupf_strategy.dart](schupf_strategy.dart)
+  called or hold a Tichu hand (R1), so pass a low card. Otherwise pass the
+  strongest normal card (`bestToPartner`: always the strongest).
 
-### R9 — Dragon Give
+### R3 — Mah Jong wish (`DefaultWishStrategy`)
+- Preferred wish source is the last card schupfed to the next player when
+  valid and still useful.
+- Fallback order: first missing among A, K, Q, J, 10; else no wish.
+
+### R4 — Dragon gift (`DefaultDragonGiveStrategy`)
 - Prefer giving Dragon to opponent without Tichu call.
 - If symmetric, give to opponent with more cards.
-- Code: [dragon_give_strategy.dart](dragon_give_strategy.dart)
 
-### R10 — Turn Scoring
-- Going out scores 1000.
-- Leading: prefer low plays. Every card played: small bonus.
-- Spending Ace / Phoenix / Dragon on a trick not sure to be taken from an
-  opponent: penalty. Early (9+ cards): penalty for K / A / Phoenix / Dragon,
-  smaller on tricks with points.
-- Own point cards into a trick not sure to be won: penalty.
-- Breaking the hand plan (more plays needed to go out): penalty.
-- Getting rid of unpaired low cards (<= 7): bonus.
-- An opponent with 4 cards or fewer: bonus for unbeatable plays; with 1
-  card: prefer multi-card plays, avoid singles.
-- Code: [turn_scorer.dart](turn_scorer.dart)
-
-### R11 — Seat/Team Semantics
-- Partner/opponent semantics are parity-based seat relationships.
-- Code: [table_relationships.dart](table_relationships.dart)
-
-### R12 — Cheapest Equivalent Combination
-- After the scorer picked a multi-card, non-bomb combination, play the
-  cheapest legal one of the same type and length (lowest rank sum; Phoenix
-  and Dragon count as the most expensive cards): 6-6-Q-Q-Q instead of
-  J-J-Q-Q-Q, Q-Q-Q-x-x instead of A-A-A-x-x, 4-4-4-9-9 instead of 4-4-4-J-J
-  (`cheap_combos`).
-- Code: [smart_ai_helpers.dart](smart_ai_helpers.dart)
+Partner and opponents are parity-based seat relationships
+([table_relationships.dart](table_relationships.dart)).
 
 ---
 
-## 3b) Measured value of the rules
+## Tests
 
-- R12 is the main gain over the old heuristic (58.9 % in duplicate duels on
-  its own; with the retuned weights and without "pass instead of damaging
-  the plan" 61.6 % ± 0.5).
-- Kept because removing them loses points: control preservation, shedding
-  low singletons, avoid-high-burn, point gift, the opponent-low weights, the
-  plan penalty, the early Dog lead, the singleton response, the partner
-  finish lead.
-- Deleted on 2026-11-17 (the remaining heuristic beats the old one
-  50.9 % ± 0.3 and plays bit-identically to the duel-tested variant): the
-  trick-point and partner-Tichu terms (same for every candidate, so they
-  never changed a choice), the Dog-lead, sure-capture and both bomb-timing
-  weights, the opponent-Tichu disruption terms, all five Phoenix/trump
-  weights and the low-single Phoenix filter, the valuable-bomb, keep-bombs
-  and wish-preference shortcuts, the A/B options that measured worse
-  (plan-lead, plan-pass, plan-singles, lead-sure, feed-partner, opponent-1
-  lead, no-Dog, conserve-controls, support, announce) and the legacy Tichu
-  index.
-- The rules are unconditional (the A/B rule switches were removed on
-  2026-11-22); `TurnScorer` weights can be overridden for experiments:
-  `--heuristic=latest,lowLeadPreference:4`
-  ([heuristic_options.dart](heuristic_options.dart)).
-
----
-
-## 4) Policy Weights (defaults)
-- `lowLeadPreference`: 2
-- `controlPreservation`: 6
-- `avoidHighBurn`: 4
-- `sheddingRiskyLowSingle`: 2
-- `comboEfficiency`: 2
-- `unbeatableLine`: 2.5
-- `preferMultiCardWhenOpponentLow`: 4
-- `avoidSingleWhenOpponentLow`: 4
-- `pointGift`: 0.15 (per point)
-- `planEfficiency`: 2.5 (per extra play)
-
-Code: [turn_scorer.dart](turn_scorer.dart)
-
----
-
-## 5) Verification Map (tests)
-- Agent orchestration and tactical behavior:
-  [smart_ai_agent_test.dart](../../test/agents/smart_ai_agent_test.dart)
-- Tactical policy rules:
-  [play_tactics_policy_test.dart](../../test/agents/play_tactics_policy_test.dart)
-- Rule switches and R12:
-  [heuristic_options_test.dart](../../test/agents/heuristic_options_test.dart)
-- Schupf rules:
-  [schupf_strategy_test.dart](../../test/agents/schupf_strategy_test.dart)
-- Dragon give rules:
-  [dragon_give_strategy_test.dart](../../test/agents/dragon_give_strategy_test.dart)
-- Wish rules:
-  [wish_strategy_test.dart](../../test/agents/wish_strategy_test.dart)
-- Tichu-call thresholds:
+- Hard rules and the agent's wiring:
+  [bot_agent_test.dart](../../test/agents/bot_agent_test.dart)
+- Tichu calls:
   [tichu_call_strategy_test.dart](../../test/agents/tichu_call_strategy_test.dart)
-- Turn scoring policy:
-  [turn_scorer_test.dart](../../test/agents/turn_scorer_test.dart)
-
----
-
-## 6) Scope Guard
-- Do not add strategy statements here unless they are implemented in code and
-  covered by tests.
-- If a new rule is added, update both implementation and mirrored tests in the
-  same change.
+- Schupf:
+  [schupf_strategy_test.dart](../../test/agents/schupf_strategy_test.dart),
+  [rule_schupf_strategy_test.dart](../../test/agents/rule_schupf_strategy_test.dart)
+- Wish:
+  [wish_strategy_test.dart](../../test/agents/wish_strategy_test.dart)
+- Dragon gift:
+  [dragon_give_strategy_test.dart](../../test/agents/dragon_give_strategy_test.dart)

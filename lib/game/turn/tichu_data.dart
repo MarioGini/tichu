@@ -232,16 +232,6 @@ bool _listEquals<T>(List<T> a, List<T> b) {
   return true;
 }
 
-int compareTurns(TichuTurn a, TichuTurn b) {
-  if (a.value == b.value) {
-    return 0;
-  } else if (a.value > b.value) {
-    return -1;
-  } else {
-    return 1;
-  }
-}
-
 // Contains all information about the deck state.
 class DeckState {
   final TichuTurn turn;

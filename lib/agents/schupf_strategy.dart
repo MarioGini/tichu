@@ -5,7 +5,7 @@ import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
-abstract class SchupfStrategy {
+abstract interface class SchupfStrategy {
   Future<SchupfAction> selectSchupfCards(
     GameSnapshot snapshot,
     String playerId,

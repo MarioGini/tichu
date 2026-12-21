@@ -50,7 +50,7 @@ void main() {
       ]);
       final deck = DeckState(turn, wish);
 
-      expect(haveValidWishBomb(deck, cards), true);
+      expect(canPlayWish(deck, cards), true);
     });
     test('no wish bomb', () {
       const wish = CardFace.eight;
@@ -62,7 +62,7 @@ void main() {
       ]);
       final deck = DeckState(turn, wish);
 
-      expect(haveValidWishBomb(deck, cards), false);
+      expect(canPlayWish(deck, cards), false);
     });
   });
   group('mahJong', () {

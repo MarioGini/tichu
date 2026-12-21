@@ -12,6 +12,7 @@ import 'package:tichu/services/peer/peer_multiplayer_backend.dart';
 import 'package:tichu/services/peer/peer_network.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 
+import '../../utils/test_bots.dart';
 import '../local/local_table_fixtures.dart';
 import 'in_memory_peer_network.dart';
 
@@ -23,7 +24,10 @@ PeerMultiplayerBackend _device(
   connect: () async => hub.connect(id),
   joinedGames: joinedGames,
   authority: TableAuthority(
-    runtimeFactory: () => LocalMatchRuntime(engine: StaticMultiplayerEngine()),
+    runtimeFactory: () => LocalMatchRuntime(
+      agentFactory: testBots.build,
+      engine: StaticMultiplayerEngine(),
+    ),
   ),
   publishDelay: Duration.zero,
   requestTimeout: const Duration(seconds: 1),
@@ -581,8 +585,10 @@ void main() {
           return hub.connect('flaky-device');
         },
         authority: TableAuthority(
-          runtimeFactory: () =>
-              LocalMatchRuntime(engine: StaticMultiplayerEngine()),
+          runtimeFactory: () => LocalMatchRuntime(
+            agentFactory: testBots.build,
+            engine: StaticMultiplayerEngine(),
+          ),
         ),
         publishDelay: Duration.zero,
         requestTimeout: const Duration(seconds: 1),
@@ -667,8 +673,10 @@ void main() {
     final offline = PeerMultiplayerBackend(
       connect: () => Future<PeerConnection>.error(Exception('offline')),
       authority: TableAuthority(
-        runtimeFactory: () =>
-            LocalMatchRuntime(engine: StaticMultiplayerEngine()),
+        runtimeFactory: () => LocalMatchRuntime(
+          agentFactory: testBots.build,
+          engine: StaticMultiplayerEngine(),
+        ),
       ),
     );
     addTearDown(offline.dispose);

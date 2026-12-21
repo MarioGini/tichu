@@ -1,16 +1,16 @@
-// Freestanding libc for the wasm build of native_kernel/transformer_kernel.c
-// (web_kernel/build.sh): a bump allocator and expf.
+// Freestanding libc for the kernels' wasm builds (kernels/build_web.sh): a
+// bump allocator and expf.
 #include <stdlib.h>
 
 extern unsigned char __heap_base;
 static unsigned long heap_top = 0;
 
-// Bump allocator (16-byte aligned) over memory that starts zeroed: free
-// never returns memory, which the kernel only does when its scratch grows
-// (a few times, to the largest batch).
-void *malloc(size_t bytes) {
+// Bump allocator over memory that starts zeroed: free never returns memory,
+// which a kernel only does when its scratch grows (a few times, to the
+// largest batch).
+void *aligned_alloc(size_t alignment, size_t bytes) {
   if (heap_top == 0) heap_top = (unsigned long)&__heap_base;
-  heap_top = (heap_top + 15) & ~15UL;
+  heap_top = (heap_top + alignment - 1) & ~(alignment - 1);
   unsigned long p = heap_top;
   heap_top += bytes;
   unsigned long pages = __builtin_wasm_memory_size(0);
@@ -21,13 +21,15 @@ void *malloc(size_t bytes) {
   return (void *)p;
 }
 
+void *malloc(size_t bytes) { return aligned_alloc(16, bytes); }
+
 // Fresh bump memory is zero (wasm memory starts zeroed, nothing is reused).
 void *calloc(size_t count, size_t size) { return malloc(count * size); }
 
 void free(void *p) { (void)p; }
 
-// For the Dart side: buffers it fills (the tokens).
-__attribute__((export_name("tk_alloc"))) void *tk_alloc(int bytes) {
+// For the Dart side: buffers it fills (the tokens). mlp_kernel.c has its own.
+__attribute__((weak)) void *tk_alloc(int bytes) {
   return malloc((size_t)bytes);
 }
 

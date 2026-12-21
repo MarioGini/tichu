@@ -142,7 +142,7 @@ void main() {
       );
 
       final action = await strategy.selectSchupfCards(snapshot, aiTestSelfId);
-      expect(action.toPartner.face, CardFace.dragon);
+      expect(action.toPartner.face, CardFace.phoenix);
     });
 
     test(

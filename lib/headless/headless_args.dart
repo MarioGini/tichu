@@ -76,7 +76,7 @@ class _HeadlessConfig {
   final List<HeuristicOptions> shadowVariants;
   final bool simd;
 
-  /// The native play-net kernel (`native_kernel/build.sh`) to score with
+  /// The native play-net kernel (`kernels/build_native.sh`) to score with
   /// instead of the Dart scorers; null = Dart.
   final String? nativeKernelPath;
 
@@ -224,8 +224,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var opponentEndgameSearch = false;
   var endgameSolve = false;
   var opponentEndgameSolve = false;
-  var solveBudget = 20000;
-  var solveMaxCards = 12;
+  var solveBudget = 1000000;
+  var solveMaxCards = 23;
   String? beliefNetPath;
   String? valueNetPath;
   String? ai;

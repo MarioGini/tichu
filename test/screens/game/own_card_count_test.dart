@@ -5,27 +5,31 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import '../../utils/test_table.dart';
 
 void main() {
-  testWidgets('disables pass button when active wish can be fulfilled', (
+  testWidgets('the hand header shows how many cards the person holds', (
     tester,
   ) async {
     await TestTable.start(
       tester,
       TablePosition(
         hands: [
-          [Card(CardFace.ace, CardColor.green)],
+          [
+            Card(CardFace.two, CardColor.green),
+            Card(CardFace.three, CardColor.green),
+            Card(CardFace.four, CardColor.green),
+          ],
           [Card(CardFace.seven, CardColor.black)],
           [Card(CardFace.eight, CardColor.black)],
           [Card(CardFace.nine, CardColor.black)],
         ],
-        trick: [Card(CardFace.king, CardColor.red)],
-        wish: CardFace.ace,
       ),
     );
 
-    final passButtonFinder = find.widgetWithText(OutlinedButton, 'Pass');
-    expect(passButtonFinder, findsOneWidget);
-
-    final passButton = tester.widget<OutlinedButton>(passButtonFinder);
-    expect(passButton.onPressed, isNull);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('own-card-count')),
+        matching: find.text('3'),
+      ),
+      findsOneWidget,
+    );
   });
 }

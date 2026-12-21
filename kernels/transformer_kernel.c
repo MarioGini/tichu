@@ -1,9 +1,9 @@
 // Encoder layers of the rank-token value / play transformer
 // (lib/agents/nn/value_transformer.dart, rl/value/value_transformer.py) for the
 // headless runner, in float32: a batch of positions per call. The web app
-// runs it as wasm (web_kernel/build.sh: the portable paths, auto-vectorized
-// to SIMD128, the products blocked by hand, with web_kernel/libc.c as its
-// C library).
+// runs it as wasm (kernels/build_web.sh: the portable paths, auto-vectorized
+// to SIMD128, the products blocked by hand, with web/libc.c as its C
+// library).
 //
 // Pre-norm layers: x += out(attention(norm1(x))); x += down(relu(up(norm2(x)))).
 // Weights are stored transposed (inputs x outputs). The products run on
@@ -71,18 +71,12 @@ typedef struct {
 } tf_net;
 
 // Zeroed memory on a cache-line boundary, so that a 64-byte vector load
-// never straddles two lines (malloc only promises 16 bytes). The wasm
-// build's malloc (web_kernel/libc.c) has no aligned_alloc; 16-byte
-// vectors gain nothing from it there.
+// never straddles two lines (malloc only promises 16 bytes).
 static void *alloc_lines(size_t bytes) {
-#if defined(__wasm__)
-  return calloc(bytes, 1);
-#else
   size_t rounded = (bytes + 63) / 64 * 64;
   void *p = aligned_alloc(64, rounded ? rounded : 64);
   if (p) memset(p, 0, rounded);
   return p;
-#endif
 }
 
 static size_t param_size(int dim, int which) {

@@ -82,7 +82,7 @@ jobs:
       # row-level security guards the data), so they are set here; the
       # SUPABASE_URL / SUPABASE_ANON_KEY repository secrets override them.
       # The latest stable clang + wasm-ld (apt.llvm.org) for the wasm SIMD
-      # kernels; web_kernel/build.sh picks the newest llvm-*.
+      # kernels; kernels/build_web.sh picks the newest llvm-*.
       - if: matrix.target == 'web'
         run: |
           wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
@@ -93,9 +93,9 @@ jobs:
         run: tool/build_web.sh
       # The kernels must match a plain forward pass; prints their speed.
       - if: matrix.target == 'web'
-        run: node web_kernel/check.mjs web/mlp_kernel_relaxed.wasm web/mlp_kernel.wasm
+        run: node kernels/web/check_mlp.mjs web/mlp_kernel_relaxed.wasm web/mlp_kernel.wasm
       - if: matrix.target == 'web'
-        run: node web_kernel/check_transformer.mjs web/transformer_kernel.wasm
+        run: node kernels/web/check_transformer.mjs web/transformer_kernel.wasm
       # The pull request of the build, shown on the profile page: the one
       # checked, or on develop the one merged ("Merge pull request #N ..."
       # or a squash merge's "... (#N)"); empty for other pushes.

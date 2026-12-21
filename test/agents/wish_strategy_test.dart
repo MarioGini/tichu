@@ -149,5 +149,73 @@ void main() {
       ];
       expect(wish(mahJong, played: played), CardFace.none);
     });
+
+    group('when players are out', () {
+      final hand = [mahJong.first, Card(CardFace.two, CardColor.red)];
+      final aceGreen = Card(CardFace.ace, CardColor.green);
+
+      CardFace wishWith(
+        Map<String, List<Card>> otherHands, {
+        SchupfAction? passed,
+      }) => strategy.selectWish(
+        aiSnapshot(myHand: hand, otherHands: otherHands),
+        aiTestSelfId,
+        hand,
+        aiEmptyDeck(),
+        passed: passed,
+      );
+
+      test("does not wish an unknown ace that may be the partner's, "
+          'as in the latest game', () {
+        // One opponent is out; the last ace is with the partner (who
+        // called Grand Tichu) and the wish forced it onto the Mah Jong.
+        expect(
+          wishWith({
+            aiTestLeftId: const [],
+            aiTestPartnerId: [aceGreen, Card(CardFace.eight, CardColor.red)],
+            aiTestRightId: [Card(CardFace.seven, CardColor.blue)],
+          }),
+          CardFace.none,
+        );
+      });
+
+      test('still wishes the card passed to the opponent left in', () {
+        final passed = _passed(
+          toLeft: Card(CardFace.three, CardColor.blue),
+          toPartner: Card(CardFace.ace, CardColor.red),
+          toRight: Card(CardFace.seven, CardColor.blue),
+        );
+        expect(
+          wishWith({
+            aiTestLeftId: const [],
+            aiTestPartnerId: [aceGreen],
+            aiTestRightId: [Card(CardFace.seven, CardColor.blue)],
+          }, passed: passed),
+          CardFace.seven,
+        );
+      });
+
+      test('wishes the highest face when only opponents can hold it', () {
+        expect(
+          wishWith({
+            aiTestLeftId: [aceGreen],
+            aiTestPartnerId: const [],
+            aiTestRightId: [Card(CardFace.seven, CardColor.blue)],
+          }),
+          CardFace.ace,
+        );
+      });
+
+      test('wishes nothing once both opponents are out', () {
+        expect(
+          wishWith({
+            aiTestLeftId: const [],
+            aiTestPartnerId: [aceGreen],
+            aiTestRightId: const [],
+          }),
+          CardFace.none,
+        );
+      });
+    });
   });
 }

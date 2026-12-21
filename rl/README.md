@@ -25,7 +25,7 @@ an example.
 ```bash
 uv sync --project rl --group lint
 dart compile exe lib/headless/headless.dart -o build/bin/headless
-native_kernel/build.sh   # optional: native kernels, ~1.4x faster rollouts
+kernels/build_native.sh # optional: native kernels, ~1.4x faster rollouts
 
 # checks (no suppression comments)
 rl/.venv/bin/ruff check . && rl/.venv/bin/ruff format --check . && rl/.venv/bin/ty check
@@ -178,7 +178,7 @@ rl/.venv/bin/python -m rl.value.value_export --net=rl/outputs/value_td_nets/rk_t
     --output=assets/bots/tichu_value_v1.safetensors
 ```
 
-On the web its encoder runs as wasm SIMD (`web_kernel/build.sh`).
+On the web its encoder runs as wasm SIMD (`kernels/build_web.sh`).
 
 ## Belief net
 
@@ -262,8 +262,12 @@ chosen its move.
   `prior=z,pw=W` in an `--ai` spec standardises them within each decision
   (`PriorScale.standardized`, W points per standard deviation), so the
   search leans on the net the same whatever its scale (FINDINGS.md).
-- **Solver** (`endgame_solver.dart`). One-on-one endgames are solved exactly
-  up to 12 cards and 20 000 positions; beyond that the search decides.
+- **Solver** (`endgame_table.dart`). One-on-one endgames are solved exactly:
+  every combination of both hands and every wish of the Mah Jong. Lead
+  positions are stored by the two hands, the leader, the points that can
+  still change team and the wish while a hand can still fulfil it. Up to 23
+  cards and 1 000 000 nodes; beyond that the search decides. A Dragon trick
+  goes to the opponent still holding cards.
 
 The headless runner has a flag for every setting, most with an
 `--opponent-*` twin; `build/bin/headless --help` lists them. Searching makes

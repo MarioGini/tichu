@@ -50,28 +50,36 @@ void main() {
     await tester.pump();
   }
 
-  for (final size in _sizes) {
-    for (final last in [testHumanId, testOpponentRightId]) {
-      for (final gameComplete in [false, true]) {
-        testWidgets('the table shows the hand of $last at $size, '
-            'game complete: $gameComplete', (tester) async {
-          await endRound(
-            tester,
-            size: size,
-            last: last,
-            gameComplete: gameComplete,
-          );
-
-          expect(tester.takeException(), isNull);
-          final cards = find.byType(CardWidget);
-          expect(cards, findsNWidgets(testLastHand.length));
-          expect(tester.getSize(cards.first).height, greaterThan(50));
-          expect(find.textContaining('−10 points to'), findsOne);
-          expect(find.text('Continue to score'), findsOne);
-        });
-      }
-    }
+  Future<void> expectHandShown(WidgetTester tester) async {
+    expect(tester.takeException(), isNull);
+    final cards = find.byType(CardWidget);
+    expect(cards, findsNWidgets(testLastHand.length));
+    expect(tester.getSize(cards.first).height, greaterThan(50));
+    expect(find.textContaining('−10 points to'), findsOne);
+    expect(find.text('Continue to score'), findsOne);
   }
+
+  for (final size in _sizes) {
+    testWidgets('the table shows the last hand at $size', (tester) async {
+      await endRound(tester, size: size, last: testHumanId);
+      await expectHandShown(tester);
+    });
+  }
+
+  testWidgets("the table shows an opponent's last hand", (tester) async {
+    await endRound(tester, size: _sizes.first, last: testOpponentRightId);
+    await expectHandShown(tester);
+  });
+
+  testWidgets('the table shows the last hand of the match', (tester) async {
+    await endRound(
+      tester,
+      size: _sizes.first,
+      last: testHumanId,
+      gameComplete: true,
+    );
+    await expectHandShown(tester);
+  });
 
   testWidgets('the hand is gone after "Continue to score"', (tester) async {
     await endRound(

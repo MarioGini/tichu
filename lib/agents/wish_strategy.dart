@@ -1,4 +1,5 @@
 import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -26,10 +27,15 @@ abstract class WishStrategy {
 ///    passed to the other opponent, as long as that exact card is still
 ///    unplayed: then that opponent is known to hold it, and the wish can
 ///    force it out of a straight or bomb.
-/// 2. The highest face the others may hold, A down to 2.
+/// 2. The highest face the others may hold, A down to 2, unless the
+///    partner is still playing and an opponent is out: then an unknown
+///    unseen card is as likely the partner's as the last opponent's, and
+///    forcing out the partner's high card (often an ace kept to win a
+///    trick, or a Tichu) costs more than it gains. The wish stays empty.
 ///
 /// Never the face of a card passed to the partner that is still unplayed:
-/// the partner is known to hold it and the wish would bind them.
+/// the partner is known to hold it and the wish would bind them. No wish
+/// at all once both opponents are out: it could only bind the partner.
 class DefaultWishStrategy implements WishStrategy {
   const DefaultWishStrategy();
 
@@ -57,6 +63,13 @@ class DefaultWishStrategy implements WishStrategy {
     DeckState deck, {
     SchupfAction? passed,
   }) {
+    final table = TableRelationships(snapshot, playerId);
+    bool inRound(String id) => (snapshot.hands[id] ?? const []).isNotEmpty;
+    final opponentsIn = table.opponents.where((p) => inRound(p.id)).length;
+    if (opponentsIn == 0) return CardFace.none;
+    final partnerId = table.partnerId;
+    final partnerIn = partnerId != null && inRound(partnerId);
+
     final knowledge = CardKnowledge.of(snapshot, playerId);
     final toPartner = passed?.toPartner;
     final partnerFace = toPartner != null && knowledge.isUnseen(toPartner)
@@ -77,6 +90,7 @@ class DefaultWishStrategy implements WishStrategy {
       }
     }
 
+    if (partnerIn && opponentsIn < 2) return CardFace.none;
     for (final face in _byRankDescending) {
       if (bindsOthers(face)) return face;
     }

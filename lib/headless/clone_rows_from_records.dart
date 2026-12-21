@@ -32,31 +32,9 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
-import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/headless/recorded_games.dart';
-
-/// Order-independent identity of a card set (the Phoenix by its slot, so
-/// its assigned value does not matter).
-String _cardKey(List<Card> cards) =>
-    ([for (final c in cards) cardSlot(c)]..sort()).join(',');
-
-/// What the play net tells apart: the move generator offers one
-/// representative per combination (type, length, rank, Phoenix or not),
-/// whatever its suits.
-String _classKey(TichuTurn turn) =>
-    '${turn.type.name}|${turn.cards.length}|${turn.value}|'
-    '${turn.cards.any((c) => c.face == CardFace.phoenix)}';
-
-/// The legal turn that plays [cards]: the same cards, else their class.
-int _indexOf(List<TichuTurn> turns, List<Card> cards) {
-  final exact = _cardKey(cards);
-  final i = turns.indexWhere((t) => _cardKey(t.cards) == exact);
-  if (i >= 0) return i;
-  final cls = _classKey(getTurn(cards));
-  return turns.indexWhere((t) => _classKey(t) == cls);
-}
 
 /// Recorded turns the play net has no action for (not written).
 var _unrepresented = 0;
@@ -75,7 +53,7 @@ Uint8List? _row(GameSnapshot snapshot, GameAction chosen, int match) {
   if (n < 2) return null;
   final index = switch (chosen) {
     PassAction() => canPass ? turns.length : -1,
-    PlayTurnAction(:final cards) => _indexOf(turns, cards),
+    PlayTurnAction(:final cards) => turnIndexOf(turns, cards),
     _ => -1,
   };
   if (index < 0) {

@@ -15,6 +15,22 @@ class _HeadlessConfig {
   final String? opponentSchupfNetPath;
   final String? opponentTichuNetPath;
   final double epsilon;
+
+  /// Points per logit when the policy team's play net draws its turns from
+  /// a softmax (PPO self-play); null = argmax.
+  final double? policyTemperature;
+
+  /// Tichu call actor of the policy team (`rl/ppo/call_actor.py`); null =
+  /// the call nets or the heuristic.
+  final String? tichuActorPath;
+
+  /// Grand Tichu call actor of the policy team; null = the call nets or
+  /// the heuristic.
+  final String? grandActorPath;
+
+  /// The call actors draw its calls (PPO self-play) instead of calling when
+  /// its logit is positive.
+  final bool sampleCalls;
   final bool mixed;
   final bool swapTeams;
   final int episodeOffset;
@@ -107,6 +123,10 @@ class _HeadlessConfig {
     required this.opponentSchupfNetPath,
     required this.opponentTichuNetPath,
     required this.epsilon,
+    required this.policyTemperature,
+    required this.tichuActorPath,
+    required this.grandActorPath,
+    required this.sampleCalls,
     required this.mixed,
     required this.swapTeams,
     required this.episodeOffset,
@@ -177,6 +197,10 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var outputProvided = false;
   var showHelp = false;
   var epsilon = 0.0;
+  double? policyTemperature;
+  String? tichuActorPath;
+  String? grandActorPath;
+  var sampleCalls = false;
   var mixed = false;
   var swapTeams = false;
   var episodeOffset = 0;
@@ -314,6 +338,22 @@ _HeadlessConfig _parseArgs(List<String> args) {
     if (arg.startsWith('--epsilon=')) {
       final p = double.tryParse(arg.split('=').last);
       if (p != null && p >= 0 && p <= 1) epsilon = p;
+      continue;
+    }
+    if (arg.startsWith('--policy-temperature=')) {
+      policyTemperature = double.tryParse(arg.split('=').last) ?? double.nan;
+      continue;
+    }
+    if (arg.startsWith('--tichu-actor=')) {
+      tichuActorPath = arg.split('=').last;
+      continue;
+    }
+    if (arg.startsWith('--grand-actor=')) {
+      grandActorPath = arg.split('=').last;
+      continue;
+    }
+    if (arg == '--sample-calls') {
+      sampleCalls = true;
       continue;
     }
     if (arg.startsWith('--nn-policy=')) {
@@ -768,8 +808,24 @@ _HeadlessConfig _parseArgs(List<String> args) {
     showHelp = true;
   }
 
-  if (ai == null && opponentAi != null) {
-    reject('--opponent-ai needs --ai');
+  // --opponent-ai without --ai: the policy team plays the policy flags
+  // (--nn-policy, --policy-temperature, --tichu-actor, ...) as a whole AI
+  // against it, with no search (training against another AI).
+  if (ai == null &&
+      opponentAi != null &&
+      (opponentPolicyPath != null ||
+          opponentSchupfNetPath != null ||
+          opponentTichuNetPath != null ||
+          opponentSchupfRule ||
+          valueNetPath != null ||
+          policySearch != null ||
+          opponentSearch != null ||
+          playRowsPath != null)) {
+    reject(
+      '--opponent-ai brings its own nets and search: no --opponent-policy, '
+      '--opponent-schupf-net, --opponent-tichu-net, --opponent-schupf-rule, '
+      '--value-net, --endgame-search or --play-rows with it',
+    );
   }
   if (ai != null && (schupfRule || opponentSchupfRule)) {
     reject(
@@ -779,6 +835,21 @@ _HeadlessConfig _parseArgs(List<String> args) {
   }
   if (ai == null && playRowsPath != null) {
     reject('--play-rows needs --ai');
+  }
+  if (policyTemperature != null && !(policyTemperature > 0)) {
+    reject('--policy-temperature needs a positive number of points');
+  }
+  if (policyTemperature != null && nnPolicyPath == null) {
+    reject('--policy-temperature needs --nn-policy');
+  }
+  if (sampleCalls && tichuActorPath == null && grandActorPath == null) {
+    reject('--sample-calls needs --tichu-actor or --grand-actor');
+  }
+  if (grandActorPath != null && grandNetPath != null) {
+    reject('--grand-actor and --grand-net both decide Grand Tichu calls');
+  }
+  if (tichuActorPath != null && tichuNetPath != null) {
+    reject('--tichu-actor and --tichu-net both decide Tichu calls');
   }
   if (nativeBf16 && nativeKernelPath == null) {
     reject('--native-bf16 needs --native-kernel');
@@ -794,7 +865,7 @@ _HeadlessConfig _parseArgs(List<String> args) {
       '--opponent-policy, --value-net or --endgame-search with it',
     );
   }
-  if (ai != null &&
+  if ((ai != null || opponentAi != null) &&
       (epsilon > 0 ||
           callEpsilon > 0 ||
           schupfEpsilon > 0 ||
@@ -805,7 +876,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
           shadowHeuristic ||
           outputFormat == _HeadlessOutputFormat.bcJsonl)) {
     reject(
-      '--ai plays the AIs as they are: no exploration, labels or '
+      '--ai and --opponent-ai play the AIs as they are: no exploration, '
+      'labels or '
       'bc-jsonl output',
     );
   }
@@ -875,6 +947,10 @@ _HeadlessConfig _parseArgs(List<String> args) {
     opponentSchupfNetPath: opponentSchupfNetPath,
     opponentTichuNetPath: opponentTichuNetPath,
     epsilon: epsilon,
+    policyTemperature: policyTemperature,
+    tichuActorPath: tichuActorPath,
+    grandActorPath: grandActorPath,
+    sampleCalls: sampleCalls,
     mixed: mixed,
     swapTeams: swapTeams,
     episodeOffset: episodeOffset,
@@ -1009,7 +1085,8 @@ void _printUsage() {
     '[--opponent-endgame-min-z=z]',
   );
   stdout.writeln(
-    '       [--ai=SPEC] [--opponent-ai=SPEC]  (whole AIs: $aiSpecHelp)',
+    '       [--ai=SPEC] [--opponent-ai=SPEC]  (whole AIs: $aiSpecHelp; '
+    '--opponent-ai alone: the policy flags, no search, play that AI)',
   );
   stdout.writeln(
     '       [--play-rows=PATH]  (--ai: its searched decisions, play net rows)',
@@ -1034,4 +1111,13 @@ void _printUsage() {
     '[--grand-threshold=5]  (heuristic calls of the policy team)',
   );
   stdout.writeln('       [--epsilon=0.1]');
+  stdout.writeln(
+    '       [--policy-temperature=T]  (the policy team draws its turns '
+    'from softmax(points / T) of its play net; PPO self-play, rl/ppo/)',
+  );
+  stdout.writeln(
+    '       [--tichu-actor=PATH] [--grand-actor=PATH] [--sample-calls]  '
+    '(Tichu / Grand Tichu calls of the policy team from call actors, '
+    'rl/ppo/call_actor.py; drawn with --sample-calls)',
+  );
 }

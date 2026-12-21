@@ -11,7 +11,9 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
+import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
@@ -107,6 +109,23 @@ Future<void> main(List<String> args) async {
     ruleSchupf: config.schupfRule,
     partnerConvention: config.partnerConvention,
     calls: config.calls,
+    playSampling: switch (config.policyTemperature) {
+      final double t => PolicySampling(temperature: t, random: random),
+      null => null,
+    },
+    tichuActor: switch (config.tichuActorPath) {
+      final String path => TichuCallActor.fromBytes(
+        await File(path).readAsBytes(),
+      ),
+      null => null,
+    },
+    grandActor: switch (config.grandActorPath) {
+      final String path => TichuCallActor.fromBytes(
+        await File(path).readAsBytes(),
+      ),
+      null => null,
+    },
+    callSampling: config.sampleCalls ? random : null,
   );
   final opponentPolicy = await _loadNet(config.opponentPolicyPath);
   final policyFactory = policyConfig
@@ -142,20 +161,27 @@ Future<void> main(List<String> args) async {
     null => null,
   };
   final playRows = playRowsSink == null ? null : PlayRowsWriter(playRowsSink);
-  final ais = aiSpec == null
-      ? null
-      : [
-          for (final (i, spec) in [aiSpec, config.opponentAi ?? aiSpec].indexed)
-            loadAi(
-              spec,
-              playScorer: playScorer,
-              schupfScorer: schupfScorer,
-              simd: config.simd,
-              transformerEncoder: transformerEncoder,
-              // Rows of the --ai side only.
-              onSearched: i == 0 ? playRows?.add : null,
-            ),
-        ];
+  TichuAi load(String spec, {bool rows = false}) => loadAi(
+    spec,
+    playScorer: playScorer,
+    schupfScorer: schupfScorer,
+    simd: config.simd,
+    transformerEncoder: transformerEncoder,
+    // Rows of the --ai side only.
+    onSearched: rows ? playRows?.add : null,
+  );
+  final ais = switch ((aiSpec, config.opponentAi)) {
+    (final String spec, final opponent) => [
+      load(spec, rows: true),
+      load(opponent ?? spec),
+    ],
+    // --opponent-ai alone: the policy flags against that AI.
+    (null, final String opponent) => [
+      BotAi('policy', policyConfig),
+      load(opponent),
+    ],
+    (null, null) => null,
+  };
   TichuAi aiAt(int seat) => ais![seat.isEven != config.swapTeams ? 0 : 1];
   if (ais != null) {
     // The AIs make every decision (_HeadlessSimulator.aiPlayer).

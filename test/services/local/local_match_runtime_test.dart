@@ -5,13 +5,17 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 
+import '../../utils/test_bots.dart';
 import 'local_match_runtime_fakes.dart';
 import 'schupf_flow_engine_fake.dart';
 
 void main() {
   group('LocalMatchRuntime', () {
     test('throws for unknown game id operations', () async {
-      final backend = LocalMatchRuntime(engine: FakeEngine());
+      final backend = LocalMatchRuntime(
+        agentFactory: testBots.build,
+        engine: FakeEngine(),
+      );
 
       expect(
         () => backend.watchGameState('missing'),
@@ -32,7 +36,10 @@ void main() {
     });
 
     test('createGame emits snapshots on start and new round', () async {
-      final backend = LocalMatchRuntime(engine: FakeEngine());
+      final backend = LocalMatchRuntime(
+        agentFactory: testBots.build,
+        engine: FakeEngine(),
+      );
       final gameId = await backend.createGame(fxPlayers);
 
       final gameStream = backend.watchGameState(gameId);
@@ -50,7 +57,10 @@ void main() {
 
     test('blocks new action while awaiting opponent confirmation', () async {
       final engine = FakeEngine()..shouldPause = true;
-      final backend = LocalMatchRuntime(engine: engine);
+      final backend = LocalMatchRuntime(
+        agentFactory: testBots.build,
+        engine: engine,
+      );
       final gameId = await backend.createGame(fxPlayers);
 
       await backend.submitAction(
@@ -82,6 +92,7 @@ void main() {
         ),
       );
       final backend = LocalMatchRuntime(
+        agentFactory: testBots.build,
         engine: engine,
         automatedAgents: {'p0': automatedAgent},
       );
@@ -117,6 +128,7 @@ void main() {
         ),
       );
       final backend = LocalMatchRuntime(
+        agentFactory: testBots.build,
         engine: engine,
         automatedAgents: {'p0': automatedAgent},
       );
@@ -142,6 +154,7 @@ void main() {
         ),
       );
       final backend = LocalMatchRuntime(
+        agentFactory: testBots.build,
         engine: engine,
         automatedAgents: {'p0': automatedAgent},
       );

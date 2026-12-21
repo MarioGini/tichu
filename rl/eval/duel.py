@@ -22,7 +22,7 @@ from pathlib import Path
 from rl.common.headless_runner import run_headless_sharded
 
 SIDES = 2  # every deal is played from both seatings
-# The shipped bot: the heuristic is too weak to tell strong bots apart.
+# The default opponent: the former shipped bot, v10 with the learned schupf.
 BASELINE = (
     "--opponent-policy=assets/bots/tichu_q_v10.safetensors "
     "--opponent-schupf-net=assets/bots/tichu_schupf_v5.safetensors --opponent-schupf-extended"
@@ -110,12 +110,12 @@ def duel(
 def main() -> None:
     """Run a duel from the command line."""
     p = argparse.ArgumentParser(description="Duplicate duel between two bots")
-    p.add_argument("--a", default="", help="headless args of side A (e.g. --nn-policy=.. --heuristic=..)")
+    p.add_argument("--a", default="", help="headless args of side A (e.g. --nn-policy=.. --schupf-net=..)")
     p.add_argument(
         "--b",
         default=None,
         help="headless args of side B (default: the shipped bot, v10 + learned schupf, with its search against "
-        "an --ai side; '' for the heuristic)",
+        "an --ai side; '' for the play net of side A with the hand-written schupf)",
     )
     p.add_argument("--deals", type=int, default=1000)
     p.add_argument("--seed", type=int, default=4242)

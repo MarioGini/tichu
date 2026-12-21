@@ -59,7 +59,7 @@ extension _Rollouts on _HeadlessSimulator {
         action = PassAction(playerId: playerId);
       } else {
         final actor = forkAgents[playerId];
-        action = actor is SmartAiAgent
+        action = actor is BotAgent
             ? actor.playActionFor(snapshot, legalTurns[i])
             : PlayTurnAction(
                 playerId: playerId,

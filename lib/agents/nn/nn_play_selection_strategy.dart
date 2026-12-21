@@ -1,13 +1,12 @@
 import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
-import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
-import 'package:tichu/agents/play_selection_strategy.dart';
+import 'package:tichu/agents/play_policy.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -17,16 +16,11 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// into a fixed-size feature vector and runs it through the MLP to get a
 /// Q-value estimate. Picks the action with the highest Q-value.
 ///
-/// As a [FullTurnPolicy] it decides the whole turn (including passing), so
-/// the action set it sees at inference matches the one the BC writer records
-/// for training.
-///
-/// Falls back to [DefaultPlaySelectionStrategy] when the network is null.
-class NnPlaySelectionStrategy
-    implements PlaySelectionStrategy, FullTurnPolicy, PointValuePolicy {
+/// It decides the whole turn (including passing), so the action set it
+/// sees at inference matches the one the BC writer records for training.
+class NnPlaySelectionStrategy implements PlayPolicy {
   final String playerId;
   final Mlp network;
-  final PlaySelectionStrategy fallback;
 
   /// Scores every legal action of a decision: the state prefix goes through
   /// the first layer once, each action only adds its own features. This is
@@ -84,7 +78,6 @@ class NnPlaySelectionStrategy
   NnPlaySelectionStrategy({
     required this.playerId,
     required this.network,
-    this.fallback = const DefaultPlaySelectionStrategy(),
     this.simd = false,
     this.scorerFactory,
     this.style = StyleBias.none,
@@ -104,44 +97,6 @@ class NnPlaySelectionStrategy
             'or export it with the belief net it was trained with.',
       );
     }
-  }
-
-  @override
-  TichuTurn selectPlay(
-    GameSnapshot snapshot,
-    List<TichuTurn> plays,
-    DeckState deck,
-    List<Card> hand,
-  ) {
-    if (plays.isEmpty) {
-      throw ArgumentError.value(plays, 'plays', 'Must not be empty.');
-    }
-
-    var legalPlays = LegalPlayGuard.strictLegalTurnsFromCandidates(
-      deck: deck,
-      hand: hand,
-      candidates: plays,
-    );
-
-    if (legalPlays.isEmpty) {
-      final recovered = LegalPlayGuard.firstLegalTurnBruteForce(
-        deck: deck,
-        hand: hand,
-      );
-      if (recovered != null) {
-        legalPlays = [recovered];
-      }
-    }
-
-    if (legalPlays.isEmpty) {
-      throw StateError('No legal plays available for NN policy selection.');
-    }
-
-    if (legalPlays.length == 1) {
-      return legalPlays.first;
-    }
-
-    return _argmax(snapshot, legalPlays, canPass: false)!;
   }
 
   @override

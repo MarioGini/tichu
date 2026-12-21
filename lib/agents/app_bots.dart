@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/agents/endgame_search.dart';
@@ -19,10 +18,11 @@ import 'package:tichu/services/local/search_workers.dart';
 
 /// The bots the app plays with ([ShippedBots]). [load] starts at startup,
 /// in the background (the home screen does not wait for it), and
-/// everything that plays with the bots awaits it first; until then (and in
-/// tests, or if loading fails) bots use the heuristic.
+/// everything that plays with the bots awaits it first: there are no bots
+/// before it is done.
 abstract final class AppBots {
-  static BotConfig current = BotConfig.heuristic;
+  /// The loaded bots (set by [load]; tests set their own).
+  static late BotConfig current;
 
   /// How the bots pass at the schupf: the player's option
   /// (`GameOptions.botSchupf`), read when a match builds its bots.
@@ -46,16 +46,15 @@ abstract final class AppBots {
   static RolloutWorkers? searchWorkers;
 
   /// Short description of the current bots, stored in game records.
-  static String describe() => current.play != null
-      ? 'play: ${ShippedBots.playPolicyAsset}; '
-            'schupf: ${switch (schupf) {
-              BotSchupf.bestToPartner => 'best to partner',
-              BotSchupf.twoHighCardsOdd => 'rule 2+HC Odd',
-            }}; '
-            '${current.endgameSearch != null ? 'endgame search; ' : ''}'
-            '${value != null ? 'value: ${ShippedBots.valueAsset}; ' : ''}'
-            'calls, dragon: heuristic'
-      : 'heuristic';
+  static String describe() =>
+      'play: ${ShippedBots.playPolicyAsset}; '
+      'schupf: ${switch (schupf) {
+        BotSchupf.bestToPartner => 'best to partner',
+        BotSchupf.twoHighCardsOdd => 'rule 2+HC Odd',
+      }}; '
+      '${current.endgameSearch != null ? 'endgame search; ' : ''}'
+      '${value != null ? 'value: ${ShippedBots.valueAsset}; ' : ''}'
+      'calls, dragon: rules';
 
   /// A match runtime on [engine] whose bots are these: [bots], with
   /// their search ([belief], [value], [searchWorkers]), or those of
@@ -76,9 +75,19 @@ abstract final class AppBots {
   static Future<void>? _loading;
 
   /// Loads the bots, once: later calls return the same future, which
-  /// completes when they are ready. A net that cannot be loaded (e.g. its
-  /// download failed) leaves the heuristic bots.
-  static Future<void> load() => _loading ??= _load();
+  /// completes when they are ready. When a net cannot be loaded (its
+  /// download failed on the web) it fails with a [BotLoadException], and
+  /// the next call tries again.
+  static Future<void> load() => _loading ??= _loadOrForget();
+
+  static Future<void> _loadOrForget() async {
+    try {
+      await _load();
+    } on BotLoadException {
+      _loading = null;
+      rethrow;
+    }
+  }
 
   static Future<void> _load() async {
     const search = ShippedBots.useEndgameSearch;
@@ -101,9 +110,9 @@ abstract final class AppBots {
       // The web: the play net's wasm SIMD kernel (`kernels/`).
       kIsWeb ? fetchWasmKernel() : Future<Uint8List?>.value(),
     ).wait;
-    // Loading must never stop the app from starting.
-    if (play == null || beliefBytes == null) return;
-    if (search && valueData == null) return;
+    if (play == null || beliefBytes == null || (search && valueData == null)) {
+      throw const BotLoadException();
+    }
     final valueBytes = valueData?.buffer.asUint8List();
     final encoder = transformerKernel == null
         ? null
@@ -154,4 +163,12 @@ abstract final class AppBots {
         'flutter/assets',
         ByteData.sublistView(utf8.encode(Uri(path: Uri.encodeFull(key)).path)),
       );
+}
+
+/// The bots' nets could not be loaded (a download that failed on the web).
+class BotLoadException implements Exception {
+  const BotLoadException();
+
+  @override
+  String toString() => 'The bots could not be loaded. Try again.';
 }

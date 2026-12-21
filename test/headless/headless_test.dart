@@ -328,7 +328,7 @@ void main() {
           await headless.main([
             '--seed=5',
             '--episodes=1',
-            '--ai=heuristic',
+            '--ai=v10',
             flag,
             '--output=${output.path}',
           ]);
@@ -385,7 +385,7 @@ void main() {
         '--format=summary',
         '--output=${outputFile.path}',
         '--ai=value-search:$value,cards=6,budget=8,leaf=2',
-        '--opponent-ai=heuristic',
+        '--opponent-ai=v10',
       ]);
       final row = jsonDecode((await outputFile.readAsLines()).single) as Map;
       expect(row['done'], isTrue);
@@ -406,17 +406,17 @@ void main() {
         '--format=records',
         '--swap-teams',
         '--output=${outputFile.path}',
-        '--ai=heuristic',
-        '--opponent-ai=heuristic:schupf=rule',
+        '--ai=v10',
+        '--opponent-ai=v10:schupf=rule',
       ]);
       final lines = await outputFile.readAsLines();
       expect(lines, isNotEmpty);
       for (final l in lines) {
         expect((jsonDecode(l) as Map)['ais'], [
-          'heuristic:schupf=rule',
-          'heuristic',
-          'heuristic:schupf=rule',
-          'heuristic',
+          'v10:schupf=rule',
+          'v10',
+          'v10:schupf=rule',
+          'v10',
         ]);
       }
     } finally {
@@ -447,16 +447,16 @@ void main() {
         '--output=${outputFile.path}',
         '--nn-policy=assets/bots/tichu_q_v10.safetensors',
         '--policy-temperature=5',
-        '--opponent-ai=heuristic',
+        '--opponent-ai=v10',
       ]);
       final lines = await outputFile.readAsLines();
       expect(lines, isNotEmpty);
       for (final l in lines) {
         expect((jsonDecode(l) as Map)['ais'], [
           'policy',
-          'heuristic',
+          'v10',
           'policy',
-          'heuristic',
+          'v10',
         ]);
       }
     } finally {

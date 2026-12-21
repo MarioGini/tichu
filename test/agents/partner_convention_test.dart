@@ -5,7 +5,6 @@ import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/partner_convention.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
@@ -14,6 +13,7 @@ import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
+import '../utils/test_bots.dart';
 import 'ai_test_fixtures.dart';
 
 Card _c(CardFace f, [CardColor c = CardColor.black]) => Card(f, c);
@@ -173,7 +173,7 @@ void main() {
     ];
     final state = engine.createGame(gameId: 'conv', players: players);
     engine.startGame(state);
-    final agents = {for (final p in players) p.id: SmartAiAgent(p.id)};
+    final agents = {for (final p in players) p.id: testBots.build(p.id)};
     while (true) {
       final request = AgentDecisions.next(engine, state)!;
       if (request is TurnRequest) break;

@@ -2,11 +2,12 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/bot_agent.dart';
 import 'package:tichu/agents/bot_config.dart';
+import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -15,6 +16,8 @@ import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/local/search_workers_io.dart';
+
+import '../utils/test_bots.dart';
 
 const _search = EndgameSearch(worlds: 4, margin: 10);
 
@@ -30,10 +33,10 @@ const _players = [
 PlayerAgent Function(String, int) _rolloutFactory(BotConfig config) =>
     (id, _) => config.build(id);
 
-SmartAiAgent _searchingBot(String id) =>
-    SmartAiAgent(id, endgameSearch: _search);
+BotAgent _searchingBot(String id) =>
+    testBots.withEndgameSearch(_search).build(id);
 
-/// Plays heuristic games and collects on-turn endgame decisions the search
+/// Plays games of [testBots] and collects on-turn endgame decisions the search
 /// applies to (<= 5 cards, >= 2 actions, no finishing move).
 (List<GameEngineState>, Future<void> Function()) _endgameStates(
   GameEngine engine,
@@ -46,7 +49,7 @@ SmartAiAgent _searchingBot(String id) =>
     targetScore: 100000,
   );
   engine.startGame(state);
-  final agents = {for (final p in _players) p.id: SmartAiAgent(p.id)};
+  final agents = {for (final p in _players) p.id: testBots.build(p.id)};
   var steps = 0;
   Future<void> run() async {
     while (out.length < n && steps++ < 20000) {
@@ -59,7 +62,7 @@ SmartAiAgent _searchingBot(String id) =>
       final snap = engine.buildSnapshot(state);
       if (request is TurnRequest) {
         final hand = state.hands[request.playerId]!;
-        final options = agents[request.playerId]!.searchableActions(snap);
+        final options = searchableActions(snap, request.playerId);
         if (hand.length <= 5 &&
             options != null &&
             options.turns.length + (options.canPass ? 1 : 0) >= 2 &&
@@ -206,13 +209,6 @@ void main() {
     });
   });
 
-  test('BotConfig gives the search only to bots with a play net', () {
-    final agent =
-        BotConfig.heuristic.withEndgameSearch(_search).build('p1')
-            as SmartAiAgent;
-    expect(agent.endgameSearch, isNull);
-  });
-
   group('EndgameSearcher', () {
     late List<GameEngineState> states;
     late GameEngine engine;
@@ -256,7 +252,7 @@ void main() {
           );
           expect(_key(a), _key(b), reason: 'deterministic');
 
-          final options = agent.searchableActions(snapshot)!;
+          final options = searchableActions(snapshot, id)!;
           if (a is PassAction) {
             expect(options.canPass, isTrue);
           } else {

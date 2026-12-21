@@ -5,7 +5,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 
-abstract class WishStrategy {
+abstract interface class WishStrategy {
   /// The face [playerId] wishes when playing the Mah Jong; [passed] is the
   /// player's own schupf this round, if known.
   CardFace selectWish(

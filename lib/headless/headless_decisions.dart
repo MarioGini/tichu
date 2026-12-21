@@ -194,9 +194,9 @@ extension _Decisions on _HeadlessSimulator {
             TichuCall.none &&
         !_tichuDecided.contains(tichuKey);
     // The bot decides when it plays its first card; a pass keeps the
-    // option (see SmartAiAgent.selectAction).
+    // option (see BotAgent.selectAction).
     GameAction? turn;
-    if (canCall && agent is SmartAiAgent) {
+    if (canCall && agent is BotAgent) {
       turn = await agent.selectTurn(snapshot);
       if (turn is PassAction) return turn;
     }

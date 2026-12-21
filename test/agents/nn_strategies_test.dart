@@ -7,9 +7,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
-import 'package:tichu/agents/play_selection_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -73,8 +71,8 @@ void main() {
     final play = LoadedNet.fromBytes(bytes);
     expect(play.network.inputSize, totalFeatureCount + 56 * 3);
     expect(play.belief!.layerSizes, [stateFeatureCount, 4, 56 * 3]);
-    final agent = BotConfig(play: play).build(aiTestSelfId) as SmartAiAgent;
-    final strategy = agent.playSelectionStrategy as NnPlaySelectionStrategy;
+    final agent = BotConfig(play: play).build(aiTestSelfId);
+    final strategy = agent.playPolicy as NnPlaySelectionStrategy;
     expect(strategy.belief, isNotNull);
     // A net without belief inputs carries none.
     expect(
@@ -106,7 +104,7 @@ void main() {
     for (final c in hand) TichuTurn(TurnType.single, [c]),
   ];
 
-  group('NnPlaySelectionStrategy as FullTurnPolicy', () {
+  group('NnPlaySelectionStrategy.selectTurnOrPass', () {
     for (final seed in [1, 2, 3, 4, 5]) {
       test('returns a legal play, never pass when pass is illegal '
           '(seed $seed)', () {
@@ -114,7 +112,6 @@ void main() {
           playerId: aiTestSelfId,
           network: Mlp(layerSizes: [totalFeatureCount, 8, 1], seed: seed),
         );
-        expect(strategy, isA<FullTurnPolicy>());
         final snapshot = aiSnapshot(myHand: hand);
         final selected = strategy.selectTurnOrPass(
           snapshot,
@@ -157,7 +154,7 @@ void main() {
       );
     });
 
-    test('falls back to the heuristic when a network is missing', () async {
+    test('falls back to the call rules when a network is missing', () async {
       final strategy = NnTichuCallStrategy(
         tichuNetwork: Mlp(layerSizes: [callNetInputSize, 1], seed: 1),
       );

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:supabase/supabase.dart';
+import 'package:tichu/agents/bot_config.dart';
+import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
@@ -52,9 +54,18 @@ Future<void> main(List<String> args) async {
   // Every match is recorded (see GameRecord) under its match id.
   final recordStore = _createRecordStore(supabaseDbUrl: supabaseDbUrl);
 
+  // The shipped bots without their search (the server has no cores to
+  // spare): the play net from the working directory, as in the image.
+  final bots = ShippedBots.config(
+    play: LoadedNet.fromBytes(
+      File(ShippedBots.playPolicyAsset).readAsBytesSync(),
+    ),
+    search: null,
+  );
   final tableService = TableAuthority(
     runtimeFactory: () => LocalMatchRuntime(
       engine: RecordingGameEngine(GameEngineImpl(), store: recordStore),
+      agentFactory: bots.build,
     ),
     projectionStore: projectionStore,
     heartbeatConfig: const HeartbeatConfig(enabled: true),

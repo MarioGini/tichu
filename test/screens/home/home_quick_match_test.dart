@@ -8,6 +8,8 @@ import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 
+import '../../utils/test_bots.dart';
+
 Future<void> _pumpHome(WidgetTester tester, TableAuthority authority) async {
   tester.view
     ..physicalSize = const Size(412, 915) * 2
@@ -40,7 +42,7 @@ void main() {
   testWidgets('quick match joins the open game closest to starting', (
     tester,
   ) async {
-    final authority = TableAuthority();
+    final authority = TableAuthority(runtimeFactory: testRuntime);
     await tester.runAsync(() async {
       await authority.createLobby(
         const CreateGameLobbyRequest(displayName: 'Anna', gameName: 'Empty'),
@@ -71,7 +73,7 @@ void main() {
   testWidgets('quick match opens a public game when none is open', (
     tester,
   ) async {
-    final authority = TableAuthority();
+    final authority = TableAuthority(runtimeFactory: testRuntime);
     await _pumpHome(tester, authority);
 
     await tester.tap(find.text('Quick match'));

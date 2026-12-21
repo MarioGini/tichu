@@ -17,8 +17,7 @@ import 'package:tichu/headless/external_ai.dart';
 
 /// The AIs a duel can name (`headless --ai=SPEC --opponent-ai=SPEC`):
 ///
-/// - `heuristic`: the hand-written bot, no search.
-/// - `v10`: the former bot: play net v10, schupf v5, heuristic calls, the
+/// - `v10`: the former bot: play net v10, schupf v5, the call rules, the
 ///   belief endgame search over the last `maxCards` (12) cards with full
 ///   rollouts ([ShippedBots.endgameSearch]).
 /// - `v11`: the app's bot ([ShippedBots.config]): play net v10, the 2+HC
@@ -45,13 +44,12 @@ import 'package:tichu/headless/external_ai.dart';
 ///
 /// They also take `tichu-actor=PATH` and `grand-actor=PATH`: the Tichu and
 /// Grand Tichu calls of a learned call policy (`rl/ppo/call_actor.py`)
-/// instead of the heuristic's.
+/// instead of the call rules.
 ///
 /// Each takes `schupf=rule|net`: it passes with the hand-written
 /// [RuleSchupfStrategy] (2+HC Odd, Fuegi's opponent order; its search
 /// reads the partner's promise) or with schupf v5. By default the AI's own: v11 and
-/// value-search pass by the rule, v10 and heuristic do not. The searching
-/// AIs take `net=PATH`: the play net at PATH (a Q net of
+/// value-search pass by the rule, v10 does not. They take `net=PATH`: the play net at PATH (a Q net of
 /// `rl/play/rollout_loop.py`) instead of [ShippedBots.playPolicyAsset], as
 /// policy, search prior and rollout policy; and `belief=PATH`: the belief net at PATH
 /// weights the search's worlds instead of [ShippedBots.beliefAsset], and
@@ -71,9 +69,9 @@ import 'package:tichu/headless/external_ai.dart';
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
-    'heuristic | v10 | v11 | '
+    'v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
-    '(each with [:|,]schupf=rule|net, all but heuristic with net=PATH, belief=PATH, '
+    '(each with [:|,]schupf=rule|net, net=PATH, belief=PATH, '
     'sampler=sequential|matched|structured, prior=points|z, pw=W, tichu=X, '
     'tichu-actor=PATH and grand-actor=PATH) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
@@ -187,9 +185,6 @@ TichuAi loadAi(
   }
 
   switch (name) {
-    case 'heuristic':
-      _expectOptions(spec, options, const {'schupf'});
-      return BotAi(spec, BotConfig(ruleSchupf: ruleSchupf ?? false));
     case 'v10':
       _expectOptions(spec, options, const {
         'schupf',

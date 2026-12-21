@@ -8,6 +8,7 @@ import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 
+import '../../utils/test_bots.dart';
 import 'local_table_fixtures.dart';
 
 /// Fails the first match it creates.
@@ -37,7 +38,8 @@ void main() {
   late TableAuthority service;
 
   TableAuthority authority(HeartbeatConfig heartbeat) => TableAuthority(
-    runtimeFactory: () => LocalMatchRuntime(engine: engine),
+    runtimeFactory: () =>
+        LocalMatchRuntime(agentFactory: testBots.build, engine: engine),
     projectionEngine: engine,
     heartbeatConfig: heartbeat,
   );

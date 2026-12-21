@@ -2,7 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/supabase/supabase_authority_server.dart';
+
+import '../../utils/test_bots.dart';
 
 void main() {
   group('SupabaseAuthorityServer', () {
@@ -11,7 +14,10 @@ void main() {
     late Uri baseUri;
 
     setUp(() async {
-      authorityServer = SupabaseAuthorityServer(proxySecret: 'test-secret');
+      authorityServer = SupabaseAuthorityServer(
+        tableService: TableAuthority(runtimeFactory: testRuntime),
+        proxySecret: 'test-secret',
+      );
       listener = await authorityServer.listen(port: 0);
       baseUri = Uri.parse(
         'http://${listener.address.address}:${listener.port}/',

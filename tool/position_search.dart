@@ -19,11 +19,11 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:tichu/agents/bot_config.dart';
+import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/shipped_bots.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
@@ -142,10 +142,10 @@ Future<void> main(List<String> args) async {
 
   final bots = _shippedBots();
   PlayerAgent rollout(String id, int _) => bots.plain.build(id);
-  final agent = bots.plain.build(me.id) as SmartAiAgent;
+  final agent = bots.plain.build(me.id);
   final snapshot = simulationEngine.buildSnapshot(state);
   final policy = await agent.selectTurn(snapshot);
-  final options = agent.searchableActions(snapshot);
+  final options = searchableActions(snapshot, agent.playerId);
   if (options == null) {
     stdout.writeln('Policy: ${_label(policy)} (forced or finishing move)');
     return;

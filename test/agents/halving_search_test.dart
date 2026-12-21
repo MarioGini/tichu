@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
@@ -10,13 +11,14 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/value_model.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
+
+import '../utils/test_bots.dart';
 
 /// A world evaluator with true action values [truth] plus world noise
 /// shared by all actions (the luck of the deal) and a little own noise.
@@ -41,7 +43,7 @@ const _players = [
   GamePlayer(id: 'p4', name: 'P4', seat: 3, type: PlayerType.automated),
 ];
 
-/// On-turn decisions with at least [minActions] actions from heuristic
+/// On-turn decisions with at least [minActions] actions from self-play
 /// games.
 Future<List<GameEngineState>> _states(
   GameEngine engine,
@@ -55,7 +57,7 @@ Future<List<GameEngineState>> _states(
     targetScore: 100000,
   );
   engine.startGame(state);
-  final agents = {for (final p in _players) p.id: SmartAiAgent(p.id)};
+  final agents = {for (final p in _players) p.id: testBots.build(p.id)};
   for (var steps = 0; out.length < n && steps < 20000; steps++) {
     if (state.scoreTracker.state.roundComplete) {
       engine.startNewRound(state);
@@ -64,7 +66,7 @@ Future<List<GameEngineState>> _states(
     final request = AgentDecisions.next(engine, state)!;
     final snap = engine.buildSnapshot(state);
     if (request is TurnRequest && steps % 3 == 0) {
-      final options = agents[request.playerId]!.searchableActions(snap);
+      final options = searchableActions(snap, request.playerId);
       if (options != null &&
           options.turns.length + (options.canPass ? 1 : 0) >= minActions) {
         out.add(state.copy());
@@ -268,13 +270,13 @@ void main() {
       BeliefModel? belief,
     }) async {
       final searcher = EndgameSearcher(
-        rolloutAgent: (id, _) => SmartAiAgent(id),
+        rolloutAgent: (id, _) => testBots.build(id),
         value: value,
         belief: belief,
       );
       for (final state in states) {
         final id = state.players[state.currentPlayerIndex].id;
-        final agent = SmartAiAgent(id, endgameSearch: config);
+        final agent = testBots.withEndgameSearch(config).build(id);
         final snapshot = engine.buildSnapshot(state);
         final chosen = await agent.selectTurn(snapshot);
         final a = await searcher.refine(
@@ -284,12 +286,12 @@ void main() {
         );
         final b =
             await EndgameSearcher(
-              rolloutAgent: (id, _) => SmartAiAgent(id),
+              rolloutAgent: (id, _) => testBots.build(id),
               value: value,
               belief: belief,
             ).refine(
               state: state.copy(),
-              agent: SmartAiAgent(id, endgameSearch: config),
+              agent: testBots.withEndgameSearch(config).build(id),
               chosen: chosen,
             );
         expect(_key(a), _key(b), reason: 'deterministic');
@@ -382,7 +384,7 @@ void main() {
     var calls = 0;
     final points = await playOutRoundPoints(
       state.copy(),
-      {for (final p in state.players) p.id: SmartAiAgent(p.id)},
+      {for (final p in state.players) p.id: testBots.build(p.id)},
       leafAfter: 2,
       leaf: (s, id) {
         calls++;
@@ -391,7 +393,7 @@ void main() {
       },
     );
     final full = await playOutRoundPoints(state.copy(), {
-      for (final p in state.players) p.id: SmartAiAgent(p.id),
+      for (final p in state.players) p.id: testBots.build(p.id),
     });
     expect(calls, lessThanOrEqualTo(1));
     if (calls == 1) expect(points, (7.0, 3.0));

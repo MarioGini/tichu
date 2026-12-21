@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-
 import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/screens/home/home_screen.dart';
 import 'package:tichu/services/multiplayer/configured_multiplayer_backend.dart';
@@ -21,8 +20,9 @@ Future<void> main() async {
   }
   // In the background: the home screen shows at once, and what plays with
   // the bots awaits them (HomeScreen). Awaited here, the nets' download
-  // kept a phone on the loading screen for seconds.
-  unawaited(AppBots.load());
+  // kept a phone on the loading screen for seconds. A failed download is
+  // retried when a game opens, which reports it.
+  unawaited(AppBots.load().onError<BotLoadException>((error, stackTrace) {}));
 
   try {
     final multiplayerBackend = await createConfiguredMultiplayerBackend();

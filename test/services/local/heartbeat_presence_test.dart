@@ -3,12 +3,15 @@ import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/services/local/table_authority.dart';
 
+import '../../utils/test_bots.dart';
+
 void main() {
   group('Heartbeat presence', () {
     late TableAuthority service;
 
     setUp(() {
       service = TableAuthority(
+        runtimeFactory: testRuntime,
         heartbeatConfig: const HeartbeatConfig(timeout: Duration.zero),
       );
     });
@@ -52,6 +55,7 @@ void main() {
 
     test('a sweep after the device was paused disconnects nobody', () async {
       final paused = TableAuthority(
+        runtimeFactory: testRuntime,
         heartbeatConfig: const HeartbeatConfig(
           sweepInterval: Duration(milliseconds: 50),
           timeout: Duration(milliseconds: 150),

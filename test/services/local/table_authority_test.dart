@@ -5,6 +5,7 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/table_authority.dart';
 
+import '../../utils/test_bots.dart';
 import 'local_table_fixtures.dart';
 
 void main() {
@@ -15,7 +16,8 @@ void main() {
     setUp(() {
       engine = StaticMultiplayerEngine();
       service = TableAuthority(
-        runtimeFactory: () => LocalMatchRuntime(engine: engine),
+        runtimeFactory: () =>
+            LocalMatchRuntime(agentFactory: testBots.build, engine: engine),
         projectionEngine: engine,
       );
     });
@@ -44,7 +46,7 @@ void main() {
 
     test('accepts moves players make at the same time', () async {
       // The real engine: every seat decides on a Grand Tichu at once.
-      final realService = TableAuthority();
+      final realService = TableAuthority(runtimeFactory: testRuntime);
       final handles = await createHumanTable(realService);
       final matchId = handles.first.matchId!;
       final views = [

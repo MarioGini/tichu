@@ -19,6 +19,7 @@ import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/theme/app_theme.dart';
 
+import '../../test/utils/test_bots.dart';
 import 'phone_screens_test.dart' show loadFonts;
 
 /// Keeps the account in memory: previews need no device storage.
@@ -58,7 +59,7 @@ Future<void> _shoot(
     ..devicePixelRatio = 2;
   addTearDown(tester.view.reset);
 
-  final authority = TableAuthority();
+  final authority = TableAuthority(runtimeFactory: testRuntime);
   if (returning) {
     await tester.runAsync(() async {
       await authority.createLobby(

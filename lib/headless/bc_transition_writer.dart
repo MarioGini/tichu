@@ -282,12 +282,10 @@ class _BcTransitionWriter {
     required GameSnapshot before,
     required GameAction action,
     required bool explored,
-    GameAction? shadow,
     List<double?>? rollouts,
     List<double?>? rolloutsOwn,
     List<List<double?>>? rolloutWorlds,
     bool describe = false,
-    List<GameAction?>? variants,
   }) {
     if (before.phase != GamePhase.play) return;
     if (before.currentPlayerId != action.playerId) return;
@@ -296,7 +294,6 @@ class _BcTransitionWriter {
     final legalPlayFeatures = _legalPlayActionFeatures(
       snapshot: before,
       chosen: action,
-      shadow: shadow,
     );
     if (legalPlayFeatures == null) return;
 
@@ -330,23 +327,6 @@ class _BcTransitionWriter {
       if (rolloutWorlds != null && rolloutWorlds.isNotEmpty)
         'q_rollout_worlds': rolloutWorlds,
       if (describe) 'desc': _describePosition(before, action.playerId),
-      // --shadow-heuristics: index each variant would have chosen (-1 = n/a).
-      if (variants != null)
-        'shadow_indices': [
-          for (final v in variants)
-            _actionIndex(legalPlayFeatures.turns, legalPlayFeatures.canPass, v),
-        ],
-      // --shadow-heuristic: what the heuristic would have done here.
-      if (shadow != null) ...{
-        'shadow_index': legalPlayFeatures.shadowIndex,
-        'leading':
-            before.deck.turn.type == TurnType.empty ||
-            before.deck.turn.type == TurnType.none,
-        'trick_type': before.deck.turn.type.name,
-        'chosen_desc': _describe(action),
-        'shadow_desc': _describe(shadow),
-        'hand_size': (before.hands[action.playerId] ?? const <Card>[]).length,
-      },
     };
     output.writeln(jsonEncode(record));
   }

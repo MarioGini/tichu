@@ -21,11 +21,11 @@ class _HeadlessConfig {
   final double? policyTemperature;
 
   /// Tichu call actor of the policy team (`rl/ppo/call_actor.py`); null =
-  /// the call nets or the heuristic.
+  /// the call nets or the call rules.
   final String? tichuActorPath;
 
   /// Grand Tichu call actor of the policy team; null = the call nets or
-  /// the heuristic.
+  /// the call rules.
   final String? grandActorPath;
 
   /// The call actors draw its calls (PPO self-play) instead of calling when
@@ -40,8 +40,6 @@ class _HeadlessConfig {
   final double callEpsilon;
   final String? schupfNetPath;
   final String? preTichuNetPath;
-  final HeuristicOptions heuristic;
-  final HeuristicOptions opponentHeuristic;
   final StyleBias style;
   final StyleBias opponentStyle;
   final bool schupfExtended;
@@ -51,7 +49,7 @@ class _HeadlessConfig {
   final bool schupfRule;
   final bool opponentSchupfRule;
 
-  /// The policy team's heuristic call thresholds (`--tichu-threshold`,
+  /// The policy team's call thresholds (`--tichu-threshold`,
   /// `--tichu-threshold-vs-call`, `--grand-threshold`).
   final DefaultTichuCallStrategy calls;
 
@@ -77,7 +75,6 @@ class _HeadlessConfig {
   final String? playRowsPath;
   final bool recordGames;
   final double schupfEpsilon;
-  final bool shadowHeuristic;
   final bool skipPlayRows;
   final bool counterfactualCalls;
   final double counterfactualRate;
@@ -89,7 +86,6 @@ class _HeadlessConfig {
   final int labelMaxCards;
   final String labelSeats;
   final bool describe;
-  final List<HeuristicOptions> shadowVariants;
   final bool simd;
 
   /// The native play-net kernel (`kernels/build_native.sh`) to score with
@@ -136,8 +132,6 @@ class _HeadlessConfig {
     required this.callEpsilon,
     required this.schupfNetPath,
     required this.preTichuNetPath,
-    required this.heuristic,
-    required this.opponentHeuristic,
     required this.style,
     required this.opponentStyle,
     required this.schupfExtended,
@@ -155,7 +149,6 @@ class _HeadlessConfig {
     this.playRowsPath,
     required this.recordGames,
     required this.schupfEpsilon,
-    required this.shadowHeuristic,
     required this.skipPlayRows,
     required this.counterfactualCalls,
     required this.counterfactualRate,
@@ -167,7 +160,6 @@ class _HeadlessConfig {
     required this.labelMaxCards,
     required this.labelSeats,
     required this.describe,
-    required this.shadowVariants,
     required this.simd,
     required this.nativeKernelPath,
     required this.nativeBf16,
@@ -210,8 +202,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var callEpsilon = 0.0;
   String? schupfNetPath;
   String? preTichuNetPath;
-  var heuristic = HeuristicOptions.latest;
-  var opponentHeuristic = HeuristicOptions.latest;
   var style = StyleBias.none;
   var opponentStyle = StyleBias.none;
   var schupfExtended = false;
@@ -225,7 +215,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var opponentSchupfExtended = false;
   var schupfLabelExtended = false;
   var schupfEpsilon = 0.0;
-  var shadowHeuristic = false;
   var skipPlayRows = false;
   var counterfactualCalls = false;
   var counterfactualRate = 1.0;
@@ -237,7 +226,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var labelMaxCards = 14;
   var labelSeats = 'policy';
   var describe = false;
-  var shadowVariants = const <HeuristicOptions>[];
   var simd = true;
   String? nativeKernelPath;
   var nativeBf16 = false;
@@ -434,14 +422,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
         labelSeats = v;
         continue;
       }
-    }
-    if (arg.startsWith('--shadow-heuristics=')) {
-      // Variants separated by '|': log what each would play on labelled rows.
-      shadowVariants = [
-        for (final spec in arg.substring(arg.indexOf('=') + 1).split('|'))
-          HeuristicOptions.parse(spec),
-      ];
-      continue;
     }
     if (arg.startsWith('--schupf-rollout-rate=')) {
       final p = double.tryParse(arg.split('=').last);
@@ -649,14 +629,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
       skipPlayRows = true;
       continue;
     }
-    if (arg == '--shadow-heuristic') {
-      shadowHeuristic = true;
-      continue;
-    }
-    if (arg.startsWith('--heuristic=')) {
-      heuristic = HeuristicOptions.parse(arg.substring(arg.indexOf('=') + 1));
-      continue;
-    }
     if (arg.startsWith('--tichu-threshold=') ||
         arg.startsWith('--tichu-threshold-vs-call=') ||
         arg.startsWith('--grand-threshold=')) {
@@ -710,12 +682,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
     }
     if (arg.startsWith('--opponent-style=')) {
       opponentStyle = StyleBias.parse(arg.substring(arg.indexOf('=') + 1));
-      continue;
-    }
-    if (arg.startsWith('--opponent-heuristic=')) {
-      opponentHeuristic = HeuristicOptions.parse(
-        arg.substring(arg.indexOf('=') + 1),
-      );
       continue;
     }
     if (arg.startsWith('--pre-tichu-net=')) {
@@ -873,7 +839,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
           sideRolloutRate > 0 ||
           schupfRolloutRate > 0 ||
           counterfactualCalls ||
-          shadowHeuristic ||
           outputFormat == _HeadlessOutputFormat.bcJsonl)) {
     reject(
       '--ai and --opponent-ai play the AIs as they are: no exploration, '
@@ -960,8 +925,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
     callEpsilon: callEpsilon,
     schupfNetPath: schupfNetPath,
     preTichuNetPath: preTichuNetPath,
-    heuristic: heuristic,
-    opponentHeuristic: opponentHeuristic,
     style: style,
     opponentStyle: opponentStyle,
     schupfExtended: schupfExtended,
@@ -983,7 +946,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
     playRowsPath: playRowsPath,
     recordGames: recordGames,
     schupfEpsilon: schupfEpsilon,
-    shadowHeuristic: shadowHeuristic,
     skipPlayRows: skipPlayRows,
     counterfactualCalls: counterfactualCalls,
     counterfactualRate: counterfactualRate,
@@ -995,7 +957,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
     labelMaxCards: labelMaxCards,
     labelSeats: labelSeats,
     describe: describe,
-    shadowVariants: shadowVariants,
     simd: simd,
     nativeKernelPath: nativeKernelPath,
     nativeBf16: nativeBf16,
@@ -1014,19 +975,19 @@ void _printUsage() {
     '       [--format=csv|bc-jsonl|records|summary|none] [--output=path]  (records: only the game records, no training rows)',
   );
   stdout.writeln('       [--no-timestamps]');
-  stdout.writeln('       [--nn-policy=model.safetensors] [--mixed]');
+  stdout.writeln(
+    '       [--nn-policy=model.safetensors] [--mixed]  (default: the shipped play net)',
+  );
   stdout.writeln('       [--opponent-policy=model.safetensors] [--swap-teams]');
   stdout.writeln('       [--opponent-schupf-net=..] [--opponent-tichu-net=..]');
   stdout.writeln('       [--episode-offset=N] [--deal-seed=N]');
   stdout.writeln('       [--tichu-net=..] [--grand-net=..] [--call-epsilon=p]');
   stdout.writeln('       [--schupf-net=..] [--schupf-epsilon=p]');
   stdout.writeln('       [--pre-tichu-net=..]  (Tichu before the schupf)');
-  stdout.writeln('       [--heuristic=latest,weight:value,...]');
-  stdout.writeln('       [--opponent-heuristic=...]  (TurnScorer weights)');
   stdout.writeln(
     '       [--style=pass:P,spend:S,min-hand:N] [--opponent-style=...]',
   );
-  stdout.writeln('       [--shadow-heuristic] [--skip-play-rows]');
+  stdout.writeln('       [--skip-play-rows]');
   stdout.writeln('       [--counterfactual-calls] [--counterfactual-rate=p]');
   stdout.writeln('       [--rollout-rate=p] [--rollout-max-actions=N]');
   stdout.writeln('       [--rollout-worlds=K] [--worlds-min-cards=N]');
@@ -1052,7 +1013,7 @@ void _printUsage() {
   );
   stdout.writeln('       [--side-rollout-rate=p]  (Dragon gift / wish labels)');
   stdout.writeln('       [--label-seats=policy|opponent|all] [--describe]');
-  stdout.writeln('       [--shadow-heuristics=spec|spec|...] [--no-simd]');
+  stdout.writeln('       [--no-simd]');
   stdout.writeln('       [--native-kernel=build/bin/libmlp_kernel.so]');
   stdout.writeln(
     '       [--native-bf16]  (transformer matrices on AMX; other dims than 32k: float32)',
@@ -1108,7 +1069,7 @@ void _printUsage() {
   );
   stdout.writeln(
     '       [--tichu-threshold=-0.1] [--tichu-threshold-vs-call=0.5] '
-    '[--grand-threshold=5]  (heuristic calls of the policy team)',
+    '[--grand-threshold=5]  (call rules of the policy team)',
   );
   stdout.writeln('       [--epsilon=0.1]');
   stdout.writeln(

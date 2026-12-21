@@ -31,10 +31,6 @@ class _HeadlessSimulator {
   /// player and round is explored and logged.
   final double callEpsilon;
 
-  /// Log, for every play/pass decision, what the heuristic would have done
-  /// (`shadow_index` in bc-jsonl).
-  final bool shadowHeuristic;
-
   /// Label each logged Tichu decision with its exact counterfactual value
   /// (round forked and played both ways), see [_counterfactualCall].
   final bool counterfactualCalls;
@@ -100,11 +96,6 @@ class _HeadlessSimulator {
   /// Add a human-readable description of the position to labelled rows.
   final bool describe;
 
-  /// Heuristic variants whose choice is logged on every labelled row
-  /// (`shadow_indices`), so one rollout dataset gives the exact one-step
-  /// value of each variant.
-  final List<HeuristicOptions> shadowVariants;
-
   /// Share of schupf decisions labelled with exact candidate values.
   final double schupfRolloutRate;
   final int schupfCandidates;
@@ -115,13 +106,9 @@ class _HeadlessSimulator {
 
   /// Schupf labels draw candidates from the extended set.
   final bool schupfExtended;
-  late final List<Map<String, SmartAiAgent>> _variantAgents = [
-    for (final _ in shadowVariants) <String, SmartAiAgent>{},
-  ];
 
   /// Omit play/pass rows from bc-jsonl (call / schupf / round data only).
   final bool skipPlayRows;
-  final _shadowAgents = <String, SmartAiAgent>{};
 
   /// Set by [_selectAction] when the returned action came from ε-exploration.
   var _lastActionExplored = false;
@@ -149,7 +136,6 @@ class _HeadlessSimulator {
     this.dealSeed,
     this.callEpsilon = 0,
     this.schupfEpsilon = 0,
-    this.shadowHeuristic = false,
     this.skipPlayRows = false,
     this.counterfactualCalls = false,
     this.counterfactualRate = 1,
@@ -161,7 +147,6 @@ class _HeadlessSimulator {
     this.labelMaxCards = 14,
     this.isLearnerSeat = _everySeat,
     this.describe = false,
-    this.shadowVariants = const [],
     this.schupfRolloutRate = 0,
     this.schupfCandidates = 16,
     this.recordGames = false,
@@ -175,33 +160,6 @@ class _HeadlessSimulator {
   });
 
   static bool _everySeat(int _) => true;
-
-  Future<GameAction?> _shadowHeuristicTurn(
-    GameSnapshot snapshot,
-    String playerId,
-  ) async {
-    final agent = _shadowAgents.putIfAbsent(
-      playerId,
-      () => SmartAiAgent(playerId),
-    );
-    return await agent.selectTurn(snapshot);
-  }
-
-  /// What each shadow variant would play in [snapshot] (null = no move).
-  Future<List<GameAction?>> _variantTurns(
-    GameSnapshot snapshot,
-    String playerId,
-  ) async {
-    final turns = <GameAction?>[];
-    for (var i = 0; i < shadowVariants.length; i++) {
-      final agent = _variantAgents[i].putIfAbsent(
-        playerId,
-        () => SmartAiAgent(playerId, options: shadowVariants[i]),
-      );
-      turns.add(await agent.selectTurn(snapshot));
-    }
-    return turns;
-  }
 
   Future<void> run() async {
     for (var episode = 0; episode < episodes; episode++) {
@@ -362,10 +320,6 @@ class _HeadlessSimulator {
       }
 
       final explored = _lastActionExplored;
-      final shadow =
-          shadowHeuristic && (action is PlayTurnAction || action is PassAction)
-          ? await _shadowHeuristicTurn(snapshot, action.playerId)
-          : null;
       final before = snapshot;
       ({List<double?> diff, List<double?> own})? rollouts;
       List<List<double?>>? worlds;
@@ -395,9 +349,6 @@ class _HeadlessSimulator {
         snapshot: snapshot,
         action: action,
       );
-      final variants = rollouts != null && shadowVariants.isNotEmpty
-          ? await _variantTurns(snapshot, action.playerId)
-          : null;
       bcWriter?.step = _recorder?.step;
       // The engine's rules, as in the app: a bot's illegal move is a bug and
       // stops the run (an external bot's is caught by its bridge).
@@ -420,12 +371,10 @@ class _HeadlessSimulator {
           before: before,
           action: appliedAction,
           explored: explored,
-          shadow: shadow,
           rollouts: rollouts?.diff,
           rolloutsOwn: rollouts?.own,
           rolloutWorlds: worlds,
           describe: describe,
-          variants: variants,
         );
       }
 

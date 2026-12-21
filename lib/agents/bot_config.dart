@@ -1,9 +1,9 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:tichu/agents/bot_agent.dart';
 import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/agents/endgame_search.dart';
-import 'package:tichu/agents/heuristic_options.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
@@ -13,12 +13,10 @@ import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/partner_convention.dart';
-import 'package:tichu/agents/play_selection_strategy.dart';
+import 'package:tichu/agents/play_policy.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
-import 'package:tichu/game/player_agent.dart';
 
 /// A loaded network plus the denormalisation from its safetensors metadata.
 ///
@@ -49,15 +47,16 @@ class LoadedNet {
   }
 }
 
-/// Which learned components a bot uses. Every component is optional; a
-/// missing one falls back to the heuristic.
+/// Which components a bot uses. It plays with a play net ([play], or
+/// [playStrategy]); calls, the schupf, the wish and the Dragon gift follow
+/// hand-written rules unless a learned component is given for them.
 ///
 /// This is the single way bots are built — by the app (`LocalMatchRuntime`
 /// agent factory) and by the headless training runner — so a policy that is
 /// trained and evaluated headlessly behaves the same in the app.
 class BotConfig {
   /// Play/pass policy (Q(s, a), `rl/play/rollout_loop.py`).
-  final LoadedNet? play;
+  final LoadedNet play;
 
   /// Tichu call-value net (`rl/schupf_calls/call_train.py`).
   final LoadedNet? tichu;
@@ -75,7 +74,7 @@ class BotConfig {
   /// [SchupfFeatures.candidates]).
   final bool schupfExtended;
 
-  /// Heuristic call thresholds (used when no call net is given).
+  /// Hand-written call thresholds (used when no call net is given).
   final DefaultTichuCallStrategy calls;
 
   /// Partner-passing convention of the learned schupf (needs [schupf]);
@@ -87,16 +86,13 @@ class BotConfig {
 
   /// Pass with the hand-written [RuleSchupfStrategy] (tichuengine.com's
   /// 2+HC Odd to the partner, Fuegi's order to the opponents) instead of
-  /// [schupf] or the heuristic; the team's search reads the partner's
+  /// [schupf] or [DefaultSchupfStrategy]; the team's search reads the partner's
   /// promise.
   final bool ruleSchupf;
 
-  /// The heuristic schupf (no [ruleSchupf], no [schupf]) passes the
+  /// The hand-written schupf (no [ruleSchupf], no [schupf]) passes the
   /// partner the strongest card ([DefaultSchupfStrategy.bestToPartner]).
   final bool bestToPartner;
-
-  /// Heuristic rules used for everything not covered by a learned net.
-  final HeuristicOptions heuristicOptions;
 
   /// Required call advantage (round points) before calling (Grand) Tichu.
   final double callMargin;
@@ -108,7 +104,7 @@ class BotConfig {
   /// Style experiment for the play net (headless `--style=`); none in the app.
   final StyleBias style;
 
-  /// Decision-time endgame search (needs a play net and a driver that runs
+  /// Decision-time endgame search (needs a driver that runs
   /// [EndgameSearcher]); null = off.
   final EndgameSearch? endgameSearch;
 
@@ -122,18 +118,18 @@ class BotConfig {
 
   /// A play strategy per player instead of [play]'s (e.g. the transformer
   /// play net, `TransformerPlayStrategy`); with it, [play] is not used.
-  final PlaySelectionStrategy Function(String playerId)? playStrategy;
+  final PlayPolicy Function(String playerId)? playStrategy;
 
   /// The play net draws its turns from a softmax instead of taking the
   /// argmax (PPO self-play); null in the app.
   final PolicySampling? playSampling;
 
   /// Tichu calls from a learned call policy (`rl/ppo/call_actor.py`)
-  /// instead of [tichu] or the heuristic.
+  /// instead of [tichu] or [calls].
   final TichuCallActor? tichuActor;
 
   /// Grand Tichu calls from a learned call policy instead of [grandTichu]
-  /// or the heuristic.
+  /// or [calls].
   final TichuCallActor? grandActor;
 
   /// [tichuActor] and [grandActor] draw their calls with this (PPO
@@ -141,7 +137,7 @@ class BotConfig {
   final Random? callSampling;
 
   const BotConfig({
-    this.play,
+    required this.play,
     this.tichu,
     this.grandTichu,
     this.preSchupfTichu,
@@ -154,7 +150,6 @@ class BotConfig {
     this.callMargin = 0,
     this.simdInference = false,
     this.style = StyleBias.none,
-    this.heuristicOptions = HeuristicOptions.latest,
     this.endgameSearch,
     this.playScorer,
     this.schupfScorer,
@@ -170,9 +165,8 @@ class BotConfig {
       _with(search, playStrategy);
 
   /// This config with [strategy] choosing the plays instead of [play].
-  BotConfig withPlayStrategy(
-    PlaySelectionStrategy Function(String playerId) strategy,
-  ) => _with(endgameSearch, strategy);
+  BotConfig withPlayStrategy(PlayPolicy Function(String playerId) strategy) =>
+      _with(endgameSearch, strategy);
 
   /// This config calling Tichu by [tichu] and Grand Tichu by [grand] (null:
   /// as before).
@@ -181,7 +175,7 @@ class BotConfig {
 
   /// This config passing at the schupf as [schupf] says (the app's
   /// option): [BotSchupf.twoHighCardsOdd] by [RuleSchupfStrategy],
-  /// [BotSchupf.bestToPartner] by the heuristic with [bestToPartner]
+  /// [BotSchupf.bestToPartner] by [DefaultSchupfStrategy] with [bestToPartner]
   /// (no learned schupf net).
   BotConfig withSchupf(BotSchupf schupf) => switch (schupf) {
     BotSchupf.twoHighCardsOdd => _with(
@@ -201,7 +195,7 @@ class BotConfig {
 
   BotConfig _with(
     EndgameSearch? search,
-    PlaySelectionStrategy Function(String playerId)? strategy, {
+    PlayPolicy Function(String playerId)? strategy, {
     bool? ruleSchupf,
     bool? bestToPartner,
     bool noSchupfNet = false,
@@ -221,7 +215,6 @@ class BotConfig {
     callMargin: callMargin,
     simdInference: simdInference,
     style: style,
-    heuristicOptions: heuristicOptions,
     endgameSearch: search,
     playScorer: playScorer,
     schupfScorer: schupfScorer,
@@ -242,37 +235,28 @@ class BotConfig {
   PartnerConvention get convention =>
       ruleSchupf ? RuleSchupfStrategy.convention : partnerConvention;
 
-  /// The pure heuristic bot.
-  static const heuristic = BotConfig();
-
   /// Build the agent for [playerId].
-  PlayerAgent build(String playerId) {
+  BotAgent build(String playerId) {
     final play = this.play;
     final schupf = this.schupf;
-    final playStrategy = this.playStrategy;
     final convention = this.convention;
-    final search = convention == PartnerConvention.none
-        ? endgameSearch
-        : endgameSearch?.copyWith(partnerConvention: convention);
-    return SmartAiAgent(
+    return BotAgent(
       playerId,
-      options: heuristicOptions,
-      // The search needs the play net's moves to improve on.
-      endgameSearch: play == null && playStrategy == null ? null : search,
-      playSelectionStrategy: playStrategy != null
-          ? playStrategy(playerId)
-          : (play == null
-                ? null
-                : NnPlaySelectionStrategy(
-                    playerId: playerId,
-                    network: play.network,
-                    simd: simdInference,
-                    scorerFactory: playScorer,
-                    style: style,
-                    outputScale: play.targetStd,
-                    belief: _playBelief(play),
-                    sampling: playSampling,
-                  )),
+      endgameSearch: convention == PartnerConvention.none
+          ? endgameSearch
+          : endgameSearch?.copyWith(partnerConvention: convention),
+      playPolicy:
+          playStrategy?.call(playerId) ??
+          NnPlaySelectionStrategy(
+            playerId: playerId,
+            network: play.network,
+            simd: simdInference,
+            scorerFactory: playScorer,
+            style: style,
+            outputScale: play.targetStd,
+            belief: _playBelief(play),
+            sampling: playSampling,
+          ),
       tichuCallStrategy: tichuActor != null || grandActor != null
           ? PolicyTichuCallStrategy(
               tichuActor: tichuActor,

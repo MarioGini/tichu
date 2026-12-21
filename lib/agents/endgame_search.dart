@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:tichu/agents/bot_agent.dart';
+import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/endgame_table.dart';
 import 'package:tichu/agents/halving_search.dart';
@@ -8,8 +10,6 @@ import 'package:tichu/agents/match_utility.dart';
 import 'package:tichu/agents/matched_dealer.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/partner_convention.dart';
-import 'package:tichu/agents/play_selection_strategy.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -427,8 +427,8 @@ abstract interface class RolloutWorkers {
 /// Decision-time endgame search, run by a driver that owns the game state
 /// (the headless simulator, the app's `AiTurnRunner`).
 ///
-/// For an on-turn play decision of a [SmartAiAgent] with
-/// [SmartAiAgent.endgameSearch] set, at most `maxCards` cards in hand, two
+/// For an on-turn play decision of a [BotAgent] with
+/// [BotAgent.endgameSearch] set, at most `maxCards` cards in hand, two
 /// or more actions and no finishing move, it rolls out every action
 /// (capped) in `worlds` re-deals of the unseen cards ([redealWorld]) with
 /// fresh bots from [rolloutAgent] playing all four seats to the end of the
@@ -498,7 +498,7 @@ class EndgameSearcher implements DecisionSearch {
     required PlayerAgent agent,
     required GameAction chosen,
   }) async {
-    if (agent is! SmartAiAgent) return chosen;
+    if (agent is! BotAgent) return chosen;
     final config = agent.endgameSearch;
     if (config == null || config.worlds < 1) return chosen;
     if (chosen is! PlayTurnAction && chosen is! PassAction) return chosen;
@@ -533,7 +533,7 @@ class EndgameSearcher implements DecisionSearch {
     if (hand.isEmpty || hand.length > config.maxCards) return chosen;
 
     final snapshot = simulationEngine.buildSnapshot(state);
-    final options = agent.searchableActions(snapshot);
+    final options = searchableActions(snapshot, playerId);
     if (options == null) return chosen;
     final turns = options.turns;
     final count = turns.length + (options.canPass ? 1 : 0);
@@ -643,7 +643,7 @@ class EndgameSearcher implements DecisionSearch {
   Future<GameAction> _halving({
     required GameEngineState state,
     required GameSnapshot snapshot,
-    required SmartAiAgent agent,
+    required BotAgent agent,
     required EndgameSearch config,
     required List<TichuTurn> turns,
     required bool canPass,
@@ -662,15 +662,7 @@ class EndgameSearcher implements DecisionSearch {
         else
           agent.playActionFor(snapshot, turns[i]),
     ];
-    final strategy = agent.playSelectionStrategy;
-    final q = switch (strategy) {
-      final PointValuePolicy policy => policy.pointValues(
-        snapshot,
-        turns,
-        canPass: canPass,
-      ),
-      _ => null,
-    };
+    final q = agent.playPolicy.pointValues(snapshot, turns, canPass: canPass);
     final random = Random(searchSeed(state, playerId));
     final (:holders, :dealer, :accept) = _dealing(
       state,
@@ -744,7 +736,7 @@ class EndgameSearcher implements DecisionSearch {
       incumbent: indices.indexOf(chosenIndex),
       budget: config.halvingBudget,
       evaluate: evaluate,
-      prior: q == null ? null : [for (final i in indices) q[i]],
+      prior: [for (final i in indices) q[i]],
       priorWeight: config.priorWeight,
       priorScale: config.priorScale,
       margin: config.margin,
@@ -964,7 +956,7 @@ class EndgameSearcher implements DecisionSearch {
   /// [maxActions]) the policy's move, pass, and the plays with the
   /// highest Q.
   static List<int> _candidates(
-    SmartAiAgent agent,
+    BotAgent agent,
     GameSnapshot snapshot,
     List<TichuTurn> turns, {
     required bool canPass,
@@ -975,12 +967,9 @@ class EndgameSearcher implements DecisionSearch {
     final all = [for (var i = 0; i < count; i++) i];
     if (count <= maxActions) return all;
     final keep = <int>{chosenIndex, if (canPass) turns.length};
-    final strategy = agent.playSelectionStrategy;
-    final order = [for (var i = 0; i < turns.length; i++) i];
-    if (strategy case final PointValuePolicy policy) {
-      final q = policy.pointValues(snapshot, turns, canPass: false);
-      order.sort((a, b) => q[b].compareTo(q[a]));
-    }
+    final q = agent.playPolicy.pointValues(snapshot, turns, canPass: false);
+    final order = [for (var i = 0; i < turns.length; i++) i]
+      ..sort((a, b) => q[b].compareTo(q[a]));
     for (final i in order) {
       if (keep.length >= maxActions) break;
       keep.add(i);
@@ -1033,7 +1022,7 @@ class EndgameSearcher implements DecisionSearch {
     required PlayerAgent agent,
     required GiveDragonAction chosen,
   }) async {
-    if (agent is! SmartAiAgent) return chosen;
+    if (agent is! BotAgent) return chosen;
     final config = agent.endgameSearch;
     if (config == null || !config.solveOneOnOne) return chosen;
     final gift = EndgameTable.dragonGift(state, agent.playerId);

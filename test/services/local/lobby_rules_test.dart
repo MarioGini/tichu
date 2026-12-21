@@ -6,11 +6,13 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 
+import '../../utils/test_bots.dart';
+
 void main() {
   late TableAuthority service;
 
   setUp(() {
-    service = TableAuthority();
+    service = TableAuthority(runtimeFactory: testRuntime);
   });
 
   tearDown(() => service.dispose());
@@ -156,6 +158,7 @@ void main() {
     setUp(() async {
       service.dispose();
       service = TableAuthority(
+        runtimeFactory: testRuntime,
         heartbeatConfig: const HeartbeatConfig(timeout: Duration.zero),
       );
       a = await service.createLobbyForAuthUser(

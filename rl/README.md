@@ -78,8 +78,9 @@ respond to msg=REMOVE_QUEUE`, boot with `amdgpu.cwsr_enable=0` or update
 `ShippedBots.config` builds both, for the app and the headless runner.
 `--ai=v11:schupf=net` uses the schupf net instead. The nets are in
 `assets/bots/`; only nets of the current feature layout load
-(`rl.schema.upgrade_net` widens v9 nets), and older ones are in git history. `SmartAiAgent` keeps the hard rules (go out when you can,
-honour the wish). Calls and the wish are heuristic.
+(`rl.schema.upgrade_net` widens v9 nets), and older ones are in git history. `BotAgent` keeps the hard rules (go out when you can,
+honour the wish, never go out ahead of a calling partner). Calls, the wish
+and the Dragon gift are hand-written (`lib/agents/ai_strategy.md`).
 
 A play net with belief inputs carries its belief net in its own file
 (`belief.*`, `embed_belief` in `common/qnet.py`) and always runs with that

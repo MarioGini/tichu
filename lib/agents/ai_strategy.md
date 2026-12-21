@@ -10,7 +10,7 @@ hand-written one:
 | Decision | Interface | Learned | Hand-written (rules below) |
 |---|---|---|---|
 | Play / pass | [PlayPolicy](play_policy.dart) | play net ([NnPlaySelectionStrategy](nn/nn_play_selection_strategy.dart)), transformer play net ([TransformerPlayStrategy](nn/play_transformer.dart)); the endgame search on top | none: every bot plays with a net |
-| Tichu / Grand Tichu calls | [TichuCallStrategy](tichu_call_strategy.dart) | call nets ([NnTichuCallStrategy](nn/nn_tichu_call_strategy.dart)), call actors ([PolicyTichuCallStrategy](nn/tichu_call_actor.dart)) | R1, `DefaultTichuCallStrategy` (the shipped bot) |
+| Tichu / Grand Tichu calls | [TichuCallStrategy](tichu_call_strategy.dart) | call actors ([PolicyTichuCallStrategy](nn/tichu_call_actor.dart)) | R1, `DefaultTichuCallStrategy` (the shipped bot) |
 | Schupf | [SchupfStrategy](schupf_strategy.dart) | schupf net ([NnSchupfStrategy](nn/nn_schupf_strategy.dart)) | R2, `RuleSchupfStrategy` (the shipped bot) or `DefaultSchupfStrategy` |
 | Mah Jong wish | [WishStrategy](wish_strategy.dart) | — | R3, `DefaultWishStrategy` |
 | Dragon gift | [DragonGiveStrategy](dragon_give_strategy.dart) | — | R4, `DefaultDragonGiveStrategy` |

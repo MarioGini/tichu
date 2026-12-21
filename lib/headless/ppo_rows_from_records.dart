@@ -53,8 +53,8 @@ import 'dart:typed_data';
 
 import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/nn/call_features.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
-import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/game_actions.dart';

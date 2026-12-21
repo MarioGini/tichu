@@ -106,7 +106,7 @@ void main() {
       ];
       const desiredLength = 6;
       final turns = getPairStraights(cards, desiredLength);
-      turns.sort(compareTurns);
+      turns.sort((a, b) => b.value.compareTo(a.value));
 
       // No 1-1-2-2-3-3: the Phoenix cannot pair the Mah Jong.
       expect(turns.length, 4);

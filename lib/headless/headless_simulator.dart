@@ -26,30 +26,8 @@ class _HeadlessSimulator {
   /// logged in bc-jsonl output.
   final double schupfEpsilon;
 
-  /// Probability of flipping a Tichu / Grand Tichu decision (exploration
-  /// for training call-value nets). Only the first Tichu opportunity per
-  /// player and round is explored and logged.
-  final double callEpsilon;
-
-  /// Label each logged Tichu decision with its exact counterfactual value
-  /// (round forked and played both ways), see [_counterfactualCall].
-  final bool counterfactualCalls;
-
-  /// Share of call decisions that get a counterfactual label (each label
-  /// replays the rest of the round twice, so labelling every decision makes
-  /// games ~30x slower).
-  final double counterfactualRate;
-
-  /// Guessed deals per Tichu label for the decision-time simulation
-  /// estimate (`--pimc-worlds`, see [_counterfactualCall]).
-  final int pimcWorlds;
-
-  /// Decision-time search by seat (a seat without one plays its agent's
-  /// choices): each AI's own search, or one endgame searcher for all.
-  final Map<int, DecisionSearch> searches;
-
   /// Whole AIs by seat (`--ai`): they make every decision; [agentFactory]
-  /// and [searches] are then unused.
+  /// is then unused.
   final AiPlayer Function(String playerId, int seat)? aiPlayer;
 
   /// The name of each seat's AI (by seat) when [aiPlayer] plays, for the
@@ -62,34 +40,11 @@ class _HeadlessSimulator {
   /// Told every deal and every applied action (external bots' bridges).
   final List<TableObserver> observers;
 
-  /// Branch details of the last [_counterfactualCall] (see there).
-  Map<String, Object?>? _lastCallDetails;
-
-  bool _labelCounterfactual() =>
-      counterfactualCalls &&
-      _bcWriter != null &&
-      (counterfactualRate >= 1 || random.nextDouble() < counterfactualRate);
-
   /// Share of the learner seats' play decisions that get exact rollout
   /// values for every legal action (see [_rolloutValues]). When positive,
   /// only labelled play rows are written.
   final double rolloutRate;
   final int rolloutMaxActions;
-
-  /// Worlds per labelled decision (`--rollout-worlds=K`, default 1 = the
-  /// real deal only): K - 1 re-dealt worlds are rolled out too and written
-  /// as `q_rollout_worlds`, for decisions with at least [worldsMinCards]
-  /// cards in hand.
-  final int rolloutWorlds;
-
-  /// Share of Dragon gifts and Mah Jong wishes labelled with every option
-  /// played out (`--side-rollout-rate`, default 0).
-  final double sideRolloutRate;
-  final int worldsMinCards;
-
-  /// Label only decisions with at most this many cards in hand
-  /// (`--label-max-cards`, default 14 = all; e.g. 5 for an endgame review).
-  final int labelMaxCards;
 
   final bool Function(int seat) isLearnerSeat;
 
@@ -107,7 +62,7 @@ class _HeadlessSimulator {
   /// Schupf labels draw candidates from the extended set.
   final bool schupfExtended;
 
-  /// Omit play/pass rows from bc-jsonl (call / schupf / round data only).
+  /// Omit play/pass rows from bc-jsonl (schupf / round data only).
   final bool skipPlayRows;
 
   /// Set by [_selectAction] when the returned action came from ε-exploration.
@@ -119,7 +74,6 @@ class _HeadlessSimulator {
   Map<int, int>? _cardsAtFirstOut;
   final _preSchupfDecided = <String>{};
   var _preSchupfRound = -1;
-  final _tichuDecided = <String>{};
 
   _HeadlessSimulator({
     required this.random,
@@ -134,25 +88,16 @@ class _HeadlessSimulator {
     required this.agentFactory,
     this.episodeOffset = 0,
     this.dealSeed,
-    this.callEpsilon = 0,
     this.schupfEpsilon = 0,
     this.skipPlayRows = false,
-    this.counterfactualCalls = false,
-    this.counterfactualRate = 1,
     this.rolloutRate = 0,
     this.rolloutMaxActions = 12,
-    this.rolloutWorlds = 1,
-    this.sideRolloutRate = 0,
-    this.worldsMinCards = 0,
-    this.labelMaxCards = 14,
     this.isLearnerSeat = _everySeat,
     this.describe = false,
     this.schupfRolloutRate = 0,
     this.schupfCandidates = 16,
     this.recordGames = false,
     this.schupfExtended = false,
-    this.pimcWorlds = 0,
-    this.searches = const {},
     this.aiPlayer,
     this.seatAis,
     this.onRoundEnd,
@@ -167,28 +112,6 @@ class _HeadlessSimulator {
       // The game loop never yields to the event loop, so without this the
       // sink would buffer the whole run in memory.
       await output?.flush();
-    }
-    for (final searcher
-        in searches.values.toSet().whereType<EndgameSearcher>()) {
-      final ms = searcher.stopwatch.elapsedMicroseconds / 1000;
-      stderr.writeln(
-        jsonEncode({
-          'endgame_search_stats': true,
-          'episodes': episodes,
-          'seats': [
-            for (final MapEntry(:key, :value) in searches.entries)
-              if (identical(value, searcher)) key,
-          ],
-          'searches': searcher.searches,
-          'switches': searcher.switches,
-          'rollouts': searcher.rollouts,
-          'solves': searcher.solves,
-          'solve_switches': searcher.solveSwitches,
-          'solve_give_ups': searcher.solveGiveUps,
-          'search_ms': ms.round(),
-          'ms_per_search': searcher.searches == 0 ? 0 : ms / searcher.searches,
-        }),
-      );
     }
   }
 
@@ -233,7 +156,6 @@ class _HeadlessSimulator {
         ? _BcTransitionWriter(output: output!, episode: episodeNumber)
         : null;
     _bcWriter = bcWriter;
-    _tichuDecided.clear();
     final summaryWriter =
         outputFormat == _HeadlessOutputFormat.summary && output != null
         ? _SummaryWriter(output: output!, episode: episodeNumber)
@@ -322,33 +244,20 @@ class _HeadlessSimulator {
       final explored = _lastActionExplored;
       final before = snapshot;
       ({List<double?> diff, List<double?> own})? rollouts;
-      List<List<double?>>? worlds;
       if (_rolloutLabelling &&
           bcWriter != null &&
           (action is PlayTurnAction || action is PassAction) &&
           isLearnerSeat(
             state.players.firstWhere((p) => p.id == action.playerId).seat,
           )) {
-        if (random.nextDouble() < rolloutRate &&
-            (snapshot.hands[action.playerId]?.length ?? 0) <= labelMaxCards) {
+        if (random.nextDouble() < rolloutRate) {
           rollouts = await _rolloutValues(
             state: state,
             snapshot: snapshot,
             chosen: action,
           );
-          if (rollouts != null &&
-              rolloutWorlds > 1 &&
-              (snapshot.hands[action.playerId]?.length ?? 0) >=
-                  worldsMinCards) {
-            worlds = await _worldRollouts(state: state, chosen: action);
-          }
         }
       }
-      await _labelSideDecision(
-        state: state,
-        snapshot: snapshot,
-        action: action,
-      );
       bcWriter?.step = _recorder?.step;
       // The engine's rules, as in the app: a bot's illegal move is a bug and
       // stops the run (an external bot's is caught by its bridge).
@@ -373,7 +282,6 @@ class _HeadlessSimulator {
           explored: explored,
           rollouts: rollouts?.diff,
           rolloutsOwn: rollouts?.own,
-          rolloutWorlds: worlds,
           describe: describe,
         );
       }

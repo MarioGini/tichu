@@ -8,9 +8,7 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
-import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
-import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/play_policy.dart';
@@ -58,15 +56,6 @@ class BotConfig {
   /// Play/pass policy (Q(s, a), `rl/play/rollout_loop.py`).
   final LoadedNet play;
 
-  /// Tichu call-value net (`rl/schupf_calls/call_train.py`).
-  final LoadedNet? tichu;
-
-  /// Grand Tichu call-value net (`rl/schupf_calls/call_train.py`).
-  final LoadedNet? grandTichu;
-
-  /// Call-value net for Tichu before the schupf (`rl/schupf_calls/call_train.py`).
-  final LoadedNet? preSchupfTichu;
-
   /// Schupf value net (`rl/schupf_calls/schupf_train.py`).
   final LoadedNet? schupf;
 
@@ -74,15 +63,8 @@ class BotConfig {
   /// [SchupfFeatures.candidates]).
   final bool schupfExtended;
 
-  /// Hand-written call thresholds (used when no call net is given).
+  /// Hand-written call thresholds (where no call actor decides).
   final DefaultTichuCallStrategy calls;
-
-  /// Partner-passing convention of the learned schupf (needs [schupf]);
-  /// the team's search reads its partner's promise via
-  /// [EndgameSearch.partnerConvention].
-  /// Ignored with [ruleSchupf], which keeps its own convention. A
-  /// convention other than none replaces [endgameSearch]'s own.
-  final PartnerConvention partnerConvention;
 
   /// Pass with the hand-written [RuleSchupfStrategy] (tichuengine.com's
   /// 2+HC Odd to the partner, Fuegi's order to the opponents) instead of
@@ -94,15 +76,9 @@ class BotConfig {
   /// partner the strongest card ([DefaultSchupfStrategy.bestToPartner]).
   final bool bestToPartner;
 
-  /// Required call advantage (round points) before calling (Grand) Tichu.
-  final double callMargin;
-
   /// Float32 SIMD inference for the play net: ~3x faster simulation when
   /// compiled ahead of time (headless runner, the app outside the web).
   final bool simdInference;
-
-  /// Style experiment for the play net (headless `--style=`); none in the app.
-  final StyleBias style;
 
   /// Decision-time endgame search (needs a driver that runs
   /// [EndgameSearcher]); null = off.
@@ -125,11 +101,10 @@ class BotConfig {
   final PolicySampling? playSampling;
 
   /// Tichu calls from a learned call policy (`rl/ppo/call_actor.py`)
-  /// instead of [tichu] or [calls].
+  /// instead of [calls].
   final TichuCallActor? tichuActor;
 
-  /// Grand Tichu calls from a learned call policy instead of [grandTichu]
-  /// or [calls].
+  /// Grand Tichu calls from a learned call policy instead of [calls].
   final TichuCallActor? grandActor;
 
   /// [tichuActor] and [grandActor] draw their calls with this (PPO
@@ -138,18 +113,12 @@ class BotConfig {
 
   const BotConfig({
     required this.play,
-    this.tichu,
-    this.grandTichu,
-    this.preSchupfTichu,
     this.schupf,
     this.schupfExtended = false,
-    this.partnerConvention = PartnerConvention.none,
     this.ruleSchupf = false,
     this.bestToPartner = false,
     this.calls = const DefaultTichuCallStrategy(),
-    this.callMargin = 0,
     this.simdInference = false,
-    this.style = StyleBias.none,
     this.endgameSearch,
     this.playScorer,
     this.schupfScorer,
@@ -203,18 +172,12 @@ class BotConfig {
     TichuCallActor? grandActor,
   }) => BotConfig(
     play: play,
-    tichu: tichu,
-    grandTichu: grandTichu,
-    preSchupfTichu: preSchupfTichu,
     schupf: noSchupfNet ? null : schupf,
     schupfExtended: schupfExtended,
-    partnerConvention: noSchupfNet ? PartnerConvention.none : partnerConvention,
     ruleSchupf: ruleSchupf ?? this.ruleSchupf,
     bestToPartner: bestToPartner ?? this.bestToPartner,
     calls: calls,
-    callMargin: callMargin,
     simdInference: simdInference,
-    style: style,
     endgameSearch: search,
     playScorer: playScorer,
     schupfScorer: schupfScorer,
@@ -233,7 +196,7 @@ class BotConfig {
 
   /// The convention this bot's passes keep and its search reads.
   PartnerConvention get convention =>
-      ruleSchupf ? RuleSchupfStrategy.convention : partnerConvention;
+      ruleSchupf ? RuleSchupfStrategy.convention : PartnerConvention.none;
 
   /// Build the agent for [playerId].
   BotAgent build(String playerId) {
@@ -252,7 +215,6 @@ class BotConfig {
             network: play.network,
             simd: simdInference,
             scorerFactory: playScorer,
-            style: style,
             outputScale: play.targetStd,
             belief: _playBelief(play),
             sampling: playSampling,
@@ -264,18 +226,7 @@ class BotConfig {
               heuristic: calls,
               random: callSampling,
             )
-          : tichu == null && grandTichu == null && preSchupfTichu == null
-          ? calls
-          : NnTichuCallStrategy(
-              tichuNetwork: tichu?.network,
-              grandTichuNetwork: grandTichu?.network,
-              tichuScale: tichu?.targetStd ?? 100,
-              grandTichuScale: grandTichu?.targetStd ?? 100,
-              preSchupfTichuNetwork: preSchupfTichu?.network,
-              preSchupfTichuScale: preSchupfTichu?.targetStd ?? 100,
-              fallback: calls,
-              margin: callMargin,
-            ),
+          : calls,
       schupfStrategy: ruleSchupf
           ? RuleSchupfStrategy(calls: calls)
           : schupf == null
@@ -283,7 +234,6 @@ class BotConfig {
           : NnSchupfStrategy(
               network: schupf.network,
               extended: schupfExtended,
-              convention: partnerConvention,
               scorer: schupfScorer?.call(schupf.network),
             ),
     );

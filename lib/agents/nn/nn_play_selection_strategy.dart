@@ -5,7 +5,6 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
-import 'package:tichu/agents/nn/style_bias.dart';
 import 'package:tichu/agents/play_policy.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -60,9 +59,6 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   /// Use float32 SIMD inference (headless runs; see [Mlp.simdPrefixScorer]).
   final bool simd;
 
-  /// Style experiment: pass bonus / control-card penalty (see [StyleBias]).
-  final StyleBias style;
-
   /// Points per unit of the net's output (its `target_std`).
   final double outputScale;
 
@@ -80,7 +76,6 @@ class NnPlaySelectionStrategy implements PlayPolicy {
     required this.network,
     this.simd = false,
     this.scorerFactory,
-    this.style = StyleBias.none,
     this.outputScale = 100,
     this.belief,
     this.sampling,
@@ -121,10 +116,6 @@ class NnPlaySelectionStrategy implements PlayPolicy {
     }
     return _argmax(snapshot, legalTurns, canPass: canPass);
   }
-
-  /// Q(s, a) of each of [plays] (same order), for ranking candidates.
-  List<double> qValues(GameSnapshot snapshot, List<TichuTurn> plays) =>
-      _scores(snapshot, plays, canPass: false).toList();
 
   /// Q of each of [plays] in round points and, with [canPass], of the
   /// pass (last): the prior of a search (`sequentialHalving`).
@@ -179,18 +170,9 @@ class NnPlaySelectionStrategy implements PlayPolicy {
 
     TichuTurn? bestPlay;
     var bestValue = double.negativeInfinity;
-    final spendPenalty =
-        style.spendPenalty != 0 &&
-            (snapshot.hands[playerId]?.length ?? 0) >= style.spendMinHand
-        ? style.spendPenalty / outputScale
-        : 0.0;
-
     for (var i = 0; i < plays.length; i++) {
       final play = plays[i];
-      var qValue = values[i];
-      if (spendPenalty != 0) {
-        qValue -= spendPenalty * StyleBias.controls(play);
-      }
+      final qValue = values[i];
 
       if (qValue > bestValue) {
         bestValue = qValue;
@@ -203,8 +185,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
       }
     }
 
-    if (canPass &&
-        values[plays.length] + style.passBonus / outputScale > bestValue) {
+    if (canPass && values[plays.length] > bestValue) {
       return null;
     }
 

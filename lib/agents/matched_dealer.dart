@@ -58,11 +58,7 @@ class UnseenCards {
     this.room,
   );
 
-  factory UnseenCards.of(
-    GameEngineState state,
-    String actorId, {
-    bool canonicalPool = true,
-  }) {
+  factory UnseenCards.of(GameEngineState state, String actorId) {
     final actor = state.players.firstWhere((p) => p.id == actorId);
     String idAt(int offset) =>
         state.players.firstWhere((p) => p.seat == (actor.seat + offset) % 4).id;
@@ -93,9 +89,7 @@ class UnseenCards {
         if (!keep.any((k) => identical(k, c))) pool.add(c);
       }
     }
-    if (canonicalPool) {
-      pool.sort((a, b) => cardSlot(a).compareTo(cardSlot(b)));
-    }
+    pool.sort((a, b) => cardSlot(a).compareTo(cardSlot(b)));
     return UnseenCards._(
       others,
       {idAt(1): 0, idAt(2): 1, idAt(3): 2},

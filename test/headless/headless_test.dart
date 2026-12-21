@@ -190,11 +190,9 @@ void main() {
         final rows = [
           for (final l in lines) jsonDecode(l) as Map<String, dynamic>,
         ];
-        // Bookkeeping rows: one episode_end per episode, round_end rows,
-        // and logged Tichu / Grand Tichu decisions.
+        // Bookkeeping rows: one episode_end per episode, and round_end rows.
         expect(rows.where((r) => r['episode_end'] == true).length, 2);
         expect(rows.any((r) => r['round_end'] == true), isTrue);
-        expect(rows.any((r) => r['call'] == 'grand'), isTrue);
         expect(rows.map((r) => r['episode']).toSet(), {1, 2});
 
         final first = rows.firstWhere(

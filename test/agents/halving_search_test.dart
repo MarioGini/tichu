@@ -307,14 +307,13 @@ void main() {
       );
     });
 
-    test('truncated rollouts with a value net and match utility', () async {
+    test('truncated rollouts with a value net', () async {
       await checkLegalAndDeterministic(
         const EndgameSearch(
           maxCards: 14,
           maxActions: 10,
           halvingBudget: 24,
           leafAfter: 4,
-          matchUtility: true,
           beliefWorlds: true,
         ),
         value: MlpLeafEvaluator(

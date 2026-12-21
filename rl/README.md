@@ -11,7 +11,7 @@ worked and what did not is in [FINDINGS.md](FINDINGS.md).
 | `play/` | play net: rollout loop and trainer, transformer play net |
 | `ppo/` | PPO self-play: sampled play-net actor, value-transformer critic |
 | `value/` | value net and belief net |
-| `schupf_calls/` | schupf and Tichu-call nets |
+| `schupf_calls/` | schupf net |
 | `eval/` | duels, style report |
 | `schema/` | feature layout shared with Dart |
 | `tests/` | checks that CI runs |

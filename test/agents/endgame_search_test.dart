@@ -19,7 +19,7 @@ import 'package:tichu/services/local/search_workers_io.dart';
 
 import '../utils/test_bots.dart';
 
-const _search = EndgameSearch(worlds: 4, margin: 10);
+const _search = EndgameSearch(halvingBudget: 24);
 
 const _players = [
   GamePlayer(id: 'p1', name: 'P1', seat: 0, type: PlayerType.automated),
@@ -83,132 +83,24 @@ BotAgent _searchingBot(String id) =>
   return (out, run);
 }
 
+/// [state] with the other hands dealt by [dealUnseen].
+GameEngineState _redeal(
+  GameEngineState state,
+  String id,
+  Random random, {
+  List<List<double>>? holders,
+}) {
+  final world = state.copy();
+  dealUnseen(
+    state,
+    id,
+    random,
+    holders: holders,
+  ).forEach((other, hand) => world.hands[other] = hand);
+  return world;
+}
+
 void main() {
-  group('pickEndgameAction', () {
-    test('keeps the choice without a unanimous improvement', () {
-      // Action 1 is better on average by 50 but worse in one world.
-      final values = [
-        [0.0, 100.0],
-        [0.0, 100.0],
-        [0.0, -1.0],
-        [0.0, 1.0],
-      ];
-      expect(pickEndgameAction(values, 0, 10), 0);
-    });
-
-    test('needs more than the margin on average', () {
-      final values = [
-        [0.0, 10.0, 0.0],
-        [0.0, 10.0, 40.0],
-      ];
-      // Action 1: +10 (not > 10); action 2: +20 and never worse.
-      expect(pickEndgameAction(values, 0, 10), 2);
-      expect(pickEndgameAction(values, 0, 20), 0);
-      expect(pickEndgameAction([values.first], 0, 9), 1);
-    });
-
-    test('needs enough worlds that are strictly better', () {
-      // Game 13cb: the policy's Dragon and the pass tie in 7 of 8 worlds;
-      // one world favours the pass by 90 (mean +11.25 > 10).
-      final values = [
-        for (var w = 0; w < 8; w++) [-100.0, -100.0],
-      ];
-      values[5] = [-100.0, -10.0];
-      expect(pickEndgameAction(values, 0, 10), 1);
-      expect(pickEndgameAction(values, 0, 10, minBetterWorlds: 2), 0);
-      values[2] = [-100.0, -90.0];
-      expect(pickEndgameAction(values, 0, 10, minBetterWorlds: 2), 1);
-      // Capped at the number of worlds.
-      expect(
-        pickEndgameAction(
-          [
-            [0.0, 50.0],
-          ],
-          0,
-          10,
-          minBetterWorlds: 2,
-        ),
-        1,
-      );
-    });
-
-    test('weights the mean advantage by world', () {
-      final values = [
-        [0.0, 90.0],
-        [0.0, 90.0],
-        [0.0, 0.0],
-        [0.0, 0.0],
-      ];
-      // Equal weights: +45. Bomb worlds (first two) at 17 %: +15.3.
-      expect(pickEndgameAction(values, 0, 10, minBetterWorlds: 2), 1);
-      const w = [0.085, 0.085, 0.415, 0.415];
-      expect(
-        pickEndgameAction(values, 0, 10, minBetterWorlds: 2, weights: w),
-        1,
-      );
-      expect(
-        pickEndgameAction(values, 0, 20, minBetterWorlds: 2, weights: w),
-        0,
-      );
-    });
-
-    test('expected value ignores the per-world conditions', () {
-      final values = [
-        [0.0, 200.0],
-        [0.0, -40.0],
-        [0.0, 0.0],
-        [0.0, 0.0],
-      ];
-      // Worse in world 2: only the expected value (+40) switches.
-      expect(pickEndgameAction(values, 0, 10), 0);
-      expect(pickEndgameAction(values, 0, 10, expectedValue: true), 1);
-      // Weighted: 0.05 * 200 - 0.45 * 40 = -8.
-      expect(
-        pickEndgameAction(
-          values,
-          0,
-          10,
-          expectedValue: true,
-          weights: const [0.05, 0.45, 0.25, 0.25],
-        ),
-        0,
-      );
-    });
-
-    test('picks the highest mean advantage among eligible actions', () {
-      final values = [
-        [5.0, 30.0, 25.0, 100.0],
-        [5.0, 30.0, 85.0, 0.0],
-      ];
-      // 1: +25, 2: +50, 3: worse in world 2.
-      expect(pickEndgameAction(values, 0, 10), 2);
-    });
-
-    test('missing rollouts make an action ineligible', () {
-      expect(
-        pickEndgameAction(
-          [
-            [0.0, 50.0, null],
-            [0.0, null, 80.0],
-          ],
-          0,
-          0,
-        ),
-        0,
-      );
-      expect(
-        pickEndgameAction(
-          [
-            [null, 50.0],
-          ],
-          0,
-          0,
-        ),
-        0,
-      );
-    });
-  });
-
   group('EndgameSearcher', () {
     late List<GameEngineState> states;
     late GameEngine engine;
@@ -266,11 +158,10 @@ void main() {
           engine.applyAction(state.copy(), a);
         }
         expect(rolloutAgents, greaterThan(0));
-        // Each searched decision rolls out at most maxActions actions in
-        // every world, four fresh bots per rollout.
+        // At most the budget per searched decision, four fresh bots each.
         expect(
           rolloutAgents,
-          lessThanOrEqualTo(2 * states.length * _search.worlds * 7 * 4),
+          lessThanOrEqualTo(2 * states.length * _search.halvingBudget * 4),
         );
       },
     );
@@ -331,12 +222,7 @@ void main() {
     test(
       'halving, net prior and value transformer: workers give the same moves',
       () => expectWorkersMatch(
-        _search.copyWith(
-          halvingBudget: 24,
-          priorWeight: 1,
-          minZ: 1,
-          leafAfter: 4,
-        ),
+        _search.copyWith(priorWeight: 1, minZ: 1, leafAfter: 4),
         value: loadLeafEvaluator(
           File('test/fixtures/value_transformer_test_net.safetensors')
               .readAsBytesSync(),
@@ -368,7 +254,7 @@ void main() {
     test('re-deals keep the decider hand and every hand size', () {
       for (final state in states) {
         final id = state.players[state.currentPlayerIndex].id;
-        final world = redealWorld(state, id, Random(1));
+        final world = _redeal(state, id, Random(1));
         expect(world.hands[id], state.hands[id]);
         final unseen = <String>[];
         final redealt = <String>[];
@@ -403,7 +289,7 @@ void main() {
         final holders = List.generate(56, (_) => [1 / 3, 1 / 3, 1 / 3]);
         holders[cardSlot(card)] = [0.01, 0.98, 0.01];
         for (var k = 0; k < 20; k++) {
-          final world = redealWorld(state, id, Random(k), holders: holders);
+          final world = _redeal(state, id, Random(k), holders: holders);
           expect(world.hands[id], state.hands[id]);
           for (final p in state.players) {
             expect(world.hands[p.id]!.length, state.hands[p.id]!.length);
@@ -411,7 +297,7 @@ void main() {
           if (world.hands[partner]!.any((c) => _card(c) == _card(card))) {
             withBelief++;
           }
-          final flat = redealWorld(state, id, Random(k));
+          final flat = _redeal(state, id, Random(k));
           if (flat.hands[partner]!.any((c) => _card(c) == _card(card))) {
             uniform++;
           }

@@ -52,7 +52,7 @@ void main() {
         action = await searcher.refine(
           state: state,
           agent: testBots
-              .withEndgameSearch(const EndgameSearch(worlds: 2))
+              .withEndgameSearch(const EndgameSearch(halvingBudget: 8))
               .build(request.playerId),
           chosen: action,
         );

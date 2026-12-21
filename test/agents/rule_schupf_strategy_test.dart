@@ -315,7 +315,7 @@ void main() {
       0,
       1,
     );
-    const search = EndgameSearch(maxCards: 14);
+    const search = EndgameSearch(maxCards: 14, halvingBudget: 8);
     final rule = BotConfig(play: play, ruleSchupf: true, endgameSearch: search);
     expect(rule.convention, _convention);
     final agent = rule.build(aiTestSelfId);

@@ -72,40 +72,13 @@ bool canPlayWish(DeckState deck, List<Card> cards) {
   };
 }
 
-/// Whether [cards] hold a bomb with the wished rank that may go on
+/// Whether [hand] holds a bomb with the wished rank that may go on
 /// [deck]'s trick (any bomb, on a bomb a higher one).
-bool haveValidWishBomb(DeckState deck, List<Card> cards) =>
-    _bombPlaysWish(_load(cards), deck);
-
 bool _bombPlaysWish(HandMasks hand, DeckState deck) {
   final best = hand.highestBombWith(deck.wish.index);
   return best != HandMasks.anything &&
       (deck.turn.type != TurnType.bomb || best > deck.turn.value);
 }
-
-bool canPlayWishOnSingle(DeckState deck, List<Card> cards) =>
-    Card.getValue(deck.wish) > deck.turn.value;
-
-// Can play wish when we have at least two of them or one and the phoenix.
-bool canPlayWishOnPair(DeckState deck, List<Card> cards) {
-  final hand = _load(cards);
-  return Card.getValue(deck.wish) > deck.turn.value &&
-      (hand.count(deck.wish) >= 2 || hand.hasPhoenix);
-}
-
-bool canPlayWishOnPairStraight(DeckState deck, List<Card> cards) => _load(
-  cards,
-).hasPairStraightWith(deck.turn.cards.length, deck.turn.value, deck.wish.index);
-
-bool canPlayWishOnTriplet(DeckState deck, List<Card> cards) {
-  final hand = _load(cards);
-  final count = hand.count(deck.wish);
-  return Card.getValue(deck.wish) > deck.turn.value &&
-      (count == 3 || (hand.hasPhoenix && count == 2));
-}
-
-bool canPlayWishOnStraight(DeckState deck, List<Card> cards) => _load(cards)
-    .hasStraightWith(deck.turn.cards.length, deck.turn.value, deck.wish.index);
 
 /// Whether [face] is a valid wish target (2–A, excluding specials).
 bool isWishableFace(CardFace face) => face.isRank;
@@ -120,6 +93,3 @@ CardFace? defaultWishFaceFromSchupf({
   required Card? toPartner,
   required Card? toRight,
 }) => toLeft?.face;
-
-bool canPlayWishOnFullHouse(DeckState deck, List<Card> cards) =>
-    _load(cards).hasFullHouseWith(deck.turn.value, deck.wish.index);

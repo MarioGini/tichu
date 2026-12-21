@@ -6,9 +6,7 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
-import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
-import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -56,7 +54,7 @@ void main() {
         network: Mlp(layerSizes: [withBelief, 1], seed: 2),
         belief: belief,
       );
-      final q = strategy.qValues(snap, plays);
+      final q = strategy.pointValues(snap, plays, canPass: false);
       expect(q, hasLength(2));
       expect(q.every((v) => v.isFinite), isTrue);
       final p = belief.holderProbabilities(snap, aiTestSelfId);
@@ -141,46 +139,6 @@ void main() {
         ),
         isNull,
       );
-    });
-  });
-
-  group('NnTichuCallStrategy', () {
-    test('rejects networks with the wrong input size', () {
-      expect(
-        () => NnTichuCallStrategy(
-          tichuNetwork: Mlp(layerSizes: [totalFeatureCount, 1], seed: 1),
-        ),
-        throwsArgumentError,
-      );
-    });
-
-    test('falls back to the call rules when a network is missing', () async {
-      final strategy = NnTichuCallStrategy(
-        tichuNetwork: Mlp(layerSizes: [callNetInputSize, 1], seed: 1),
-      );
-      final snapshot = aiSnapshot(myHand: hand);
-      expect(
-        await strategy.shouldCallGrandTichu(snapshot, aiTestSelfId),
-        await const DefaultTichuCallStrategy().shouldCallGrandTichu(
-          snapshot,
-          aiTestSelfId,
-        ),
-      );
-    });
-
-    test('calls iff Q(s, call) - Q(s, no call) exceeds the margin', () async {
-      final net = Mlp(layerSizes: [callNetInputSize, 4, 1], seed: 7);
-      final snapshot = aiSnapshot(myHand: hand);
-      final adv = NnTichuCallStrategy.callAdvantage(
-        net,
-        100,
-        snapshot,
-        aiTestSelfId,
-      );
-      final below = NnTichuCallStrategy(tichuNetwork: net, margin: adv - 1);
-      final above = NnTichuCallStrategy(tichuNetwork: net, margin: adv + 1);
-      expect(await below.shouldCallTichu(snapshot, aiTestSelfId), isTrue);
-      expect(await above.shouldCallTichu(snapshot, aiTestSelfId), isFalse);
     });
   });
 }

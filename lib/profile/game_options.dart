@@ -14,13 +14,13 @@ class GameOptions {
     this.autoPassMode = AutoPassMode.on,
     this.soundEnabled = true,
     this.aiSuggestionEnabled = true,
-    this.botSchupf = BotSchupf.bestToPartner,
+    this.botSchupf = BotSchupf.learned,
   });
 
   factory GameOptions.fromJson(Map<String, Object?> json) {
     const defaults = GameOptions();
     final autoPass = json['autoPassMode'];
-    final botSchupf = json['botSchupf'];
+    final botSchupf = json[_botSchupfKey];
     return GameOptions(
       opponentDelaySeconds:
           (json['opponentDelaySeconds'] as num?)?.toDouble() ??
@@ -36,6 +36,10 @@ class GameOptions {
           defaults.botSchupf,
     );
   }
+
+  /// Not `botSchupf`, its key before [BotSchupf.learned]: every saved game
+  /// option wrote the old default there, which would keep the weaker schupf.
+  static const _botSchupfKey = 'schupf';
 
   /// How long a bot's move stays on the table before the next one.
   final double opponentDelaySeconds;
@@ -67,7 +71,7 @@ class GameOptions {
     'autoPassMode': autoPassMode.name,
     'soundEnabled': soundEnabled,
     'aiSuggestionEnabled': aiSuggestionEnabled,
-    'botSchupf': botSchupf.name,
+    _botSchupfKey: botSchupf.name,
   };
 
   @override

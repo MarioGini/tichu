@@ -22,6 +22,7 @@ import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -277,6 +278,9 @@ Future<void> main(List<String> args) async {
   return (
     plain: ShippedBots.config(
       play: net(ShippedBots.playPolicyAsset),
+      tichuActor: TichuCallActor.fromBytes(
+        File(ShippedBots.tichuActorAsset).readAsBytesSync(),
+      ),
       search: null,
       simdInference: true,
     ),

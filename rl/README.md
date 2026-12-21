@@ -73,13 +73,14 @@ respond to msg=REMOVE_QUEUE`, boot with `amdgpu.cwsr_enable=0` or update
 | | Play net | Schupf | Search |
 |---|---|---|---|
 | v10 (`--ai=v10`) | `tichu_q_v10` | `tichu_schupf_v5`, extended candidates | halving search at ≤ 12 cards, worlds from `tichu_belief_v2` card by card, one-on-one solver |
-| v11, shipped (`--ai=v11`) | `tichu_q_v10` | the 2+HC Odd rule (`RuleSchupfStrategy`) | the same over the whole round, rollouts cut after 8 actions and finished by `tichu_value_v1`, worlds from the structured sampler |
+| v11 (`--ai=v11`) | `tichu_q_v10` | the 2+HC Odd rule (`RuleSchupfStrategy`) | the same over the whole round, rollouts cut after 8 actions and finished by `tichu_value_v1`, worlds from the structured sampler |
+| v12, shipped (`--ai=v12`) | `tichu_q_ppo2` | the schupf net `tichu_schupf_net` (any card to anyone), calls `tichu_call_v12` and `tichu_grand_v12` | v11's, the play net's scores standardised as its prior |
 
-`ShippedBots.config` builds both, for the app and the headless runner.
-`--ai=v11:schupf=net` uses the schupf net instead. The nets are in
+`ShippedBots.config` builds v12 and `ShippedBots.v11` v11, for the app and the
+headless runner. `--ai=v11:schupf=net` uses v10's schupf net in v11. The nets are in
 `assets/bots/`; only nets of the current feature layout load
 (`rl.schema.upgrade_net` widens v9 nets), and older ones are in git history. `SmartAiAgent` keeps the hard rules (go out when you can,
-honour the wish). Calls and the wish are heuristic.
+honour the wish). The wish is heuristic, up to v11 the calls too.
 
 A play net with belief inputs carries its belief net in its own file
 (`belief.*`, `embed_belief` in `common/qnet.py`) and always runs with that
@@ -296,6 +297,32 @@ rl/.venv/bin/python -m rl.value.value_export --net=rl/outputs/value_td_nets/rk_t
 ```
 
 On the web its encoder runs as wasm SIMD (`kernels/build_web.sh`).
+
+## Schupf net and calls
+
+The schupf net (Dart `SchupfNet`) scores every card for left, partner and
+right and may pass any card to anyone: no odd/even rule, no high card for the
+partner by rule. It starts as a copy of TichuBot `ppo_r4_2800`'s schupf,
+learned from labelled random hands (no games: 3 M hands in minutes), and is
+then tuned on our own bot's results: several passes per hand, drawn from the
+net, each played out on the same deal. The call actors are tuned the same way:
+each decision played out with and without the call.
+
+```bash
+# labels from TichuBot (its own venv, tool/external/setup.sh)
+(cd build/external/TichuBot && .venv/bin/python \
+    ../../../tool/external/tichubot_schupf_labels.py --hands=1000000 --seed=1 \
+    --output=../../../rl/outputs/schupf_net/labels/1.npz)
+rl/.venv/bin/python -m rl.schupf_calls.schupf_net_train \
+    --labels=rl/outputs/schupf_net/labels --output=$NET
+# passes played out by our bot, then the tuned net
+build/bin/headless --format=bc-jsonl --skip-play-rows --episodes=250 --nn-policy=$PLAY \
+    --tichu-actor=$TICHU --grand-actor=$GRAND --schupf-net=$NET --schupf-rollout-rate=1 \
+    --schupf-candidates=8 --schupf-temperature=1.5 --output=tune/1.jsonl
+rl/.venv/bin/python -m rl.schupf_calls.schupf_net_tune --init=$NET --jsonl='tune/*.jsonl' --output=$TUNED
+# the calls: --counterfactual-calls instead of --schupf-rollout-rate
+rl/.venv/bin/python -m rl.ppo.call_tune --kind=tichu --init=$TICHU --jsonl='calls/*.jsonl' --output=$TICHU2
+```
 
 ## Belief net
 

@@ -9,6 +9,8 @@ import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
+import 'package:tichu/agents/nn/schupf_net.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/wasm_mlp_kernel.dart';
 import 'package:tichu/agents/nn/wasm_transformer_kernel.dart';
 import 'package:tichu/agents/shipped_bots.dart';
@@ -26,7 +28,7 @@ abstract final class AppBots {
 
   /// How the bots pass at the schupf: the player's option
   /// (`GameOptions.botSchupf`), read when a match builds its bots.
-  static BotSchupf schupf = BotSchupf.bestToPartner;
+  static BotSchupf schupf = BotSchupf.learned;
 
   /// [current] passing by [schupf]: the bots a match plays with.
   static BotConfig get bots => current.withSchupf(schupf);
@@ -49,12 +51,14 @@ abstract final class AppBots {
   static String describe() => current.play != null
       ? 'play: ${ShippedBots.playPolicyAsset}; '
             'schupf: ${switch (schupf) {
+              BotSchupf.learned => ShippedBots.schupfNetAsset,
               BotSchupf.bestToPartner => 'best to partner',
               BotSchupf.twoHighCardsOdd => 'rule 2+HC Odd',
             }}; '
             '${current.endgameSearch != null ? 'endgame search; ' : ''}'
             '${value != null ? 'value: ${ShippedBots.valueAsset}; ' : ''}'
-            'calls, dragon: heuristic'
+            'calls: ${ShippedBots.tichuActorAsset}, '
+            '${ShippedBots.grandActorAsset}; dragon: heuristic'
       : 'heuristic';
 
   /// A match runtime on [engine] whose bots are these: [bots], with
@@ -84,15 +88,17 @@ abstract final class AppBots {
     const search = ShippedBots.useEndgameSearch;
     // All at once: one after the other, the round trips added up to
     // seconds on a phone.
-    final (
-      play,
-      beliefBytes,
-      valueData,
-      transformerKernel,
-      kernelBytes,
-    ) = await (
-      _loadAsset(ShippedBots.playPolicyAsset),
-      _loadAsset(ShippedBots.beliefAsset),
+    final (nets, valueData, transformerKernel, kernelBytes) = await (
+      [
+        for (final asset in const [
+          ShippedBots.playPolicyAsset,
+          ShippedBots.beliefAsset,
+          ShippedBots.schupfNetAsset,
+          ShippedBots.tichuActorAsset,
+          ShippedBots.grandActorAsset,
+        ])
+          _loadAsset(asset),
+      ].wait,
       search ? _loadAsset(ShippedBots.valueAsset) : Future<ByteData?>.value(),
       // The web: the value net's encoder on its wasm SIMD kernel.
       kIsWeb && search
@@ -102,7 +108,9 @@ abstract final class AppBots {
       kIsWeb ? fetchWasmKernel() : Future<Uint8List?>.value(),
     ).wait;
     // Loading must never stop the app from starting.
-    if (play == null || beliefBytes == null) return;
+    final loaded = [for (final net in nets) ?net?.buffer.asUint8List()];
+    if (loaded.length < nets.length) return;
+    final [playNet, beliefNet, schupfNet, tichuActor, grandActor] = loaded;
     if (search && valueData == null) return;
     final valueBytes = valueData?.buffer.asUint8List();
     final encoder = transformerKernel == null
@@ -114,11 +122,12 @@ abstract final class AppBots {
     final playScorer = kernelBytes == null
         ? null
         : await loadWasmScorer(kernelBytes);
-    belief = BeliefModel(
-      LoadedNet.fromBytes(beliefBytes.buffer.asUint8List()).network,
-    );
+    belief = BeliefModel(LoadedNet.fromBytes(beliefNet).network);
     current = ShippedBots.config(
-      play: LoadedNet.fromBytes(play.buffer.asUint8List()),
+      play: LoadedNet.fromBytes(playNet),
+      schupfNet: SchupfNet(LoadedNet.fromBytes(schupfNet).network),
+      tichuActor: TichuCallActor.fromBytes(tichuActor),
+      grandActor: TichuCallActor.fromBytes(grandActor),
       // Float32 SIMD (NEON on phones, SSE on desktop): ~3x faster, as
       // in the headless duels that evaluated these bots. On the web
       // Float32x4 is emulated and slower, so the web keeps float64.
@@ -135,7 +144,8 @@ abstract final class AppBots {
         startSearchWorkers(
           current,
           SearchWorkerAssets(
-            playNet: play.buffer.asUint8List(),
+            playNet: playNet,
+            tichuActor: tichuActor,
             kernel: playScorer == null ? null : kernelBytes,
             valueNet: valueBytes,
             transformerKernel: transformerKernel,

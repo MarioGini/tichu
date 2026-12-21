@@ -24,7 +24,10 @@ import 'package:tichu/headless/hybrid_ai.dart';
 /// - `v10`: the former bot: play net v10, schupf v5, heuristic calls, the
 ///   belief endgame search over the last `maxCards` (12) cards with full
 ///   rollouts ([ShippedBots.endgameSearch]).
-/// - `v11`: the app's bot ([ShippedBots.config]): play net v10, the 2+HC
+/// - `v12`: the app's bot ([ShippedBots.config]): the PPO play net, the
+///   schupf net, learned calls, the search of [ShippedBots.search]. It takes
+///   v11's options in place of its own nets and settings.
+/// - `v11`: the former bot ([ShippedBots.v11]): play net v10, the 2+HC
 ///   Odd passes, the value search of [ShippedBots.valueSearch] with the
 ///   value net [ShippedBots.valueAsset].
 /// - `value-search:value=PATH[,leaf=N][,cards=N][,budget=N]`: v11 with
@@ -58,7 +61,7 @@ import 'package:tichu/headless/hybrid_ai.dart';
 /// reads the partner's promise) or with schupf v5. By default the AI's own: v11 and
 /// value-search pass by the rule, v10 and heuristic do not. The searching
 /// AIs take `net=PATH`: the play net at PATH (a Q net of
-/// `rl/play/rollout_loop.py`) instead of [ShippedBots.playPolicyAsset], as
+/// `rl/play/rollout_loop.py`) instead of [ShippedBots.v11PlayPolicyAsset], as
 /// policy, search prior and rollout policy; and `belief=PATH`: the belief net at PATH
 /// weights the search's worlds instead of [ShippedBots.beliefAsset], and
 /// `sampler=sequential|matched|structured`: how the search deals its worlds
@@ -82,7 +85,7 @@ import 'package:tichu/headless/hybrid_ai.dart';
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
-    'heuristic | v10 | v11 | '
+    'heuristic | v10 | v11 | v12 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
     '(each with [:|,]schupf=rule|net, all but heuristic with net=PATH, belief=PATH, '
     'sampler=sequential|matched|structured, prior=points|z, pw=W, tichu=X, '
@@ -148,7 +151,21 @@ TichuAi loadAi(
       parts,
     );
   }
-  // null: the AI's own (v11's is the app's, [ShippedBots.ruleSchupf]).
+  // v12 is v11's machinery with its own nets and prior ([ShippedBots.config]).
+  if (name == 'v12') {
+    if (!options.containsKey('schupf')) {
+      options.putIfAbsent('schupf-net', () => ShippedBots.schupfNetAsset);
+    }
+    if (!options.containsKey('tichu')) {
+      options.putIfAbsent('tichu-actor', () => ShippedBots.tichuActorAsset);
+    }
+    options
+      ..putIfAbsent('net', () => ShippedBots.playPolicyAsset)
+      ..putIfAbsent('grand-actor', () => ShippedBots.grandActorAsset)
+      ..putIfAbsent('prior', () => 'z')
+      ..putIfAbsent('pw', () => '${ShippedBots.search.priorWeight}');
+  }
+  // null: the AI's own (v11 passes by the rule).
   final ruleSchupf = switch (options['schupf']) {
     null => null,
     'net' => false,
@@ -191,17 +208,17 @@ TichuAi loadAi(
                 '$spec: tichu=$tichuText is not a number',
               )),
         );
-  // The shipped play net with [search]; it passes by the rule (the app's
-  // bot, [ShippedBots.config]) or with schupf v5.
+  // The shipped play net with [search]; it passes by the rule
+  // ([ShippedBots.v11]) or with schupf v5.
   BotConfig plain(EndgameSearch search, {required bool rule}) {
-    final play = _net(options['net'] ?? ShippedBots.playPolicyAsset);
+    final play = _net(options['net'] ?? ShippedBots.v11PlayPolicyAsset);
     final withSampler = search.copyWith(
       sampler: sampler,
       priorScale: priorScale,
       priorWeight: priorWeight,
     );
     if (ruleSchupf ?? rule) {
-      return ShippedBots.config(
+      return ShippedBots.v11(
         play: play,
         search: withSampler,
         calls: calls,
@@ -273,7 +290,7 @@ TichuAi loadAi(
         belief: belief(),
         onSearched: onSearched,
       );
-    case 'v11':
+    case 'v11' || 'v12':
       _expectOptions(spec, options, const {
         'schupf',
         'schupf-net',
@@ -288,7 +305,7 @@ TichuAi loadAi(
       });
       return _valueSearch(
         spec,
-        shipped(ShippedBots.valueSearch, rule: ShippedBots.ruleSchupf),
+        shipped(ShippedBots.valueSearch, rule: true),
         valuePath: ShippedBots.valueAsset,
         belief: belief(),
         transformerEncoder: transformerEncoder,
@@ -325,7 +342,7 @@ TichuAi loadAi(
             halvingBudget: option('budget', v11.halvingBudget),
             leafAfter: option('leaf', ShippedBots.valueLeafAfter),
           ),
-          rule: ShippedBots.ruleSchupf,
+          rule: true,
         ),
         valuePath: value,
         playPath: options['play'],

@@ -204,7 +204,9 @@ class BotConfig {
   /// option): [BotSchupf.twoHighCardsOdd] by [RuleSchupfStrategy],
   /// [BotSchupf.bestToPartner] by the heuristic with [bestToPartner]
   /// (neither with a net).
+  /// [BotSchupf.learned] by its own [schupfNet].
   BotConfig withSchupf(BotSchupf schupf) => switch (schupf) {
+    BotSchupf.learned => this,
     BotSchupf.twoHighCardsOdd => _with(
       endgameSearch,
       playStrategy,

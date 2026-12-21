@@ -50,11 +50,52 @@ void main() {
     expect(() => loadAi('v11:leaf=3'), throwsFormatException);
   });
 
-  test("v11 is the app's bot: ShippedBots.config, no options needed", () {
-    final play = LoadedNet.fromBytes(
-      File(ShippedBots.playPolicyAsset).readAsBytesSync(),
+  test("v12 is the app's bot: ShippedBots.config, no options needed", () {
+    TichuCallActor actor(String asset) =>
+        TichuCallActor.fromBytes(File(asset).readAsBytesSync());
+    final app = ShippedBots.config(
+      play: LoadedNet.fromBytes(
+        File(ShippedBots.playPolicyAsset).readAsBytesSync(),
+      ),
+      schupfNet: SchupfNet(
+        LoadedNet.fromBytes(File(ShippedBots.schupfNetAsset).readAsBytesSync())
+            .network,
+      ),
+      tichuActor: actor(ShippedBots.tichuActorAsset),
+      grandActor: actor(ShippedBots.grandActorAsset),
     );
-    final app = ShippedBots.config(play: play);
+    final ai = loadAi('v12') as BotAi;
+    final bot = ai.bot;
+    expect(ai.search!.value, isA<TransformerLeafEvaluator>());
+    expect(bot.endgameSearch.toString(), app.endgameSearch.toString());
+    expect(bot.convention, app.convention);
+    expect(bot.schupfNet, isNotNull);
+    final x = List<double>.filled(callFeatureCount, 1);
+    for (final (mine, theirs) in [
+      (bot.tichuActor!, app.tichuActor!),
+      (bot.grandActor!, app.grandActor!),
+    ]) {
+      expect(mine.marginWeight, theirs.marginWeight);
+      expect(mine.residual.predict(x), theirs.residual.predict(x));
+    }
+    final state = List<double>.filled(bot.play!.network.inputSize, 1);
+    expect(bot.play!.network.predict(state), app.play!.network.predict(state));
+    final hand = List<double>.filled(SchupfNet.inputs, 1);
+    expect(
+      bot.schupfNet!.network.predictAll(hand),
+      app.schupfNet!.network.predictAll(hand),
+    );
+    // Its parts can be swapped as v11's.
+    final rule = (loadAi('v12:schupf=rule') as BotAi).bot;
+    expect(rule.schupfNet, isNull);
+    expect(rule.ruleSchupf, isTrue);
+  });
+
+  test('v11 is the former bot: ShippedBots.v11', () {
+    final play = LoadedNet.fromBytes(
+      File(ShippedBots.v11PlayPolicyAsset).readAsBytesSync(),
+    );
+    final app = ShippedBots.v11(play: play);
     final bot = (loadAi('v11') as BotAi).bot;
     expect(bot.ruleSchupf, app.ruleSchupf);
     expect(bot.ruleSchupf, isTrue);

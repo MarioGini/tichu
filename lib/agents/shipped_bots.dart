@@ -1,46 +1,78 @@
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+import 'package:tichu/agents/nn/schupf_net.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 
 /// The shipped bots: the assets and settings the app plays with
-/// (`AppBots`): v11, [config] with [valueSearch] and the value net
-/// [valueAsset]. [endgameSearch] is v10's search (headless `--ai=v10`).
-/// Plain Dart, so the headless runner builds the same bot (`--ai=v11`).
+/// (`AppBots`): v12, [config] with [search] and the value net
+/// [valueAsset]. The former bots' parts are here too: [v11] and
+/// [endgameSearch], v10's search. Plain Dart, so the headless runner builds
+/// the same bots (`--ai=v12`, `v11`, `v10`).
 abstract final class ShippedBots {
-  /// The shipped bot (v11) around its play net [play] ([playPolicyAsset]):
-  /// the one definition the app (`AppBots`) and the headless `--ai=v11`
-  /// build, so a duel against `v11` is a duel against the app. [search]:
-  /// [valueSearch], or none without [useEndgameSearch]; [calls]: the
-  /// call thresholds (headless `v11:tichu=X` to try others); the rest is
-  /// how it runs on this platform.
+  /// The shipped bot (v12) around its nets: [play] ([playPolicyAsset]),
+  /// [schupfNet] ([schupfNetAsset]) and the call actors [tichuActor]
+  /// ([tichuActorAsset]) and [grandActor] ([grandActorAsset]): the one
+  /// definition the app (`AppBots`, its search workers) and the headless
+  /// `--ai=v12` build, so a duel against `v12` is a duel against the app.
+  /// Rollout bots (no [search]) play after the schupf and the Grand Tichu
+  /// calls and need neither net. The rest is how it runs on this platform.
   static BotConfig config({
     required LoadedNet play,
-    EndgameSearch? search = useEndgameSearch ? valueSearch : null,
+    required TichuCallActor tichuActor,
+    TichuCallActor? grandActor,
+    SchupfNet? schupfNet,
+    EndgameSearch? search = useEndgameSearch ? ShippedBots.search : null,
+    bool simdInference = false,
+    PrefixScorerFactory? playScorer,
+  }) => BotConfig(
+    play: play,
+    schupfNet: schupfNet,
+    tichuActor: tichuActor,
+    grandActor: grandActor,
+    simdInference: simdInference,
+    playScorer: playScorer,
+    endgameSearch: search,
+  );
+
+  /// The former shipped bot (v11): [v11PlayPolicyAsset], heuristic calls and
+  /// tichuengine.com's 2+HC Odd passes (`RuleSchupfStrategy`), whose promise
+  /// the search reads. That schupf beat v11 with [schupfAsset] 53.0 % (+47 a
+  /// match). [calls]: headless `v11:tichu=X`.
+  static BotConfig v11({
+    required LoadedNet play,
+    EndgameSearch? search = valueSearch,
     DefaultTichuCallStrategy calls = const DefaultTichuCallStrategy(),
     bool simdInference = false,
     PrefixScorerFactory? playScorer,
   }) => BotConfig(
     play: play,
-    ruleSchupf: ruleSchupf,
+    ruleSchupf: true,
     calls: calls,
     simdInference: simdInference,
     playScorer: playScorer,
     endgameSearch: search,
   );
 
-  /// Passes by tichuengine.com's 2+HC Odd rule (`RuleSchupfStrategy`),
-  /// not with [schupfAsset]; the search reads the partner's promise. Beat
-  /// v11 with schupf v5 53.0 % (+47 a match).
-  static const ruleSchupf = true;
+  /// The play net: v10's, trained on by PPO self-play (rl/ppo).
+  static const playPolicyAsset = 'assets/bots/tichu_q_ppo2.safetensors';
+
+  /// The schupf net ([SchupfNet]: any card to anyone).
+  static const schupfNetAsset = 'assets/bots/tichu_schupf_net.safetensors';
+
+  /// The Tichu and Grand Tichu call actors ([TichuCallActor]).
+  static const tichuActorAsset = 'assets/bots/tichu_call_v12.safetensors';
+  static const grandActorAsset = 'assets/bots/tichu_grand_v12.safetensors';
 
   /// Trained play policy (rl/README.md): v10, schema v9 inputs.
   /// With [schupfAsset] and the belief search it beats the previous bot
-  /// (v8 + schupf v4 + search <= 8) 63.7 %. Calls stay heuristic.
-  static const playPolicyAsset = 'assets/bots/tichu_q_v10.safetensors';
+  /// (v8 + schupf v4 + search <= 8) 63.7 %.
+  static const v11PlayPolicyAsset = 'assets/bots/tichu_q_v10.safetensors';
 
   /// Learned schupf v5 (rl/schupf_calls/schupf_cf_train.py) on the extended candidate
-  /// set: v10's, and `--ai=v11:schupf=net`. Not in the app ([ruleSchupf]).
+  /// set: v10's, and `--ai=v11:schupf=net`. Not in the app.
   static const schupfAsset = 'assets/bots/tichu_schupf_v5.safetensors';
   static const schupfExtended = true;
 
@@ -52,8 +84,7 @@ abstract final class ShippedBots {
   /// against 0.926 for v1 (uniform 0.971).
   static const beliefAsset = 'assets/bots/tichu_belief_v2.safetensors';
 
-  /// The app bots search at decision time ([valueSearch], with the value
-  /// net and the one-on-one solver). Flip to switch it off.
+  /// The app bots search at decision time ([search], with the value net and the one-on-one solver). Flip to switch it off.
   static const useEndgameSearch = true;
 
   /// v10's decision-time endgame search and one-on-one solver
@@ -96,6 +127,20 @@ abstract final class ShippedBots {
     sampler: WorldSampler.structured,
     halvingBudget: 56,
     priorWeight: 1,
+    minZ: 1,
+    leafAfter: valueLeafAfter,
+  );
+
+  /// v12's search: v11's, with the PPO play net's scores standardised as
+  /// its prior ([PriorScale.standardized]), since they are not points.
+  static const search = EndgameSearch(
+    maxCards: 14,
+    solveOneOnOne: true,
+    beliefWorlds: true,
+    sampler: WorldSampler.structured,
+    halvingBudget: 56,
+    priorWeight: 8,
+    priorScale: PriorScale.standardized,
     minZ: 1,
     leafAfter: valueLeafAfter,
   );

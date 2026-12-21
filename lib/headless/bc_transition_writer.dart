@@ -56,6 +56,15 @@ class _BcTransitionWriter {
         'cf': ?counterfactual,
         if (counterfactual != null && cfDetails != null) ...cfDetails,
         'seat': snapshot.players.firstWhere((p) => p.id == playerId).seat,
+        // The heuristic's margin, which a call actor reads (TichuCallActor);
+        // absent when the partner's Grand Tichu forbids the call.
+        if (!DefaultTichuCallStrategy.partnerCalledGrand(snapshot, playerId))
+          'margin': kind == 'grand'
+              ? const DefaultTichuCallStrategy().grandMargin(snapshot, playerId)
+              : const DefaultTichuCallStrategy().tichuMargin(
+                  snapshot,
+                  playerId,
+                ),
         // Heuristic hand strength (for calibrating the call threshold).
         'strength': DefaultTichuCallStrategy.tichuStrength(
           snapshot.hands[playerId] ?? const <Card>[],

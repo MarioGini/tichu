@@ -83,7 +83,7 @@ class Mlp {
   /// The input is a [Float64List] so the hot inner loop can use typed
   /// indexing for the first layer (subsequent layers already use the
   /// pre-allocated typed buffers). Callers that already have a typed input
-  /// (e.g. via [predictBuffer]) avoid an allocation/copy.
+  /// avoid an allocation/copy.
   @pragma('vm:unsafe:no-bounds-checks')
   Float64List _forwardTyped(Float64List input) {
     var inBuf = input;
@@ -164,12 +164,6 @@ class Mlp {
     final typed = input is Float64List ? input : Float64List.fromList(input);
     return Float64List.fromList(_forwardTyped(typed));
   }
-
-  /// Predict directly from a pre-filled [Float64List]. The caller is
-  /// responsible for sizing the buffer to [inputSize] and filling it on
-  /// every call; this entry point skips both the type check and the
-  /// allocation in [predict].
-  double predictBuffer(Float64List input) => _forwardTyped(input)[0];
 
   // ── Incremental first layer ─────────────────────────────────────────────
   //
@@ -530,7 +524,7 @@ typedef PrefixScorerFactory = PrefixScorer Function(Mlp net, int prefixLength);
 /// [setPrefix]; every [score] call then only adds the suffix. All layers
 /// skip zero inputs (card bitmaps and ReLU outputs are mostly zero), which
 /// makes scoring the legal actions of one decision several times cheaper
-/// than a dense forward pass per action. Results equal [Mlp.predictBuffer]
+/// than a dense forward pass per action. Results equal [Mlp.predict]
 /// up to floating-point summation order.
 class MlpPrefixScorer implements PrefixScorer {
   final Mlp _net;

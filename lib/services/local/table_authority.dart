@@ -288,9 +288,6 @@ class TableAuthority extends _LocalTableBase
   /// listing may be out of date.
   Stream<String> get lobbyChanges => _lobbyChanges.stream;
 
-  /// Ids of the lobbies that are open (not closed).
-  Iterable<String> get lobbyIds => _lobbies.keys;
-
   /// Gives [lobbyId] a new join code (another device holds the old one)
   /// and returns it.
   String changeJoinCode(String lobbyId) {

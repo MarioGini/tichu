@@ -23,6 +23,17 @@ class _CountingAuthority extends TableAuthority {
   }
 }
 
+/// Keeps the handle of the game created last.
+class _CreatingAuthority extends TableAuthority {
+  _CreatingAuthority() : super(runtimeFactory: testRuntime);
+
+  late GameSessionHandle created;
+
+  @override
+  Future<GameSessionHandle> createLobby(CreateGameLobbyRequest request) async =>
+      created = await super.createLobby(request);
+}
+
 Future<void> _pumpHome(WidgetTester tester, TableAuthority authority) async {
   tester.view
     ..physicalSize = const Size(412, 915) * 2
@@ -154,7 +165,7 @@ void main() {
     tester.view.physicalSize = const Size(800, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final authority = TableAuthority(runtimeFactory: testRuntime);
+    final authority = _CreatingAuthority();
     await tester.pumpWidget(
       MaterialApp(
         home: HomeScreen(
@@ -177,7 +188,12 @@ void main() {
 
     expect(find.byType(LobbyScreen), findsNothing);
     expect(find.text('Rejoin'), findsOneWidget);
-    expect(authority.lobbyIds, hasLength(1), reason: 'the game is kept');
+    final game = authority.created;
+    final lobby = await authority
+        .watchLobby(game.lobbyId, accessToken: game.accessToken)
+        .first;
+    final joinCode = lobby.joinCode!;
+    expect(authority.hasJoinCode(joinCode), isTrue, reason: 'game is kept');
 
     // Rejoin, then leave for good.
     await tester.tap(find.text('Rejoin'));
@@ -187,7 +203,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Rejoin'), findsNothing);
-    expect(authority.lobbyIds, isEmpty);
+    expect(authority.hasJoinCode(joinCode), isFalse);
 
     // Dispose to stop the screen's refresh timer.
     await tester.pumpWidget(const SizedBox());

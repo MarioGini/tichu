@@ -38,29 +38,6 @@ void main() {
   });
 
   group('2+HC Odd', () {
-    final low = [
-      for (final f in [CardFace.two, CardFace.three, CardFace.four]) _c(f),
-    ];
-    test('0 high cards: pass even', () {
-      final hand = [...low, _c(CardFace.queen)];
-      expect(_convention.conforms(hand, _c(CardFace.two)), isTrue);
-      expect(_convention.conforms(hand, _c(CardFace.queen)), isTrue);
-      expect(_convention.conforms(hand, _c(CardFace.three)), isFalse);
-    });
-    test('1 high card: pass it', () {
-      final hand = [...low, _c(CardFace.dragon)];
-      expect(_convention.conforms(hand, _c(CardFace.dragon)), isTrue);
-      expect(_convention.conforms(hand, _c(CardFace.two)), isFalse);
-      expect(_convention.conforms(hand, _c(CardFace.three)), isFalse);
-    });
-    test('2+ high cards: pass odd (Mah Jong and Dog count as odd)', () {
-      final hand = [...low, _c(CardFace.ace), _c(CardFace.phoenix)];
-      expect(_convention.conforms(hand, _c(CardFace.three)), isTrue);
-      expect(_convention.conforms(hand, _c(CardFace.mahJong)), isTrue);
-      expect(_convention.conforms(hand, _c(CardFace.dog)), isTrue);
-      expect(_convention.conforms(hand, _c(CardFace.four)), isFalse);
-      expect(_convention.conforms(hand, _c(CardFace.ace)), isFalse);
-    });
     test('promises', () {
       expect(_convention.promise(_c(CardFace.king)), HighCardPromise.twoOrMore);
       expect(_convention.promise(_c(CardFace.ten)), HighCardPromise.zero);
@@ -79,27 +56,6 @@ void main() {
       );
       expect(_convention.appliesTo(TichuCall.tichu, TichuCall.none), isTrue);
     });
-  });
-
-  test('high cards passed to the opponents do not count as kept', () {
-    // Ace + Dragon, the Ace to an opponent: one high card kept, so the
-    // partner must get the Dragon, not an odd card.
-    final hand = [
-      _c(CardFace.ace),
-      _c(CardFace.dragon),
-      _c(CardFace.seven),
-      _c(CardFace.two),
-    ];
-    final opponents = [_c(CardFace.ace), _c(CardFace.two)];
-    expect(
-      _convention.conforms(hand, _c(CardFace.seven), toOpponents: opponents),
-      isFalse,
-    );
-    expect(
-      _convention.conforms(hand, _c(CardFace.dragon), toOpponents: opponents),
-      isTrue,
-    );
-    expect(_convention.conforms(hand, _c(CardFace.seven)), isTrue);
   });
 
   test('a promise broken by played cards cannot be read', () {

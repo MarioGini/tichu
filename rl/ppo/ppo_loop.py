@@ -15,7 +15,13 @@ Each chunk:
 
 With ``--opponent-ai=SPEC`` (e.g. ``tichubot``) ``--opponent-share`` of every chunk's matches are against that AI,
 half from each seating; only the actor's seats there give rows (``ppo_rows --ai=policy``), and the evaluations
-duel it too (``vs_opponent``).
+duel it too (``vs_opponent``). With ``--pool-share`` that share of the matches is against a frozen earlier actor
+(greedy, the heuristic's calls): the starting actor or a snapshot kept every ``--snapshot-every`` chunks, drawn
+anew for each seating of each chunk, so the actor cannot win by beating only its latest self.
+
+``--call-boost=B`` (and ``--grand-boost``) make the actor's seats call more than the heuristic during training:
+fixed call actors that call as the heuristic plus ``B`` on the logit, drawn. The play net then meets many more
+rounds with a call on the table, as caller, partner and defender. The evaluations call by the heuristic.
 
 Every ``--eval-every`` chunks the greedy actor duels the starting actor (``--eval-deals`` duplicate deals). The
 state after each chunk is in ``--out-dir/state.pt``, so a stopped loop goes on where it stopped; the records
@@ -32,6 +38,7 @@ import argparse
 import json
 import lzma
 import os
+import random
 import shlex
 import shutil
 import subprocess
@@ -39,6 +46,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
+from typing import NamedTuple
 
 import torch
 
@@ -56,7 +64,8 @@ from rl.ppo.ppo_train import Learner, PpoConfig, chosen_probability, critic_pass
 PPO_ROWS = Path(os.environ.get("TICHU_PPO_ROWS") or REPO_ROOT / "build" / "bin" / "ppo_rows")
 EVAL_SEED = 31_337  # plus the chunk: fresh deals every time
 POLICY_AI = "policy"  # the actor's seats in the records of games against --opponent-ai
-OPPONENT_EPISODES = 10_000_000  # episode offset of each seating against --opponent-ai
+POOL_AI = "pool"  # the frozen actor's seats in the records of pool matches
+OPPONENT_EPISODES = 10_000_000  # episode offset of each seating against --opponent-ai, then of the pool's
 
 
 def _parse_args() -> argparse.Namespace:
@@ -92,11 +101,22 @@ def _parse_args() -> argparse.Namespace:
     a("--holder-lr", type=float, default=1e-3)
     a("--opponent-ai", default=None, help="an AI (headless --opponent-ai, e.g. tichubot) the actor also plays")
     a("--opponent-share", type=float, default=0.5, help="share of each chunk's matches against --opponent-ai")
+    a("--pool-share", type=float, default=0.0, help="share of each chunk's matches against a frozen earlier actor")
+    a("--snapshot-every", type=int, default=5, help="chunks between the actors the pool keeps")
+    a("--call-boost", type=float, default=None, help="training only: the heuristic's Tichu calls plus B on the logit")
+    a("--grand-boost", type=float, default=None, help="training only: the heuristic's Grand calls plus B on the logit")
     a("--eval-every", type=int, default=5, help="duel the starting actor every N chunks (0 = never)")
     a("--eval-deals", type=int, default=400)
     a("--shards", type=int, default=8)
     a("--seed", type=int, default=1)
-    return p.parse_args()
+    args = p.parse_args()
+    if args.call_boost is not None and args.call_actor:
+        p.error("--call-boost fixes the Tichu calls; --call-actor learns them")
+    if args.grand_boost is not None and args.grand_actor:
+        p.error("--grand-boost fixes the Grand Tichu calls; --grand-actor learns them")
+    if (args.opponent_share if args.opponent_ai else 0.0) + args.pool_share >= 1:
+        p.error("--opponent-share and --pool-share leave no self-play")
+    return args
 
 
 def _call_paths(folder: Path, suffix: str = "") -> tuple[Path, Path]:
@@ -104,37 +124,75 @@ def _call_paths(folder: Path, suffix: str = "") -> tuple[Path, Path]:
     return folder / f"call_actor{suffix}.safetensors", folder / f"grand_actor{suffix}.safetensors"
 
 
-def _call_args(args: argparse.Namespace, paths: tuple[Path, Path], *, sample: bool) -> list[str]:
-    """Return the headless arguments of the call actors at ``paths`` (those ``--call-actor``, ``--grand-actor`` ask)."""
+def _boost_paths(folder: Path) -> tuple[Path, Path]:
+    """Return where the boosted Tichu and Grand Tichu call actors of ``--call-boost``, ``--grand-boost`` are."""
+    return folder / "boost_tichu.safetensors", folder / "boost_grand.safetensors"
+
+
+def boosted_actor(boost: float) -> CallActor:
+    """Return a call actor that calls as the heuristic with ``boost`` added to its logit."""
+    actor = CallActor.fresh()
+    last = [m for m in actor.residual.net if isinstance(m, torch.nn.Linear)][-1]
+    with torch.no_grad():
+        last.bias.fill_(boost)
+    return actor
+
+
+def _call_args(
+    args: argparse.Namespace, paths: tuple[Path, Path], *, sample: bool, boosts: tuple[Path, Path] | None = None
+) -> list[str]:
+    """Return the headless arguments of the call actors at ``paths`` (those ``--call-actor``, ``--grand-actor`` ask).
+
+    With ``boosts`` (training) the boosted actors of ``--call-boost``, ``--grand-boost`` call in their place.
+    """
+    tichu = paths[0] if args.call_actor else boosts[0] if boosts and args.call_boost is not None else None
+    grand = paths[1] if args.grand_actor else boosts[1] if boosts and args.grand_boost is not None else None
     out = [
-        *([f"--tichu-actor={paths[0]}"] if args.call_actor else []),
-        *([f"--grand-actor={paths[1]}"] if args.grand_actor else []),
+        *([f"--tichu-actor={tichu}"] if tichu else []),
+        *([f"--grand-actor={grand}"] if grand else []),
     ]
     return [*out, "--sample-calls"] if out and sample else out
 
 
-def _opponent_matches(args: argparse.Namespace, base: list[str], seed: int, records: Path) -> None:
-    """Append the matches against ``--opponent-ai`` to ``records``, half from each seating.
+class _Part(NamedTuple):
+    """The matches of a chunk against one kind of opponent: ``--opponent-ai`` (0) or the pool (1)."""
 
-    Their episodes move past the self-play's (``OPPONENT_EPISODES`` per seating), so every match keeps its own number.
+    number: int
+    share: float
+    opponents: tuple[list[str], list[str]]  # the opponent's headless arguments of either seating
+
+
+def _side_matches(args: argparse.Namespace, base: list[str], seed: int, records: Path, part: _Part) -> None:
+    """Append ``--chunk-matches`` times the part's share of matches to ``records``, half from each seating.
+
+    Their episodes move past the self-play's (``OPPONENT_EPISODES`` per part and seating), so every match keeps its
+    own number. The pool's records (``--opponent-policy``) get the ``ais`` the replay picks the actor's seats by.
     """
-    per_side = round(args.chunk_matches * args.opponent_share / 2)
-    for side, seating in enumerate(([], ["--swap-teams"])):
-        part = records.with_suffix(f".vs{side}")
+    per_side = round(args.chunk_matches * part.share / 2)
+    for side, (opponent, seating) in enumerate(zip(part.opponents, ([], ["--swap-teams"]), strict=True)):
+        tmp = records.with_suffix(f".vs{part.number}{side}")
         run_headless_sharded(
-            base_args=[*base, f"--opponent-ai={args.opponent_ai}", *seating],
-            seed=seed + side + 1,
+            base_args=[*base, *opponent, *seating],
+            seed=seed + 10 * part.number + side + 1,
             episodes=per_side,
-            output_path=part,
+            output_path=tmp,
             shards=args.shards,
         )
-        with part.open(encoding="utf-8") as src, records.open("a", encoding="utf-8") as dst:
+        pool = [POLICY_AI, POOL_AI] * 2 if side == 0 else [POOL_AI, POLICY_AI] * 2
+        with tmp.open(encoding="utf-8") as src, records.open("a", encoding="utf-8") as dst:
             for line in src:
                 if line.strip():
                     row = json.loads(line)
-                    row["episode"] += OPPONENT_EPISODES * (side + 1)
+                    row["episode"] += OPPONENT_EPISODES * (2 * part.number + side + 1)
+                    if part.number == 1 and row.get("game_record"):
+                        row["ais"] = pool
                     dst.write(json.dumps(row, separators=(",", ":")) + "\n")
-        part.unlink()
+        tmp.unlink()
+
+
+def pool_members(args: argparse.Namespace, out: Path) -> list[Path]:
+    """Return the frozen actors the pool draws from: the starting actor and the kept snapshots."""
+    return [Path(args.init_actor), *sorted((out / "pool").glob("actor_c*.safetensors"))]
 
 
 def _self_play(args: argparse.Namespace, actor_path: Path, chunk: int, out: Path) -> list[Path]:
@@ -150,11 +208,11 @@ def _self_play(args: argparse.Namespace, actor_path: Path, chunk: int, out: Path
         f"--nn-policy={actor_path}",
         f"--policy-temperature={args.temperature}",
         f"--target-score={args.target_score}",
-        *_call_args(args, _call_paths(out), sample=True),
+        *_call_args(args, _call_paths(out), sample=True, boosts=_boost_paths(out)),
         *shlex.split(args.gen_args),
     ]
     seed = args.seed * 1_000_003 + chunk * 7919
-    share = args.opponent_share if args.opponent_ai else 0.0
+    share = (args.opponent_share if args.opponent_ai else 0.0) + args.pool_share
     run_headless_sharded(
         base_args=base,
         seed=seed,
@@ -163,7 +221,17 @@ def _self_play(args: argparse.Namespace, actor_path: Path, chunk: int, out: Path
         shards=args.shards,
     )
     if args.opponent_ai:
-        _opponent_matches(args, base, seed, records)
+        ai = [f"--opponent-ai={args.opponent_ai}"]
+        _side_matches(args, base, seed, records, _Part(0, args.opponent_share, (ai, ai)))
+    if args.pool_share:
+        members = pool_members(args, out)
+        draw = random.Random(seed)
+        rest = shlex.split(args.eval_opponent_args)
+        frozen = (
+            [f"--opponent-policy={draw.choice(members)}", *rest],
+            [f"--opponent-policy={draw.choice(members)}", *rest],
+        )
+        _side_matches(args, base, seed, records, _Part(1, args.pool_share, frozen))
     with ThreadPoolExecutor(max_workers=1) as pool:
         kept = pool.submit(_compress, records)
         files = _replay(records, rows, args.shards)
@@ -367,10 +435,16 @@ def main() -> None:
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     learner, start = _setup(args, out)
+    for boost, path in zip((args.call_boost, args.grand_boost), _boost_paths(out), strict=True):
+        if boost is not None:
+            save_call_actor(boosted_actor(boost), path)
     for chunk in range(start, start + args.chunks):
         print(f"\n=== chunk {chunk} ===", flush=True)
         entry = _chunk(args, learner, out, chunk)
         _save(learner, out, chunk, args)
+        if args.pool_share and (chunk + 1) % args.snapshot_every == 0:
+            (out / "pool").mkdir(exist_ok=True)
+            shutil.copy2(out / "actor.safetensors", out / "pool" / f"actor_c{chunk:05d}.safetensors")
         if args.eval_every and (chunk + 1) % args.eval_every == 0:
             entry["vs_init"] = _evaluate(args, out, chunk)
             if learner.call_actor is not None or learner.grand_actor is not None:

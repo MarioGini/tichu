@@ -22,6 +22,7 @@ from rl.ppo.first_out import FirstOutNet, gain, learner_and_opponent, seat_round
 from rl.ppo.holders import holder_head, holder_loss
 from rl.ppo.match_value import WIN, lookup, match_value, round_results, totals_before, win_table
 from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, VERSION, load
+from rl.ppo.ppo_loop import boosted_actor
 from rl.ppo.ppo_train import Learner, PpoConfig, lambda_returns, log_probs, update
 from rl.ppo.widen import widen
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, TOTAL_FEATURE_COUNT
@@ -415,6 +416,18 @@ def test_first_out_names_learner_and_opponent() -> None:
     assert learner_and_opponent(["v11:a", "tichubot", "v11:a", "tichubot"]) == ("v11:a", "tichubot")
     assert learner_and_opponent(["dave-orr:bot=x", "v11", "dave-orr:bot=x", "v11"]) == ("v11", "dave-orr")
     assert learner_and_opponent(["v11"] * 4) == ("v11", "self")
+
+
+def test_boosted_actor_adds_the_boost_to_the_heuristic() -> None:
+    """``--call-boost``: the heuristic's logit plus the boost, also after a save and load (as Dart reads it)."""
+    with tempfile.TemporaryDirectory() as d:
+        _write(Path(d, "a.bin"), [((2, 1, 0, 0, 0, 0, 0, 0, 0), 0.2), ((2, 0, 0, 0, 1, 0, 0, 0, 0), -0.3)])
+        rows = load([Path(d, "a.bin")])
+        save_call_actor(boosted_actor(2.0), Path(d, "b.safetensors"))
+        actor = load_call_actor(Path(d, "b.safetensors"))
+    with torch.no_grad():
+        logit = actor(*call_inputs(rows, torch.arange(2)))
+    assert torch.allclose(logit, torch.tensor([5.0 * 0.2 + 2.0, 5.0 * -0.3 + 2.0]))
 
 
 if __name__ == "__main__":

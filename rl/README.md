@@ -216,6 +216,14 @@ Options worth knowing:
   net so that it still plays the same.
 - Each evaluation also duels the play net alone (`vs_init_play`, both sides
   with the heuristic's calls), on fresh deals every time.
+- `--call-boost=B`, `--grand-boost=B`: in training the actor's seats call
+  as the heuristic plus `B` on the logit, drawn (2: about 1.7 times the
+  calls, TichuBot's rate), so the play net learns to make and to defend
+  far more calls. The evaluations call by the heuristic.
+- `--pool-share=S`: that share of the matches against a frozen earlier
+  actor (greedy, the heuristic's calls): the starting actor or one kept
+  every `--snapshot-every` chunks (`pool/`), as TichuBot's opponent pool.
+  With `--opponent-ai=tichubot` and `--opponent-share` some go to TichuBot.
 
 ### Calls against a panel
 

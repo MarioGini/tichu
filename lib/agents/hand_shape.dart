@@ -148,7 +148,7 @@ class HandShape {
 
     final hasStraight = longestRun >= 5;
     var est = groups;
-    if (hasStraight) est -= (bestRunSingles - 1).clamp(0, 14);
+    if (hasStraight && bestRunSingles > 1) est -= bestRunSingles - 1;
     est -= triplets < pairs ? triplets : pairs; // full houses
     if (est < 1 && slots.isNotEmpty) est = 1;
     if (slots.isEmpty) est = 0;

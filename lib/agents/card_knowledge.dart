@@ -262,7 +262,10 @@ int cardSlot(Card card) {
 }
 
 /// Natural rank: 2..14 for normal cards, 1 for mahjong, 0 otherwise.
-int faceRank(CardFace face) => switch (face) {
-  CardFace.dragon || CardFace.phoenix || CardFace.dog || CardFace.none => 0,
-  _ => Card.getValue(face).toInt(),
-};
+/// (The enum's order makes it the index: Mah Jong 1, two 2, ..., ace 14.)
+int faceRank(CardFace face) {
+  final i = face.index;
+  return i <= _aceIndex ? i : 0;
+}
+
+final int _aceIndex = CardFace.ace.index;

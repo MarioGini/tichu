@@ -547,6 +547,10 @@ final List<int> _stride = () {
 /// one global open-addressing table (state key + id -> score), shared by all
 /// decisions with the same thresholds. Keys and hashes use plain arithmetic
 /// below 2^53 (dart2js-safe).
+///
+/// A slot is two 32-bit words, so a probe reads one cache line: the key's
+/// low 32 bits, then `tag << 16 | score` with tag = id * 4 + the key's top
+/// 2 bits (never 0 for a used slot: ids start at 1).
 class _ClaimMemo {
   final int s0;
   final int s1;
@@ -566,18 +570,18 @@ class _ClaimMemo {
 
   static final Map<int, _ClaimMemo> _bySignature = <int, _ClaimMemo>{};
 
-  // The table: 2^19 slots (~5 MB), cleared between top-level queries once
+  // The table: 2^19 slots (4 MB), cleared between top-level queries once
   // half full, or when the signature ids run out.
   static const int _bits = 19;
   static const int _size = 1 << _bits;
   static const int _mask = _size - 1;
   static const int _maxIds = 1 << 12;
 
-  /// State-key stride per signature id (state keys are < 2 * 5^14 < 2^34).
-  static const int _idStride = 17179869184; // 2^34
+  /// The key's low word (state keys are < 2 * 5^14 < 2^34).
+  static const int _lowWord = 4294967296; // 2^32
 
-  static Float64List? _keys;
-  static Int16List? _values;
+  /// Two words per slot (see the class comment).
+  static Uint32List? _table;
   static int _count = 0;
   static int _nextId = 1;
   static int _currentGeneration = 0;
@@ -607,14 +611,13 @@ class _ClaimMemo {
   /// a clear never happens in the middle of a search.
   void _ensure() {
     if (_count >= _size >> 1 || _nextId >= _maxIds) {
-      _keys!.fillRange(0, _size, 0);
+      _table!.fillRange(0, 2 * _size, 0);
       _count = 0;
       _nextId = 1;
       _currentGeneration++;
     }
     if (_generation != _currentGeneration) {
-      _keys ??= Float64List(_size);
-      _values ??= Int16List(_size);
+      _table ??= Uint32List(2 * _size);
       _id = _nextId++;
       _generation = _currentGeneration;
     }
@@ -623,7 +626,7 @@ class _ClaimMemo {
   /// Score of the hand (state [key], rank counts [c], [ph] Phoenix) under
   /// thresholds [t]; see [solve].
   int score(int key, Int32List c, int ph, Int32List t) {
-    if (_keys == null ||
+    if (_table == null ||
         _generation != _currentGeneration ||
         _count >= _size >> 1) {
       _ensure();
@@ -634,31 +637,46 @@ class _ClaimMemo {
   /// The memoised score of state [key], or null.
   int? lookup(int key) {
     if (key == 0) return 0;
-    if (_keys == null ||
+    if (_table == null ||
         _generation != _currentGeneration ||
         _count >= _size >> 1) {
       _ensure();
     }
-    final keys = _keys!;
-    final full = (_id * _idStride + key).toDouble();
+    final slot = _find(key);
+    return slot < 0 ? null : _scoreAt(slot);
+  }
+
+  /// The slot holding [key] (its first word's index), or -1 when the key
+  /// is not stored.
+  int _find(int key) {
+    final table = _table!;
+    final low = key % _lowWord;
+    final tag = _id * 4 + key ~/ _lowWord;
     var slot = _slotOf(key);
     while (true) {
-      final k = keys[slot];
-      if (k == full) return _values![slot];
-      if (k == 0) return null;
+      final i = 2 * slot;
+      final word = table[i + 1];
+      if (word == 0) return -1;
+      if (word >> 16 == tag && table[i] == low) return i;
       slot = (slot + 1) & _mask;
     }
+  }
+
+  /// The score stored at slot index [i] (16 bits, signed).
+  int _scoreAt(int i) {
+    final v = _table![i + 1] & 0xffff;
+    return v < 0x8000 ? v : v - 0x10000;
   }
 
   /// Store a score found without the search (the lower bound).
   void remember(int key, int score) {
     if (key == 0) return;
-    if (_keys == null ||
+    if (_table == null ||
         _generation != _currentGeneration ||
         _count >= _size >> 1) {
       _ensure();
     }
-    _store((_id * _idStride + key).toDouble(), key, score);
+    _store(key, score);
   }
 
   int _slotOf(int key) =>
@@ -669,15 +687,8 @@ class _ClaimMemo {
   /// [c] is modified during the search and restored.
   int solve(int key, Int32List c, int ph, Int32List t) {
     if (key == 0) return 0;
-    final keys = _keys!;
-    final full = (_id * _idStride + key).toDouble();
-    var slot = _slotOf(key);
-    while (true) {
-      final k = keys[slot];
-      if (k == full) return _values![slot];
-      if (k == 0) break;
-      slot = (slot + 1) & _mask;
-    }
+    final found = _find(key);
+    if (found >= 0) return _scoreAt(found);
 
     var a = 1;
     while (a <= 14 && c[a] == 0) {
@@ -687,12 +698,12 @@ class _ClaimMemo {
     if (a > 14) {
       // Only the Phoenix is left: a single of value 1.5.
       best = t[ClaimSolver._kSingle] <= 1 ? -1 : 64;
-      _store(full, key, best);
+      _store(key, best);
       return best;
     }
 
     if (capped && ClaimSolver._unsafeSingletons(c, ph, t) >= ClaimResult.cap) {
-      _store(full, key, _capScore);
+      _store(key, _capScore);
       return _capScore;
     }
 
@@ -819,7 +830,7 @@ class _ClaimMemo {
     }
 
     if (capped && best > _capScore - 64) best = _capScore;
-    _store(full, key, best);
+    _store(key, best);
     return best;
   }
 
@@ -831,16 +842,23 @@ class _ClaimMemo {
   }
 
   /// Insert (the search may have filled slots since the lookup).
-  void _store(double full, int key, int score) {
-    final keys = _keys!;
+  void _store(int key, int score) {
+    final table = _table!;
+    final low = key % _lowWord;
+    final tag = _id * 4 + key ~/ _lowWord;
     var slot = _slotOf(key);
-    while (keys[slot] != 0) {
-      if (keys[slot] == full) return;
+    while (true) {
+      final i = 2 * slot;
+      final word = table[i + 1];
+      if (word == 0) {
+        table[i] = low;
+        table[i + 1] = tag << 16 | (score & 0xffff);
+        _count++;
+        return;
+      }
+      if (word >> 16 == tag && table[i] == low) return;
       slot = (slot + 1) & _mask;
     }
-    keys[slot] = full;
-    _values![slot] = score;
-    _count++;
   }
 
   static int _cost(Int32List t, int kind, int value) =>

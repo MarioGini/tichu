@@ -49,8 +49,8 @@ String _show(List<Card> cards) => [
 /// The combinations the rules allow for [cards] (two or more), read with
 /// the engine's classifier: natural cards as they are; with the Phoenix,
 /// for every rank 2..A it can stand for, what the cards make with a natural
-/// card of that rank (in a suit that makes no straight flush), never a
-/// bomb. Keys `type:value`.
+/// card of that rank (in a suit not held in that rank that makes no
+/// straight flush), never a bomb. Keys `type:value`.
 Set<String> _ruleReadings(List<Card> cards) {
   if (cards.any((c) => c.face == CardFace.dragon || c.face == CardFace.dog)) {
     return const {};
@@ -72,11 +72,15 @@ Set<String> _ruleReadings(List<Card> cards) {
   final uniform =
       naturals.isNotEmpty &&
       naturals.every((c) => c.color == naturals.first.color);
-  final suit = uniform && naturals.first.color == CardColor.black
-      ? CardColor.green
-      : CardColor.black;
   for (var v = 2; v <= 14; v++) {
-    final r = read([...naturals, Card(_faceOf(v), suit)]);
+    final face = _faceOf(v);
+    final suit = _suits.where(
+      (s) =>
+          !(uniform && s == naturals.first.color) &&
+          !naturals.any((c) => c.face == face && c.color == s),
+    );
+    if (suit.isEmpty) continue;
+    final r = read([...naturals, Card(face, suit.first)]);
     if (r != null && !r.startsWith('bomb')) out.add(r);
   }
   return out;

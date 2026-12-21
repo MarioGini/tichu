@@ -133,36 +133,6 @@ void main() {
       expect(turns, isEmpty);
     });
   });
-  group('getPairStraightPermutations', () {
-    final fourPairStraight = [
-      Card(CardFace.two, CardColor.red),
-      Card(CardFace.two, CardColor.green),
-      Card(CardFace.three, CardColor.red),
-      Card(CardFace.three, CardColor.black),
-      Card(CardFace.four, CardColor.red),
-      Card(CardFace.four, CardColor.black),
-      Card(CardFace.five, CardColor.red),
-      Card(CardFace.five, CardColor.green),
-    ];
-    test('standardTest', () {
-      final turns = getPairStraightPermutations(fourPairStraight);
-
-      expect(turns.length, 6);
-      expect(turns.every((element) => isPairStraight(element.cards)), true);
-      expect(turns[0].value, 5);
-      expect(turns[0].cards.length, 8);
-      expect(turns[1].value, 5);
-      expect(turns[1].cards.length, 6);
-      expect(turns[2].value, 4);
-      expect(turns[2].cards.length, 6);
-      expect(turns[3].value, 5);
-      expect(turns[3].cards.length, 4);
-      expect(turns[4].value, 4);
-      expect(turns[4].cards.length, 4);
-      expect(turns[5].value, 3);
-      expect(turns[5].cards.length, 4);
-    });
-  });
   group('isPairStraight', () {
     test('twoPairStraightTest', () {
       final cards = <Card>[

@@ -1,5 +1,8 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 void main() {
@@ -209,5 +212,24 @@ void main() {
       ];
       expect(getTurn(cards), TichuTurn(TurnType.fullHouse, expected));
     });
+  });
+  test('card lists a client may send: repeated or not in the deck', () {
+    // The engine reads a play before it checks the hand holds it, so any
+    // list is read without throwing.
+    final cards = [
+      for (final face in CardFace.values)
+        for (final color in CardColor.values) Card(face, color),
+      const Card.phoenix(7),
+      const Card.phoenix(7.5),
+    ];
+    final rng = Random(5);
+    for (var i = 0; i < 20000; i++) {
+      final played = [
+        for (var k = 1 + rng.nextInt(8); k > 0; k--)
+          cards[rng.nextInt(cards.length)],
+      ];
+      getTurn(List.of(played));
+      generateLegalTurns(DeckState.invalid(), played);
+    }
   });
 }

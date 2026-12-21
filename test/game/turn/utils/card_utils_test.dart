@@ -70,36 +70,4 @@ void main() {
       expect(uniformColor([]), true);
     });
   });
-  group('findConnected', () {
-    test('simple', () {
-      final cards = [
-        Card(CardFace.three, CardColor.green),
-        Card(CardFace.four, CardColor.red),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.seven, CardColor.red),
-        Card(CardFace.eight, CardColor.red),
-        Card(CardFace.king, CardColor.red),
-      ];
-
-      final expected = <ConnectedCards>[
-        const ConnectedCards(0, 0),
-        const ConnectedCards(1, 2),
-        const ConnectedCards(3, 5),
-      ];
-      final connectedCards = findConnectedCards(cards);
-
-      expect(connectedCards.first.beginIdx, 0);
-      expect(connectedCards.last.endIdx, cards.indexOf(cards.last));
-      expect(connectedCards, expected);
-    });
-
-    test('emptyList', () {
-      expect(findConnectedCards([]), isEmpty);
-    });
-
-    test('singleCardProducesSingleSegment', () {
-      final cards = [Card(CardFace.three, CardColor.green)];
-      expect(findConnectedCards(cards), [const ConnectedCards(0, 0)]);
-    });
-  });
 }

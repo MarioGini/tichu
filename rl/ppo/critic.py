@@ -103,7 +103,7 @@ def values(net: CardTransformer, scale: float, rows: PpoRows) -> torch.Tensor:
     net.eval()
     out = []
     for i in range(0, rows.decisions, CHUNK):
-        idx = torch.arange(i, min(i + CHUNK, rows.decisions))
+        idx = torch.arange(i, min(i + CHUNK, rows.decisions), device=rows.s.device)
         s, h = critic_inputs(rows, idx)
         out.append(round_value(cast("torch.Tensor", net(s, h)), scale, rows.calls[idx], rows.first_now[idx]))
     return torch.cat(out)

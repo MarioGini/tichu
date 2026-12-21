@@ -193,6 +193,9 @@ Each chunk:
    The first `--critic-warmup` chunks train only the critic. Each chunk is
    used once; no gate.
 
+The update runs on the GPU when torch sees one (`rl/.venv-rocm`, see Setup), else
+on the CPU; the replay runs in `--shards` processes.
+
 Every `--eval-every` chunks the greedy actor duels the starting actor. A
 stopped loop resumes from `state.pt`. The trainer and Dart must use the
 same temperature: the update recomputes the sampling probabilities from the

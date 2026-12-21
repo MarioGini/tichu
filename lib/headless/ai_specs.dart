@@ -15,6 +15,7 @@ import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/headless/external_ai.dart';
+import 'package:tichu/headless/hybrid_ai.dart';
 
 /// The AIs a duel can name (`headless --ai=SPEC --opponent-ai=SPEC`):
 ///
@@ -70,18 +71,28 @@ import 'package:tichu/headless/external_ai.dart';
 /// - `tichubot[:model=NAME]`: a model of github.com/yDiffraction/TichuBot,
 ///   by default `ppo_r4_2800` (its strongest).
 ///
+/// `v11:...,tichubot=PART+PART...` is that v11 with TichuBot making the
+/// named decisions ([HybridAi], [HybridPart]: `schupf`, `grand`, `tichu`,
+/// `ours`, `theirs`, `quiet`), to price each part of the bot. With TichuBot's
+/// `schupf` the search expects no 2+HC Odd promise from the partner.
+///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'heuristic | v10 | v11 | '
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
     '(each with [:|,]schupf=rule|net, all but heuristic with net=PATH, belief=PATH, '
     'sampler=sequential|matched|structured, prior=points|z, pw=W, tichu=X, '
-    'tichu-actor=PATH and grand-actor=PATH) | '
+    'tichu-actor=PATH and grand-actor=PATH; '
+    'v11 also tichubot=PART+PART: TichuBot makes those decisions) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
-/// Whether [spec] names a bot of another project ([ExternalAi]).
-bool isExternalAiSpec(String spec) =>
-    const {'dave-orr', 'tichubot'}.contains(_split(spec).$1);
+/// Whether [spec] names a bot of another project ([ExternalAi]), or one that
+/// takes decisions from it ([HybridAi]).
+bool isExternalAiSpec(String spec) {
+  final (name, options) = _split(spec);
+  return const {'dave-orr', 'tichubot'}.contains(name) ||
+      options.containsKey('tichubot');
+}
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
@@ -99,6 +110,35 @@ TichuAi loadAi(
   Random? callSampling,
 }) {
   final (name, options) = _split(spec);
+  if (options.remove('tichubot') case final String text) {
+    if (name != 'v11') {
+      throw FormatException('$spec: tichubot= is an option of v11 only');
+    }
+    final parts = hybridParts(spec, text);
+    if (parts.contains(HybridPart.schupf)) options['schupf'] = 'net';
+    if (parts.contains(HybridPart.tichu)) {
+      // The Tichu question is TichuBot's: the bot itself never calls.
+      if (options.containsKey('tichu') || options.containsKey('tichu-actor')) {
+        throw FormatException('$spec: TichuBot decides the Tichu calls');
+      }
+      options['tichu'] = '1000';
+    }
+    final rest = [for (final e in options.entries) '${e.key}=${e.value}'];
+    return HybridAi(
+      spec,
+      loadAi(
+        rest.isEmpty ? name : '$name:${rest.join(',')}',
+        playScorer: playScorer,
+        schupfScorer: schupfScorer,
+        simd: simd,
+        transformerEncoder: transformerEncoder,
+        onSearched: onSearched,
+        callSampling: callSampling,
+      ),
+      _tichuBot(spec),
+      parts,
+    );
+  }
   // null: the AI's own (v11's is the app's, [ShippedBots.ruleSchupf]).
   final ruleSchupf = switch (options['schupf']) {
     null => null,
@@ -290,20 +330,34 @@ TichuAi loadAi(
       );
     case 'tichubot':
       _expectOptions(spec, options, const {'model'});
-      final dir = '${_externalDir()}/TichuBot';
-      return ExternalAi(
-        spec,
-        executable: _installed('$dir/.venv/bin/python'),
-        arguments: [
-          _installed('tool/external/tichubot_bridge.py'),
-          '--model',
-          options['model'] ?? 'ppo_r4_2800',
-        ],
-        workingDirectory: dir,
-      );
+      return _tichuBot(spec, model: options['model']);
     default:
       throw FormatException('unknown AI "$name" (known: $aiSpecHelp)');
   }
+}
+
+/// The parts named in [text] (`schupf+grand`), for [spec]'s `tichubot=`.
+Set<HybridPart> hybridParts(String spec, String text) => {
+  for (final part in text.split('+'))
+    HybridPart.values.asNameMap()[part] ??
+        (throw FormatException(
+          '$spec: tichubot=$part (known: '
+          '${HybridPart.values.map((p) => p.name).join(', ')})',
+        )),
+};
+
+ExternalAi _tichuBot(String name, {String? model}) {
+  final dir = '${_externalDir()}/TichuBot';
+  return ExternalAi(
+    name,
+    executable: _installed('$dir/.venv/bin/python'),
+    arguments: [
+      _installed('tool/external/tichubot_bridge.py'),
+      '--model',
+      model ?? 'ppo_r4_2800',
+    ],
+    workingDirectory: dir,
+  );
 }
 
 /// The value search: [search]'s bots, its rollouts finished by the value
@@ -344,7 +398,7 @@ TichuAi _valueSearch(
 
 (String, Map<String, String>) _split(String spec) {
   final colon = spec.indexOf(':');
-  if (colon < 0) return (spec, const {});
+  if (colon < 0) return (spec, {});
   final options = <String, String>{};
   for (final part in spec.substring(colon + 1).split(',')) {
     final eq = part.indexOf('=');

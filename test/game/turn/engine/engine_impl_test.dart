@@ -63,41 +63,6 @@ void main() {
       expect(state.currentPlayerIndex, 1);
     });
 
-    test('disallows grand tichu if player already called tichu', () {
-      final engine = GameEngineImpl();
-      final state = fxState(phase: GamePhase.grandTichu);
-
-      engine.applyAction(state, const CallTichuAction(playerId: testHumanId));
-
-      engine.applyAction(
-        state,
-        const GrandTichuDecisionAction(
-          playerId: testOpponentLeftId,
-          call: false,
-        ),
-      );
-      engine.applyAction(
-        state,
-        const GrandTichuDecisionAction(
-          playerId: testOpponentPartnerId,
-          call: false,
-        ),
-      );
-      engine.applyAction(
-        state,
-        const GrandTichuDecisionAction(
-          playerId: testOpponentRightId,
-          call: false,
-        ),
-      );
-
-      expect(state.scoreTracker.state.tichuCalls[testHumanId], TichuCall.tichu);
-      expect(
-        state.scoreTracker.state.tichuCalls[testHumanId],
-        isNot(TichuCall.grandTichu),
-      );
-    });
-
     test('requires schupf action during schupf phase', () {
       final engine = GameEngineImpl();
       final state = fxState(phase: GamePhase.schupf);

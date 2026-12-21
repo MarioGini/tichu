@@ -47,7 +47,7 @@ void main() {
     expect(firstPlay.data['hand'], hasLength(14));
     expect(firstPlay.data['lead'], isTrue);
 
-    await controller.flushRecord();
+    await pumpEventQueue();
     final stored = await store.load(record.id);
     expect(stored, isNotNull);
     expect(stored!['format'], 3);

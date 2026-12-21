@@ -111,6 +111,15 @@ void main() {
         tester.getRect(find.byType(SchupfPanel)).bottom,
         lessThanOrEqualTo(size.height + 0.5),
       );
+      if (size.height > size.width) {
+        expect(
+          tester.getRect(find.widgetWithText(OutlinedButton, 'Tichu')).top,
+          greaterThanOrEqualTo(
+            tester.getRect(find.byType(SchupfPanel)).bottom - 0.1,
+          ),
+          reason: 'the Tichu button is below the panel',
+        );
+      }
       expect(
         tester.getRect(find.text('Schupf')).bottom,
         lessThanOrEqualTo(size.height),
@@ -230,6 +239,53 @@ void main() {
       // summary, which shows the winner.
       expect(find.textContaining('Your team wins'), findsNothing);
       expect(find.text('PLAY'), findsNothing);
+    });
+  }
+
+  // The full hand must fit with every card's rank corner visible.
+  for (final (size, dpr) in [
+    (const Size(360, 780), 3.0),
+    (const Size(412, 915), 2.625),
+  ]) {
+    testWidgets('14-card hand is readable at ${size.width.toInt()}x'
+        '${size.height.toInt()} dp', (tester) async {
+      tester.view
+        ..physicalSize = size * dpr
+        ..devicePixelRatio = dpr;
+      addTearDown(tester.view.reset);
+
+      final backend = FakeGameMatchService();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GameScreen(
+            matchService: backend,
+            sessionHandle: backend.sessionHandle,
+          ),
+        ),
+      );
+      backend.emit(
+        buildPlayerSnapshot(currentPlayerId: testHumanId, hand: _fullHand),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      final lefts =
+          find
+              .byType(CardWidget)
+              .evaluate()
+              .map((e) => tester.getRect(find.byWidget(e.widget)))
+              .where((r) => r.bottom > size.height * 0.6)
+              .map((r) => r.left)
+              .toList()
+            ..sort();
+      expect(lefts.length, 14);
+      for (var i = 1; i < lefts.length; i++) {
+        expect(lefts[i] - lefts[i - 1], greaterThanOrEqualTo(20));
+      }
+      for (final left in lefts) {
+        expect(left, greaterThanOrEqualTo(0));
+        expect(left, lessThan(size.width));
+      }
     });
   }
 }

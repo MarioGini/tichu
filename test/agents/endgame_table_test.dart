@@ -40,6 +40,13 @@ List<Card> _deck() => [
   Card(CardFace.dragon, CardColor.special),
 ];
 
+const List<CardFace> _specials = [
+  CardFace.mahJong,
+  CardFace.dog,
+  CardFace.phoenix,
+  CardFace.dragon,
+];
+
 CardFace _faceOf(int rank) => CardFace.ranks[rank - 2];
 
 String _show(List<Card> cards) => [
@@ -313,17 +320,29 @@ int _minimax(GameEngineState s, int team, [Map<String, int>? memo]) {
   return best!;
 }
 
+/// The distinct [cards] as a bit set.
+int _cardSet(List<Card> cards) {
+  var set = 0;
+  for (final c in cards) {
+    // Special cards share the bits above the 4 x 13 ranked ones.
+    set |= c.face.isRank
+        ? 1 << ((c.value.toInt() - 2) * 4 + c.color.index)
+        : 1 << (52 + _specials.indexOf(c.face));
+  }
+  return set;
+}
+
 /// Everything of [s] the rest of the round depends on.
 String _stateKey(GameEngineState s) {
   final score = s.scoreTracker.state;
   return [
-    for (final p in s.players) _show([...s.hands[p.id]!]..sort(compareCards)),
+    for (final p in s.players) _cardSet(s.hands[p.id]!),
     '${s.deck.turn.type.name}:${s.deck.turn.value}',
-    _show(s.deck.turn.cards),
-    s.deck.wish.name,
+    _cardSet(s.deck.turn.cards),
+    s.deck.wish.index,
     s.currentPlayerIndex,
     s.lastPlayedBy,
-    _show(s.currentTrickCards),
+    _cardSet(s.currentTrickCards),
     s.consecutivePasses,
     s.finishedPlayers.join(','),
     s.pendingDragonGiveBy,
@@ -544,18 +563,20 @@ void main() {
       simulationEngine.applyAction(s, options[rng.nextInt(options.length)]);
       states.add(s);
     }
+    final memo = <String, int>{};
     var compared = 0;
     for (final s in states) {
       final id = s.players[s.currentPlayerIndex].id;
       if (!EndgameTable.applies(s, id)) continue;
       final solved = EndgameTable().solve(s, id)!;
       final team = s.players.firstWhere((p) => p.id == id).seat % 2;
+      memo.clear();
       for (final (:action, :value) in solved) {
         final child = s.copy();
         simulationEngine.applyAction(child, action);
         expect(
           value,
-          _minimax(child, team),
+          _minimax(child, team, memo),
           reason: '${_show(s.hands[id]!)} ${_key(action)}',
         );
         compared++;

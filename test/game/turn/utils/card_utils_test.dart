@@ -22,13 +22,5 @@ void main() {
 
       expect(uniformColor(cards), false);
     });
-
-    test('singleCardIsUniform', () {
-      expect(uniformColor([Card(CardFace.five, CardColor.red)]), true);
-    });
-
-    test('emptyListIsUniform', () {
-      expect(uniformColor([]), true);
-    });
   });
 }

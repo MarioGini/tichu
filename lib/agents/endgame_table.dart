@@ -162,6 +162,7 @@ class EndgameTable {
   /// combination its hand makes that beats the trick, and the pass when
   /// the trick is not empty. Combinations with the same cards and reading
   /// appear once.
+  @visibleForTesting
   static List<GameAction> legalActions(GameEngineState state, String playerId) {
     final hand = state.hands[playerId]!;
     final top = _Top.of(state.deck.turn);

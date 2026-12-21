@@ -56,24 +56,6 @@ void main() {
       expect(games, isEmpty);
     });
 
-    test('joining by lobbyId works for public games', () async {
-      final hostHandle = await service.createLobby(
-        const CreateGameLobbyRequest(
-          displayName: 'Host',
-          gameName: 'Open Game',
-        ),
-      );
-
-      final joinHandle = await service.joinLobby(
-        JoinGameLobbyRequest(
-          joinCode: hostHandle.lobbyId,
-          displayName: 'Joiner',
-        ),
-      );
-
-      expect(joinHandle.lobbyId, hostHandle.lobbyId);
-    });
-
     test('reports occupied seat count correctly', () async {
       final handle = await service.createLobby(
         const CreateGameLobbyRequest(

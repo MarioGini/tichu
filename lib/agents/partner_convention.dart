@@ -28,7 +28,7 @@ enum HighCardPromise {
 ///
 /// It is off while someone of the passer's team has called Grand Tichu
 /// (the Grand caller is given a high card if possible instead).
-/// [conforms] judges a candidate pass; [promise] reads one.
+/// [promise] reads a pass.
 enum PartnerConvention {
   none,
   twoHighCardsOdd;
@@ -55,22 +55,6 @@ enum PartnerConvention {
       this != none &&
       ownCall != TichuCall.grandTichu &&
       partnerCall != TichuCall.grandTichu;
-
-  /// Whether passing [toPartner] (and [toOpponents]) from the 14-card
-  /// [hand] keeps the convention (always true without one). The promise is
-  /// about the high cards the passer keeps, so high cards passed to the
-  /// opponents do not count.
-  bool conforms(
-    List<Card> hand,
-    Card toPartner, {
-    List<Card> toOpponents = const [],
-  }) {
-    if (this == none) return true;
-    final high = highCards(hand) - highCards(toOpponents);
-    if (high == 0) return !isHighCard(toPartner) && !isOdd(toPartner);
-    if (high == 1) return isHighCard(toPartner);
-    return !isHighCard(toPartner) && isOdd(toPartner);
-  }
 
   /// What receiving [fromPartner] promises about the partner's high cards
   /// after the schupf.

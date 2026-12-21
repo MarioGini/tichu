@@ -139,12 +139,6 @@ class ObserveController extends ChangeNotifier {
     _notify();
   }
 
-  /// Waits until all pending record saves are written.
-  Future<void> flushRecord() async {
-    final id = _gameId;
-    if (id != null) await _engine.flush(id);
-  }
-
   Future<void> _guard(Future<void> Function() body) async {
     _busy = true;
     _notify();

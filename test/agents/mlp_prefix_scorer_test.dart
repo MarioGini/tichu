@@ -30,7 +30,7 @@ void main() {
             final suffix = Float64List.fromList([
               for (var i = prefixLength; i < sizes.first; i++) value(),
             ]);
-            final dense = net.predictBuffer(
+            final dense = net.predict(
               Float64List.fromList([...prefix, ...suffix]),
             );
             expect(scorer.score(suffix), closeTo(dense, 1e-9));

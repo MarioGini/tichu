@@ -117,7 +117,7 @@ class FeatureEncoder {
   late final ClaimSolver _claimSolver = ClaimSolver.of(_k);
 
   /// Claim analysis of my current hand (its score is also the after-pass
-  /// value), see [ClaimResult.fromScore].
+  /// value), see [ClaimResult.writeScore].
   late final ClaimHand _claimHand = _claimSolver.hand(_handSlots);
   int get _handClaim => _claimHand.score;
 

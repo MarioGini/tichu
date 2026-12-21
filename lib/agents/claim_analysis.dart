@@ -15,7 +15,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// [ClaimSolver.of] answers, for a hand H and the unseen cards of one
 /// decision:
 ///  * `minBeatable`: the minimum over partitions of H of the number of
-///    beatable combinations (exact, no cap; features cap it at 4);
+///    beatable combinations (capped at 4, as in the features);
 ///  * `unbeatable`: the largest number of unbeatable combinations among the
 ///    partitions with `minBeatable` beatable ones.
 ///
@@ -62,13 +62,8 @@ class ClaimSolver {
   /// unseen of that kind, 15 = everything of that kind can be beaten.
   final Int32List _threshold;
 
-  /// Memo of the capped search (the features) and, on demand, of the
-  /// exact one ([ofSlots]).
+  /// Memo of the search.
   final _ClaimMemo _memo;
-  late final _ClaimMemo _exactMemo = _ClaimMemo.forThresholds(
-    _threshold,
-    capped: false,
-  );
 
   // Threshold slots.
   static const int _kSingle = 0;
@@ -79,8 +74,7 @@ class ClaimSolver {
   static const int _kPairStraight = 14; // + (pairs - 2), 2..7 pairs
   static const int _kinds = 20;
 
-  ClaimSolver._(this._threshold)
-    : _memo = _ClaimMemo.forThresholds(_threshold, capped: true);
+  ClaimSolver._(this._threshold) : _memo = _ClaimMemo.forThresholds(_threshold);
 
   /// Solver for the unseen cards of [k]. Outside the play phase (nothing
   /// tracked) every non-bomb combination counts as beatable, as in
@@ -123,61 +117,23 @@ class ClaimSolver {
     required bool dragon,
   }) => ClaimSolver._(_thresholds(unseenRank, phoenix, dragon));
 
-  /// Claim analysis of the hand given as card slots (see [cardSlot]).
-  /// Exact, for any number of beatable combinations.
-  ClaimResult ofSlots(List<int> slots) =>
-      ClaimResult.fromScore(scoreOfSlots(slots, capped: false));
-
   /// Rank counts of the hand being analysed (index 1 = Mah Jong, 2..14);
   /// scratch space, the solver is not re-entrant.
   static final Int32List _counts = Int32List(15);
 
   /// `64 * minBeatable - unbeatable` of the hand [slots] (see
-  /// [ClaimResult.fromScore]); allocation-free unless the hand holds a
-  /// straight flush. The hot path of the feature encoder.
+  /// [cardSlot]); allocation-free unless the hand holds a straight flush.
+  /// The hot path of the feature encoder.
   ///
-  /// With [capped] (the features) the result is exact while the hand needs
-  /// fewer than [ClaimResult.cap] beatable combinations and `64 * cap`
-  /// otherwise: the search returns `64 * cap` for every position whose
-  /// lower bound ([_unsafeSingletons]) reaches the cap, which prunes most
-  /// of the search for full hands. Without it the search is exhaustive.
-  int scoreOfSlots(List<int> slots, {bool capped = true}) =>
-      _score(slots, capped: capped).score;
+  /// The result is exact while the hand needs fewer than [ClaimResult.cap]
+  /// beatable combinations. The search returns `64 * cap` for every position
+  /// whose lower bound ([_unsafeSingletons]) reaches the cap, which prunes
+  /// most of the search for full hands.
+  int scoreOfSlots(List<int> slots) => hand(slots).score;
 
   /// The claim score of a hand plus what [after] needs to answer for its
   /// sub-hands from the memo.
-  ClaimHand hand(List<int> slots) => _score(slots, capped: true);
-
-  /// Score of [hand] minus the cards [played] ([remaining] = the slots left):
-  /// a memo lookup by key arithmetic when the position is known, else
-  /// [scoreOfSlots] of [remaining].
-  int after(ClaimHand hand, List<Card> played, List<int> remaining) {
-    if (!hand._flush) {
-      var key = hand._key;
-      var extra = hand._extra;
-      for (var i = 0; i < played.length; i++) {
-        final slot = cardSlot(played[i]);
-        if (slot < 0) {
-          continue;
-        } else if (slot < 52) {
-          key -= _stride[2 + slot % 13];
-        } else if (slot == CardKnowledge.mahJongSlot) {
-          key -= _stride[1];
-        } else if (slot == CardKnowledge.phoenixSlot) {
-          key -= 1;
-        } else if (slot == CardKnowledge.dragonSlot) {
-          extra += 1;
-        } else if (slot == CardKnowledge.dogSlot) {
-          extra -= 64;
-        }
-      }
-      final known = _memo.lookup(key);
-      if (known != null) return known + extra;
-    }
-    return scoreOfSlots(remaining);
-  }
-
-  ClaimHand _score(List<int> slots, {required bool capped}) {
+  ClaimHand hand(List<int> slots) {
     final counts = _counts;
     for (var r = 1; r <= 14; r++) {
       counts[r] = 0;
@@ -218,19 +174,16 @@ class ClaimSolver {
       }
     }
     if (!_hasRun(black) && !_hasRun(green) && !_hasRun(red) && !_hasRun(blue)) {
-      if (capped) {
-        final lower = _unsafeSingletons(counts, ph, _threshold);
-        if (lower >= ClaimResult.cap) {
-          _memo.remember(key, _ClaimMemo._capScore);
-          return ClaimHand._(64 * ClaimResult.cap, key, extra, false);
-        }
-        if (lower + (extra >= 63 ? 1 : 0) >= ClaimResult.cap) {
-          return ClaimHand._(64 * ClaimResult.cap, key, extra, false);
-        }
+      final lower = _unsafeSingletons(counts, ph, _threshold);
+      if (lower >= ClaimResult.cap) {
+        _memo.remember(key, _ClaimMemo._capScore);
+        return ClaimHand._(64 * ClaimResult.cap, key, extra, false);
       }
-      final memo = capped ? _memo : _exactMemo;
+      if (lower + (extra >= 63 ? 1 : 0) >= ClaimResult.cap) {
+        return ClaimHand._(64 * ClaimResult.cap, key, extra, false);
+      }
       return ClaimHand._(
-        memo.score(key, counts, ph, _threshold) + extra,
+        _memo.score(key, counts, ph, _threshold) + extra,
         key,
         extra,
         false,
@@ -238,19 +191,40 @@ class ClaimSolver {
     }
     final flushes = _straightFlushes([black, green, red, blue]);
     return ClaimHand._(
-      _bestWithFlushes(
-            capped ? _memo : _exactMemo,
-            flushes,
-            0,
-            key,
-            counts,
-            ph,
-          ) +
-          extra,
+      _bestWithFlushes(_memo, flushes, 0, key, counts, ph) + extra,
       key,
       extra,
       true,
     );
+  }
+
+  /// Score of [hand] minus the cards [played] ([remaining] = the slots left):
+  /// a memo lookup by key arithmetic when the position is known, else
+  /// [scoreOfSlots] of [remaining].
+  int after(ClaimHand hand, List<Card> played, List<int> remaining) {
+    if (!hand._flush) {
+      var key = hand._key;
+      var extra = hand._extra;
+      for (var i = 0; i < played.length; i++) {
+        final slot = cardSlot(played[i]);
+        if (slot < 0) {
+          continue;
+        } else if (slot < 52) {
+          key -= _stride[2 + slot % 13];
+        } else if (slot == CardKnowledge.mahJongSlot) {
+          key -= _stride[1];
+        } else if (slot == CardKnowledge.phoenixSlot) {
+          key -= 1;
+        } else if (slot == CardKnowledge.dragonSlot) {
+          extra += 1;
+        } else if (slot == CardKnowledge.dogSlot) {
+          extra -= 64;
+        }
+      }
+      final known = _memo.lookup(key);
+      if (known != null) return known + extra;
+    }
+    return scoreOfSlots(remaining);
   }
 
   /// Lower bound on the beatable combinations of a hand without straight
@@ -489,37 +463,15 @@ class ClaimHand {
   const ClaimHand._(this.score, this._key, this._extra, this._flush);
 }
 
-/// Result of [ClaimSolver.ofSlots].
-class ClaimResult {
-  /// Minimum number of beatable combinations over all partitions.
-  final int minBeatable;
-
-  /// Unbeatable combinations in a best partition (most among those with
-  /// [minBeatable] beatable ones).
-  final int unbeatable;
-
-  const ClaimResult(this.minBeatable, this.unbeatable);
-
-  /// From a solver score `64 * minBeatable - unbeatable`.
-  factory ClaimResult.fromScore(int score) {
-    final b = (score + 63) ~/ 64;
-    return ClaimResult(b, 64 * b - score);
-  }
-
-  /// Cap of the features: [minBeatable] is reported up to this value, and
-  /// [unbeatable] only below it.
+/// The claim features of a solver score `64 * minBeatable - unbeatable`.
+abstract final class ClaimResult {
+  /// Cap of the features: `minBeatable` is reported up to this value, and
+  /// `unbeatable` only below it.
   static const int cap = 4;
 
-  /// Playable as unbeatable leads plus one last play.
-  bool get claimable => minBeatable <= 1;
-
-  /// Write the 3 normalised claim features at [offset]: min beatable (capped
-  /// at [cap]) / 4, unbeatable (capped at 7; 0 when min beatable reaches the
-  /// cap) / 7, claimable flag.
-  void writeTo(List<double> out, int offset) =>
-      writeScore(64 * minBeatable - unbeatable, out, offset);
-
-  /// [writeTo] for a solver score, without allocating a result.
+  /// Write the 3 normalised claim features of [score] at [offset]: min
+  /// beatable (capped at [cap]) / 4, unbeatable (capped at 7; 0 when min
+  /// beatable reaches the cap) / 7, and 1 when claimable.
   static void writeScore(int score, List<double> out, int offset) {
     final b = (score + 63) ~/ 64;
     final u = b < cap ? 64 * b - score : 0;
@@ -527,9 +479,6 @@ class ClaimResult {
     out[offset + 1] = (u < 7 ? u : 7) / 7.0;
     out[offset + 2] = b <= 1 ? 1.0 : 0.0;
   }
-
-  @override
-  String toString() => 'ClaimResult($minBeatable, $unbeatable)';
 }
 
 /// Mixed-radix key weights: phoenix = 1, rank r (1..14) = 2 * 5^(r-1).
@@ -556,12 +505,10 @@ class _ClaimMemo {
   int _id = 0;
   int _generation = -1;
 
-  /// Capped search: positions that need [ClaimResult.cap] or more
-  /// beatable combinations all score `64 * cap`.
-  final bool capped;
+  _ClaimMemo(this.s0, this.s1, this.s2);
 
-  _ClaimMemo(this.s0, this.s1, this.s2, {required this.capped});
-
+  /// Score of every position that needs [ClaimResult.cap] or more beatable
+  /// combinations.
   static const int _capScore = 64 * ClaimResult.cap;
 
   static final Map<int, _ClaimMemo> _bySignature = <int, _ClaimMemo>{};
@@ -582,7 +529,7 @@ class _ClaimMemo {
   static int _nextId = 1;
   static int _currentGeneration = 0;
 
-  factory _ClaimMemo.forThresholds(List<int> t, {required bool capped}) {
+  factory _ClaimMemo.forThresholds(List<int> t) {
     // 20 thresholds of 4 bits in three 28-bit words (dart2js-safe).
     var s0 = 0;
     var s1 = 0;
@@ -592,14 +539,13 @@ class _ClaimMemo {
       s1 |= t[7 + i] << (4 * i);
       if (14 + i < t.length) s2 |= t[14 + i] << (4 * i);
     }
-    if (capped) s2 |= 1 << 27;
     final h = Object.hash(s0, s1, s2);
     final hit = _bySignature[h];
     if (hit != null && hit.s0 == s0 && hit.s1 == s1 && hit.s2 == s2) {
       return hit;
     }
     if (_bySignature.length >= _maxIds) _bySignature.clear();
-    return _bySignature[h] = _ClaimMemo(s0, s1, s2, capped: capped);
+    return _bySignature[h] = _ClaimMemo(s0, s1, s2);
   }
 
   /// Make sure this signature has an id in the current table; clears the
@@ -691,7 +637,7 @@ class _ClaimMemo {
       return best;
     }
 
-    if (capped && ClaimSolver._unsafeSingletons(c, ph, t) >= ClaimResult.cap) {
+    if (ClaimSolver._unsafeSingletons(c, ph, t) >= ClaimResult.cap) {
       _store(full, key, _capScore);
       return _capScore;
     }
@@ -818,7 +764,7 @@ class _ClaimMemo {
       }
     }
 
-    if (capped && best > _capScore - 64) best = _capScore;
+    if (best > _capScore - 64) best = _capScore;
     _store(full, key, best);
     return best;
   }

@@ -394,8 +394,8 @@ void main() {
     final full = await playOutRoundPoints(state.copy(), {
       for (final p in state.players) p.id: testBots.build(p.id),
     });
-    expect(calls, lessThanOrEqualTo(1));
-    if (calls == 1) expect(points, (7.0, 3.0));
+    expect(calls, 1);
+    expect(points, (7.0, 3.0));
     expect(full, isNotNull);
   });
 }

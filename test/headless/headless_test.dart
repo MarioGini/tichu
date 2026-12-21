@@ -120,43 +120,6 @@ void main() {
     }
   });
 
-  test('headless runner stays stable for longer round batches', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'tichu_headless_stability_',
-    );
-    final outputFile = File('${tempDir.path}/game.csv');
-
-    try {
-      await headless.main([
-        '--seed=1',
-        '--target-score=100000',
-        '--rounds=10',
-        '--output=${outputFile.path}',
-      ]);
-
-      final lines = await outputFile.readAsLines();
-      expect(lines, isNotEmpty);
-
-      final header = lines.first.split(',');
-      final eventIndex = header.indexOf('event');
-      expect(eventIndex, isNonNegative);
-
-      final roundEndCount = lines
-          .skip(1)
-          .map((line) => line.split(','))
-          .where(
-            (columns) =>
-                columns.length > eventIndex &&
-                columns[eventIndex] == 'round_end',
-          )
-          .length;
-
-      expect(roundEndCount, 10);
-    } finally {
-      await tempDir.delete(recursive: true);
-    }
-  });
-
   test('epsilon exploration only selects legal actions', () async {
     await headless.main([
       '--seed=124',

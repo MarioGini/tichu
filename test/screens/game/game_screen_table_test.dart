@@ -20,6 +20,34 @@ void main() {
   group('bomb overlay', _bombOverlay);
   group('bot moves', _aiConfirmation);
   group('Dragon', _dragonGiveDialog);
+
+  testWidgets('the hand header shows how many cards the person holds', (
+    tester,
+  ) async {
+    await TestTable.start(
+      tester,
+      TablePosition(
+        hands: [
+          [
+            Card(CardFace.two, CardColor.green),
+            Card(CardFace.three, CardColor.green),
+            Card(CardFace.four, CardColor.green),
+          ],
+          [Card(CardFace.seven, CardColor.black)],
+          [Card(CardFace.eight, CardColor.black)],
+          [Card(CardFace.nine, CardColor.black)],
+        ],
+      ),
+    );
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('own-card-count')),
+        matching: find.text('3'),
+      ),
+      findsOneWidget,
+    );
+  });
 }
 
 void _counterclockwise() {

@@ -14,6 +14,9 @@ alone (Dart ``BeliefModel``) keeps working.
       --output=rl/outputs/belief/belief.safetensors
 
 --arch=transformer reads the round's moves too (``belief_transformer.py``; rows of ``value_data --moves``).
+On the CPU it trains ~15 % faster when malloc keeps a step's memory for the next one:
+
+  export MALLOC_TOP_PAD_=1000000000 MALLOC_MMAP_THRESHOLD_=2000000000 MALLOC_TRIM_THRESHOLD_=8000000000
 """
 
 from __future__ import annotations
@@ -241,7 +244,8 @@ def main() -> None:
     best = fit(
         model,
         torch.arange(len(tr["h"]), device=device),
-        Schedule(epochs=args.epochs, batch=args.batch, lr=args.lr),
+        # A net trained before needs no long warm-up.
+        Schedule(epochs=args.epochs, batch=args.batch, lr=args.lr, pct_start=0.05 if args.init else 0.3),
         Objective(loss=loss, evaluate=evaluate, on_best=save),
     )
     print(f"saved {args.output} (held-out {best:.4f} nats, uniform re-deal {base:.4f})")

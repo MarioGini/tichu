@@ -13,12 +13,13 @@ belief net, in its order.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING, override
 
 import torch
 from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 from torch import nn
+from torch.nn import functional
 
 from rl.common.qnet import QNetwork, export_safetensors, load_mlp
 from rl.schema import STATE_FEATURE_COUNT
@@ -58,10 +59,11 @@ class BeliefTransformer(nn.Module):
         index = [q[:, :, i].long().clamp_min(0) + sum(FIELD_SIZES[:i]) for i in range(len(FIELD_SIZES))]
         at = torch.arange(q.shape[1], device=q.device)
         index.append(sum(FIELD_SIZES) + CARDS + (length - 1 - at).clamp_min(0))
-        x = self.moves(torch.stack(index, 2)).sum(2)
+        rows = torch.stack(index, 2).flatten(0, 1)
+        x = functional.embedding_bag(rows, self.moves.weight, mode="sum").view(len(q), q.shape[1], -1)
         cards = self.moves.weight[sum(FIELD_SIZES) : sum(FIELD_SIZES) + CARDS] * (t >= 0).unsqueeze(-1)
         where = t.long().clamp_min(0).unsqueeze(-1).expand(-1, -1, x.shape[2])
-        return cast("torch.Tensor", x.scatter_add(1, where, cards))
+        return x.scatter_add(1, where, cards)
 
     @override
     def forward(self, s: torch.Tensor, t: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
@@ -76,7 +78,7 @@ class BeliefTransformer(nn.Module):
         fixed = self.state(s).view(n, STATE_TOKENS, -1)
         x = torch.cat([fixed, self.move_tokens(t, q)], 1)
         pad = torch.cat([torch.zeros(n, STATE_TOKENS, dtype=torch.bool, device=s.device), q[:, :, 0] < 0], 1)
-        y = self.norm(encode(self.encoder, x, pad)[:, :STATE_TOKENS])
+        y = self.norm(encode(self.encoder, x, pad, STATE_TOKENS))
         logits = self.holders(y[:, 1:])
         suited = logits[:, :RANKS].view(n, RANKS, SUITS, HOLDERS).transpose(1, 2).reshape(n, -1)
         special = logits[:, RANKS].view(n, SPECIALS * HOLDERS)

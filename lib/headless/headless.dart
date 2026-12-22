@@ -153,7 +153,7 @@ Future<void> main(List<String> args) async {
     schupfScorer: schupfScorer,
     simd: config.simd,
     transformerEncoder: transformerEncoder,
-    // Rows of the --ai side only.
+    // Rows of the --ai side, or of both sides when it plays itself.
     onSearched: rows ? playRows?.add : null,
     // --sample-calls: every call actor in the game draws its calls.
     callSampling: config.sampleCalls ? random : null,
@@ -161,7 +161,7 @@ Future<void> main(List<String> args) async {
   final ais = switch ((aiSpec, config.opponentAi)) {
     (final String spec, final opponent) => [
       load(spec, rows: true),
-      load(opponent ?? spec),
+      load(opponent ?? spec, rows: opponent == null),
     ],
     // --opponent-ai alone: the policy flags against that AI.
     (null, final String opponent) => [

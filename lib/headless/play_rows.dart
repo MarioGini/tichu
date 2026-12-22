@@ -55,8 +55,12 @@ class PlayRowsWriter {
     _pending.add((
       seat % 2,
       {
-        's': s.sublist(0, valueStateColumns),
-        'p': holders,
+        's': s,
+        // Four digits: the beliefs were most of a row's size.
+        'p': [
+          for (final slot in holders)
+            [for (final x in slot) double.parse(x.toStringAsFixed(4))],
+        ],
         'pick': result.pick,
         'w': [
           for (final turn in decision.turns)
@@ -85,7 +89,3 @@ class PlayRowsWriter {
     _pending.clear();
   }
 }
-
-/// The state feature columns the value and play nets read (TRICK, SEATS
-/// and SELF end here; `rl/value/value_inputs.py` SELF.stop).
-const int valueStateColumns = 191;

@@ -18,6 +18,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from rl.common.qnet import QNetwork, export_safetensors, load_mlp, select_device
@@ -67,6 +68,17 @@ def load_played(pattern: str) -> Played:
         torch.tensor([p + [[0, 1, 2]] * (width - len(p)) for p in passes]),
         torch.tensor([p + [0.0] * (width - len(p)) for p in points]),
         torch.tensor([[i < len(p) for i in range(width)] for p in points]),
+    )
+
+
+def load_values(pattern: str) -> Played:
+    """Read the rows ``schupf_value`` wrote to the files matching ``pattern``."""
+    files = [np.load(f) for f in expand(pattern)]
+    cards, called, passes, points = (
+        torch.from_numpy(np.concatenate([f[k] for f in files])) for k in ("cards", "called", "passes", "points")
+    )
+    return Played(
+        cards.long(), called.float(), passes.long(), points / POINTS, torch.ones_like(points, dtype=torch.bool)
     )
 
 
@@ -139,7 +151,8 @@ def main() -> None:
     """Parse the arguments, tune and export the net."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--init", type=Path, required=True)
-    p.add_argument("--jsonl", required=True)
+    p.add_argument("--jsonl", default="", help="passes played out")
+    p.add_argument("--values", default="", help="or passes the value net valued (schupf_value.py)")
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--keep", type=float, default=0.1, help="price of moving away from --init (100 points per nat)")
     p.add_argument("--epochs", type=int, default=8)
@@ -149,7 +162,7 @@ def main() -> None:
     args = p.parse_args()
     device = select_device()
     torch.manual_seed(1)
-    played = load_played(args.jsonl)
+    played = load_values(args.values) if args.values else load_played(args.jsonl)
     data = Played(*(t.to(device) for t in (played.cards, played.called, played.passes, played.points, played.tried)))
     net = load_mlp(args.init).to(device)
     tuner = Tuner(data, net, args.keep)

@@ -39,7 +39,87 @@ mixin _GameScreenSync on _GameScreenStateBase {
     }
   }
 
+  @override
+  Duration get _opponentDelay =>
+      Duration(milliseconds: (_options.opponentDelaySeconds * 1000).round());
+
   void _handleMatchView(GameMatchView view) {
+    _waitingViews.add(view);
+    if (_personsPlayTimer == null) _showWaitingViews();
+  }
+
+  /// Shows the waiting views in order. A person's play is first shown at
+  /// their seat for as long as a bot's, then on the table; only the latest
+  /// one when several wait, so that the screen keeps up.
+  void _showWaitingViews() {
+    while (_waitingViews.isNotEmpty) {
+      final shown = _snapshot;
+      final play = shown == null
+          ? null
+          : _waitingViews.first.snapshot.personsPlaySince(shown);
+      if (shown != null &&
+          play != null &&
+          _opponentDelay > Duration.zero &&
+          !_laterPlayWaits()) {
+        _handleSnapshot(shown.withPendingPlay(play.playerId, play.cards));
+        _personsPlayTimer = Timer(_opponentDelay, () {
+          _personsPlayTimer = null;
+          _applyView(_waitingViews.removeFirst());
+          _showWaitingViews();
+        });
+        return;
+      }
+      _applyView(_waitingViews.removeFirst());
+    }
+  }
+
+  bool _laterPlayWaits() {
+    var previous = _waitingViews.first.snapshot;
+    for (final view in _waitingViews.skip(1)) {
+      if (view.snapshot.personsPlaySince(previous) != null) return true;
+      previous = view.snapshot;
+    }
+    return false;
+  }
+
+  /// Tells when a bot takes over the seat of a person or hands it back.
+  void _announceSeatChanges(GameMatchView view) {
+    final before = {
+      for (final player in _snapshot?.players ?? const <GamePlayer>[])
+        player.id: player.type,
+    };
+    final taken = <String>[];
+    final back = <String>[];
+    for (final player in view.snapshot.players) {
+      if (player.id == _humanId) {
+        // Told once the seat is theirs again.
+        if (player.type != PlayerType.human) continue;
+        if (view.seatTakenWhileOffline && !_seatWasTaken) {
+          _showSnack('You were offline, so a bot played for you.');
+        }
+        _seatWasTaken = view.seatTakenWhileOffline;
+      } else if ((before[player.id] ?? player.type) != player.type) {
+        (player.type == PlayerType.human ? back : taken).add(player.name);
+      }
+    }
+    if (taken.isNotEmpty) {
+      _showSnack('A bot now plays for ${joinNames(taken)}.');
+    }
+    if (back.isNotEmpty) {
+      _showSnack('${joinNames(back)} ${back.length == 1 ? 'is' : 'are'} back.');
+    }
+  }
+
+  void _applyView(GameMatchView view) {
+    _announceSeatChanges(view);
+    final otherPeople = view.snapshot.players.any(
+      (player) => player.id != _humanId && player.type == PlayerType.human,
+    );
+    if (otherPeople &&
+        view.snapshot.phase == GamePhase.play &&
+        view.snapshot.hand.length < _hand.length) {
+      _ownPlayShownUntil = DateTime.now().add(_opponentDelay);
+    }
     _matchRevision = view.revision;
     _selfSeat = view.selfSeat;
     _gameId = view.matchId;
@@ -189,9 +269,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
 
   @override
   Future<void> _applyOpponentDelay() async {
-    final delay = Duration(
-      milliseconds: (_options.opponentDelaySeconds * 1000).round(),
-    );
+    final delay = _opponentDelay;
     final gameId = _gameId;
     if (gameId != null && _matchService is AdjustableAutomatedActionDelay) {
       final delayService = _matchService as AdjustableAutomatedActionDelay;

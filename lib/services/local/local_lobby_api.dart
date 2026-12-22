@@ -135,7 +135,9 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
     await runtime.startGame(matchId);
     // Anyone who dropped while the match was being created.
     for (final p in lobby.participantsByPlayerId.values) {
-      if (!p.isConnected) _setMatchPlayerType(lobby, p, PlayerType.automated);
+      if (p.isConnected) continue;
+      p.seatTakenWhileOffline = !p.hasLeft;
+      _setMatchPlayerType(lobby, p, PlayerType.automated);
     }
   }
 }

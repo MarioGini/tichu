@@ -1,9 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/services/local/table_authority.dart';
 
 import '../../utils/test_bots.dart';
+import 'local_table_fixtures.dart';
 
 void main() {
   group('Heartbeat presence', () {
@@ -52,6 +55,36 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'a returning player is told a bot had the seat, until they act',
+      () async {
+        final handles = await createHumanTable(service);
+        final host = handles.first;
+        Future<GameMatchView> view() => service
+            .watchMatch(host.matchId!, accessToken: host.accessToken)
+            .first;
+        Future<void> beat() => service.sendMatchHeartbeat(
+          host.matchId!,
+          accessToken: host.accessToken,
+        );
+        expect((await view()).seatTakenWhileOffline, isFalse);
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        service.sweepHeartbeats();
+        await beat();
+        await pumpEventQueue();
+        expect((await view()).seatTakenWhileOffline, isTrue);
+        await service.submitAction(
+          host.matchId!,
+          GameActionSubmission(
+            clientActionId: 'back',
+            action: CallTichuAction(playerId: host.playerId),
+          ),
+          accessToken: host.accessToken,
+        );
+        expect((await view()).seatTakenWhileOffline, isFalse);
+      },
+    );
 
     test('a sweep after the device was paused disconnects nobody', () async {
       final paused = TableAuthority(

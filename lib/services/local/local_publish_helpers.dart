@@ -120,6 +120,7 @@ extension _PublishHelpers on _LocalTableBase {
       revision: event.revision,
       roundAcknowledgementRequired: event.roundAcknowledgementRequired,
       awaitingRoundAcknowledgement: event.awaitingRoundAcknowledgement,
+      seatTakenWhileOffline: participant.seatTakenWhileOffline,
       snapshot: snapshot,
     );
   }

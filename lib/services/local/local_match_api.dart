@@ -49,6 +49,12 @@ mixin _LocalMatchApi on _LocalTableBase
     if (decodedSubmission.action.playerId != resolved.participant.playerId) {
       throw const RequestRejectedException('You can only act for your seat.');
     }
+    // Acting at a table they are back at: they know by now. (Confirming a
+    // bot's move is the app's doing, not theirs.)
+    if (resolved.participant.isConnected &&
+        decodedSubmission.action is! ConfirmOpponentTurnAction) {
+      resolved.participant.seatTakenWhileOffline = false;
+    }
     // Acting is a sign of life: a returning player takes back the seat.
     _updateHeartbeat(lobby, resolved.participant);
     if (lobby.processedClientActionIds.contains(

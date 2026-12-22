@@ -253,6 +253,7 @@ class TableAuthority extends _LocalTableBase
               seatState.isConnected = false;
             }
           }
+          if (lobby.matchId != null) participant.seatTakenWhileOffline = true;
           _setMatchPlayerType(lobby, participant, PlayerType.automated);
           changed = true;
         }

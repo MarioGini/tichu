@@ -53,6 +53,7 @@ class GameMatchViewDto {
   final int revision;
   final bool roundAcknowledgementRequired;
   final List<String> awaitingRoundAcknowledgement;
+  final bool seatTakenWhileOffline;
   final PlayerSnapshotDto snapshot;
 
   const GameMatchViewDto({
@@ -63,6 +64,7 @@ class GameMatchViewDto {
     required this.revision,
     required this.roundAcknowledgementRequired,
     required this.awaitingRoundAcknowledgement,
+    required this.seatTakenWhileOffline,
     required this.snapshot,
   });
 
@@ -74,6 +76,7 @@ class GameMatchViewDto {
     revision: view.revision,
     roundAcknowledgementRequired: view.roundAcknowledgementRequired,
     awaitingRoundAcknowledgement: view.awaitingRoundAcknowledgement,
+    seatTakenWhileOffline: view.seatTakenWhileOffline,
     snapshot: PlayerSnapshotDto.fromDomain(view.snapshot),
   );
 
@@ -92,6 +95,7 @@ class GameMatchViewDto {
               in json['awaitingRoundAcknowledgement'] as List? ?? const [])
             id as String,
         ],
+        seatTakenWhileOffline: json['seatTakenWhileOffline'] as bool? ?? false,
         snapshot: PlayerSnapshotDto.fromJson(
           Map<String, dynamic>.from(json['snapshot'] as Map),
         ),
@@ -105,6 +109,7 @@ class GameMatchViewDto {
     'revision': revision,
     'roundAcknowledgementRequired': roundAcknowledgementRequired,
     'awaitingRoundAcknowledgement': awaitingRoundAcknowledgement,
+    'seatTakenWhileOffline': seatTakenWhileOffline,
     'snapshot': snapshot.toJson(),
   };
 
@@ -116,6 +121,7 @@ class GameMatchViewDto {
     revision: revision,
     roundAcknowledgementRequired: roundAcknowledgementRequired,
     awaitingRoundAcknowledgement: awaitingRoundAcknowledgement,
+    seatTakenWhileOffline: seatTakenWhileOffline,
     snapshot: snapshot.toDomain(),
   );
 }

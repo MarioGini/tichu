@@ -45,7 +45,8 @@ Host device                                  Guest device
   player's own view, numbered so a late message never replaces a newer one.
   Messages can be lost, so the last change is pushed once more 1.5 s later.
   A guest silent for 30 s is shown offline and a bot plays for them until
-  they are back. A host whose app was paused (a phone froze the tab) counts
+  they are back. The others are told when the bot takes over and when the
+  player returns; the player is told on return (`seatTakenWhileOffline`). A host whose app was paused (a phone froze the tab) counts
   that silence from when it resumes, since the heartbeats sent meanwhile
   were lost.
 - **Solo games** stay on the device and work offline.

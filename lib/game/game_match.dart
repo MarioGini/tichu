@@ -35,6 +35,10 @@ class GameMatchView {
   /// The players at the table who have not yet pressed "Start next round"
   /// after the round summary (empty when no acknowledgement is pending).
   final List<String> awaitingRoundAcknowledgement;
+
+  /// Whether a bot took this player's seat while they were offline, until
+  /// they act again themselves.
+  final bool seatTakenWhileOffline;
   final PlayerSnapshot snapshot;
 
   const GameMatchView({
@@ -45,6 +49,7 @@ class GameMatchView {
     required this.revision,
     required this.roundAcknowledgementRequired,
     this.awaitingRoundAcknowledgement = const [],
+    this.seatTakenWhileOffline = false,
     required this.snapshot,
   });
 }

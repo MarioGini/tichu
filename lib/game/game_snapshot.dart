@@ -151,4 +151,67 @@ class PlayerSnapshot {
     this.playedCards,
     this.cardUnderPhoenix,
   });
+
+  /// This table with [playerId] about to play [cards]: shown at their seat,
+  /// as a bot's move is before it is confirmed.
+  PlayerSnapshot withPendingPlay(String playerId, List<Card> cards) =>
+      PlayerSnapshot(
+        gameId: gameId,
+        players: players,
+        hand: hand,
+        opponentCardCounts: opponentCardCounts,
+        deck: deck,
+        trickPoints: trickPoints,
+        activeWish: activeWish,
+        currentPlayerId: playerId,
+        consecutivePasses: consecutivePasses,
+        lastPlayedBy: lastPlayedBy,
+        lastPlayedTurn: lastPlayedTurn,
+        lastDragonGiveBy: lastDragonGiveBy,
+        lastDragonGiveTo: lastDragonGiveTo,
+        pendingDragonGiveBy: pendingDragonGiveBy,
+        pendingDragonGiveTargets: pendingDragonGiveTargets,
+        pendingOpponentPlayerId: playerId,
+        pendingOpponentCards: cards,
+        pendingOpponentPass: false,
+        scoreState: scoreState,
+        opponentAwaitingConfirmation: false,
+        phase: phase,
+        canCallTichu: canCallTichu,
+        hasBombInHand: hasBombInHand,
+        canBomb: canBomb,
+        grandTichuDecisions: grandTichuDecisions,
+        schupfCompletedPlayers: schupfCompletedPlayers,
+        schupfReceipts: schupfReceipts,
+        playedCards: playedCards,
+        cardUnderPhoenix: cardUnderPhoenix,
+      );
+
+  /// The play another person made between [previous] and this snapshot, or
+  /// null when there is none (or more than one: views were lost).
+  ({String playerId, List<Card> cards})? personsPlaySince(
+    PlayerSnapshot previous,
+  ) {
+    final turn = lastPlayedTurn;
+    if (turn == null ||
+        phase != GamePhase.play ||
+        previous.phase != GamePhase.play ||
+        previous.scoreState.roundNumber != scoreState.roundNumber) {
+      return null;
+    }
+    final played = {
+      for (final MapEntry(key: id, value: count) in opponentCardCounts.entries)
+        if ((previous.opponentCardCounts[id] ?? count) - count case final n
+            when n > 0)
+          id: n,
+    };
+    if (played.length != 1 || played.values.single != turn.cards.length) {
+      return null;
+    }
+    final playerId = played.keys.single;
+    final isPerson = players.any(
+      (player) => player.id == playerId && player.type == PlayerType.human,
+    );
+    return isPerson ? (playerId: playerId, cards: turn.cards) : null;
+  }
 }

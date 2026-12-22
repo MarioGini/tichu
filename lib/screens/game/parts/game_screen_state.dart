@@ -30,6 +30,18 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   StreamSubscription<GameMatchView>? _matchSubscription;
   PlayerSnapshot? _snapshot;
   int? _selfSeat;
+
+  /// Views that wait while a person's play is shown at their seat, which
+  /// [_personsPlayTimer] ends; the first one holds that play.
+  final Queue<GameMatchView> _waitingViews = Queue();
+  Timer? _personsPlayTimer;
+
+  /// Until when the other people's screens show this player's latest play
+  /// at the seat; a bot's move after it stays up for longer by that much.
+  DateTime? _ownPlayShownUntil;
+
+  /// Whether the latest view said a bot took this seat meanwhile.
+  bool _seatWasTaken = false;
   int _matchRevision = 0;
   int _clientActionCounter = 0;
 
@@ -137,6 +149,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
             .catchError((Object _) {}, test: (e) => e is Exception),
       );
     }
+    _personsPlayTimer?.cancel();
     _autoConfirmTimer?.cancel();
     _autoPassTimer?.cancel();
     _autoPassHighlightTimer?.cancel();
@@ -190,6 +203,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
 
   /// Lets the bots wait [GameOptions.opponentDelaySeconds] between moves.
   Future<void> _applyOpponentDelay();
+  Duration get _opponentDelay;
   void _setSchupfSlot(SchupfSlot slot, Card card);
   bool _shouldShowGrandTichuDecision(PlayerSnapshot snapshot);
   Future<void> _showOptionsDialog();

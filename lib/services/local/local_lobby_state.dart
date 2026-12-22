@@ -75,6 +75,9 @@ class _LocalParticipant {
 
   /// Left the running match (missed heartbeats do not count).
   bool hasLeft = false;
+
+  /// See [GameMatchView.seatTakenWhileOffline].
+  bool seatTakenWhileOffline = false;
   DateTime lastHeartbeatAt = DateTime.now();
 
   /// The round and how many plays and passes this player (or the bot in

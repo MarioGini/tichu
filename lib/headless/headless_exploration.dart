@@ -104,6 +104,13 @@ extension _Exploration on _HeadlessSimulator {
       }
     }
     final searcher = callSearcher;
+    if (kind == 'grand' && pimcWorlds > 0 && searcher != null) {
+      _lastCallDetails!['call_advantages'] = await searcher.grandAdvantages(
+        state: state,
+        playerId: playerId,
+        worlds: pimcWorlds,
+      );
+    }
     if (kind == 'tichu' && pimcWorlds > 0 && searcher != null) {
       // Decision-time simulation as the bots do it (EndgameSearch.callWorlds).
       final agent = agentFactory(

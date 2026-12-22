@@ -600,6 +600,77 @@ class EndgameSearcher implements DecisionSearch {
     ];
   }
 
+  /// What calling Grand Tichu gains [playerId]'s team, in round points: one
+  /// value per world of [worlds]. The other hands and the cards still to be
+  /// dealt are unknown, so they are dealt uniformly.
+  Future<List<double>> grandAdvantages({
+    required GameEngineState state,
+    required String playerId,
+    required int worlds,
+  }) async {
+    final random = Random(searchSeed(state, playerId));
+    final points = await _rollOutWorlds(
+      state,
+      [
+        for (var w = 0; w < worlds; w++)
+          dealBeforeGrand(state, playerId, random),
+      ],
+      {
+        0: GrandTichuDecisionAction(playerId: playerId, call: true),
+        1: GrandTichuDecisionAction(playerId: playerId, call: false),
+      },
+      2,
+    );
+    rollouts += 2 * worlds;
+    final team = state.players.firstWhere((p) => p.id == playerId).seat % 2;
+    return [
+      for (final lead in teamLeads(points, team))
+        if ((lead[0], lead[1]) case (final call?, final none?)) call - none,
+    ];
+  }
+
+  /// A deal of the Grand Tichu phase: every player's whole hand, the cards
+  /// held now first and those still to be dealt after them ([applyDeal]).
+  /// [actorId] keeps the cards it holds.
+  static Deal dealBeforeGrand(
+    GameEngineState state,
+    String actorId,
+    Random random,
+  ) {
+    final held = state.hands[actorId]!;
+    final pool = [
+      for (final p in state.players) ...[
+        if (p.id != actorId) ...state.hands[p.id]!,
+        ...state.reservedHands[p.id]!,
+      ],
+    ]..sort((a, b) => cardSlot(a).compareTo(cardSlot(b)));
+    pool.shuffle(random);
+    var next = 0;
+    List<Card> draw(int n) => pool.sublist(next, next += n);
+    return {
+      for (final p in state.players)
+        p.id: [
+          if (p.id == actorId) ...held else ...draw(state.hands[p.id]!.length),
+          ...draw(state.reservedHands[p.id]!.length),
+        ],
+    };
+  }
+
+  /// Gives the players of [world] the hands of [deal]. In the Grand Tichu
+  /// phase a hand also holds the cards still to be dealt
+  /// ([dealBeforeGrand]).
+  static void applyDeal(GameEngineState world, Deal deal) {
+    deal.forEach((id, hand) {
+      if (world.phase == GamePhase.grandTichu) {
+        final now = world.hands[id]!.length;
+        world.hands[id] = hand.sublist(0, now);
+        world.reservedHands[id] = hand.sublist(now);
+      } else {
+        world.hands[id] = hand;
+      }
+    });
+  }
+
   /// [refine] for a play or a pass.
   Future<GameAction> _refinePlay({
     required GameEngineState state,
@@ -951,7 +1022,7 @@ class EndgameSearcher implements DecisionSearch {
     final leaves = <(int, int, GameEngineState, String)>[];
     for (final (w, deal) in deals.indexed) {
       final world = base.copy();
-      deal.forEach((id, hand) => world.hands[id] = hand);
+      applyDeal(world, deal);
       for (final MapEntry(key: k, value: action) in actions.entries) {
         final fork = world.copy();
         final agents = {

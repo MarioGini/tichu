@@ -81,6 +81,8 @@ class _HeadlessConfig {
   final bool skipPlayRows;
   final bool counterfactualCalls;
   final double counterfactualRate;
+  final String? counterfactualKind;
+  final double? counterfactualMinLogit;
   final double rolloutRate;
   final int rolloutMaxActions;
   final int rolloutWorlds;
@@ -165,6 +167,8 @@ class _HeadlessConfig {
     required this.skipPlayRows,
     required this.counterfactualCalls,
     required this.counterfactualRate,
+    required this.counterfactualKind,
+    required this.counterfactualMinLogit,
     required this.rolloutRate,
     required this.rolloutMaxActions,
     required this.rolloutWorlds,
@@ -237,6 +241,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var skipPlayRows = false;
   var counterfactualCalls = false;
   var counterfactualRate = 1.0;
+  String? counterfactualKind;
+  String? minLogitText;
   var rolloutRate = 0.0;
   var rolloutMaxActions = 12;
   var rolloutWorlds = 1;
@@ -663,6 +669,14 @@ _HeadlessConfig _parseArgs(List<String> args) {
       counterfactualCalls = true;
       continue;
     }
+    if (arg.startsWith('--counterfactual-kind=')) {
+      counterfactualKind = arg.split('=').last;
+      continue;
+    }
+    if (arg.startsWith('--counterfactual-min-logit=')) {
+      minLogitText = arg.split('=').last;
+      continue;
+    }
     if (arg == '--skip-play-rows') {
       skipPlayRows = true;
       continue;
@@ -929,6 +943,16 @@ _HeadlessConfig _parseArgs(List<String> args) {
       'need --format=bc-jsonl',
     );
   }
+  if (counterfactualKind != null &&
+      !const {'tichu', 'grand', 'pre'}.contains(counterfactualKind)) {
+    reject('--counterfactual-kind is tichu, grand or pre');
+  }
+  final counterfactualMinLogit = minLogitText == null
+      ? null
+      : double.tryParse(minLogitText);
+  if (minLogitText != null && counterfactualMinLogit == null) {
+    reject('--counterfactual-min-logit is not a number: $minLogitText');
+  }
   if (recordGames &&
       outputFormat != _HeadlessOutputFormat.bcJsonl &&
       outputFormat != _HeadlessOutputFormat.records) {
@@ -1012,6 +1036,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
     skipPlayRows: skipPlayRows,
     counterfactualCalls: counterfactualCalls,
     counterfactualRate: counterfactualRate,
+    counterfactualKind: counterfactualKind,
+    counterfactualMinLogit: counterfactualMinLogit,
     rolloutRate: rolloutRate,
     rolloutMaxActions: rolloutMaxActions,
     rolloutWorlds: rolloutWorlds,
@@ -1054,7 +1080,9 @@ void _printUsage() {
     '       [--style=pass:P,spend:S,min-hand:N] [--opponent-style=...]',
   );
   stdout.writeln('       [--shadow-heuristic] [--skip-play-rows]');
-  stdout.writeln('       [--counterfactual-calls] [--counterfactual-rate=p]');
+  stdout.writeln(
+    '       [--counterfactual-calls] [--counterfactual-rate=p] [--counterfactual-kind=K] [--counterfactual-min-logit=X]',
+  );
   stdout.writeln('       [--rollout-rate=p] [--rollout-max-actions=N]');
   stdout.writeln('       [--rollout-worlds=K] [--worlds-min-cards=N]');
   stdout.writeln('       [--label-max-cards=N]  (label only small hands)');

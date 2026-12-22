@@ -44,6 +44,13 @@ class _HeadlessSimulator {
   /// games ~30x slower).
   final double counterfactualRate;
 
+  /// Label only calls of this kind (tichu, grand, pre; null = all).
+  final String? counterfactualKind;
+
+  /// Label only decisions whose call actor's logit is at least this: below
+  /// it nobody would call (null = all).
+  final double? counterfactualMinLogit;
+
   /// Guessed deals per Tichu label for the decision-time simulation
   /// estimate (`--pimc-worlds`, see [_counterfactualCall]).
   final int pimcWorlds;
@@ -69,10 +76,27 @@ class _HeadlessSimulator {
   /// Branch details of the last [_counterfactualCall] (see there).
   Map<String, Object?>? _lastCallDetails;
 
-  bool _labelCounterfactual() =>
+  /// Whether to label [agent]'s call of [kind] ([counterfactualKind],
+  /// [counterfactualMinLogit]).
+  bool _labelCounterfactual(
+    String kind,
+    PlayerAgent agent,
+    GameSnapshot snapshot,
+  ) =>
       counterfactualCalls &&
+      (counterfactualKind == null || counterfactualKind == kind) &&
+      _plausibleCall(kind, agent, snapshot) &&
       _bcWriter != null &&
       (counterfactualRate >= 1 || random.nextDouble() < counterfactualRate);
+
+  bool _plausibleCall(String kind, PlayerAgent agent, GameSnapshot snapshot) {
+    final least = counterfactualMinLogit;
+    if (least == null || agent is! SmartAiAgent) return true;
+    final logit = kind == 'grand'
+        ? agent.grandLogit(snapshot)
+        : agent.tichuLogit(snapshot);
+    return logit == null || logit >= least;
+  }
 
   /// Share of the learner seats' play decisions that get exact rollout
   /// values for every legal action (see [_rolloutValues]). When positive,
@@ -166,6 +190,8 @@ class _HeadlessSimulator {
     this.skipPlayRows = false,
     this.counterfactualCalls = false,
     this.counterfactualRate = 1,
+    this.counterfactualKind,
+    this.counterfactualMinLogit,
     this.rolloutRate = 0,
     this.rolloutMaxActions = 12,
     this.rolloutWorlds = 1,

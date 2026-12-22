@@ -166,10 +166,11 @@ Object? encodeSearchAction(GameAction action) => switch (action) {
   ],
   PassAction(:final playerId) => [playerId],
   CallTichuAction(:final playerId) => [playerId, null],
+  GrandTichuDecisionAction(:final playerId, :final call) => [playerId, call],
   _ => throw ArgumentError.value(
     action,
     'action',
-    'not a play, a pass or a Tichu call',
+    'not a play, a pass or a call',
   ),
 };
 
@@ -178,6 +179,9 @@ GameAction decodeSearchAction(Object? json) {
   final playerId = a[0]! as String;
   if (a.length == 1) return PassAction(playerId: playerId);
   if (a[1] == null) return CallTichuAction(playerId: playerId);
+  if (a[1] case final bool call) {
+    return GrandTichuDecisionAction(playerId: playerId, call: call);
+  }
   return PlayTurnAction(
     playerId: playerId,
     cards: _decodeCards(a[1]),

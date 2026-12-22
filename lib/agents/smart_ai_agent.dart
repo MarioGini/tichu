@@ -121,6 +121,15 @@ class SmartAiAgent extends PlayerAgent {
     _ => null,
   };
 
+  /// The Grand Tichu call actor's logit; null when no actor makes the calls.
+  double? grandLogit(GameSnapshot snapshot) => switch (tichuCallStrategy) {
+    final PolicyTichuCallStrategy policy => policy.grandLogit(
+      snapshot,
+      playerId,
+    ),
+    _ => null,
+  };
+
   /// No call yet and no card played yet this round.
   bool canStillCallTichu(GameSnapshot snapshot) =>
       (snapshot.canCallTichuByPlayer[playerId] ?? false) &&

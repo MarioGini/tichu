@@ -74,6 +74,7 @@ void main() {
     for (final action in <GameAction>[
       const PassAction(playerId: 'p2'),
       const CallTichuAction(playerId: 'p2'),
+      const GrandTichuDecisionAction(playerId: 'p2', call: true),
       PlayTurnAction(playerId: 'p1', cards: card.take(2).toList()),
     ]) {
       final back = decodeSearchAction(

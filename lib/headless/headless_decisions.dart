@@ -38,7 +38,7 @@ extension _Decisions on _HeadlessSimulator {
         playerId: playerId,
         called: shouldCall,
         explored: explored,
-        counterfactual: _labelCounterfactual()
+        counterfactual: _labelCounterfactual('pre', agent, snapshot)
             ? await _counterfactualCall(state, playerId, 'pre')
             : null,
         cfDetails: _lastCallDetails,
@@ -71,7 +71,7 @@ extension _Decisions on _HeadlessSimulator {
           playerId: playerId,
           called: shouldCall,
           explored: explored,
-          counterfactual: _labelCounterfactual()
+          counterfactual: _labelCounterfactual('grand', agent, snapshot)
               ? await _counterfactualCall(state, playerId, 'grand')
               : null,
           cfDetails: _lastCallDetails,
@@ -211,7 +211,7 @@ extension _Decisions on _HeadlessSimulator {
         playerId: playerId,
         called: shouldCall,
         explored: explored,
-        counterfactual: _labelCounterfactual()
+        counterfactual: _labelCounterfactual('tichu', agent, snapshot)
             ? await _counterfactualCall(state, playerId, 'tichu')
             : null,
         cfDetails: _lastCallDetails,

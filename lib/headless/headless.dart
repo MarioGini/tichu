@@ -235,6 +235,8 @@ Future<void> main(List<String> args) async {
     skipPlayRows: config.skipPlayRows,
     counterfactualCalls: config.counterfactualCalls,
     counterfactualRate: config.counterfactualRate,
+    counterfactualKind: config.counterfactualKind,
+    counterfactualMinLogit: config.counterfactualMinLogit,
     rolloutRate: config.rolloutRate,
     rolloutMaxActions: config.rolloutMaxActions,
     rolloutWorlds: config.rolloutWorlds,

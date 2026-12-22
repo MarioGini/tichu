@@ -393,7 +393,7 @@ void main() {
   test('--ai refuses the single-net flags', () async {
     await headless.main([
       '--ai=$_smallSearch',
-      '--nn-policy=assets/bots/tichu_q_ppo2.safetensors',
+      '--nn-policy=assets/bots/tichu_q_ppo3.safetensors',
       '--format=none',
     ]);
     expect(exitCode, 64);
@@ -411,7 +411,7 @@ void main() {
         '--episodes=1',
         '--format=records',
         '--output=${outputFile.path}',
-        '--nn-policy=assets/bots/tichu_q_ppo2.safetensors',
+        '--nn-policy=assets/bots/tichu_q_ppo3.safetensors',
         '--policy-temperature=5',
         '--opponent-ai=$_smallSearch',
       ]);
@@ -433,7 +433,7 @@ void main() {
   test('--opponent-ai alone refuses the opponent flags', () async {
     await headless.main([
       '--opponent-ai=$_smallSearch',
-      '--opponent-policy=assets/bots/tichu_q_ppo2.safetensors',
+      '--opponent-policy=assets/bots/tichu_q_ppo3.safetensors',
       '--format=none',
     ]);
     expect(exitCode, 64);

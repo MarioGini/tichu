@@ -12,8 +12,8 @@ best net in a duplicate duel by ``--promote-z`` standard errors, then again on f
 Every step is skipped when its output exists, so the loop can be restarted after a crash.
 
   rl/.venv/bin/python -m rl.play.rollout_loop --out-dir=rl/outputs/loop --iterations=3 \
-      --init-policy=assets/bots/tichu_q_ppo2.safetensors \
-      --opponent-nets=assets/bots/tichu_q_ppo2.safetensors --upload-run=loop
+      --init-policy=assets/bots/tichu_q_ppo3.safetensors \
+      --opponent-nets=assets/bots/tichu_q_ppo3.safetensors --upload-run=loop
 """
 
 from __future__ import annotations
@@ -370,7 +370,7 @@ def _parse_args() -> argparse.Namespace:
     a = p.add_argument
     a("--iterations", type=int, default=3)
     a("--out-dir", default=str(REPO_ROOT / "rl" / "outputs" / "rollout_loop"))
-    a("--init-policy", default="assets/bots/tichu_q_ppo2.safetensors")
+    a("--init-policy", default="assets/bots/tichu_q_ppo3.safetensors")
     a("--mixed-episodes", type=int, default=2400, help="matches vs the fixed nets and the league per iteration")
     a("--self-episodes", type=int, default=1000, help="self-play matches per iteration")
     a("--opponent-nets", default="", help="fixed play nets to train and measure against, ';'-separated")

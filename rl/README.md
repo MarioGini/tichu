@@ -75,7 +75,7 @@ v12 (`--ai=v12`), one definition for the app and the headless runner
 
 | Part | Net |
 |---|---|
-| Play | `tichu_q_ppo2` |
+| Play | `tichu_q_ppo3` |
 | Schupf | `tichu_schupf_net` (any card to anyone) |
 | Tichu / Grand Tichu | `tichu_call_v12`, `tichu_grand_v12` |
 | Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds from `tichu_belief_v4`, rollouts cut after 8 actions and finished by `tichu_value_v1` |
@@ -111,7 +111,7 @@ inputs on fresh data alone.
 
 ```bash
 rl/.venv/bin/python -m rl.play.rollout_loop --out-dir=rl/outputs/loop --iterations=6 \
-  --init-policy=<net> --opponent-nets="assets/bots/tichu_q_ppo2.safetensors;<older net>" \
+  --init-policy=<net> --opponent-nets="assets/bots/tichu_q_ppo3.safetensors;<older net>" \
   --mixed-episodes=1700 --self-episodes=500 --shards=2 \
   --gate=panel --duel-deals=600 --epochs=3 --upload-run=loop
 ```
@@ -158,7 +158,7 @@ search's simulations (`v12:net=PATH`).
 dart compile exe lib/headless/clone_rows_from_records.dart -o build/bin/clone_rows
 xzcat run.games.jsonl.xz | build/bin/clone_rows --ai=tichubot --rate=0.1 > outputs/clone/rows/run.bin
 rl/.venv/bin/python -m rl.play.clone_train --rows=outputs/clone/rows \
-    --init-from=assets/bots/tichu_q_ppo2.safetensors --output=outputs/clone/tb_clone1.safetensors --epochs=3
+    --init-from=assets/bots/tichu_q_ppo3.safetensors --output=outputs/clone/tb_clone1.safetensors --epochs=3
 ```
 
 From 667k rounds at rate 0.1 (1.95M decisions with at least two legal
@@ -224,17 +224,20 @@ Options worth knowing:
 Not yet: schupf, wish and Dragon as actors of their own, and play nets
 with belief inputs.
 
-`tichu_q_ppo2` is the best actor, `tichu_critic_ppo2` its critic (FINDINGS, PPO
-run 4; the critic is not in the app). To go on from them:
+`tichu_q_ppo3` is the best actor, `tichu_critic_ppo3` its critic (FINDINGS, PPO
+run 5; the critic is not in the app). They learned with the shipped schupf and
+calls fixed; the run's command, from the nets before:
 
 ```bash
 N=assets/bots
-rl/.venv-rocm/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo3 --reward=match --entropy=0 --lam=0.5 \
-  --init-actor=$N/tichu_q_ppo2.safetensors --critic=$N/tichu_critic_ppo2.safetensors \
-  --call-actor --grand-actor --init-call-actor=$N/tichu_call_v12.safetensors \
-  --init-grand-actor=$N/tichu_grand_v12.safetensors --temperature=5 --actor-lr=1e-4 --epochs=2 \
-  --batch=2048 --call-lr=3e-4 --critic-warmup=0 --critic-fraction=0.1 --chunk-matches=2000 \
-  --eval-opponent-args="--opponent-schupf-rule --opponent-policy=$N/tichu_q_ppo2.safetensors" --eval-deals=5000
+rl/.venv/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo --reward=match --entropy=0 --lam=0.5 \
+  --init-actor=$N/tichu_q_ppo3.safetensors --critic=$N/tichu_critic_ppo3.safetensors \
+  --temperature=5 --actor-lr=1e-4 --epochs=2 --batch=2048 --critic-warmup=0 --critic-fraction=0.1 \
+  --chunks=40 --chunk-matches=2000 --eval-every=0 --shards=4 \
+  --gen-args="--schupf-net=$N/tichu_schupf_net.safetensors --tichu-actor=$N/tichu_call_v12.safetensors --grand-actor=$N/tichu_grand_v12.safetensors"
+# the play nets alone, both sides with v12's schupf and calls (cards=0: no search)
+rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12:cards=0,net=rl/outputs/ppo/actor.safetensors" \
+  --b="--opponent-ai=v12:cards=0" --deals=2500 --shards=4
 ```
 
 ## Value net

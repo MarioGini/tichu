@@ -1,9 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
-import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -32,18 +29,6 @@ void main() {
       _c(CardFace.king, CardColor.red),
     ];
     const grand = {aiTestPartnerId: TichuCall.grandTichu};
-
-    test('the shipped net passes the strongest card', () async {
-      final (network, _, _) = Mlp.fromSafetensorsBytes(
-        File(ShippedBots.schupfAsset).readAsBytesSync(),
-      );
-      final strategy = NnSchupfStrategy(network: network, extended: true);
-      final pass = await strategy.selectSchupfCards(
-        aiSnapshot(myHand: hand, tichuCalls: grand),
-        aiTestSelfId,
-      );
-      expect(pass.toPartner.face, CardFace.king);
-    });
 
     test('any net passes the strongest card, never the Dog', () async {
       final withDragon = [...hand.take(13), _c(CardFace.dragon)];

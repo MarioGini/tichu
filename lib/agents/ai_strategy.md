@@ -10,8 +10,8 @@ hand-written one:
 | Decision | Interface | Learned | Hand-written (rules below) |
 |---|---|---|---|
 | Play / pass | [PlayPolicy](play_policy.dart) | play net ([NnPlaySelectionStrategy](nn/nn_play_selection_strategy.dart)), transformer play net ([TransformerPlayStrategy](nn/play_transformer.dart)); the endgame search on top | none: every bot plays with a net |
-| Tichu / Grand Tichu calls | [TichuCallStrategy](tichu_call_strategy.dart) | call actors ([PolicyTichuCallStrategy](nn/tichu_call_actor.dart), the shipped bot); the search plays the Tichu call out on top (`EndgameSearch.callWorlds`) | R1, `DefaultTichuCallStrategy` (v11) |
-| Schupf | [SchupfStrategy](schupf_strategy.dart) | schupf net ([SchupfNet](nn/schupf_net.dart), the shipped bot), or a scorer of candidate passes ([NnSchupfStrategy](nn/nn_schupf_strategy.dart)) | R2, `RuleSchupfStrategy` (an option of the app, and v11) or `DefaultSchupfStrategy` (the "Best to partner" option) |
+| Tichu / Grand Tichu calls | [TichuCallStrategy](tichu_call_strategy.dart) | call actors ([PolicyTichuCallStrategy](nn/tichu_call_actor.dart), the shipped bot) | R1, `DefaultTichuCallStrategy` |
+| Schupf | [SchupfStrategy](schupf_strategy.dart) | schupf net ([SchupfNet](nn/schupf_net.dart), the shipped bot), or a scorer of candidate passes ([NnSchupfStrategy](nn/nn_schupf_strategy.dart)) | R2, `RuleSchupfStrategy` (an option of the app) or `DefaultSchupfStrategy` (the "Best card" option) |
 | Mah Jong wish | [WishStrategy](wish_strategy.dart) | — | R3, `DefaultWishStrategy` |
 | Dragon gift | [DragonGiveStrategy](dragon_give_strategy.dart) | — | R4, `DefaultDragonGiveStrategy` |
 

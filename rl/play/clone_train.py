@@ -9,7 +9,7 @@ recorded choice. The exported net plays the clone's most likely move (``--nn-pol
 
   xzcat tb.games.jsonl.xz | build/bin/clone_rows --ai=tichubot --rate=0.1 > rows/tb.bin
   rl/.venv/bin/python -m rl.play.clone_train --rows=rows \
-      --init-from=assets/bots/tichu_q_v10.safetensors --output=tb_clone.safetensors
+      --init-from=assets/bots/tichu_q_ppo2.safetensors --output=tb_clone.safetensors
 """
 
 from __future__ import annotations

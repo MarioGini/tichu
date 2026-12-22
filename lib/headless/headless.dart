@@ -86,17 +86,13 @@ Future<void> main(List<String> args) async {
     exit(64);
   }
   final transformerEncoder = transformerKernel?.encoder;
-  // --schupf-net: the schupf net ([SchupfNet]) or a candidate scorer.
-  final loadedSchupf = await _loadNet(config.schupfNetPath);
-  final schupfNet = loadedSchupf != null && SchupfNet.fits(loadedSchupf.network)
-      ? SchupfNet(loadedSchupf.network)
-      : null;
+  final (schupf, schupfNet) = await _loadSchupf(config.schupfNetPath);
   final policyPlay = await _readNet(
     config.nnPolicyPath ?? ShippedBots.playPolicyAsset,
   );
   final policyConfig = BotConfig(
     play: policyPlay,
-    schupf: schupfNet == null ? loadedSchupf : null,
+    schupf: schupf,
     schupfNet: schupfNet,
     simdInference: config.simd,
     playScorer: playScorer,
@@ -122,10 +118,13 @@ Future<void> main(List<String> args) async {
     callSampling: config.sampleCalls ? random : null,
   );
   final opponentPolicy = await _loadNet(config.opponentPolicyPath);
-  final opponentSchupf = await _loadNet(config.opponentSchupfNetPath);
+  final (opponentSchupf, opponentSchupfNet) = await _loadSchupf(
+    config.opponentSchupfNetPath,
+  );
   final opponentConfig = BotConfig(
     play: opponentPolicy ?? policyPlay,
     schupf: opponentSchupf,
+    schupfNet: opponentSchupfNet,
     simdInference: config.simd,
     playScorer: playScorer,
     schupfScorer: schupfScorer,
@@ -145,7 +144,6 @@ Future<void> main(List<String> args) async {
   TichuAi load(String spec, {bool rows = false}) => loadAi(
     spec,
     playScorer: playScorer,
-    schupfScorer: schupfScorer,
     simd: config.simd,
     transformerEncoder: transformerEncoder,
     // Rows of the --ai side only.
@@ -169,7 +167,7 @@ Future<void> main(List<String> args) async {
     agentFactory = (playerId, seat) =>
         throw StateError('--ai seats play through their AI');
   } else if (opponentPolicy != null ||
-      opponentSchupf != null ||
+      config.opponentSchupfNetPath != null ||
       config.opponentSchupfRule ||
       config.mixed) {
     // Self-play / mixed mode: team0 (even seats) plays the loaded policy,
@@ -203,7 +201,9 @@ Future<void> main(List<String> args) async {
     // Which seats get rollout labels: the policy team when it plays a
     // different opponent (--mixed / --opponent-policy), else all.
     isLearnerSeat:
-        opponentPolicy != null || opponentSchupf != null || config.mixed
+        opponentPolicy != null ||
+            config.opponentSchupfNetPath != null ||
+            config.mixed
         ? (seat) => seat.isEven != config.swapTeams
         : (_) => true,
     describe: config.describe,
@@ -247,6 +247,15 @@ String _cardToken(Card card) {
     return 'phoenix:${card.value.toStringAsFixed(1)}';
   }
   return '${card.face.name}-${card.color.name}';
+}
+
+/// The net of a schupf flag: a scorer of candidate passes, or the
+/// [SchupfNet].
+Future<(LoadedNet?, SchupfNet?)> _loadSchupf(String? path) async {
+  final net = await _loadNet(path);
+  return net != null && SchupfNet.fits(net.network)
+      ? (null, SchupfNet(net.network))
+      : (net, null);
 }
 
 Future<LoadedNet?> _loadNet(String? path) async =>

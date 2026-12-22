@@ -165,19 +165,13 @@ Object? encodeSearchAction(GameAction action) => switch (action) {
     inputWish.index,
   ],
   PassAction(:final playerId) => [playerId],
-  CallTichuAction(:final playerId) => [playerId, null],
-  _ => throw ArgumentError.value(
-    action,
-    'action',
-    'not a play, a pass or a Tichu call',
-  ),
+  _ => throw ArgumentError.value(action, 'action', 'not a play or pass'),
 };
 
 GameAction decodeSearchAction(Object? json) {
   final a = json! as List;
   final playerId = a[0]! as String;
   if (a.length == 1) return PassAction(playerId: playerId);
-  if (a[1] == null) return CallTichuAction(playerId: playerId);
   return PlayTurnAction(
     playerId: playerId,
     cards: _decodeCards(a[1]),

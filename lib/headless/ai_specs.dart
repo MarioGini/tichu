@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:tichu/agents/bot_config.dart';
+import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
@@ -10,66 +12,27 @@ import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
-import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/tichu_ai.dart';
-import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/headless/external_ai.dart';
 
 /// The AIs a duel can name (`headless --ai=SPEC --opponent-ai=SPEC`):
 ///
-/// - `v12`: the app's bot ([ShippedBots.config]): the PPO play net, the
-///   schupf net, learned calls, the search of [ShippedBots.search]. It takes
-///   v11's options in place of its own nets and settings.
-/// - `v11`: the former bot ([ShippedBots.v11]): play net v10, the 2+HC
-///   Odd passes, the value search of [ShippedBots.valueSearch] with the
-///   value net [ShippedBots.valueAsset].
-/// - `value-search:value=PATH[,leaf=N][,cards=N][,budget=N]`: v11 with
-///   the value net at PATH (a value transformer or an MLP value net) and,
-///   where given, other settings: the search over the last `cards` cards,
-///   its rollouts cut after `leaf` actions, `budget` rollouts per decision
-///   (defaults: v11's, [ShippedBots.valueSearch]). With `play=PATH` the
-///   transformer play net at PATH (`rl/play/play_train.py`) chooses the plays
-///   and is the search's prior; the rollouts keep v10's play net. It reads
-///   the card locations of the belief net it carries, whatever `belief=`
-///   the search uses.
+/// `v12`: the app's bot ([ShippedBots]), and with options (`v12:KEY=X,...`)
+/// that bot with
 ///
-/// `v11` and `value-search` take `prior=points|z`: the halving
-/// search reads the play net's scores as points (the AI's own) or
-/// standardised within each decision ([PriorScale.standardized]), and
-/// `pw=W`: the prior's weight (points per point or per standard
-/// deviation; the AI's own: 1). They also take `tichu=X`: call Small Tichu at
-/// strength X instead of [DefaultTichuCallStrategy.strengthThreshold]
-/// (lower calls more; it also sets which hands the rule pass treats as
-/// Tichu hands).
-///
-/// They also take `tichu-actor=PATH` and `grand-actor=PATH`: the Tichu and
-/// Grand Tichu calls of a learned call policy (`rl/ppo/call_actor.py`)
-/// instead of the call rules.
-///
-/// v11 and v12 take `budget=N`: rollouts per searched play
-/// ([EndgameSearch.halvingBudget]).
-///
-/// They also take `cw=N,cl=W,cb=B`: the Tichu decision is played out in N
-/// worlds with and without the call, and calls when the mean advantage plus
-/// W times the call actor's logit plus B is positive
-/// ([EndgameSearch.callWorlds]; 0: the actor alone).
-///
-/// They also take `schupf-net=PATH`: pass with the [SchupfNet] at PATH, free
-/// to pass any card (its search reads no partner's promise).
-///
-/// Each takes `schupf=rule|net`: it passes with the hand-written
-/// [RuleSchupfStrategy] (2+HC Odd, Fuegi's opponent order; its search
-/// reads the partner's promise) or with schupf v5; by default by the rule.
-/// They take `net=PATH`: the play net at PATH (a Q net of
-/// `rl/play/rollout_loop.py`) instead of [ShippedBots.v11PlayPolicyAsset], as
-/// policy, search prior and rollout policy; and `belief=PATH`: the belief net at PATH
-/// weights the search's worlds instead of [ShippedBots.beliefAsset] (bots with
-/// the schupf net) or [ShippedBots.ruleBeliefAsset] (the others), and
-/// `sampler=sequential|matched|structured`: how the search deals its worlds
-/// from the belief ([EndgameSearch.sampler]; by default v11's,
-/// `structured`; `structured` needs a belief net
-/// with structure heads, else it is `matched`).
+/// - other nets: `net=PATH` (play net: policy, search prior and rollouts),
+///   `schupf-net=PATH`, `tichu-actor=PATH`, `grand-actor=PATH`,
+///   `belief=PATH`, `value=PATH` (a value transformer or an MLP value net);
+/// - `play=PATH`: the transformer play net at PATH (`rl/play/play_train.py`)
+///   chooses the plays and is the search's prior; the rollouts keep `net`.
+///   It reads the belief net it carries, whatever `belief=` the search uses;
+/// - `schupf=rule`: the 2+HC Odd passes ([BotSchupf.twoHighCardsOdd]), whose
+///   promise the search reads;
+/// - other search settings ([EndgameSearch]): `budget=N` rollouts per play
+///   (1: none, the nets alone), `leaf=N` actions per rollout, `cards=N`: only
+///   the last N cards, `sampler=sequential|matched|structured`,
+///   `prior=points|z` ([PriorScale]) and `pw=W`, the prior's weight.
 ///
 /// Bots of other projects, through their bridges ([ExternalAi], set up by
 /// `tool/external/setup.sh` under `build/external` or `$TICHU_EXTERNAL_DIR`):
@@ -82,233 +45,34 @@ import 'package:tichu/headless/external_ai.dart';
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
-    'v11 | v12 | '
-    'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
-    '(each with [:|,]schupf=rule|net, net=PATH, belief=PATH, '
-    'sampler=sequential|matched|structured, prior=points|z, pw=W, tichu=X, '
-    'cw=N, cl=W, cb=B, budget=N, tichu-actor=PATH, grand-actor=PATH and '
-    'schupf-net=PATH) | '
+    'v12[:net=PATH][,schupf-net=PATH][,tichu-actor=PATH][,grand-actor=PATH]'
+    '[,belief=PATH][,value=PATH][,play=PATH][,schupf=rule][,budget=N]'
+    '[,leaf=N][,cards=N][,sampler=sequential|matched|structured]'
+    '[,prior=points|z][,pw=W] | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
 /// Whether [spec] names a bot of another project ([ExternalAi]).
 bool isExternalAiSpec(String spec) =>
     const {'dave-orr', 'tichubot'}.contains(_split(spec).$1);
 
-/// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
-/// play and schupf nets and [transformerEncoder] the transformers' encoder
-/// layers (the native kernels; null = Dart); [onSearched]
-/// receives the decisions its search makes.
+/// Loads the AI named by [spec] (see [aiSpecHelp]); [playScorer] runs the
+/// play net and [transformerEncoder] the transformers' encoder layers (the
+/// native kernels; null = Dart); [onSearched] receives the decisions its search makes.
 TichuAi loadAi(
   String spec, {
   PrefixScorerFactory? playScorer,
-  ColumnScorerFactory? schupfScorer,
   bool simd = false,
   TokenEncoderFactory? transformerEncoder,
   void Function(SearchedDecision decision)? onSearched,
 }) {
   final (name, options) = _split(spec);
-  // v12 is v11's machinery with its own nets and prior ([ShippedBots.config]).
-  if (name == 'v12') {
-    if (!options.containsKey('schupf')) {
-      options.putIfAbsent('schupf-net', () => ShippedBots.schupfNetAsset);
-    }
-    if (!options.containsKey('tichu')) {
-      options.putIfAbsent('tichu-actor', () => ShippedBots.tichuActorAsset);
-    }
-    options
-      ..putIfAbsent('net', () => ShippedBots.playPolicyAsset)
-      ..putIfAbsent('grand-actor', () => ShippedBots.grandActorAsset)
-      ..putIfAbsent('prior', () => 'z')
-      ..putIfAbsent('pw', () => '${ShippedBots.search.priorWeight}')
-      ..putIfAbsent('budget', () => '${ShippedBots.search.halvingBudget}')
-      ..putIfAbsent('cw', () => '${ShippedBots.search.callWorlds}')
-      ..putIfAbsent('cl', () => '${ShippedBots.search.callLogitWeight}')
-      ..putIfAbsent('cb', () => '${ShippedBots.search.callBias}');
-  }
-  // null: the AI's own (v11 passes by the rule).
-  final ruleSchupf = switch (options['schupf']) {
-    null => null,
-    'net' => false,
-    'rule' => true,
-    final other => throw FormatException(
-      '$spec: schupf=$other (known: rule, net)',
-    ),
-  };
-  final sampler = switch (options['sampler']) {
-    null => null,
-    'sequential' => WorldSampler.sequential,
-    'matched' => WorldSampler.matched,
-    'structured' => WorldSampler.structured,
-    final other => throw FormatException(
-      '$spec: sampler=$other (known: sequential, matched, structured)',
-    ),
-  };
-  final priorScale = switch (options['prior']) {
-    null => null,
-    'points' => PriorScale.points,
-    'z' => PriorScale.standardized,
-    final other => throw FormatException(
-      '$spec: prior=$other (known: points, z)',
-    ),
-  };
-  final priorWeightText = options['pw'];
-  final priorWeight = priorWeightText == null
-      ? null
-      : double.tryParse(priorWeightText) ??
-            (throw FormatException(
-              '$spec: pw=$priorWeightText is not a number',
-            ));
-  double? number(String key) {
-    final text = options[key];
-    if (text == null) return null;
-    return double.tryParse(text) ??
-        (throw FormatException('$spec: $key=$text is not a number'));
-  }
-
-  final tichuText = options['tichu'];
-  final calls = tichuText == null
-      ? const DefaultTichuCallStrategy()
-      : DefaultTichuCallStrategy(
-          tichuThreshold:
-              double.tryParse(tichuText) ??
-              (throw FormatException(
-                '$spec: tichu=$tichuText is not a number',
-              )),
-        );
-  // The shipped play net with [search]; it passes by the rule
-  // ([ShippedBots.v11]) or with schupf v5.
-  BotConfig plain(EndgameSearch search, {required bool rule}) {
-    final play = _net(options['net'] ?? ShippedBots.v11PlayPolicyAsset);
-    final withSampler = search.copyWith(
-      sampler: sampler,
-      priorScale: priorScale,
-      priorWeight: priorWeight,
-      halvingBudget: number('budget')?.toInt(),
-      callWorlds: number('cw')?.toInt(),
-      callLogitWeight: number('cl'),
-      callBias: number('cb'),
-    );
-    if (ruleSchupf ?? rule) {
-      return ShippedBots.v11(
-        play: play,
-        search: withSampler,
-        calls: calls,
-        simdInference: simd,
-        playScorer: playScorer,
-      );
-    }
-    return BotConfig(
-      play: play,
-      schupf: _net(ShippedBots.schupfAsset),
-      schupfExtended: ShippedBots.schupfExtended,
-      calls: calls,
-      simdInference: simd,
-      playScorer: playScorer,
-      schupfScorer: schupfScorer,
-      endgameSearch: withSampler,
-    );
-  }
-
-  TichuCallActor? actor(String key) => switch (options[key]) {
-    null => null,
-    final path => TichuCallActor.fromBytes(File(path).readAsBytesSync()),
-  };
-  BotConfig shipped(EndgameSearch search, {required bool rule}) {
-    final bot = plain(
-      search,
-      rule: rule,
-    ).withCallActors(tichu: actor('tichu-actor'), grand: actor('grand-actor'));
-    final schupfNet = options['schupf-net'];
-    if (schupfNet == null) return bot;
-    if (ruleSchupf != null) {
-      throw FormatException(
-        '$spec: schupf= and schupf-net= exclude each other',
-      );
-    }
-    return bot.withSchupfNet(SchupfNet(_net(schupfNet).network));
-  }
-
-  // The belief reads the passes: each schupf has its own.
-  BeliefModel belief() => BeliefModel(
-    _net(
-      options['belief'] ??
-          (options.containsKey('schupf-net')
-              ? ShippedBots.beliefAsset
-              : ShippedBots.ruleBeliefAsset),
-    ).network,
-  );
-  int option(String key, int fallback) {
-    final text = options[key];
-    if (text == null) return fallback;
-    return int.tryParse(text) ??
-        (throw FormatException('$spec: $key=$text is not a number'));
-  }
-
   switch (name) {
-    case 'v11' || 'v12':
-      _expectOptions(spec, options, const {
-        'schupf',
-        'schupf-net',
-        'net',
-        'belief',
-        'sampler',
-        'prior',
-        'budget',
-        'pw',
-        'cw',
-        'cl',
-        'cb',
-        'tichu',
-        'tichu-actor',
-        'grand-actor',
-      });
-      return _valueSearch(
+    case 'v12':
+      return _v12(
         spec,
-        shipped(ShippedBots.valueSearch, rule: true),
-        valuePath: ShippedBots.valueAsset,
-        belief: belief(),
-        transformerEncoder: transformerEncoder,
-        onSearched: onSearched,
-      );
-    case 'value-search':
-      _expectOptions(spec, options, const {
-        'value',
-        'play',
-        'net',
-        'leaf',
-        'cards',
-        'budget',
-        'schupf',
-        'schupf-net',
-        'belief',
-        'sampler',
-        'prior',
-        'pw',
-        'cw',
-        'cl',
-        'cb',
-        'tichu',
-        'tichu-actor',
-        'grand-actor',
-      });
-      final value = options['value'];
-      if (value == null) {
-        throw FormatException('$spec: value-search needs value=PATH');
-      }
-      const v11 = ShippedBots.valueSearch;
-      return _valueSearch(
-        spec,
-        shipped(
-          v11.copyWith(
-            maxCards: option('cards', v11.maxCards),
-            halvingBudget: option('budget', v11.halvingBudget),
-            leafAfter: option('leaf', ShippedBots.valueLeafAfter),
-          ),
-          rule: true,
-        ),
-        valuePath: value,
-        playPath: options['play'],
-        belief: belief(),
+        options,
+        playScorer: playScorer,
+        simd: simd,
         transformerEncoder: transformerEncoder,
         onSearched: onSearched,
       );
@@ -346,36 +110,92 @@ TichuAi loadAi(
   }
 }
 
-/// The value search: [search]'s bots, its rollouts finished by the value
-/// net at [valuePath]; with [playPath] the transformer play net there
-/// chooses the plays (the rollouts keep [search]'s play net), with the
-/// belief net it carries.
-TichuAi _valueSearch(
+/// The app's bot with [options] in place of its own nets and settings.
+TichuAi _v12(
   String spec,
-  BotConfig search, {
-  required String valuePath,
-  String? playPath,
-  required BeliefModel belief,
+  Map<String, String> options, {
+  PrefixScorerFactory? playScorer,
+  required bool simd,
   TokenEncoderFactory? transformerEncoder,
   void Function(SearchedDecision decision)? onSearched,
 }) {
-  final playNet = playPath == null
-      ? null
-      : PlayTransformer.fromSafetensorsBytes(
-          File(playPath).readAsBytesSync(),
-          encoder: transformerEncoder,
-        );
+  _expectOptions(spec, options, const {
+    'net',
+    'schupf-net',
+    'tichu-actor',
+    'grand-actor',
+    'belief',
+    'value',
+    'play',
+    'schupf',
+    'budget',
+    'leaf',
+    'cards',
+    'sampler',
+    'prior',
+    'pw',
+  });
+  // The value of an option, null without it.
+  T? read<T>(String key, T? Function(String text) parse) =>
+      switch (options[key]) {
+        null => null,
+        final text =>
+          parse(text) ?? (throw FormatException('$spec: bad $key=$text')),
+      };
+  Uint8List net(String key, String asset) =>
+      File(options[key] ?? asset).readAsBytesSync();
+
+  final shipped = ShippedBots.config(
+    play: LoadedNet.fromBytes(net('net', ShippedBots.playPolicyAsset)),
+    schupfNet: SchupfNet(
+      LoadedNet.fromBytes(net('schupf-net', ShippedBots.schupfNetAsset))
+          .network,
+    ),
+    tichuActor: TichuCallActor.fromBytes(
+      net('tichu-actor', ShippedBots.tichuActorAsset),
+    ),
+    grandActor: TichuCallActor.fromBytes(
+      net('grand-actor', ShippedBots.grandActorAsset),
+    ),
+    search: ShippedBots.valueSearch.copyWith(
+      halvingBudget: read('budget', int.tryParse),
+      leafAfter: read('leaf', int.tryParse),
+      maxCards: read('cards', int.tryParse),
+      sampler: read('sampler', (t) => WorldSampler.values.asNameMap()[t]),
+      priorScale: read(
+        'prior',
+        (t) => const {
+          'points': PriorScale.points,
+          'z': PriorScale.standardized,
+        }[t],
+      ),
+      priorWeight: read('pw', double.tryParse),
+    ),
+    simdInference: simd,
+    playScorer: playScorer,
+  );
+  final bot = shipped.withSchupf(
+    read('schupf', (t) => t == 'rule' ? BotSchupf.twoHighCardsOdd : null) ??
+        BotSchupf.learned,
+  );
+  final play = read(
+    'play',
+    (path) => PlayTransformer.fromSafetensorsBytes(
+      File(path).readAsBytesSync(),
+      encoder: transformerEncoder,
+    ),
+  );
   return BotAi(
     spec,
-    playNet == null
-        ? search
-        : search.withPlayStrategy(
-            (playerId) => TransformerPlayStrategy(playNet, playerId),
-          ),
-    rollouts: search,
-    belief: belief,
+    play == null
+        ? bot
+        : bot.withPlayStrategy((id) => TransformerPlayStrategy(play, id)),
+    rollouts: bot,
+    belief: BeliefModel(
+      LoadedNet.fromBytes(net('belief', ShippedBots.beliefAsset)).network,
+    ),
     value: loadLeafEvaluator(
-      File(valuePath).readAsBytesSync(),
+      net('value', ShippedBots.valueAsset),
       encoder: transformerEncoder,
     ),
     onSearched: onSearched,
@@ -384,7 +204,7 @@ TichuAi _valueSearch(
 
 (String, Map<String, String>) _split(String spec) {
   final colon = spec.indexOf(':');
-  if (colon < 0) return (spec, {});
+  if (colon < 0) return (spec, const {});
   final options = <String, String>{};
   for (final part in spec.substring(colon + 1).split(',')) {
     final eq = part.indexOf('=');
@@ -437,6 +257,3 @@ String _externalDir() =>
     Directory(Platform.environment['TICHU_EXTERNAL_DIR'] ?? 'build/external')
         .absolute
         .path;
-
-LoadedNet _net(String path) =>
-    LoadedNet.fromBytes(File(path).readAsBytesSync());

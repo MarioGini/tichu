@@ -4,7 +4,7 @@ r"""PPO self-play: the play net samples its moves, a critic that sees every hand
 Each chunk:
 
 1. **Self-play.** ``headless --format=records --policy-temperature=T`` with the current actor on all four seats
-   (calls, schupf, wish and Dragon stay as in v11: ``--gen-args``).
+   (calls, schupf, wish and Dragon stay fixed: ``--gen-args``).
    With ``--call-actor`` the Tichu calls come from a call actor too (:mod:`rl.ppo.call_actor`, drawn:
    ``--sample-calls``), which learns with the play net (or alone: ``--epochs=0``); with ``--grand-actor`` the Grand
    Tichu calls from another.
@@ -63,12 +63,12 @@ def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a = p.add_argument
     a("--out-dir", required=True)
-    a("--init-actor", default="assets/bots/tichu_q_v10.safetensors", help="play net to start from")
+    a("--init-actor", default="assets/bots/tichu_q_ppo2.safetensors", help="play net to start from")
     a("--critic", default="assets/bots/tichu_value_v1.safetensors", help="value transformer to start from")
     a("--chunks", type=int, default=10, help="chunks to run in this call")
     a("--chunk-matches", type=int, default=1000, help="self-play matches per chunk (~10 rounds each)")
     a("--target-score", type=int, default=1000)
-    a("--gen-args", default="--schupf-rule", help="extra headless arguments of the self-play (v11's schupf)")
+    a("--gen-args", default="--schupf-rule", help="extra headless arguments of the self-play (its schupf)")
     a("--eval-opponent-args", default="--opponent-schupf-rule", help="the starting actor's other components in duels")
     a("--temperature", type=float, default=10.0, help="points per logit of the sampled policy")
     a("--reward", choices=("points", "match"), default="points", help="the round's points, or the match won")

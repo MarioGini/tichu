@@ -12,7 +12,7 @@ import 'package:tichu/headless/recorded_games.dart';
 /// A whole AI that plays fast: the value search over the last cards only,
 /// with the small test value net.
 const _smallSearch =
-    'value-search:value=test/fixtures/value_transformer_test_net.safetensors,'
+    'v12:value=test/fixtures/value_transformer_test_net.safetensors,'
     'cards=4,budget=4,leaf=2';
 
 void main() {
@@ -351,7 +351,7 @@ void main() {
         '--format=summary',
         '--output=${outputFile.path}',
         '--ai=$_smallSearch',
-        '--opponent-ai=$_smallSearch,schupf=net',
+        '--opponent-ai=$_smallSearch,schupf=rule',
       ]);
       final row = jsonDecode((await outputFile.readAsLines()).single) as Map;
       expect(row['done'], isTrue);
@@ -373,15 +373,15 @@ void main() {
         '--swap-teams',
         '--output=${outputFile.path}',
         '--ai=$_smallSearch',
-        '--opponent-ai=$_smallSearch,schupf=net',
+        '--opponent-ai=$_smallSearch,schupf=rule',
       ]);
       final lines = await outputFile.readAsLines();
       expect(lines, isNotEmpty);
       for (final l in lines) {
         expect((jsonDecode(l) as Map)['ais'], [
-          '$_smallSearch,schupf=net',
+          '$_smallSearch,schupf=rule',
           _smallSearch,
-          '$_smallSearch,schupf=net',
+          '$_smallSearch,schupf=rule',
           _smallSearch,
         ]);
       }
@@ -393,7 +393,7 @@ void main() {
   test('--ai refuses the single-net flags', () async {
     await headless.main([
       '--ai=$_smallSearch',
-      '--nn-policy=assets/bots/tichu_q_v10.safetensors',
+      '--nn-policy=assets/bots/tichu_q_ppo2.safetensors',
       '--format=none',
     ]);
     expect(exitCode, 64);
@@ -411,7 +411,7 @@ void main() {
         '--episodes=1',
         '--format=records',
         '--output=${outputFile.path}',
-        '--nn-policy=assets/bots/tichu_q_v10.safetensors',
+        '--nn-policy=assets/bots/tichu_q_ppo2.safetensors',
         '--policy-temperature=5',
         '--opponent-ai=$_smallSearch',
       ]);
@@ -433,7 +433,7 @@ void main() {
   test('--opponent-ai alone refuses the opponent flags', () async {
     await headless.main([
       '--opponent-ai=$_smallSearch',
-      '--opponent-policy=assets/bots/tichu_q_v10.safetensors',
+      '--opponent-policy=assets/bots/tichu_q_ppo2.safetensors',
       '--format=none',
     ]);
     expect(exitCode, 64);

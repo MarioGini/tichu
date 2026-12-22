@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/app_bots.dart';
-import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -13,19 +12,6 @@ void main() {
   test('loads once: every caller awaits the same load', () {
     // main starts the load and the home screen awaits it before a game.
     expect(identical(AppBots.load(), AppBots.load()), isTrue);
-  });
-
-  test('the belief net fits the way the bots pass', () async {
-    await AppBots.load();
-    addTearDown(() => AppBots.schupf = BotSchupf.learned);
-    final learned = AppBots.belief;
-    expect(learned, isNotNull);
-    AppBots.schupf = BotSchupf.twoHighCardsOdd;
-    final rule = AppBots.belief;
-    expect(rule, isNotNull);
-    expect(rule, isNot(same(learned)));
-    AppBots.schupf = BotSchupf.bestToPartner;
-    expect(AppBots.belief, same(rule));
   });
 
   test('loads the bundled play policy and makes legal moves', () async {

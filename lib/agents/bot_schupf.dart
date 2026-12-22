@@ -13,7 +13,7 @@ enum BotSchupf {
   /// an even one to the right, an odd one to the left. With both partners
   /// passing this way, an opponent never gets a pair from the team.
   bestToPartner(
-    'Best to partner',
+    'Best card',
     'Strongest card to the partner, two low cards to the opponents '
         '(the even one to the right).',
   ),

@@ -10,12 +10,12 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// The schupf net (`rl/schupf_calls/schupf_net_train.py`): a policy that
-/// may pass any card of the hand to anyone. It scores every card for the
-/// left opponent, the partner and the right opponent; the best card is
-/// taken for each in that order. Unlike `NnSchupfStrategy` and
-/// `RuleSchupfStrategy` it is not bound to odd cards left and even ones right, nor to
-/// a high card for the partner, so its partner cannot rely on either.
+/// The schupf net (rl/README.md): a policy that may pass any card of the
+/// hand to anyone. It scores every card for the left opponent, the partner
+/// and the right opponent; the best card is taken for each in that order.
+/// Unlike `NnSchupfStrategy` and `RuleSchupfStrategy` it is not bound to odd
+/// cards left and even ones right, nor to a high card for the partner, so
+/// its partner cannot rely on either.
 class SchupfNet implements SchupfStrategy {
   static const int _deck = 56;
   static const int _suits = 4;

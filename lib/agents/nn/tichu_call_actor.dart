@@ -107,10 +107,6 @@ class PolicyTichuCallStrategy implements TichuCallStrategy {
     );
   }
 
-  /// [tichuActor]'s logit for [playerId]; null without that actor.
-  double? tichuLogit(GameSnapshot snapshot, String playerId) => tichuActor
-      ?.logit(snapshot, playerId, heuristic.tichuMargin(snapshot, playerId));
-
   Future<bool> _call(
     TichuCallActor actor,
     GameSnapshot snapshot,

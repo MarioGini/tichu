@@ -144,15 +144,6 @@ class BotConfig {
   BotConfig withPlayStrategy(PlayPolicy Function(String playerId) strategy) =>
       _with(endgameSearch, strategy);
 
-  /// This config calling Tichu by [tichu] and Grand Tichu by [grand] (null:
-  /// as before).
-  BotConfig withCallActors({TichuCallActor? tichu, TichuCallActor? grand}) =>
-      _with(endgameSearch, playStrategy, tichuActor: tichu, grandActor: grand);
-
-  /// This config passing with [net].
-  BotConfig withSchupfNet(SchupfNet net) =>
-      _with(endgameSearch, playStrategy, schupfNet: net);
-
   /// This config passing at the schupf as [schupf] says (the app's
   /// option): [BotSchupf.twoHighCardsOdd] by [RuleSchupfStrategy],
   /// [BotSchupf.bestToPartner] by [DefaultSchupfStrategy] with [bestToPartner]
@@ -181,13 +172,10 @@ class BotConfig {
     bool? ruleSchupf,
     bool? bestToPartner,
     bool noSchupfNet = false,
-    SchupfNet? schupfNet,
-    TichuCallActor? tichuActor,
-    TichuCallActor? grandActor,
   }) => BotConfig(
     play: play,
     schupf: noSchupfNet ? null : schupf,
-    schupfNet: noSchupfNet ? null : schupfNet ?? this.schupfNet,
+    schupfNet: noSchupfNet ? null : schupfNet,
     schupfExtended: schupfExtended,
     ruleSchupf: ruleSchupf ?? this.ruleSchupf,
     bestToPartner: bestToPartner ?? this.bestToPartner,
@@ -198,8 +186,8 @@ class BotConfig {
     schupfScorer: schupfScorer,
     playStrategy: strategy,
     playSampling: playSampling,
-    tichuActor: tichuActor ?? this.tichuActor,
-    grandActor: grandActor ?? this.grandActor,
+    tichuActor: tichuActor,
+    grandActor: grandActor,
     callSampling: callSampling,
   );
 

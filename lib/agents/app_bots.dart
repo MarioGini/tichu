@@ -33,12 +33,8 @@ abstract final class AppBots {
   /// [current] passing by [schupf]: the bots a match plays with.
   static BotConfig get bots => current.withSchupf(schupf);
 
-  /// The searcher's card-location model for [schupf], which it reads the
-  /// passes by; null until [load] (uniform worlds).
-  static BeliefModel? get belief =>
-      schupf == BotSchupf.learned ? _learnedBelief : _ruleBelief;
-  static BeliefModel? _learnedBelief;
-  static BeliefModel? _ruleBelief;
+  /// The searcher's card-location model; null until [load] (uniform worlds).
+  static BeliefModel? belief;
 
   /// Values the search's truncated rollouts ([ShippedBots.valueAsset]);
   /// null until [load] or without the search.
@@ -106,7 +102,6 @@ abstract final class AppBots {
         for (final asset in const [
           ShippedBots.playPolicyAsset,
           ShippedBots.beliefAsset,
-          ShippedBots.ruleBeliefAsset,
           ShippedBots.schupfNetAsset,
           ShippedBots.tichuActorAsset,
           ShippedBots.grandActorAsset,
@@ -125,14 +120,7 @@ abstract final class AppBots {
     if (loaded.length < nets.length || (search && valueData == null)) {
       throw const BotLoadException();
     }
-    final [
-      playNet,
-      beliefNet,
-      ruleBeliefNet,
-      schupfNet,
-      tichuActor,
-      grandActor,
-    ] = loaded;
+    final [playNet, beliefNet, schupfNet, tichuActor, grandActor] = loaded;
     final valueBytes = valueData?.buffer.asUint8List();
     final encoder = transformerKernel == null
         ? null
@@ -143,8 +131,7 @@ abstract final class AppBots {
     final playScorer = kernelBytes == null
         ? null
         : await loadWasmScorer(kernelBytes);
-    _learnedBelief = BeliefModel(LoadedNet.fromBytes(beliefNet).network);
-    _ruleBelief = BeliefModel(LoadedNet.fromBytes(ruleBeliefNet).network);
+    belief = BeliefModel(LoadedNet.fromBytes(beliefNet).network);
     current = ShippedBots.config(
       play: LoadedNet.fromBytes(playNet),
       schupfNet: SchupfNet(LoadedNet.fromBytes(schupfNet).network),

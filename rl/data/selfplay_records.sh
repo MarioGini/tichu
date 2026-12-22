@@ -21,9 +21,9 @@ FIRST=$2
 LAST=$3
 PAR=${4:-8}
 BIN=${TICHU_HEADLESS:-build/bin/headless_run}
-# The passes: schupf v5 by default; SCHUPF_ARGS=--schupf-rule for the
+# The passes: the schupf net by default; SCHUPF_ARGS=--schupf-rule for the
 # shipped rule schupf (belief v2's data).
-SCHUPF_ARGS=${SCHUPF_ARGS:---schupf-net=assets/bots/tichu_schupf_v5.safetensors --schupf-extended}
+SCHUPF_ARGS=${SCHUPF_ARGS:---schupf-net=assets/bots/tichu_schupf_net.safetensors}
 KERNEL=build/bin/libmlp_kernel.so
 mkdir -p "$OUT/records" "$OUT/logs"
 export OUT BIN KERNEL SCHUPF_ARGS
@@ -38,7 +38,7 @@ chunk() {
   local t0=$SECONDS
   if "$BIN" --seed=$((2000000 + 10#$c)) --episodes=1000 --target-score=1000 \
       --format=records --epsilon=0 \
-      --nn-policy=assets/bots/tichu_q_v10.safetensors \
+      --nn-policy=assets/bots/tichu_q_ppo2.safetensors \
       $SCHUPF_ARGS \
       "${kernel[@]}" --output=/dev/stdout 2> "$OUT/logs/c$c.err" \
       | xz -T1 -6 > "$rec.tmp"; then

@@ -41,7 +41,6 @@ jobs:
       - run: rl/.venv/bin/python -m rl.tests.test_play_train
       - run: rl/.venv/bin/python -m rl.tests.test_belief_train
       - run: rl/.venv/bin/python -m rl.tests.test_clone_train
-      - run: rl/.venv/bin/python -m rl.tests.test_schupf_net_train
       - run: rl/.venv/bin/python -m rl.tests.test_ppo
 
   test:

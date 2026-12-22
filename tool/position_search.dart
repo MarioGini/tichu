@@ -13,7 +13,7 @@
 // Prints the position, the policy's move, for each move the mean round
 // result for the mover's team over the worlds and in how many worlds it is
 // better / worse than the policy's move, its result with the real hands,
-// and what the app's search (v11) picks on its own worlds.
+// and what the app's search (v12) picks on its own worlds.
 import 'dart:io';
 import 'dart:math';
 
@@ -222,9 +222,9 @@ Future<void> main(List<String> args) async {
       '${real[i]?.toStringAsFixed(0) ?? '-'}',
     );
   }
-  // The app's search on its own worlds (v11: the value search, value-net
+  // The app's search on its own worlds (v12: the value search, value-net
   // leaves).
-  final searches = [('Search as shipped (v11)', ShippedBots.valueSearch)];
+  final searches = [('Search as shipped (v12)', ShippedBots.valueSearch)];
   for (final (label, search) in searches) {
     final searcher = EndgameSearcher(
       rolloutAgent: rollout,

@@ -1,7 +1,6 @@
 import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/dragon_give_strategy.dart';
 import 'package:tichu/agents/endgame_search.dart';
-import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/play_policy.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
@@ -69,21 +68,6 @@ class BotAgent extends PlayerAgent {
   Future<bool> shouldCallTichuBeforeSchupf(GameSnapshot snapshot) async =>
       !partnerCalledTichu(snapshot, playerId) &&
       await tichuCallStrategy.shouldCallTichuBeforeSchupf(snapshot, playerId);
-
-  /// Whether calling Tichu is open: [canStillCallTichu], and the partner
-  /// has not called.
-  bool mayCallTichu(GameSnapshot snapshot) =>
-      canStillCallTichu(snapshot, playerId) &&
-      !partnerCalledTichu(snapshot, playerId);
-
-  /// The Tichu call actor's logit; null when no actor makes the calls.
-  double? tichuLogit(GameSnapshot snapshot) => switch (tichuCallStrategy) {
-    final PolicyTichuCallStrategy policy => policy.tichuLogit(
-      snapshot,
-      playerId,
-    ),
-    _ => null,
-  };
 
   /// Tichu may be called until the player's first card. The decision waits
   /// for the turn in which the bot plays its first card (while it passes it

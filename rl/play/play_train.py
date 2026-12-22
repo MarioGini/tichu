@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Train the transformer play net (:mod:`play_transformer`) on the value-search AI's decisions (expert iteration).
 
-The value-search AI (``headless --ai=value-search:...``) evaluates its
+The value-search AI (``headless --ai=v12``) evaluates its
 candidate moves by sequential halving: rollouts in belief-weighted worlds,
 cut after a few actions and finished by the value net. Each searched
 decision gives a target for the play net, as in AlphaZero / Gumbel MuZero:
@@ -29,7 +29,7 @@ Rows (``headless --play-rows`` JSON lines, or npz with these columns; N decision
   n      (M,)        worlds the action was evaluated in
 
   rl/.venv/bin/python -m rl.play.play_train --data='rl/outputs/play/*.npz' \
-      --value-net=rl/outputs/value_td_nets/rk_all.pt --belief-net=assets/bots/tichu_belief_v2.safetensors \
+      --value-net=rl/outputs/value_td_nets/rk_all.pt --belief-net=assets/bots/tichu_belief_v4.safetensors \
       --output=rl/outputs/play/play.safetensors
 """
 

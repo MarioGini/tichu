@@ -61,7 +61,7 @@ void main() {
     expect({ace, dragon}.contains(action.toRight), isFalse);
   });
 
-  test('features: hand, calls by seat, pairs (as rl/tests)', () {
+  test('features: hand, calls by seat, pairs', () {
     final cards = [
       two,
       greenTwo,

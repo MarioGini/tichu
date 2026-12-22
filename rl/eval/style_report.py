@@ -3,7 +3,8 @@
 
 Streams ``headless --format=bc-jsonl --describe``.
 
-  rl/.venv/bin/python -m rl.eval.style_report --matches=400 --a="--nn-policy=assets/bots/tichu_q_v10.safetensors" --b=""
+  rl/.venv/bin/python -m rl.eval.style_report --matches=400 --b="" \
+      --a="--nn-policy=assets/bots/tichu_q_ppo2.safetensors"
   # --self: all four seats play side A
 """
 

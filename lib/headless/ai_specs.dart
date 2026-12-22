@@ -168,7 +168,10 @@ TichuAi loadAi(
       ..putIfAbsent('net', () => ShippedBots.playPolicyAsset)
       ..putIfAbsent('grand-actor', () => ShippedBots.grandActorAsset)
       ..putIfAbsent('prior', () => 'z')
-      ..putIfAbsent('pw', () => '${ShippedBots.search.priorWeight}');
+      ..putIfAbsent('pw', () => '${ShippedBots.search.priorWeight}')
+      ..putIfAbsent('cw', () => '${ShippedBots.search.callWorlds}')
+      ..putIfAbsent('cl', () => '${ShippedBots.search.callLogitWeight}')
+      ..putIfAbsent('cb', () => '${ShippedBots.search.callBias}');
   }
   // null: the AI's own (v11 passes by the rule).
   final ruleSchupf = switch (options['schupf']) {

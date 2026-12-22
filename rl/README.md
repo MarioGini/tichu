@@ -74,7 +74,7 @@ respond to msg=REMOVE_QUEUE`, boot with `amdgpu.cwsr_enable=0` or update
 |---|---|---|---|
 | v10 (`--ai=v10`) | `tichu_q_v10` | `tichu_schupf_v5`, extended candidates | halving search at ≤ 12 cards, worlds from `tichu_belief_v2` card by card, one-on-one solver |
 | v11 (`--ai=v11`) | `tichu_q_v10` | the 2+HC Odd rule (`RuleSchupfStrategy`) | the same over the whole round, rollouts cut after 8 actions and finished by `tichu_value_v1`, worlds from the structured sampler |
-| v12, shipped (`--ai=v12`) | `tichu_q_ppo2` | the schupf net `tichu_schupf_net` (any card to anyone), calls `tichu_call_v12` and `tichu_grand_v12` | v11's, the play net's scores standardised as its prior |
+| v12, shipped (`--ai=v12`) | `tichu_q_ppo2` | the schupf net `tichu_schupf_net` (any card to anyone), calls `tichu_call_v12` and `tichu_grand_v12` | v11's, the play net's scores standardised as its prior; it also decides the Tichu call (64 worlds played out with and without it) |
 
 `ShippedBots.config` builds v12 and `ShippedBots.v11` v11, for the app and the
 headless runner. `--ai=v11:schupf=net` uses v10's schupf net in v11. The nets are in
@@ -323,6 +323,14 @@ rl/.venv/bin/python -m rl.schupf_calls.schupf_net_tune --init=$NET --jsonl='tune
 # the calls: --counterfactual-calls instead of --schupf-rollout-rate
 rl/.venv/bin/python -m rl.ppo.call_tune --kind=tichu --init=$TICHU --jsonl='calls/*.jsonl' --output=$TICHU2
 ```
+
+The bot's own Tichu decision is searched (`EndgameSearch.callWorlds`): it calls
+when the mean advantage of calling over 64 belief worlds, plus 4.5 times the
+actor's logit, minus 35, is positive. The weights are a least-squares fit of the
+true advantage; its data are `--counterfactual-calls --pimc-worlds=64
+--belief-net=$BELIEF` rows (`call_advantages` next to `cf`). `--call-label-ai=v12`
+adds the result with both branches played by the searching bot (`search_cf`).
+In specs: `cw=64,cl=4.5,cb=-35` (`cw=0`: the actor alone).
 
 ## Belief net
 

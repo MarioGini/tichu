@@ -133,6 +133,12 @@ abstract final class ShippedBots {
 
   /// v12's search: v11's, with the PPO play net's scores standardised as
   /// its prior ([PriorScale.standardized]), since they are not points.
+  ///
+  /// It also decides the Tichu call: 64 worlds played out with and without
+  /// it, mixed with the call actor's logit (weights fitted on 20 000
+  /// decisions, rl/FINDINGS.md). Against the actor alone 53.2 % ± 1.3,
+  /// +56 ± 14 per match (400 fresh deals x 2), after 49.2 % ± 1.7,
+  /// -19 ± 20, on 200 others: about +31 ± 11 in all.
   static const search = EndgameSearch(
     maxCards: 14,
     solveOneOnOne: true,
@@ -141,6 +147,9 @@ abstract final class ShippedBots {
     halvingBudget: 56,
     priorWeight: 8,
     priorScale: PriorScale.standardized,
+    callWorlds: 64,
+    callLogitWeight: 4.5,
+    callBias: -35,
     minZ: 1,
     leafAfter: valueLeafAfter,
   );

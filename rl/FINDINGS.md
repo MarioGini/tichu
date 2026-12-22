@@ -113,6 +113,12 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   +24 ± 10 against v4 (1200 deals x 2), with ppo3 51.1 % ± 1.5, +22 ± 17 (400 x 2),
   and 60.9 % against TichuBot (62.7 % without it). After 160 k more matches
   0.7847, still falling, not played.
+- **The play net against other opponents too** (PPO on from ppo3, half of the
+  matches against TichuBot's clone, ppo2 and v10, 30 chunks of 2000 matches,
+  stopped): without search 50.2–50.6 % ± 0.5 against ppo3 at every step, and
+  55.0–55.8 % ± 0.7 against the clone, where ppo3 has 55.3 %.
+- **Grand Tichu learned from played-out rounds** (590 k decisions, a net of its
+  own, not only a tuned one): +0.1 ± 1.0 points per decision.
 - **The PPO critic as the search's value net** (`tichu_critic_ppo3` for
   `tichu_value_v1`): 48.4 % ± 1.4, -32 ± 17 (400 deals x 2).
 - **Cutting the rollouts after 1 action instead of 8**: only a third less

@@ -224,6 +224,7 @@ class _TichuOutOverlayState extends State<TichuOutOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late List<_Rocket> _rockets;
+  late PenguinShow _penguins;
 
   /// Whether this show took over from a smaller one: the table is already
   /// dimmed.
@@ -233,26 +234,31 @@ class _TichuOutOverlayState extends State<TichuOutOverlay>
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this, duration: widget.duration);
-    _rockets = _rocketsFor(widget.celebration);
+    _prepareShow();
     _controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) widget.onDone();
     });
     _controller.forward();
   }
 
-  List<_Rocket> _rocketsFor(Celebration celebration) => _Rocket.show(
-    math.Random(celebration.index),
-    colors: celebration.colors,
-    count: celebration.rockets,
-    within: celebration.rocketsUntil ?? celebration.seconds * 0.55,
-  );
+  void _prepareShow() {
+    final celebration = widget.celebration;
+    _rockets = _Rocket.show(
+      math.Random(celebration.index),
+      colors: celebration.colors,
+      count: celebration.rockets,
+      within: celebration.rocketsUntil ?? celebration.seconds * 0.55,
+    );
+    _penguins = PenguinShow(celebration.penguins, celebration.colors);
+  }
 
   @override
   void didUpdateWidget(TichuOutOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.celebration == widget.celebration) return;
     _continued = true;
-    _rockets = _rocketsFor(widget.celebration);
+    _penguins.dispose();
+    _prepareShow();
     _controller
       ..duration = widget.duration
       ..forward(from: 0);
@@ -261,6 +267,7 @@ class _TichuOutOverlayState extends State<TichuOutOverlay>
   @override
   void dispose() {
     _controller.dispose();
+    _penguins.dispose();
     super.dispose();
   }
 
@@ -270,6 +277,7 @@ class _TichuOutOverlayState extends State<TichuOutOverlay>
         ? _Fireworks(
             controller: _controller,
             rockets: _rockets,
+            penguins: _penguins,
             celebration: widget.celebration,
             continued: _continued,
           )
@@ -281,12 +289,14 @@ class _Fireworks extends StatelessWidget {
   const _Fireworks({
     required this.controller,
     required this.rockets,
+    required this.penguins,
     required this.celebration,
     required this.continued,
   });
 
   final AnimationController controller;
   final List<_Rocket> rockets;
+  final PenguinShow penguins;
   final Celebration celebration;
   final bool continued;
 
@@ -295,6 +305,7 @@ class _Fireworks extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final colors = celebration.colors;
     final screen = MediaQuery.sizeOf(context);
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final landscape = screen.width > screen.height;
     return AnimatedBuilder(
       animation: controller,
@@ -323,10 +334,10 @@ class _Fireworks extends StatelessWidget {
             CustomPaint(
               painter: _FireworksPainter(
                 rockets,
-                celebration.penguins,
-                colors,
+                penguins,
                 s,
                 fadeOut,
+                pixelRatio,
               ),
             ),
             // Below the penguins, which take more of a wide screen's height.
@@ -336,37 +347,39 @@ class _Fireworks extends StatelessWidget {
                 opacity: textOpacity,
                 child: Transform.scale(
                   scale: 0.4 + 0.6 * titleIn,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    // "GRAND TICHU MATCH!" fits a phone held upright.
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: GradientTitle(
-                        '${celebration.label}!',
-                        colors: [
-                          colors.light,
-                          colors.main,
-                          Color.lerp(colors.main, Colors.black, 0.3)!,
-                        ],
-                        outline: Color.lerp(colors.main, Colors.black, 0.75)!,
-                        outlineWidth: 6,
-                        glow: Shadow(
-                          color: colors.main.withValues(alpha: 0.8),
-                          blurRadius: 24,
-                        ),
-                        style: textTheme.displayMedium?.copyWith(
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 3,
-                        ),
-                      ),
-                    ),
-                  ),
+                  child: child,
                 ),
               ),
             ),
           ],
         );
       },
+      // Laid out once, not in every frame.
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        // "GRAND TICHU MATCH!" fits a phone held upright.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: GradientTitle(
+            '${celebration.label}!',
+            colors: [
+              colors.light,
+              colors.main,
+              Color.lerp(colors.main, Colors.black, 0.3)!,
+            ],
+            outline: Color.lerp(colors.main, Colors.black, 0.75)!,
+            outlineWidth: 6,
+            glow: Shadow(
+              color: colors.main.withValues(alpha: 0.8),
+              blurRadius: 24,
+            ),
+            style: textTheme.displayMedium?.copyWith(
+              fontWeight: FontWeight.w900,
+              letterSpacing: 3,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -444,28 +457,27 @@ class _FireworksPainter extends CustomPainter {
   _FireworksPainter(
     this.rockets,
     this.penguins,
-    this.colors,
     this.t,
     this.fade,
+    this.pixelRatio,
   );
 
   final List<_Rocket> rockets;
-  final List<PenguinBurst> penguins;
-  final FireworkColors colors;
+  final PenguinShow penguins;
 
   /// Seconds into the show.
   final double t;
   final double fade;
+  final double pixelRatio;
 
   @override
   void paint(Canvas canvas, Size size) {
-    paintPenguinBursts(
+    penguins.paint(
       canvas,
       size,
-      penguins,
-      colors: colors,
       seconds: t,
       fade: fade,
+      pixelRatio: pixelRatio,
     );
     final reach = size.shortestSide;
     final trail = Paint()
@@ -538,7 +550,8 @@ class _FireworksPainter extends CustomPainter {
   bool shouldRepaint(_FireworksPainter oldDelegate) =>
       oldDelegate.t != t ||
       oldDelegate.fade != fade ||
-      oldDelegate.rockets != rockets;
+      oldDelegate.rockets != rockets ||
+      oldDelegate.pixelRatio != pixelRatio;
 }
 
 class _Banner extends StatelessWidget {

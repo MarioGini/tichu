@@ -126,7 +126,7 @@ class PlayerHandArea extends StatelessWidget {
       // wide, flat bar across the bottom of the screen.
       final playedOut = hand.isEmpty && (isFinished || finishPosition != null);
       final tileSize = math.min(maxHeight ?? outTileSize, outTileSize);
-      final handDisplay = playedOut
+      Widget handDisplay() => playedOut
           ? Align(
               heightFactor: 1,
               child: SizedBox.square(
@@ -189,7 +189,7 @@ class PlayerHandArea extends StatelessWidget {
                 schupfAckPending: schupfAckPending,
               ),
             )
-          : handDisplay;
+          : handDisplay();
 
       return ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight ?? double.infinity),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_session.dart';
@@ -194,11 +195,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _refreshGames() async {
     try {
       final games = await _multiplayerBackend.sessionService.listGames();
-      if (mounted) {
-        setState(() {
-          _games = games;
-        });
-      }
+      // Asked every few seconds: only a change rebuilds the screen.
+      if (!mounted || listEquals(games, _games)) return;
+      setState(() => _games = games);
     } on Exception catch (_) {}
   }
 

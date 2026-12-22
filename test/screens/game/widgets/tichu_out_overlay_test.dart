@@ -57,4 +57,25 @@ void main() {
       expect(done, isTrue);
     });
   }
+
+  testWidgets('a running show turns into a grander one', (tester) async {
+    Future<void> show(Celebration celebration) => tester.pumpWidget(
+      MaterialApp(
+        home: TichuOutOverlay(
+          celebration: celebration,
+          isPositive: true,
+          onDone: () {},
+        ),
+      ),
+    );
+    await show(Celebration.tichu);
+    // Into the penguin's burst.
+    await tester.pump(const Duration(milliseconds: 1500));
+    await show(Celebration.tichuMatch);
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(find.text('TICHU MATCH!'), findsWidgets);
+    expect(find.text('TICHU!'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
 }

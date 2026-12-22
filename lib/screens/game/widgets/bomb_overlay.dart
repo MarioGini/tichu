@@ -88,33 +88,29 @@ class _BombOverlayState extends State<BombOverlay>
                   offset: shake * 1.4,
                   child: Opacity(
                     opacity: textOpacity,
-                    child: Transform.scale(
-                      scale: textScale,
-                      child: GradientTitle(
-                        'BOMB!',
-                        colors: const [
-                          Color(0xFFFFFDE7),
-                          Color(0xFFFFCA28),
-                          Color(0xFFFF3D00),
-                        ],
-                        outline: const Color(0xFF3E0A00),
-                        outlineWidth: 7,
-                        glow: const Shadow(
-                          color: Color(0xDDFF3D00),
-                          blurRadius: 28,
-                        ),
-                        style: textTheme.displayLarge?.copyWith(
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 4,
-                        ),
-                      ),
-                    ),
+                    child: Transform.scale(scale: textScale, child: child),
                   ),
                 ),
               ),
             ],
           );
         },
+        // Laid out once, not in every frame.
+        child: GradientTitle(
+          'BOMB!',
+          colors: const [
+            Color(0xFFFFFDE7),
+            Color(0xFFFFCA28),
+            Color(0xFFFF3D00),
+          ],
+          outline: const Color(0xFF3E0A00),
+          outlineWidth: 7,
+          glow: const Shadow(color: Color(0xDDFF3D00), blurRadius: 28),
+          style: textTheme.displayLarge?.copyWith(
+            fontWeight: FontWeight.w900,
+            letterSpacing: 4,
+          ),
+        ),
       ),
     );
   }

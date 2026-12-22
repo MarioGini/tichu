@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -85,36 +87,169 @@ class PenguinBurst {
   static const double life = 2.6;
 }
 
-/// Paints [bursts] at [seconds] into the show, faded by [fade].
-void paintPenguinBursts(
-  Canvas canvas,
-  Size size,
-  List<PenguinBurst> bursts, {
-  required FireworkColors colors,
-  required double seconds,
-  required double fade,
-}) {
-  for (final burst in bursts) {
-    final t = (seconds - burst.at) / PenguinBurst.life;
-    if (t < 0 || t >= 1) continue;
-    final unit = burst.size * size.shortestSide;
-    // Low enough that the head (and the emperor's crown) stays on screen.
-    final center = Offset(
-      burst.center.dx * size.width,
-      math.max(burst.center.dy * size.height, unit * 1.25),
-    );
-    _paintBurst(
-      canvas,
-      t,
-      sparks: _sparks[burst.penguin]!,
-      center: center,
-      unit: unit,
-      launchFrom: Offset(center.dx, size.height + 10),
-      fade: fade,
-      colors: colors,
-      halo: burst.penguin == Penguin.emperor,
-    );
+/// The penguin [bursts] of one show in [colors]. Holds images while it runs:
+/// call [dispose] after the last frame.
+class PenguinShow {
+  PenguinShow(this.bursts, this.colors);
+
+  final List<PenguinBurst> bursts;
+  final FireworkColors colors;
+
+  final Map<PenguinBurst, _SparkBatch> _batches = {};
+
+  /// Paints the bursts at [seconds] into the show, faded by [fade], on a
+  /// screen of [pixelRatio] device pixels per logical one.
+  void paint(
+    Canvas canvas,
+    Size size, {
+    required double seconds,
+    required double fade,
+    required double pixelRatio,
+  }) {
+    for (final burst in bursts) {
+      final t = (seconds - burst.at) / PenguinBurst.life;
+      if (t < 0 || t >= 1) continue;
+      final unit = burst.size * size.shortestSide;
+      // Low enough that the head (and the emperor's crown) stays on screen.
+      final center = Offset(
+        burst.center.dx * size.width,
+        math.max(burst.center.dy * size.height, unit * 1.25),
+      );
+      var batch = _batches[burst];
+      if (batch == null ||
+          batch.unit != unit ||
+          batch.pixelRatio != pixelRatio) {
+        batch?.dispose();
+        batch = _batches[burst] = _SparkBatch(
+          _sparks[burst.penguin]!,
+          unit: unit,
+          pixelRatio: pixelRatio,
+        );
+      }
+      _paintBurst(
+        canvas,
+        t,
+        batch: batch,
+        center: center,
+        launchFrom: Offset(center.dx, size.height + 10),
+        fade: fade,
+        colors: colors,
+        halo: burst.penguin == Penguin.emperor,
+      );
+    }
   }
+
+  void dispose() {
+    for (final batch in _batches.values) {
+      batch.dispose();
+    }
+    _batches.clear();
+  }
+}
+
+/// Draws all sparks of one burst in one call: each is a white glow and a
+/// white core, drawn once into an image and tinted per spark. Blurring
+/// every spark anew in every frame took hundreds of blurs per frame.
+class _SparkBatch {
+  _SparkBatch(this.sparks, {required this.unit, required this.pixelRatio}) {
+    final radii = {for (final spark in sparks) spark.radius}.toList();
+    final largest = radiusOf(radii.reduce(math.max));
+    double cellFor(double radius) =>
+        ((radius + 1) * 2 * pixelRatio).ceilToDouble();
+    final glowCell = cellFor(largest * _glowScale + 2.5 * _blur);
+    // Its own size: a core in a glow's cell would mostly draw nothing.
+    final coreCell = cellFor(largest);
+    _glowHalf = glowCell / pixelRatio / 2;
+    _coreHalf = coreCell / pixelRatio / 2;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..scale(pixelRatio);
+    final glow = Paint()
+      ..color = Colors.white
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, _blur);
+    final core = Paint()..color = Colors.white;
+    // One column per radius: the glow, below it the core.
+    for (final (i, radius) in radii.indexed) {
+      final r = radiusOf(radius);
+      final left = i * _glowHalf * 2;
+      canvas
+        ..drawCircle(Offset(left + _glowHalf, _glowHalf), r * _glowScale, glow)
+        ..drawCircle(
+          Offset(left + _coreHalf, _glowHalf * 2 + _coreHalf),
+          r,
+          core,
+        );
+    }
+    final picture = recorder.endRecording();
+    _image = picture.toImageSync(
+      (glowCell * radii.length).toInt(),
+      (glowCell + coreCell).toInt(),
+    );
+    picture.dispose();
+
+    for (final (i, spark) in sparks.indexed) {
+      final left = radii.indexOf(spark.radius) * glowCell;
+      _rects
+        ..setAll(i * 8, [left, 0, left + glowCell, glowCell])
+        ..setAll(i * 8 + 4, [
+          left,
+          glowCell,
+          left + coreCell,
+          glowCell + coreCell,
+        ]);
+    }
+  }
+
+  static const double _blur = 4;
+  static const double _glowScale = 2.2;
+
+  final List<_Spark> sparks;
+
+  /// Half the penguin's height in logical pixels.
+  final double unit;
+  final double pixelRatio;
+
+  // Half the side of a sprite, in logical pixels.
+  late final double _glowHalf;
+  late final double _coreHalf;
+  late final ui.Image _image;
+
+  // Two sprites per spark, its glow and then its core; the buffers are
+  // refilled in every frame.
+  late final Float32List _rects = Float32List(sparks.length * 8);
+  late final Float32List _transforms = Float32List(sparks.length * 8);
+  late final Int32List _colors = Int32List(sparks.length * 2);
+  final Paint _paint = Paint()..filterQuality = FilterQuality.low;
+
+  /// The core's radius of a spark of [sparkRadius], in logical pixels.
+  double radiusOf(double sparkRadius) => sparkRadius * unit / 60 + 0.6;
+
+  /// Places spark [index] at [at].
+  void place(int index, Offset at, {required Color glow, required Color core}) {
+    void put(int i, double half) {
+      _transforms[i] = 1 / pixelRatio;
+      _transforms[i + 1] = 0;
+      _transforms[i + 2] = at.dx - half;
+      _transforms[i + 3] = at.dy - half;
+    }
+
+    put(index * 8, _glowHalf);
+    put(index * 8 + 4, _coreHalf);
+    _colors[index * 2] = glow.toARGB32();
+    _colors[index * 2 + 1] = core.toARGB32();
+  }
+
+  /// Draws the sparks where they were placed.
+  void draw(Canvas canvas) => canvas.drawRawAtlas(
+    _image,
+    _transforms,
+    _rects,
+    _colors,
+    BlendMode.modulate,
+    null,
+    _paint,
+  );
+
+  void dispose() => _image.dispose();
 }
 
 /// One particle: where it ends up (in unit coordinates of its shape) and
@@ -290,22 +425,16 @@ const _holdEnd = 0.76;
 void _paintBurst(
   Canvas canvas,
   double t, {
-  required List<_Spark> sparks,
+  required _SparkBatch batch,
   required Offset center,
-  required double unit,
   required Offset launchFrom,
   required double fade,
   required FireworkColors colors,
   required bool halo,
 }) {
-  Color colorOf(_Part part) => switch (part) {
-    _Part.outline => colors.main,
-    _Part.belly => colors.light,
-    _Part.accent => colors.accent,
-  };
+  final unit = batch.unit;
   final glow = Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
   final core = Paint();
-  final streak = Paint()..strokeCap = StrokeCap.round;
 
   if (t < _launchEnd) {
     // Rocket rising with a fading trail.
@@ -350,7 +479,13 @@ void _paintBurst(
   }
 
   final droop = t < _holdEnd ? 0.0 : math.pow(t - _holdEnd, 2) * unit * 3;
-  for (final spark in sparks) {
+  final streak = Paint()..strokeCap = StrokeCap.round;
+  // By [_Part.index].
+  final partColors = [colors.main, colors.light, colors.accent];
+  final coreColors = [
+    for (final color in partColors) Color.lerp(color, Colors.white, 0.25)!,
+  ];
+  for (final (i, spark) in batch.sparks.indexed) {
     final flight =
         ((t - _launchEnd) / (_flightEnd - _launchEnd) - spark.delay) /
         (1 - spark.delay);
@@ -361,7 +496,7 @@ void _paintBurst(
         ? 1.0
         : 0.7 + 0.3 * math.sin(t * 60 + spark.phase);
     final alpha = (alphaAll * twinkle).clamp(0.0, 1.0);
-    final radius = spark.radius * unit / 60 + 0.6;
+    final color = partColors[spark.part.index];
 
     if (flight > 0 && flight < 1) {
       // Streak behind the moving spark.
@@ -374,17 +509,16 @@ void _paintBurst(
         behind,
         p,
         streak
-          ..color = colorOf(spark.part).withValues(alpha: 0.45 * fade)
-          ..strokeWidth = radius * 0.9,
+          ..color = color.withValues(alpha: 0.45 * fade)
+          ..strokeWidth = batch.radiusOf(spark.radius) * 0.9,
       );
     }
-    glow.color = colorOf(spark.part).withValues(alpha: alpha * 0.55);
-    canvas.drawCircle(p, radius * 2.2, glow);
-    core.color = Color.lerp(
-      colorOf(spark.part),
-      Colors.white,
-      0.25,
-    )!.withValues(alpha: alpha);
-    canvas.drawCircle(p, radius, core);
+    batch.place(
+      i,
+      p,
+      glow: color.withValues(alpha: alpha * 0.55),
+      core: coreColors[spark.part.index].withValues(alpha: alpha),
+    );
   }
+  batch.draw(canvas);
 }

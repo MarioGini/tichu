@@ -235,36 +235,6 @@ void main() {
       },
     );
 
-    test(
-      'evenly: equal moves get equal means, halving marks them down',
-      () async {
-        Future<double> gap({required bool evenly}) async {
-          const games = 400;
-          var sum = 0.0;
-          for (var g = 0; g < games; g++) {
-            final random = Random(g);
-            final r = await sequentialHalving(
-              count: 7,
-              incumbent: 0,
-              budget: 56,
-              evenly: evenly,
-              evaluate: (worlds, actions) async => [
-                for (final _ in worlds)
-                  [for (final _ in actions) (random.nextDouble() - 0.5) * 200],
-              ],
-            );
-            if (evenly) expect(r.samples, everyElement(8));
-            final others = r.means.skip(1).map((m) => m!);
-            sum += others.reduce((a, b) => a + b) / 6 - r.means.first!;
-          }
-          return sum / games;
-        }
-
-        expect((await gap(evenly: true)).abs(), lessThan(4));
-        expect(await gap(evenly: false), lessThan(-6));
-      },
-    );
-
     test('an action that gets stuck is dropped', () async {
       final r = await sequentialHalving(
         count: 3,

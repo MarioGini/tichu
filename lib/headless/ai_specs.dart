@@ -50,9 +50,6 @@ import 'package:tichu/headless/external_ai.dart';
 /// v11 and v12 take `budget=N`: rollouts per searched play
 /// ([EndgameSearch.halvingBudget]).
 ///
-/// `even=1` spends them evenly on the moves, for unbiased `--play-rows`
-/// ([EndgameSearch.evenly]).
-///
 /// They also take `cw=N,cl=W,cb=B`: the Tichu decision is played out in N
 /// worlds with and without the call, and calls when the mean advantage plus
 /// W times the call actor's logit plus B is positive
@@ -89,7 +86,7 @@ const aiSpecHelp =
     'value-search:value=PATH[,play=PATH][,leaf=N][,cards=N][,budget=N] '
     '(each with [:|,]schupf=rule|net, net=PATH, belief=PATH, '
     'sampler=sequential|matched|structured, prior=points|z, pw=W, tichu=X, '
-    'cw=N, cl=W, cb=B, budget=N, even=1, tichu-actor=PATH, grand-actor=PATH and '
+    'cw=N, cl=W, cb=B, budget=N, tichu-actor=PATH, grand-actor=PATH and '
     'schupf-net=PATH) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
@@ -187,7 +184,6 @@ TichuAi loadAi(
       priorScale: priorScale,
       priorWeight: priorWeight,
       halvingBudget: number('budget')?.toInt(),
-      evenly: options['even'] == '1',
       callWorlds: number('cw')?.toInt(),
       callLogitWeight: number('cl'),
       callBias: number('cb'),
@@ -258,7 +254,6 @@ TichuAi loadAi(
         'sampler',
         'prior',
         'budget',
-        'even',
         'pw',
         'cw',
         'cl',
@@ -283,7 +278,6 @@ TichuAi loadAi(
         'leaf',
         'cards',
         'budget',
-        'even',
         'schupf',
         'schupf-net',
         'belief',

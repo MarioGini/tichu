@@ -263,9 +263,9 @@ On the web its encoder runs as wasm SIMD (`kernels/build_web.sh`).
 
 The schupf net (Dart `SchupfNet`) scores every card for left, partner and
 right and may pass any card to anyone: no odd/even rule, no high card for the
-partner by rule. It starts as a copy of TichuBot `ppo_r4_2800`'s schupf,
-learned from labelled random hands (no games: 3 M hands in minutes). Tuning it on the value net's ratings of its passes made it worse
-(`FINDINGS.md`).
+partner by rule. It is a copy of TichuBot `ppo_r4_2800`'s schupf,
+learned from labelled random hands (no games: 3 M hands in minutes). Tuning it
+on the value net's ratings of its passes made it worse (`FINDINGS.md`).
 
 ```bash
 # labels from TichuBot (its own venv, tool/external/setup.sh)

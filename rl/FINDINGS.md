@@ -93,6 +93,16 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   47.2 % and -35.5 ± 9.5 points per match in 1,800 duplicate deals without
   search. The gain exists only in the ratings; why they mislead was not
   examined.
+- **The small play net taught by the search's values** (expert iteration,
+  352 k decisions, removed; code at `51e53d0`): +0.30 ± 0.04 points per
+  decision held out, +0.20 ± 0.06 when the rounds are played to the end, but
+  50.6 % and +13.0 ± 8.2 points per match in 1,500 duplicate deals without
+  search (a shorter training: 50.2 %, +4.8 ± 7.4). The held-out gain
+  predicts about three times that.
+- **Halving's means are no training labels as they are**: a move dropped after
+  bad luck keeps that mean, so all moves but the net's own look worse than
+  they are (17 points for seven equal moves). On such rows the training
+  gained 0.00 ± 0.04. `--play-rows` of a halving search has this bias.
 - **Schupf retrained on v10 play** (400 k labels): 51 %, not adopted.
 - **Also without gain**: stakes-weighted label sampling, out-of-turn bombs,
   more worlds per label, three-player exact solving, lead rollouts, a

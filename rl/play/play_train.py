@@ -18,7 +18,7 @@ generation of decisions comes from the improved AI.
 
 Rows (``headless --play-rows`` JSON lines, or npz with these columns; N decisions, M actions):
 
-  s      (N, 191)    state features (the value net's s[:191]; the JSON lines hold them all)
+  s      (N, 191)    state features (the value net's s[:191])
   p      (N, 56, 3)  beliefs: left / partner / right holds the card (0 for mine and played)
   z      (N,)        the round's actual difference, from the deciding team (points, no call bonuses)
   starts (N + 1,)    decision i's actions are rows starts[i]:starts[i + 1] of the action columns
@@ -51,7 +51,6 @@ from rl.play.play_transformer import ACTION_FEATURES, ACTION_TOKENS, PlayTransfo
 from rl.value.value_train import CLASSES, value_of
 from rl.value.value_transformer import Layout
 
-STATE = 191  # the state features the trunk reads
 COLUMNS = ("s", "p", "z", "starts", "pick", "w", "f", "q", "n")
 
 
@@ -60,7 +59,7 @@ def read_jsonl(path: Path) -> dict[str, np.ndarray]:
     decisions = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
     counts = [len(d["q"]) for d in decisions]
     return {
-        "s": np.array([d["s"][:STATE] for d in decisions], np.float32),
+        "s": np.array([d["s"] for d in decisions], np.float32),
         "p": np.array([d["p"] for d in decisions], np.float32),
         "z": np.array([d["z"] for d in decisions], np.float32),
         "pick": np.array([d["pick"] for d in decisions], np.int64),

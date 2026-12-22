@@ -47,9 +47,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Tichu',
     debugShowCheckedModeBanner: false,
-    theme: AppTheme.lightTheme,
-    darkTheme: AppTheme.darkTheme,
-    themeMode: ThemeMode.dark,
+    theme: AppTheme.darkTheme,
     home: HomeScreen(
       multiplayerBackend: _multiplayerBackend,
       // The browser's address: invite links point to it and may carry one.
@@ -67,9 +65,7 @@ class _BootstrapErrorApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Tichu',
     debugShowCheckedModeBanner: false,
-    theme: AppTheme.lightTheme,
-    darkTheme: AppTheme.darkTheme,
-    themeMode: ThemeMode.dark,
+    theme: AppTheme.darkTheme,
     home: Scaffold(
       body: Center(
         child: ConstrainedBox(

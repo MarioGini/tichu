@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/screens/game/widgets/overlay_effects.dart';
 import 'package:tichu/screens/game/widgets/penguin_firework.dart';
 
 /// What the overlay celebrates, from the smallest to the grandest. Each
@@ -276,10 +277,6 @@ class _TichuOutOverlayState extends State<TichuOutOverlay>
   );
 }
 
-/// 0 → 1 over [start, end] of the parent animation, clamped.
-double _phase(double t, double start, double end) =>
-    ((t - start) / (end - start)).clamp(0.0, 1.0);
-
 class _Fireworks extends StatelessWidget {
   const _Fireworks({
     required this.controller,
@@ -296,6 +293,7 @@ class _Fireworks extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final colors = celebration.colors;
     final screen = MediaQuery.sizeOf(context);
     final landscape = screen.width > screen.height;
     return AnimatedBuilder(
@@ -304,13 +302,13 @@ class _Fireworks extends StatelessWidget {
         final end = celebration.seconds;
         final s = controller.value * end;
         // Dim in quickly, hold, fade everything out at the end.
-        final fadeOut = 1 - _phase(s, end - 0.45, end);
-        final dim = (continued ? 1 : _phase(s, 0, 0.25)) * fadeOut * 0.6;
+        final fadeOut = 1 - phase(s, end - 0.45, end);
+        final dim = (continued ? 1 : phase(s, 0, 0.25)) * fadeOut * 0.6;
         final title = celebration.titleAt;
         final titleIn = Curves.elasticOut.transform(
-          _phase(s, title, title + 0.9),
+          phase(s, title, title + 0.9),
         );
-        final textOpacity = _phase(s, title, title + 0.3) * fadeOut;
+        final textOpacity = phase(s, title, title + 0.3) * fadeOut;
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -318,7 +316,7 @@ class _Fireworks extends StatelessWidget {
             ColoredBox(
               color: Color.lerp(
                 Colors.black,
-                celebration.colors.main,
+                colors.main,
                 0.18,
               )!.withValues(alpha: dim),
             ),
@@ -326,7 +324,7 @@ class _Fireworks extends StatelessWidget {
               painter: _FireworksPainter(
                 rockets,
                 celebration.penguins,
-                celebration.colors,
+                colors,
                 s,
                 fadeOut,
               ),
@@ -343,9 +341,19 @@ class _Fireworks extends StatelessWidget {
                     // "GRAND TICHU MATCH!" fits a phone held upright.
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: _TitleText(
+                      child: GradientTitle(
                         '${celebration.label}!',
-                        colors: celebration.colors,
+                        colors: [
+                          colors.light,
+                          colors.main,
+                          Color.lerp(colors.main, Colors.black, 0.3)!,
+                        ],
+                        outline: Color.lerp(colors.main, Colors.black, 0.75)!,
+                        outlineWidth: 6,
+                        glow: Shadow(
+                          color: colors.main.withValues(alpha: 0.8),
+                          blurRadius: 24,
+                        ),
                         style: textTheme.displayMedium?.copyWith(
                           fontWeight: FontWeight.w900,
                           letterSpacing: 3,
@@ -361,46 +369,6 @@ class _Fireworks extends StatelessWidget {
       },
     );
   }
-}
-
-class _TitleText extends StatelessWidget {
-  const _TitleText(this.text, {required this.colors, required this.style});
-
-  final String text;
-  final FireworkColors colors;
-  final TextStyle? style;
-
-  @override
-  Widget build(BuildContext context) => Stack(
-    children: [
-      // Glow + dark outline behind the gradient fill keeps it readable on
-      // any part of the table.
-      Text(
-        text,
-        style: style?.copyWith(
-          foreground: Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 6
-            ..color = Color.lerp(colors.main, Colors.black, 0.75)!,
-          shadows: [
-            Shadow(color: colors.main.withValues(alpha: 0.8), blurRadius: 24),
-          ],
-        ),
-      ),
-      ShaderMask(
-        shaderCallback: (bounds) => LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            colors.light,
-            colors.main,
-            Color.lerp(colors.main, Colors.black, 0.3)!,
-          ],
-        ).createShader(bounds),
-        child: Text(text, style: style?.copyWith(color: Colors.white)),
-      ),
-    ],
-  );
 }
 
 class _Rocket {
@@ -587,8 +555,8 @@ class _Banner extends StatelessWidget {
       builder: (context, child) {
         final t = controller.value;
         final shown =
-            Curves.easeOutCubic.transform(_phase(t, 0, 0.12)) -
-            Curves.easeInCubic.transform(_phase(t, 0.88, 1));
+            Curves.easeOutCubic.transform(phase(t, 0, 0.12)) -
+            Curves.easeInCubic.transform(phase(t, 0.88, 1));
         // Between the partner's seat and the trick, clear of both.
         return Align(
           alignment: const Alignment(0, -0.52),

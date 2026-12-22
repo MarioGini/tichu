@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/widgets/dark_panel.dart';
 
 /// The welcome and invite cards, the quick match / vs AI / create / join
 /// buttons and the Watch AI link.
@@ -179,60 +180,51 @@ class _WelcomeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final empty = controller.text.trim().isEmpty;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.22),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Welcome!',
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
+    return DarkPanel(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Welcome!',
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Choose the name other players will see.',
+            style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white70),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: controller,
+            onChanged: onChanged,
+            // The parent ignores an empty name.
+            onSubmitted: (_) => onSubmitted(),
+            textInputAction: TextInputAction.done,
+            maxLength: 24,
+            decoration: InputDecoration(
+              labelText: 'Your name',
+              counterText: '',
+              errorText: empty ? 'Enter a name to play' : null,
+              prefixIcon: const Icon(Icons.person_outline),
+              suffixIcon: IconButton(
+                tooltip: 'Done',
+                onPressed: empty ? null : onSubmitted,
+                icon: const Icon(Icons.check),
+              ),
+              isDense: true,
+              filled: true,
+              fillColor: Colors.black.withValues(alpha: 0.2),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              'Choose the name other players will see.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: Colors.white70,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              onChanged: onChanged,
-              // The parent ignores an empty name.
-              onSubmitted: (_) => onSubmitted(),
-              textInputAction: TextInputAction.done,
-              maxLength: 24,
-              decoration: InputDecoration(
-                labelText: 'Your name',
-                counterText: '',
-                errorText: empty ? 'Enter a name to play' : null,
-                prefixIcon: const Icon(Icons.person_outline),
-                suffixIcon: IconButton(
-                  tooltip: 'Done',
-                  onPressed: empty ? null : onSubmitted,
-                  icon: const Icon(Icons.check),
-                ),
-                isDense: true,
-                filled: true,
-                fillColor: Colors.black.withValues(alpha: 0.2),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -256,63 +248,57 @@ class _InviteCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.22),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colorScheme.secondary, width: 1.5),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+    return DarkPanel(
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 14),
+      border: BorderSide(color: colorScheme.secondary, width: 1.5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.mail_outline, color: colorScheme.secondary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  "You're invited to a game",
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Dismiss invite',
+                onPressed: onDismiss,
+                icon: const Icon(Icons.close, color: Colors.white70),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Row(
               children: [
-                Icon(Icons.mail_outline, color: colorScheme.secondary),
-                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    "You're invited to a game",
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
+                    'Game code $code',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: Colors.white70,
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Dismiss invite',
-                  onPressed: onDismiss,
-                  icon: const Icon(Icons.close, color: Colors.white70),
+                FilledButton.icon(
+                  onPressed: canJoin ? onJoin : null,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colorScheme.secondary,
+                    foregroundColor: Colors.black87,
+                  ),
+                  icon: const Icon(Icons.login),
+                  label: const Text('Join game'),
                 ),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Game code $code',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: Colors.white70,
-                      ),
-                    ),
-                  ),
-                  FilledButton.icon(
-                    onPressed: canJoin ? onJoin : null,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: colorScheme.secondary,
-                      foregroundColor: Colors.black87,
-                    ),
-                    icon: const Icon(Icons.login),
-                    label: const Text('Join game'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

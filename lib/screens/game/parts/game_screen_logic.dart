@@ -220,7 +220,6 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
   @override
   void _showSnack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showMessage(context, message);
   }
 }

@@ -99,7 +99,6 @@ class CardWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = _cardLabel(card);
     final background = card.color == CardColor.special
         ? Colors.grey.shade800
         : const Color(0xFF1B1F24);
@@ -114,6 +113,19 @@ class CardWidget extends StatelessWidget {
     final innerRadius = 8 * sizeScale;
     final fontSize = (compact ? 12 : 16) * sizeScale;
     final selectionLift = 8 * sizeScale;
+    // Without its image the card shows its rank.
+    final label = Align(
+      alignment: Alignment.topCenter,
+      child: Text(
+        _cardLabel(card),
+        style: TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.bold,
+          fontSize: fontSize,
+        ),
+        textAlign: TextAlign.center,
+      ),
+    );
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 150),
@@ -165,23 +177,9 @@ class CardWidget extends StatelessWidget {
           alignment: Alignment.topCenter,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(innerRadius),
-            child: Stack(
-              children: [
-                if (assetPath == null)
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: fontSize,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  )
-                else
-                  Image(
+            child: assetPath == null
+                ? label
+                : Image(
                     image: AssetImage(assetPath),
                     width: width,
                     height: height,
@@ -189,21 +187,8 @@ class CardWidget extends StatelessWidget {
                     alignment: Alignment.topCenter,
                     gaplessPlayback: true,
                     filterQuality: FilterQuality.low,
-                    errorBuilder: (context, error, stackTrace) => Align(
-                      alignment: Alignment.topCenter,
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: fontSize,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
+                    errorBuilder: (context, error, stackTrace) => label,
                   ),
-              ],
-            ),
           ),
         ),
       ),

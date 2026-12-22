@@ -26,7 +26,6 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   TichuTurn? _dragonGiveTurn;
   String? _gameId;
   int _lastDialogRoundNumber = 0;
-  bool _roundCompleteAcknowledged = true;
 
   /// Set while the finished round's table stays up before the round
   /// summary; completed when the player presses "Continue to score"
@@ -67,9 +66,9 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   late GameOptions _options;
   late final GameOptionsStore _optionsStore;
   bool _aiSuggestionSelectionOwned = false;
-  Card? _schupfToLeft;
-  Card? _schupfToPartner;
-  Card? _schupfToRight;
+
+  /// The cards picked for the schupf so far.
+  SchupfSelection _schupf = const SchupfSelection();
   List<Card> _schupfSentCards = <Card>[];
   Timer? _autoConfirmTimer;
   Timer? _autoPassTimer;
@@ -129,6 +128,11 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
     super.dispose();
   }
 
+  /// Whether the player still has to pass their cards.
+  bool _isSchupfing(PlayerSnapshot snapshot) =>
+      snapshot.phase == GamePhase.schupf &&
+      !snapshot.schupfCompletedPlayers.contains(_humanId);
+
   // ── Implemented by the part-file mixins ─────────────────────────────────
   Future<void> _acknowledgeRoundSummary();
   Future<void> _acknowledgeSchupfReceipts();
@@ -165,7 +169,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   void _requestKeyboardFocus();
   TichuTurn? _resolveSelectedTurn(PlayerSnapshot snapshot);
   List<Card> _selectedCards();
-  int? _resolveSelfSeat(PlayerSnapshot? snapshot);
+  int _localTeam(PlayerSnapshot? snapshot);
 
   /// Lets the bots wait [GameOptions.opponentDelaySeconds] between moves.
   Future<void> _applyOpponentDelay();
@@ -173,10 +177,9 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   bool _shouldShowGrandTichuDecision(PlayerSnapshot snapshot);
   Future<void> _showOptionsDialog();
   void _showSnack(String message);
-  Future<void> _startRound();
   Future<void> _submitGameAction(GameAction action);
   Future<void> _submitGrandTichuDecision(bool call);
   Future<void> _submitSchupf();
-  void _syncSchupfCursor({required bool defaultToRightMost});
+  void _syncSchupfCursor();
   void _toggleSelect(int index);
 }

@@ -94,7 +94,7 @@ class TrickDisplay extends StatelessWidget {
               SizedBox(height: gap),
             ],
             if (showWish) ...[
-              _WishPill(label: _wishLabel(activeWish)),
+              _WishPill(label: rankLabel(activeWish)),
               SizedBox(height: gap),
             ],
             if (showTrickPoints && !pointsInHeader)
@@ -149,15 +149,6 @@ class TrickDisplay extends StatelessWidget {
       ),
     );
   }
-
-  String _wishLabel(CardFace face) => switch (face) {
-    CardFace.none => 'None',
-    CardFace.mahJong => 'Mah Jong',
-    CardFace.dragon => 'Dragon',
-    CardFace.phoenix => 'Phoenix',
-    CardFace.dog => 'Dog',
-    _ => rankLabel(face),
-  };
 }
 
 class _WishPill extends StatelessWidget {

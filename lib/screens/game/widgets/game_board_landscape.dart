@@ -155,15 +155,6 @@ extension _GameBoardLandscape on GameBoard {
       ],
     );
 
-    return PlayedCardSizeScope(
-      cardScale: playedCardScale,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(child: body),
-          // Partner's staged play hangs next to the partner pill.
-        ],
-      ),
-    );
+    return PlayedCardSizeScope(cardScale: playedCardScale, child: body);
   }
 }

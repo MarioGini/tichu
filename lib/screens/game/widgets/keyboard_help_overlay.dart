@@ -17,6 +17,41 @@ const keyboardShortcuts = <(String, String)>[
   ('Esc', 'Schupf: empty the slots'),
 ];
 
+/// The [keyboardShortcuts], one per line.
+class KeyboardShortcutList extends StatelessWidget {
+  const KeyboardShortcutList({
+    super.key,
+    required this.keysWidth,
+    required this.keysStyle,
+    required this.actionStyle,
+  });
+
+  final double keysWidth;
+  final TextStyle? keysStyle;
+  final TextStyle? actionStyle;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final (keys, action) in keyboardShortcuts)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: keysWidth,
+                child: Text(keys, style: keysStyle),
+              ),
+              Expanded(child: Text(action, style: actionStyle)),
+            ],
+          ),
+        ),
+    ],
+  );
+}
+
 /// See-through list of the keyboard shortcuts over the table. The game
 /// stays visible and playable underneath; a click or tap closes it.
 class KeyboardHelpOverlay extends StatelessWidget {
@@ -55,33 +90,16 @@ class KeyboardHelpOverlay extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  for (final (keys, action) in keyboardShortcuts)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 150,
-                            child: Text(
-                              keys,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: Colors.amber,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Text(
-                              action,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                  KeyboardShortcutList(
+                    keysWidth: 150,
+                    keysStyle: theme.textTheme.bodyMedium?.copyWith(
+                      color: Colors.amber,
+                      fontWeight: FontWeight.w700,
                     ),
+                    actionStyle: theme.textTheme.bodyMedium?.copyWith(
+                      color: Colors.white,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     'Press ` again, Esc or click to close',

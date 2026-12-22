@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/screens/shared/messages.dart';
 import 'package:tichu/theme/team_colors.dart';
 import 'package:tichu/widgets/game_gradient_background.dart';
 
@@ -49,8 +50,7 @@ class _RoundSummaryScreenState extends State<RoundSummaryScreen> {
       // again (Leave game leaves).
       if (!mounted) return;
       setState(() => _waiting = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$error')));
+      showMessage(context, '$error');
     }
   }
 

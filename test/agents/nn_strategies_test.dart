@@ -6,11 +6,7 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
-import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
-import 'package:tichu/agents/play_selection_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
-import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -58,7 +54,7 @@ void main() {
         network: Mlp(layerSizes: [withBelief, 1], seed: 2),
         belief: belief,
       );
-      final q = strategy.qValues(snap, plays);
+      final q = strategy.pointValues(snap, plays, canPass: false);
       expect(q, hasLength(2));
       expect(q.every((v) => v.isFinite), isTrue);
       final p = belief.holderProbabilities(snap, aiTestSelfId);
@@ -73,8 +69,8 @@ void main() {
     final play = LoadedNet.fromBytes(bytes);
     expect(play.network.inputSize, totalFeatureCount + 56 * 3);
     expect(play.belief!.layerSizes, [stateFeatureCount, 4, 56 * 3]);
-    final agent = BotConfig(play: play).build(aiTestSelfId) as SmartAiAgent;
-    final strategy = agent.playSelectionStrategy as NnPlaySelectionStrategy;
+    final agent = BotConfig(play: play).build(aiTestSelfId);
+    final strategy = agent.playPolicy as NnPlaySelectionStrategy;
     expect(strategy.belief, isNotNull);
     // A net without belief inputs carries none.
     expect(
@@ -106,7 +102,7 @@ void main() {
     for (final c in hand) TichuTurn(TurnType.single, [c]),
   ];
 
-  group('NnPlaySelectionStrategy as FullTurnPolicy', () {
+  group('NnPlaySelectionStrategy.selectTurnOrPass', () {
     for (final seed in [1, 2, 3, 4, 5]) {
       test('returns a legal play, never pass when pass is illegal '
           '(seed $seed)', () {
@@ -114,7 +110,6 @@ void main() {
           playerId: aiTestSelfId,
           network: Mlp(layerSizes: [totalFeatureCount, 8, 1], seed: seed),
         );
-        expect(strategy, isA<FullTurnPolicy>());
         final snapshot = aiSnapshot(myHand: hand);
         final selected = strategy.selectTurnOrPass(
           snapshot,
@@ -144,46 +139,6 @@ void main() {
         ),
         isNull,
       );
-    });
-  });
-
-  group('NnTichuCallStrategy', () {
-    test('rejects networks with the wrong input size', () {
-      expect(
-        () => NnTichuCallStrategy(
-          tichuNetwork: Mlp(layerSizes: [totalFeatureCount, 1], seed: 1),
-        ),
-        throwsArgumentError,
-      );
-    });
-
-    test('falls back to the heuristic when a network is missing', () async {
-      final strategy = NnTichuCallStrategy(
-        tichuNetwork: Mlp(layerSizes: [callNetInputSize, 1], seed: 1),
-      );
-      final snapshot = aiSnapshot(myHand: hand);
-      expect(
-        await strategy.shouldCallGrandTichu(snapshot, aiTestSelfId),
-        await const DefaultTichuCallStrategy().shouldCallGrandTichu(
-          snapshot,
-          aiTestSelfId,
-        ),
-      );
-    });
-
-    test('calls iff Q(s, call) - Q(s, no call) exceeds the margin', () async {
-      final net = Mlp(layerSizes: [callNetInputSize, 4, 1], seed: 7);
-      final snapshot = aiSnapshot(myHand: hand);
-      final adv = NnTichuCallStrategy.callAdvantage(
-        net,
-        100,
-        snapshot,
-        aiTestSelfId,
-      );
-      final below = NnTichuCallStrategy(tichuNetwork: net, margin: adv - 1);
-      final above = NnTichuCallStrategy(tichuNetwork: net, margin: adv + 1);
-      expect(await below.shouldCallTichu(snapshot, aiTestSelfId), isTrue);
-      expect(await above.shouldCallTichu(snapshot, aiTestSelfId), isFalse);
     });
   });
 }

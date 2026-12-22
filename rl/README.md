@@ -11,7 +11,7 @@ worked and what did not is in [FINDINGS.md](FINDINGS.md).
 | `play/` | play net: rollout loop and trainer, transformer play net |
 | `ppo/` | PPO self-play: sampled play-net actor, value-transformer critic |
 | `value/` | value net and belief net |
-| `schupf_calls/` | schupf and Tichu-call nets |
+| `schupf_calls/` | schupf net |
 | `eval/` | duels, style report |
 | `schema/` | feature layout shared with Dart |
 | `tests/` | checks that CI runs |
@@ -72,15 +72,15 @@ respond to msg=REMOVE_QUEUE`, boot with `amdgpu.cwsr_enable=0` or update
 
 | | Play net | Schupf | Search |
 |---|---|---|---|
-| v10 (`--ai=v10`) | `tichu_q_v10` | `tichu_schupf_v5`, extended candidates | halving search at ≤ 12 cards, worlds from `tichu_belief_v2` card by card, one-on-one solver |
-| v11 (`--ai=v11`) | `tichu_q_v10` | the 2+HC Odd rule (`RuleSchupfStrategy`) | the same over the whole round, rollouts cut after 8 actions and finished by `tichu_value_v1`, worlds from the structured sampler |
+| v11 (`--ai=v11`) | `tichu_q_v10` | the 2+HC Odd rule (`RuleSchupfStrategy`) | halving search over the whole round with the one-on-one solver, rollouts cut after 8 actions and finished by `tichu_value_v1`, worlds from the structured sampler |
 | v12, shipped (`--ai=v12`) | `tichu_q_ppo2` | the schupf net `tichu_schupf_net` (any card to anyone), calls `tichu_call_v12` and `tichu_grand_v12` | v11's, the play net's scores standardised as its prior; twice the rollouts (112), worlds from `tichu_belief_v4`; it also decides the Tichu call (64 worlds played out with and without it) |
 
 `ShippedBots.config` builds v12 and `ShippedBots.v11` v11, for the app and the
-headless runner. `--ai=v11:schupf=net` uses v10's schupf net in v11. The nets are in
+headless runner. `--ai=v11:schupf=net` passes with the net `tichu_schupf_v5` instead. The nets are in
 `assets/bots/`; only nets of the current feature layout load
-(`rl.schema.upgrade_net` widens v9 nets), and older ones are in git history. `SmartAiAgent` keeps the hard rules (go out when you can,
-honour the wish). The wish is heuristic, up to v11 the calls too.
+(`rl.schema.upgrade_net` widens v9 nets), and older ones are in git history. `BotAgent` keeps the hard rules (go out when you can,
+honour the wish, never go out ahead of a calling partner). The wish and the
+Dragon gift are hand-written (`lib/agents/ai_strategy.md`), up to v11 the calls too.
 
 A play net with belief inputs carries its belief net in its own file
 (`belief.*`, `embed_belief` in `common/qnet.py`) and always runs with that
@@ -133,7 +133,7 @@ A play head on the value net's trunk, trained on the search's own values:
 
 ```bash
 # 1. the value-search AI's searched decisions
-build/bin/headless --ai=value-search:value=V.safetensors --opponent-ai=v10 \
+build/bin/headless --ai=value-search:value=V.safetensors --opponent-ai=v11 \
     --mixed --episodes=200 --play-rows=rl/outputs/play/rows01.jsonl
 # 2. train from the value net's .pt; --belief-net: the belief of the AI that wrote the rows
 rl/.venv/bin/python -m rl.play.play_train --data='rl/outputs/play/*.jsonl' \
@@ -392,8 +392,7 @@ files). Skip the rest of such a file.
 ## Evaluation
 
 ```bash
-# side B defaults to v10 with its search
-rl/.venv/bin/python -m rl.eval.duel --a="--ai=v11" --deals=600
+# side B defaults to v11, the app's bot
 rl/.venv/bin/python -m rl.eval.duel --a="--ai=value-search:value=V.safetensors,leaf=8" --deals=600
 # single nets, without search
 rl/.venv/bin/python -m rl.eval.duel --a="--nn-policy=A.safetensors" --deals=1000

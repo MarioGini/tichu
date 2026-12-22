@@ -29,20 +29,8 @@ extension _Decisions on _HeadlessSimulator {
       if (agent == null) {
         throw StateError('No agent registered for $playerId.');
       }
-      var shouldCall = await agent.shouldCallTichuBeforeSchupf(snapshot);
-      final explored = callEpsilon > 0 && random.nextDouble() < callEpsilon;
-      if (explored) shouldCall = !shouldCall;
-      _bcWriter?.emitCallDecision(
-        kind: 'pre',
-        snapshot: snapshot,
-        playerId: playerId,
-        called: shouldCall,
-        explored: explored,
-        counterfactual: _labelCounterfactual('pre', agent, snapshot)
-            ? await _counterfactualCall(state, playerId, 'pre')
-            : null,
-        cfDetails: _lastCallDetails,
-      );
+      final shouldCall = await agent.shouldCallTichuBeforeSchupf(snapshot);
+      await _labelCall(state, snapshot, agent, 'pre', called: shouldCall);
       if (shouldCall) return CallTichuAction(playerId: playerId);
       request = AgentDecisions.next(
         engine,
@@ -59,23 +47,11 @@ extension _Decisions on _HeadlessSimulator {
     }
 
     // Training-only hooks around the shared decision logic: exploration of
-    // calls / schupf / plays, and logging of call and schupf decisions.
+    // schupf and plays, and logging of schupf decisions.
     switch (request) {
       case GrandTichuRequest(:final playerId):
-        var shouldCall = await agent.shouldCallGrandTichu(snapshot);
-        final explored = callEpsilon > 0 && random.nextDouble() < callEpsilon;
-        if (explored) shouldCall = !shouldCall;
-        _bcWriter?.emitCallDecision(
-          kind: 'grand',
-          snapshot: snapshot,
-          playerId: playerId,
-          called: shouldCall,
-          explored: explored,
-          counterfactual: _labelCounterfactual('grand', agent, snapshot)
-              ? await _counterfactualCall(state, playerId, 'grand')
-              : null,
-          cfDetails: _lastCallDetails,
-        );
+        final shouldCall = await agent.shouldCallGrandTichu(snapshot);
+        await _labelCall(state, snapshot, agent, 'grand', called: shouldCall);
         return GrandTichuDecisionAction(playerId: playerId, call: shouldCall);
       case SchupfRequest(:final playerId):
         var selection = await agent.selectSchupfCards(snapshot);
@@ -105,33 +81,30 @@ extension _Decisions on _HeadlessSimulator {
         }
         return selection;
       case TurnRequest(:final playerId):
-        final turn = await _selectTurn(
-          engine: engine,
-          state: state,
-          snapshot: snapshot,
-          playerId: playerId,
-          agent: agent,
-        );
-        final searcher = searches[_seatOf(state, playerId)];
-        if (turn == null || searcher == null || _lastActionExplored) {
-          return turn;
+        if (epsilon > 0 && random.nextDouble() < epsilon) {
+          final randomAction = _pickRandomLegalAction(snapshot, playerId);
+          if (randomAction != null) {
+            _lastActionExplored = true;
+            return randomAction;
+          }
         }
-        return searcher.refine(state: state, agent: agent, chosen: turn);
-      case DragonGiveRequest(:final playerId):
-        final gift = await AgentDecisions.resolve(
-          request,
-          agent,
-          snapshot,
-          state,
-        );
-        final searcher = searches[_seatOf(state, playerId)];
-        if (gift is! GiveDragonAction || searcher == null) return gift;
-        return searcher.refineDragonGift(
-          state: state,
-          agent: agent,
-          chosen: gift,
-        );
-      case SchupfReceiptRequest() || PreSchupfTichuRequest():
+        final action = await agent.selectAction(snapshot);
+        // The bot decides on Tichu when it plays its first card; a pass
+        // keeps the option (BotAgent.selectAction).
+        if (action is! PassAction && canStillCallTichu(snapshot, playerId)) {
+          await _labelCall(
+            state,
+            snapshot,
+            agent,
+            'tichu',
+            called: action is CallTichuAction,
+          );
+        }
+        return action;
+      case GrandTichuRequest() ||
+          DragonGiveRequest() ||
+          SchupfReceiptRequest() ||
+          PreSchupfTichuRequest():
         return AgentDecisions.resolve(request, agent, snapshot, state);
     }
   }
@@ -167,58 +140,5 @@ extension _Decisions on _HeadlessSimulator {
       throw StateError('No pending decision in phase ${state.phase}.');
     }
     return ais[request.playerId]!.decide(request, snapshot, state);
-  }
-
-  int _seatOf(GameEngineState state, String playerId) =>
-      state.players.firstWhere((p) => p.id == playerId).seat;
-
-  Future<GameAction?> _selectTurn({
-    required GameEngine engine,
-    required GameEngineState state,
-    required GameSnapshot snapshot,
-    required String playerId,
-    required PlayerAgent agent,
-  }) async {
-    if (epsilon > 0 && random.nextDouble() < epsilon) {
-      final randomAction = _pickRandomLegalAction(snapshot, playerId);
-      if (randomAction != null) {
-        _lastActionExplored = true;
-        return randomAction;
-      }
-    }
-
-    final tichuKey = '${snapshot.scoreState.roundNumber}:$playerId';
-    final canCall =
-        (snapshot.canCallTichuByPlayer[playerId] ?? false) &&
-        (snapshot.scoreState.tichuCalls[playerId] ?? TichuCall.none) ==
-            TichuCall.none &&
-        !_tichuDecided.contains(tichuKey);
-    // The bot decides when it plays its first card; a pass keeps the
-    // option (see SmartAiAgent.selectAction).
-    GameAction? turn;
-    if (canCall && agent is SmartAiAgent) {
-      turn = await agent.selectTurn(snapshot);
-      if (turn is PassAction) return turn;
-    }
-    if (canCall && _tichuDecided.add(tichuKey)) {
-      // The Tichu decision of this round: explore + log it.
-      var shouldCall = await agent.shouldCallTichu(snapshot);
-      final explored = callEpsilon > 0 && random.nextDouble() < callEpsilon;
-      if (explored) shouldCall = !shouldCall;
-      _bcWriter?.emitCallDecision(
-        kind: 'tichu',
-        snapshot: snapshot,
-        playerId: playerId,
-        called: shouldCall,
-        explored: explored,
-        counterfactual: _labelCounterfactual('tichu', agent, snapshot)
-            ? await _counterfactualCall(state, playerId, 'tichu')
-            : null,
-        cfDetails: _lastCallDetails,
-      );
-      if (shouldCall) return CallTichuAction(playerId: playerId);
-      return turn ?? await agent.selectTurn(snapshot);
-    }
-    return await agent.selectAction(snapshot);
   }
 }

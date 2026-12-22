@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/endgame_table.dart';
 import 'package:tichu/agents/legal_play_guard.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -15,6 +14,8 @@ import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/turn_handler.dart';
+
+import '../utils/test_bots.dart';
 
 const _players = [
   GamePlayer(id: 'p1', name: 'P1', seat: 0, type: PlayerType.automated),
@@ -39,6 +40,13 @@ List<Card> _deck() => [
   Card(CardFace.dragon, CardColor.special),
 ];
 
+const List<CardFace> _specials = [
+  CardFace.mahJong,
+  CardFace.dog,
+  CardFace.phoenix,
+  CardFace.dragon,
+];
+
 CardFace _faceOf(int rank) => CardFace.ranks[rank - 2];
 
 String _show(List<Card> cards) => [
@@ -49,8 +57,8 @@ String _show(List<Card> cards) => [
 /// The combinations the rules allow for [cards] (two or more), read with
 /// the engine's classifier: natural cards as they are; with the Phoenix,
 /// for every rank 2..A it can stand for, what the cards make with a natural
-/// card of that rank (in a suit that makes no straight flush), never a
-/// bomb. Keys `type:value`.
+/// card of that rank (in a suit not held in that rank that makes no
+/// straight flush), never a bomb. Keys `type:value`.
 Set<String> _ruleReadings(List<Card> cards) {
   if (cards.any((c) => c.face == CardFace.dragon || c.face == CardFace.dog)) {
     return const {};
@@ -72,11 +80,15 @@ Set<String> _ruleReadings(List<Card> cards) {
   final uniform =
       naturals.isNotEmpty &&
       naturals.every((c) => c.color == naturals.first.color);
-  final suit = uniform && naturals.first.color == CardColor.black
-      ? CardColor.green
-      : CardColor.black;
   for (var v = 2; v <= 14; v++) {
-    final r = read([...naturals, Card(_faceOf(v), suit)]);
+    final face = _faceOf(v);
+    final suit = _suits.where(
+      (s) =>
+          !(uniform && s == naturals.first.color) &&
+          !naturals.any((c) => c.face == face && c.color == s),
+    );
+    if (suit.isEmpty) continue;
+    final r = read([...naturals, Card(face, suit.first)]);
     if (r != null && !r.startsWith('bomb')) out.add(r);
   }
   return out;
@@ -224,7 +236,7 @@ GameEngineState _synthetic(
   return state;
 }
 
-/// One-on-one positions from heuristic games (mid-trick roots, tricks
+/// One-on-one positions from self-play games (mid-trick roots, tricks
 /// held by players already out), at most [maxCards] cards.
 Future<List<GameEngineState>> _fromGames(
   GameEngine engine,
@@ -238,7 +250,7 @@ Future<List<GameEngineState>> _fromGames(
     targetScore: 100000,
   );
   engine.startGame(state);
-  final agents = {for (final p in _players) p.id: SmartAiAgent(p.id)};
+  final agents = {for (final p in _players) p.id: testBots.build(p.id)};
   var round = -1;
   for (var steps = 0; out.length < n && steps < 200000; steps++) {
     final score = state.scoreTracker.state;
@@ -308,17 +320,29 @@ int _minimax(GameEngineState s, int team, [Map<String, int>? memo]) {
   return best!;
 }
 
+/// The distinct [cards] as a bit set.
+int _cardSet(List<Card> cards) {
+  var set = 0;
+  for (final c in cards) {
+    // Special cards share the bits above the 4 x 13 ranked ones.
+    set |= c.face.isRank
+        ? 1 << ((c.value.toInt() - 2) * 4 + c.color.index)
+        : 1 << (52 + _specials.indexOf(c.face));
+  }
+  return set;
+}
+
 /// Everything of [s] the rest of the round depends on.
 String _stateKey(GameEngineState s) {
   final score = s.scoreTracker.state;
   return [
-    for (final p in s.players) _show([...s.hands[p.id]!]..sort(compareCards)),
+    for (final p in s.players) _cardSet(s.hands[p.id]!),
     '${s.deck.turn.type.name}:${s.deck.turn.value}',
-    _show(s.deck.turn.cards),
-    s.deck.wish.name,
+    _cardSet(s.deck.turn.cards),
+    s.deck.wish.index,
     s.currentPlayerIndex,
     s.lastPlayedBy,
-    _show(s.currentTrickCards),
+    _cardSet(s.currentTrickCards),
     s.consecutivePasses,
     s.finishedPlayers.join(','),
     s.pendingDragonGiveBy,
@@ -539,18 +563,20 @@ void main() {
       simulationEngine.applyAction(s, options[rng.nextInt(options.length)]);
       states.add(s);
     }
+    final memo = <String, int>{};
     var compared = 0;
     for (final s in states) {
       final id = s.players[s.currentPlayerIndex].id;
       if (!EndgameTable.applies(s, id)) continue;
       final solved = EndgameTable().solve(s, id)!;
       final team = s.players.firstWhere((p) => p.id == id).seat % 2;
+      memo.clear();
       for (final (:action, :value) in solved) {
         final child = s.copy();
         simulationEngine.applyAction(child, action);
         expect(
           value,
-          _minimax(child, team),
+          _minimax(child, team, memo),
           reason: '${_show(s.hands[id]!)} ${_key(action)}',
         );
         compared++;

@@ -9,12 +9,13 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/shipped_bots.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+
+import '../utils/test_bots.dart';
 
 const _players = [
   GamePlayer(id: 'p1', name: 'P1', seat: 0, type: PlayerType.automated),
@@ -23,7 +24,7 @@ const _players = [
   GamePlayer(id: 'p4', name: 'P4', seat: 3, type: PlayerType.automated),
 ];
 
-/// On-turn states of heuristic games, one per actor hand size in [sizes].
+/// On-turn states of self-play games, one per actor hand size in [sizes].
 Future<List<GameEngineState>> _states(Set<int> sizes) async {
   final engine = GameEngineImpl(random: Random(11));
   final state = engine.createGame(
@@ -32,7 +33,7 @@ Future<List<GameEngineState>> _states(Set<int> sizes) async {
     targetScore: 100000,
   );
   engine.startGame(state);
-  final agents = {for (final p in _players) p.id: SmartAiAgent(p.id)};
+  final agents = {for (final p in _players) p.id: testBots.build(p.id)};
   final out = <GameEngineState>[];
   final todo = {...sizes};
   for (var steps = 0; todo.isNotEmpty && steps < 20000; steps++) {

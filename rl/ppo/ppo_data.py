@@ -16,8 +16,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
-from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET
-from rl.schupf_calls.call_data import RECEIVED
+from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, RECEIVED
 
 if TYPE_CHECKING:
     from pathlib import Path

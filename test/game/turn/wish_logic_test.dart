@@ -50,7 +50,7 @@ void main() {
       ]);
       final deck = DeckState(turn, wish);
 
-      expect(haveValidWishBomb(deck, cards), true);
+      expect(canPlayWish(deck, cards), true);
     });
     test('no wish bomb', () {
       const wish = CardFace.eight;
@@ -62,7 +62,7 @@ void main() {
       ]);
       final deck = DeckState(turn, wish);
 
-      expect(haveValidWishBomb(deck, cards), false);
+      expect(canPlayWish(deck, cards), false);
     });
   });
   group('mahJong', () {
@@ -143,7 +143,6 @@ void main() {
       final deck = DeckState(turn, wish);
 
       // The wish is lower than currently played card.
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), false);
     });
     test('can play', () {
@@ -151,7 +150,6 @@ void main() {
       final deck = DeckState(turn, wish);
 
       // The wish is higher than deck value and can be played.
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), true);
     });
   });
@@ -164,7 +162,6 @@ void main() {
       ]);
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), false);
     });
     test('play wish on dog', () {
@@ -173,7 +170,6 @@ void main() {
       ]);
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), true);
     });
   });
@@ -196,7 +192,6 @@ void main() {
       const wish = CardFace.five;
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), false);
     });
     test('can play', () {
@@ -204,7 +199,6 @@ void main() {
       const wish = CardFace.king;
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), true);
     });
     test('can play with phoenix', () {
@@ -212,7 +206,6 @@ void main() {
       const wish = CardFace.seven;
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), true);
     });
   });
@@ -239,7 +232,6 @@ void main() {
       const wish = CardFace.nine;
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), false);
     });
     test('can play', () {
@@ -247,7 +239,6 @@ void main() {
       const wish = CardFace.king;
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), true);
     });
     test('can play with phoenix', () {
@@ -255,7 +246,6 @@ void main() {
       const wish = CardFace.jack;
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), true);
     });
   });
@@ -325,7 +315,6 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((card) => card.face == wish), true);
       expect(canPlayWish(deck, cards), true);
     });
   });
@@ -347,7 +336,6 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((card) => card.face == wish), true);
       expect(canPlayWish(deck, cards), false);
     });
     test('can play triplet single and phoenix', () {
@@ -361,7 +349,6 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), true);
     });
     test('can play two pairs and phoenix', () {
@@ -374,7 +361,6 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), true);
     });
     test('can play without phoenix', () {
@@ -388,7 +374,6 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), true);
     });
     test('cannot play without phoenix', () {
@@ -401,7 +386,6 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(cards.any((element) => element.face == wish), true);
       expect(canPlayWish(deck, cards), false);
     });
   });

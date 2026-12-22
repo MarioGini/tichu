@@ -12,11 +12,11 @@
 // `headless --opponent-ai`) has as learner seats those NAME plays (`policy`
 // for the policy flags); records without `ais` keep `--seats`.
 //
-// A decision is what SmartAiAgent draws from with the play net
+// A decision is what BotAgent draws from with the play net
 // (`searchableActions`): the wish-filtered legal turns after the
 // partner-Tichu guard, then the pass. Forced moves and decisions where the
 // player can go out (a hard rule) are not written. A call decision is the
-// question SmartAiAgent.selectAction asks before a play while the player
+// question BotAgent.selectAction asks before a play while the player
 // may still call and the partner has not called: answered yes by
 // CallTichuAction, no by the play. It comes before that play's decision.
 // A Grand Tichu decision is the answer to the Grand Tichu request (none
@@ -51,10 +51,10 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/nn/call_features.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
-import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -105,7 +105,7 @@ var _unrepresented = 0;
 /// draw it from the play net.
 _Pending? _decision(GameSnapshot snapshot, GameAction chosen, int number) {
   final id = chosen.playerId;
-  final options = SmartAiAgent(id).searchableActions(snapshot);
+  final options = searchableActions(snapshot, id);
   if (options == null) return null;
   final (:turns, :canPass) = options;
   final n = turns.length + (canPass ? 1 : 0);
@@ -141,11 +141,11 @@ _Pending? _decision(GameSnapshot snapshot, GameAction chosen, int number) {
 }
 
 /// The Tichu call decision of [chosen]'s player in [snapshot], or null
-/// when SmartAiAgent did not ask it (see the file comment).
+/// when BotAgent did not ask it (see the file comment).
 _Pending? _callDecision(GameSnapshot snapshot, GameAction chosen, int number) {
   final id = chosen.playerId;
   if (chosen is! CallTichuAction && chosen is! PlayTurnAction) return null;
-  if (!SmartAiAgent(id).canStillCallTichu(snapshot)) return null;
+  if (!canStillCallTichu(snapshot, id)) return null;
   final partner = _idAt(_seatOf(id) + 2);
   if ((snapshot.scoreState.tichuCalls[partner] ?? TichuCall.none) !=
       TichuCall.none) {

@@ -7,29 +7,9 @@ import 'package:tichu/game/turn/wish_logic.dart';
 class LegalPlayGuard {
   const LegalPlayGuard._();
 
-  /// Filter ``candidates`` down to the strictly-legal subset.
-  ///
-  /// Use this when ``candidates`` is **untrusted** (came from another agent,
-  /// disk, the network, etc.). Each candidate is fully re-validated:
-  /// hand-containment, normalisation via [getTurn], wish enforcement, and
-  /// `validTurn` against the deck.
-  ///
-  /// When the candidates already come from `generateLegalTurns` you should
-  /// prefer [filterMoveGeneratorTurns] which skips the redundant
-  /// re-normalisation and hand-containment check (they are guaranteed by
-  /// construction). That fast-path is ~3-4× cheaper per decision.
-  static List<TichuTurn> strictLegalTurnsFromCandidates({
-    required DeckState deck,
-    required List<Card> hand,
-    required Iterable<TichuTurn> candidates,
-  }) => candidates
-      .where((turn) => isStrictlyLegalTurn(deck: deck, hand: hand, turn: turn))
-      .toList(growable: false);
-
-  /// Fast-path filter for turns produced by `generateLegalTurns`. Skips the
-  /// re-normalisation and hand-containment checks that
-  /// [strictLegalTurnsFromCandidates] performs, keeping only the wish
-  /// enforcement check (`mahJong`) which the move generator does not apply.
+  /// Filter for turns produced by `generateLegalTurns`: only the wish
+  /// enforcement check (`mahJong`) is left, which the move generator does
+  /// not apply.
   static List<TichuTurn> filterMoveGeneratorTurns({
     required DeckState deck,
     required List<Card> hand,
@@ -54,6 +34,8 @@ class LegalPlayGuard {
     ];
   }
 
+  /// Whether [turn], which came from outside (an external bot), is legal:
+  /// held, a real combination, obeying the wish and beating the trick.
   static bool isStrictlyLegalTurn({
     required DeckState deck,
     required List<Card> hand,
@@ -88,76 +70,5 @@ class LegalPlayGuard {
       return false;
     }
     return !mahJong(deck, TichuTurn(TurnType.none, const []), hand);
-  }
-
-  static TichuTurn? firstLegalTurnBruteForce({
-    required DeckState deck,
-    required List<Card> hand,
-  }) {
-    if (hand.isEmpty) {
-      return null;
-    }
-
-    for (var size = 1; size <= hand.length; size++) {
-      final cards = _findPlayableOfSize(deck: deck, hand: hand, size: size);
-      if (cards == null) {
-        continue;
-      }
-      try {
-        final turn = getTurn(List<Card>.from(cards));
-        if (turn.type != TurnType.none) {
-          return turn;
-        }
-      } on Exception {
-        // Continue searching for another candidate subset.
-      }
-    }
-
-    return null;
-  }
-
-  static List<Card>? _findPlayableOfSize({
-    required DeckState deck,
-    required List<Card> hand,
-    required int size,
-  }) {
-    final chosen = <Card>[];
-
-    List<Card>? search(int startIndex) {
-      if (chosen.length == size) {
-        final candidate = List<Card>.from(chosen);
-        late final TichuTurn turn;
-        try {
-          turn = getTurn(List<Card>.from(candidate));
-        } on Exception {
-          return null;
-        }
-
-        if (turn.type == TurnType.none) {
-          return null;
-        }
-        if (mahJong(deck, turn, hand)) {
-          return null;
-        }
-        if (!validTurn(deck.turn, turn)) {
-          return null;
-        }
-
-        return candidate;
-      }
-
-      for (var i = startIndex; i < hand.length; i++) {
-        chosen.add(hand[i]);
-        final found = search(i + 1);
-        if (found != null) {
-          return found;
-        }
-        chosen.removeLast();
-      }
-
-      return null;
-    }
-
-    return search(0);
   }
 }

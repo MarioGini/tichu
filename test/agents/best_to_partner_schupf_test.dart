@@ -4,10 +4,10 @@ import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
+import '../utils/test_bots.dart';
 import 'ai_test_fixtures.dart';
 
 void main() {
@@ -114,12 +114,14 @@ void main() {
   });
 
   group('BotConfig.withSchupf', () {
-    test('best to partner: the heuristic pass, no convention', () {
-      final config = const BotConfig(ruleSchupf: true)
-          .withSchupf(BotSchupf.bestToPartner);
+    test('best to partner: the hand-written pass, no convention', () {
+      final config = BotConfig(
+        play: testBots.play,
+        ruleSchupf: true,
+      ).withSchupf(BotSchupf.bestToPartner);
       expect(config.ruleSchupf, isFalse);
       expect(config.convention, PartnerConvention.none);
-      final agent = config.build(aiTestSelfId) as SmartAiAgent;
+      final agent = config.build(aiTestSelfId);
       expect(
         agent.schupfStrategy,
         isA<DefaultSchupfStrategy>().having(
@@ -131,9 +133,9 @@ void main() {
     });
 
     test('2+HC Odd: the rule pass and its convention', () {
-      final config = BotConfig.heuristic.withSchupf(BotSchupf.twoHighCardsOdd);
+      final config = testBots.withSchupf(BotSchupf.twoHighCardsOdd);
       expect(config.convention, RuleSchupfStrategy.convention);
-      final agent = config.build(aiTestSelfId) as SmartAiAgent;
+      final agent = config.build(aiTestSelfId);
       expect(agent.schupfStrategy, isA<RuleSchupfStrategy>());
     });
   });

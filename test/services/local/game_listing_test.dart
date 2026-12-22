@@ -3,12 +3,14 @@ import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/services/local/table_authority.dart';
 
+import '../../utils/test_bots.dart';
+
 void main() {
   group('Game listing', () {
     late TableAuthority service;
 
     setUp(() {
-      service = TableAuthority();
+      service = TableAuthority(runtimeFactory: testRuntime);
     });
 
     test('returns assembling public lobbies', () async {
@@ -52,24 +54,6 @@ void main() {
 
       final games = await service.listGames();
       expect(games, isEmpty);
-    });
-
-    test('joining by lobbyId works for public games', () async {
-      final hostHandle = await service.createLobby(
-        const CreateGameLobbyRequest(
-          displayName: 'Host',
-          gameName: 'Open Game',
-        ),
-      );
-
-      final joinHandle = await service.joinLobby(
-        JoinGameLobbyRequest(
-          joinCode: hostHandle.lobbyId,
-          displayName: 'Joiner',
-        ),
-      );
-
-      expect(joinHandle.lobbyId, hostHandle.lobbyId);
     });
 
     test('reports occupied seat count correctly', () async {

@@ -1,7 +1,31 @@
 part of 'headless.dart';
 
-/// Exploration and exact counterfactual labels for training data.
+/// Exploration for training data.
 extension _Exploration on _HeadlessSimulator {
+  /// Writes the call decision of [kind] by [agent] with its exact value
+  /// (`--counterfactual-calls`), when it is to be labelled.
+  Future<void> _labelCall(
+    GameEngineState state,
+    GameSnapshot snapshot,
+    PlayerAgent agent,
+    String kind, {
+    required bool called,
+  }) async {
+    final writer = _bcWriter;
+    if (writer == null || !_labelCounterfactual(kind, agent, snapshot)) return;
+    final playerId = agent.playerId;
+    final value = await _counterfactualCall(state, playerId, kind);
+    if (value == null) return;
+    writer.emitCallDecision(
+      kind: kind,
+      snapshot: snapshot,
+      playerId: playerId,
+      called: called,
+      counterfactual: value,
+      cfDetails: _lastCallDetails,
+    );
+  }
+
   /// Exact value of calling Tichu now for [playerId]'s team, in round
   /// points: the round is forked and played out twice with fresh,
   /// non-exploring agents — once with the call, once with the player never
@@ -123,75 +147,8 @@ extension _Exploration on _HeadlessSimulator {
         config: ShippedBots.search.copyWith(callWorlds: pimcWorlds),
         play: await agent.selectTurn(simulationEngine.buildSnapshot(state)),
       );
-    } else if (kind == 'tichu' && pimcWorlds > 0) {
-      // Decision-time simulation (PIMC): the same two playouts on guessed
-      // deals of the cards this player cannot see.
-      var sum = 0.0;
-      var firsts = 0;
-      var worlds = 0;
-      for (var w = 0; w < pimcWorlds; w++) {
-        final det = _determinize(state, playerId);
-        final c1 = await playOut(call: true, base: det);
-        final c0 = await playOut(call: false, base: det);
-        if (c1 == null || c0 == null) continue;
-        sum += c1.$1 - c0.$1;
-        if (c1.$2) firsts++;
-        worlds++;
-      }
-      if (worlds > 0) {
-        _lastCallDetails!['pimc_cf'] = sum / worlds;
-        _lastCallDetails!['pimc_first'] = firsts / worlds;
-      }
     }
     return (withCall.$1 - without.$1).toDouble();
-  }
-
-  /// [state] with the cards [playerId] cannot see dealt anew among the
-  /// other three players: same hand sizes, and the cards [playerId] passed
-  /// them in the schupf stay with them (they are known).
-  GameEngineState _determinize(GameEngineState state, String playerId) {
-    final det = state.copy();
-    final me = state.players.firstWhere((p) => p.id == playerId);
-    String idAt(int offset) =>
-        state.players.firstWhere((p) => p.seat == (me.seat + offset) % 4).id;
-    final pass = state.completedSchupfSelections[playerId];
-    final passed = <String, Card>{
-      if (pass != null) idAt(1): pass.toLeft,
-      if (pass != null) idAt(2): pass.toPartner,
-      if (pass != null) idAt(3): pass.toRight,
-    };
-    final known = <String, List<Card>>{};
-    final pool = <Card>[];
-    for (final p in state.players) {
-      if (p.id == playerId) continue;
-      final hand = det.hands[p.id] ?? <Card>[];
-      final k = passed[p.id];
-      known[p.id] = [];
-      for (final c in hand) {
-        if (k != null &&
-            known[p.id]!.isEmpty &&
-            c.face == k.face &&
-            c.color == k.color) {
-          known[p.id]!.add(c);
-        } else {
-          pool.add(c);
-        }
-      }
-    }
-    pool.shuffle(random);
-    var i = 0;
-    for (final p in state.players) {
-      if (p.id == playerId) continue;
-      final hand = det.hands[p.id]!;
-      final size = hand.length;
-      hand
-        ..clear()
-        ..addAll(known[p.id]!);
-      while (hand.length < size) {
-        hand.add(pool[i++]);
-      }
-    }
-    return det;
   }
 
   /// Replace one to three (mostly one) of the passed cards with random other

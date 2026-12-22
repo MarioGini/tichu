@@ -50,6 +50,13 @@ RUN case "$TARGETARCH" in \
 FROM gcr.io/distroless/base-debian13:nonroot
 
 COPY --from=build /out/authority /usr/local/bin/tichu-authority
+# The bots' nets, read from the working directory.
+COPY assets/bots/tichu_q_ppo2.safetensors \
+     assets/bots/tichu_schupf_net.safetensors \
+     assets/bots/tichu_call_v12.safetensors \
+     assets/bots/tichu_grand_v12.safetensors \
+     /opt/tichu/assets/bots/
+WORKDIR /opt/tichu
 # Game records go here when SUPABASE_DB_URL is unset (else to Postgres).
 COPY --from=build --chown=nonroot:nonroot /out/data /data
 

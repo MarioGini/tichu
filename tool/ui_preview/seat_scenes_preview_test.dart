@@ -7,12 +7,14 @@
 // Output: tool/ui_preview/out/seats_<device>_<scene>.png (git-ignored).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
+import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 
+import '../../test/utils/test_bots.dart';
 import '../../test/utils/test_game_fixtures.dart';
 import '../../test/utils/test_game_match_service.dart';
 import 'phone_screens_test.dart' show expectPreview, fullHand, loadFonts;
@@ -55,6 +57,9 @@ const devices = <String, (Size, double)>{
 };
 
 void main() {
+  // The app loads its bots before a game opens; the previews open games
+  // directly.
+  AppBots.current = testBots;
   setUpAll(loadFonts);
 
   final scenes = <String, PlayerSnapshot Function()>{

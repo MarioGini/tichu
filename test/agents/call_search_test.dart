@@ -1,8 +1,8 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/bot_agent.dart';
 import 'package:tichu/agents/endgame_search.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
@@ -10,6 +10,8 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
+
+import '../utils/test_bots.dart';
 
 /// The search of the Tichu call ([EndgameSearch.callWorlds]): the playouts
 /// are faked by workers that pay `callPoints` with the call and nothing
@@ -55,16 +57,22 @@ const _never = DefaultTichuCallStrategy(
 );
 
 /// The first lead of a round and the bot to make it.
-Future<(GameEngineState, SmartAiAgent)> _firstLead(double bias) async {
+Future<(GameEngineState, BotAgent)> _firstLead(double bias) async {
   final engine = GameEngineImpl(random: Random(3));
   final state = engine.createGame(gameId: 'call_search', players: _players);
   engine.startGame(state);
   while (true) {
     final request = AgentDecisions.next(engine, state)!;
-    final agent = SmartAiAgent(
+    final agent = BotAgent(
       request.playerId,
+      playPolicy: testBots.build(request.playerId).playPolicy,
       tichuCallStrategy: _never,
-      endgameSearch: EndgameSearch(maxCards: 0, callWorlds: 8, callBias: bias),
+      endgameSearch: EndgameSearch(
+        halvingBudget: 4,
+        maxCards: 0,
+        callWorlds: 8,
+        callBias: bias,
+      ),
     );
     if (request is TurnRequest) return (state, agent);
     final action = await AgentDecisions.resolve(
@@ -87,7 +95,7 @@ Future<(GameAction, GameAction, _FakeWorkers)> _refine({
   final workers = _FakeWorkers(callPoints);
   final chosen = await agent.selectTurn(simulationEngine.buildSnapshot(state));
   final refined = await EndgameSearcher(
-    rolloutAgent: (id, _) => SmartAiAgent(id),
+    rolloutAgent: (id, _) => testBots.build(id),
     workers: workers,
   ).refine(state: state, agent: agent, chosen: chosen);
   return (chosen, refined, workers);

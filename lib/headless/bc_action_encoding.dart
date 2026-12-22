@@ -9,72 +9,45 @@ extension _BcActionEncoding on _BcTransitionWriter {
   ({
     List<List<double>> features,
     int chosenIndex,
-    int shadowIndex,
-    List<String> keys,
+    List<TichuTurn> turns,
+    bool canPass,
   })?
   _legalPlayActionFeatures({
     required GameSnapshot snapshot,
     required GameAction chosen,
-    GameAction? shadow,
   }) {
     final (:legalTurns, :canPass) = _decisionActions(snapshot, chosen.playerId);
     final encoder = FeatureEncoder(
       snapshot: snapshot,
       playerId: chosen.playerId,
     );
-
-    final features = <List<double>>[];
-    final keys = <String>[];
-    var chosenIndex = -1;
-    var shadowIndex = -1;
-
-    final chosenKey = chosen is PlayTurnAction ? _cardKey(chosen.cards) : null;
-    final shadowKey = shadow is PlayTurnAction ? _cardKey(shadow.cards) : null;
-    for (final turn in legalTurns) {
-      final feat = encoder.actionFeatures(turn);
-      final key = _cardKey(turn.cards);
-      if (chosenIndex < 0 && chosenKey != null && key == chosenKey) {
-        chosenIndex = features.length;
-      }
-      if (shadowIndex < 0 && shadowKey != null && key == shadowKey) {
-        shadowIndex = features.length;
-      }
-      features.add(feat);
-      keys.add(key);
-    }
-
-    if (canPass) {
-      final passFeat = encoder.actionFeatures(
-        TichuTurn(TurnType.none, const <Card>[]),
-        isPass: true,
-      );
-      if (chosenIndex < 0 && chosen is PassAction) {
-        chosenIndex = features.length;
-      }
-      if (shadowIndex < 0 && shadow is PassAction) {
-        shadowIndex = features.length;
-      }
-      features.add(passFeat);
-      keys.add('pass');
-    }
-
+    final features = [
+      for (final turn in legalTurns) encoder.actionFeatures(turn),
+      if (canPass)
+        encoder.actionFeatures(
+          TichuTurn(TurnType.none, const <Card>[]),
+          isPass: true,
+        ),
+    ];
+    final chosenIndex = _actionIndex(legalTurns, canPass, chosen);
     if (chosenIndex < 0) return null;
     return (
       features: features,
       chosenIndex: chosenIndex,
-      shadowIndex: shadowIndex,
-      keys: keys,
+      turns: legalTurns,
+      canPass: canPass,
     );
   }
 
-  /// Index of [action] among the legal-action [keys] (-1 when absent).
-  int _indexOf(List<String> keys, GameAction? action) {
-    if (action is PassAction) {
-      return keys.indexOf('pass');
-    }
-    if (action is PlayTurnAction) return keys.indexOf(_cardKey(action.cards));
-    return -1;
-  }
+  /// Index of [action] among [turns] (+ pass at the end when [canPass]):
+  /// the same cards, else the same play in other suits (the move generator
+  /// offers each play once, see [turnIndexOf]); -1 when absent.
+  int _actionIndex(List<TichuTurn> turns, bool canPass, GameAction action) =>
+      switch (action) {
+        PassAction() => canPass ? turns.length : -1,
+        PlayTurnAction(:final cards) => turnIndexOf(turns, cards),
+        _ => -1,
+      };
 
   /// Human-readable position for analysis (`--describe`): cards as rank
   /// tokens, seats relative to the actor (L = next player, P, R).
@@ -156,20 +129,6 @@ extension _BcActionEncoding on _BcTransitionWriter {
     CardFace.none => '?',
     _ => rankLabel(face),
   };
-
-  String _describe(GameAction action) {
-    if (action is PassAction) return 'pass';
-    if (action is! PlayTurnAction) return action.runtimeType.toString();
-    final cards = [for (final c in action.cards) c.face.name]..sort();
-    return cards.join('+');
-  }
-
-  /// Order-independent identity of a card set (phoenix matches by face, so
-  /// its assigned value does not matter).
-  String _cardKey(List<Card> cards) {
-    final slots = [for (final c in cards) cardSlot(c)]..sort();
-    return slots.join(',');
-  }
 }
 
 /// The legal actions of [playerId]'s play-phase turn, in the order the net

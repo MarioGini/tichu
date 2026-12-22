@@ -9,6 +9,8 @@ const Set<CardFace> _specials = {
   CardFace.dog,
 };
 
+int _points(Card card) => pointsForCards([card]);
+
 void main() {
   test('card points: 5s, 10s and kings, the Dragon and the Phoenix', () {
     const expected = {
@@ -23,7 +25,7 @@ void main() {
         face,
         _specials.contains(face) ? CardColor.special : CardColor.red,
       );
-      expect(pointsForCard(card), expected[face] ?? 0, reason: '$face');
+      expect(_points(card), expected[face] ?? 0, reason: '$face');
     }
   });
 

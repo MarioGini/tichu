@@ -6,6 +6,7 @@ import 'package:tichu/game/game_session.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/table_authority.dart';
 
+import '../../utils/test_bots.dart';
 import 'local_table_fixtures.dart';
 
 /// [StaticMultiplayerEngine] where playing one's last card ends the round.
@@ -65,7 +66,8 @@ void main() {
   }) async {
     final engine = _RoundEndingEngine();
     service = TableAuthority(
-      runtimeFactory: () => LocalMatchRuntime(engine: engine),
+      runtimeFactory: () =>
+          LocalMatchRuntime(agentFactory: testBots.build, engine: engine),
       projectionEngine: engine,
       heartbeatConfig: heartbeatConfig,
     );

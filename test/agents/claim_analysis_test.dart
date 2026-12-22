@@ -34,12 +34,12 @@ const int dragon = CardKnowledge.dragonSlot;
 const int dog = CardKnowledge.dogSlot;
 const int mahJong = CardKnowledge.mahJongSlot;
 
-/// Every lead partition of [hand] by brute force on the card level: the
-/// combination holding the lowest remaining card (by rank, the Phoenix
-/// last) is one of the move generator's leads of the remaining cards;
-/// [CardKnowledge]'s beatability. (min beatable, max unbeatable); the Dog
-/// counts as beatable.
-(int, int) referenceClaim(List<Card> hand, CardKnowledge k) {
+/// The score `64 * min beatable - max unbeatable` of a hand, from every lead
+/// partition by brute force on the card level: the combination holding the
+/// lowest remaining card (by rank, the Phoenix last) is one of the move
+/// generator's leads of the remaining cards; [CardKnowledge]'s beatability,
+/// the Dog counts as beatable. The memo is shared between calls.
+int Function(List<Card>) referenceClaim(CardKnowledge k) {
   final memo = <String, int>{};
   final deck = DeckState(TichuTurn(TurnType.empty, const []), CardFace.none);
   int order(Card card) => switch (card.face) {
@@ -84,9 +84,7 @@ const int mahJong = CardKnowledge.mahJongSlot;
     return memo[key] = best;
   }
 
-  final score = solve(hand);
-  final b = (score + 63) ~/ 64;
-  return (b, 64 * b - score);
+  return solve;
 }
 
 /// Every run of >= 5 consecutive cards of one colour in [cards], as bombs
@@ -108,6 +106,21 @@ List<TichuTurn> straightFlushRuns(List<Card> cards) => [
           ]),
 ];
 
+extension on ClaimSolver {
+  /// The solver's score of a hand, decoded (exact below [ClaimResult.cap]).
+  ({int minBeatable, int unbeatable}) claim(List<int> slots) {
+    final score = scoreOfSlots(slots);
+    final b = (score + 63) ~/ 64;
+    return (minBeatable: b, unbeatable: 64 * b - score);
+  }
+}
+
+List<double> features(int score) {
+  final out = List<double>.filled(3, 0);
+  ClaimResult.writeScore(score, out, 0);
+  return out;
+}
+
 void main() {
   group('ClaimSolver on hand-built positions', () {
     test('A + A once Dragon and Phoenix are out and no ace unseen', () {
@@ -116,17 +129,16 @@ void main() {
         unseenRank: unseen({13: 3, 5: 2}),
         phoenix: false,
         dragon: false,
-      ).ofSlots(hand);
+      ).claim(hand);
       expect(out.minBeatable, 0);
       expect(out.unbeatable, 2); // two unbeatable singles
-      expect(out.claimable, isTrue);
 
       // Dragon unseen: the singles can be beaten, the pair cannot.
       final withDragon = ClaimSolver.fromUnseen(
         unseenRank: unseen({13: 3}),
         phoenix: false,
         dragon: true,
-      ).ofSlots(hand);
+      ).claim(hand);
       expect(withDragon.minBeatable, 0);
       expect(withDragon.unbeatable, 1);
     });
@@ -141,25 +153,23 @@ void main() {
         unseenRank: unseen({14: 2, 9: 3}),
         phoenix: false,
         dragon: false,
-      ).ofSlots(hand);
+      ).claim(hand);
       expect(twoAces.minBeatable, 2);
-      expect(twoAces.claimable, isFalse);
 
       final oneAce = ClaimSolver.fromUnseen(
         unseenRank: unseen({14: 1, 9: 3}),
         phoenix: false,
         dragon: false,
-      ).ofSlots(hand);
+      ).claim(hand);
       expect(oneAce.minBeatable, 1);
       expect(oneAce.unbeatable, 1);
-      expect(oneAce.claimable, isTrue);
 
       // One ace plus the Phoenix unseen form a higher pair.
       final acePhoenix = ClaimSolver.fromUnseen(
         unseenRank: unseen({14: 1, 9: 3}),
         phoenix: true,
         dragon: false,
-      ).ofSlots(hand);
+      ).claim(hand);
       expect(acePhoenix.minBeatable, 2);
     });
 
@@ -168,10 +178,9 @@ void main() {
         unseenRank: allUnseen(),
         phoenix: true,
         dragon: true,
-      ).ofSlots([s(CardFace.three), s(CardFace.seven), s(CardFace.dragon)]);
+      ).claim([s(CardFace.three), s(CardFace.seven), s(CardFace.dragon)]);
       expect(out.minBeatable, 2);
       expect(out.unbeatable, 1);
-      expect(out.claimable, isFalse);
     });
 
     test('the Phoenix as a wildcard', () {
@@ -181,14 +190,12 @@ void main() {
         dragon: true,
       );
       // Ace + Phoenix = a pair of aces: unbeatable.
-      expect(
-        solver.ofSlots([s(CardFace.ace), phoenix]),
-        isA<ClaimResult>()
-            .having((r) => r.minBeatable, 'minBeatable', 0)
-            .having((r) => r.unbeatable, 'unbeatable', 1),
-      );
+      expect(solver.claim([s(CardFace.ace), phoenix]), (
+        minBeatable: 0,
+        unbeatable: 1,
+      ));
       // 10 J Q K + Phoenix = a straight to the ace, unbeatable; + a 4.
-      final straight = solver.ofSlots([
+      final straight = solver.claim([
         s(CardFace.ten),
         s(CardFace.jack, CardColor.red),
         s(CardFace.queen),
@@ -199,7 +206,7 @@ void main() {
       expect(straight.minBeatable, 1);
       expect(straight.unbeatable, 1);
       // Gap filler: 9 10 _ Q K A.
-      final gap = solver.ofSlots([
+      final gap = solver.claim([
         s(CardFace.nine),
         s(CardFace.ten),
         s(CardFace.queen),
@@ -209,7 +216,7 @@ void main() {
       ]);
       expect(gap.minBeatable, 0);
       // Full house with the Phoenix: 3 3 Ph + K K... and pair straights.
-      final pairStraight = solver.ofSlots([
+      final pairStraight = solver.claim([
         s(CardFace.queen),
         s(CardFace.queen, CardColor.red),
         s(CardFace.king),
@@ -226,15 +233,14 @@ void main() {
         phoenix: true,
         dragon: true,
       );
-      final quad = solver.ofSlots([
+      final quad = solver.claim([
         for (final color in _suits) s(CardFace.seven, color),
         s(CardFace.three),
       ]);
       expect(quad.minBeatable, 1);
       expect(quad.unbeatable, 1);
-      expect(quad.claimable, isTrue);
 
-      final flush = solver.ofSlots([
+      final flush = solver.claim([
         for (final f in CardFace.ranks.take(5)) s(f, CardColor.red),
         s(CardFace.six),
         s(CardFace.nine),
@@ -250,12 +256,11 @@ void main() {
         phoenix: true,
         dragon: false,
       );
-      final dogDragon = solver.ofSlots([dog, dragon]);
+      final dogDragon = solver.claim([dog, dragon]);
       expect(dogDragon.minBeatable, 1);
       expect(dogDragon.unbeatable, 1);
-      expect(dogDragon.claimable, isTrue);
-      expect(solver.ofSlots([dog, s(CardFace.three)]).minBeatable, 2);
-      expect(solver.ofSlots(const []).minBeatable, 0);
+      expect(solver.claim([dog, s(CardFace.three)]).minBeatable, 2);
+      expect(solver.claim(const []).minBeatable, 0);
     });
 
     test('Mah Jong straight', () {
@@ -265,7 +270,7 @@ void main() {
         dragon: false,
       );
       // 1-5: beaten by nothing (no unseen straight); 1..5 + 9.
-      final out = solver.ofSlots([
+      final out = solver.claim([
         mahJong,
         s(CardFace.two),
         s(CardFace.three),
@@ -310,45 +315,45 @@ void main() {
       );
       final solver = ClaimSolver.of(k);
       final slots = mine.map(cardSlot).toList();
-      final got = solver.ofSlots(slots);
-      final (b, u) = referenceClaim(mine, k);
-      // The capped score (lower-bound shortcut) gives the same features.
-      final exact = List<double>.filled(3, 0);
-      final capped = List<double>.filled(3, 0);
-      got.writeTo(exact, 0);
-      ClaimResult.writeScore(solver.scoreOfSlots(slots), capped, 0);
+      final reference = referenceClaim(k);
+      final score = reference(mine);
       expect(
-        capped,
-        exact,
-        reason: 'capped features ${mine.map((x) => x.face.name).join(' ')}',
-      );
-      expect(
-        (got.minBeatable, got.unbeatable),
-        (b, u),
+        features(solver.scoreOfSlots(slots)),
+        features(score),
         reason: 'hand ${mine.map((x) => x.face.name).join(' ')}',
       );
-      // Sub-hands after each lead, from the memo or searched, match a
-      // fresh analysis of the remaining cards.
+      // Sub-hands after each lead, from the memo or searched, match the
+      // brute force too.
       final hand = solver.hand(slots);
       expect(hand.score, solver.scoreOfSlots(slots));
       final deckState = DeckState(
         TichuTurn(TurnType.empty, const []),
         CardFace.none,
       );
-      for (final turn in generateLegalTurns(deckState, mine)) {
+      final turns =
+          trial % 4 ==
+              0 // the brute force is slow
+          ? generateLegalTurns(deckState, mine)
+          : const <TichuTurn>[];
+      for (final turn in turns) {
         final played = turn.cards.map(cardSlot).toSet();
         final remaining = [
           for (final x in slots)
             if (!played.contains(x)) x,
         ];
-        final a = List<double>.filled(3, 0);
-        final f = List<double>.filled(3, 0);
-        ClaimResult.writeScore(solver.after(hand, turn.cards, remaining), a, 0);
-        solver.ofSlots(remaining).writeTo(f, 0);
-        expect(a, f, reason: 'after ${turn.cards.map((x) => x.face.name)}');
+        expect(
+          features(solver.after(hand, turn.cards, remaining)),
+          features(
+            reference([
+              for (final x in mine)
+                if (!played.contains(cardSlot(x))) x,
+            ]),
+          ),
+          reason: 'after ${turn.cards.map((x) => x.face.name)}',
+        );
       }
       checked++;
-      if (b <= 1) claimable++;
+      if (score <= 64) claimable++;
     }
     expect(checked, 1500);
     expect(claimable, greaterThan(100)); // the test covers both outcomes

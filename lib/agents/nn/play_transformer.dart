@@ -7,7 +7,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
-import 'package:tichu/agents/play_selection_strategy.dart';
+import 'package:tichu/agents/play_policy.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -153,9 +153,8 @@ class PlayTransformer {
 }
 
 /// A [PlayTransformer] as a bot's play strategy: the highest-valued action;
-/// its values are the prior of the bot's search ([PointValuePolicy]).
-class TransformerPlayStrategy
-    implements PlaySelectionStrategy, FullTurnPolicy, PointValuePolicy {
+/// its values are the prior of the bot's search ([PlayPolicy.pointValues]).
+class TransformerPlayStrategy implements PlayPolicy {
   final PlayTransformer net;
   final String playerId;
 
@@ -167,14 +166,6 @@ class TransformerPlayStrategy
     List<TichuTurn> plays, {
     required bool canPass,
   }) => net.pointValues(snapshot, playerId, plays, canPass: canPass);
-
-  @override
-  TichuTurn selectPlay(
-    GameSnapshot snapshot,
-    List<TichuTurn> plays,
-    DeckState deck,
-    List<Card> hand,
-  ) => plays[_best(pointValues(snapshot, plays, canPass: false))];
 
   @override
   TichuTurn? selectTurnOrPass(

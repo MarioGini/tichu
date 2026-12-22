@@ -2,11 +2,12 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/endgame_search.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+
+import '../utils/test_bots.dart';
 
 const _players = [
   GamePlayer(id: 'p1', name: 'P1', seat: 0, type: PlayerType.automated),
@@ -56,7 +57,7 @@ void main() {
 
   test('every world gives an advantage of the call', () async {
     final advantages = await EndgameSearcher(
-      rolloutAgent: (id, _) => SmartAiAgent(id),
+      rolloutAgent: (id, _) => testBots.build(id),
     ).grandAdvantages(state: _grandPhase(2), playerId: 'p1', worlds: 4);
     expect(advantages, hasLength(4));
   });

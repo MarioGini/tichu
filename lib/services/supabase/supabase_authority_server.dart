@@ -12,8 +12,7 @@ import 'package:tichu/services/transport/dto/session_dto.dart' as session_dto;
 part 'supabase_authority_handlers.dart';
 
 class SupabaseAuthorityServer {
-  SupabaseAuthorityServer({TableAuthority? tableService, this._proxySecret})
-    : _tableService = tableService ?? TableAuthority();
+  SupabaseAuthorityServer({required this._tableService, this._proxySecret});
 
   final TableAuthority _tableService;
   final String? _proxySecret;

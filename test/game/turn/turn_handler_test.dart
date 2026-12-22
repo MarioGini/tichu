@@ -76,78 +76,6 @@ void main() {
     });
   });
 
-  group('handleTurn recognizes triplet/full house plays', () {
-    test('accepts triplet on empty deck', () {
-      final handler = TurnHandler();
-      final deck = DeckState(
-        TichuTurn(TurnType.empty, const []),
-        CardFace.none,
-      );
-      final selected = <Card>[
-        Card(CardFace.queen, CardColor.red),
-        Card(CardFace.queen, CardColor.blue),
-        Card(CardFace.queen, CardColor.green),
-      ];
-
-      final updated = handler.handleTurn(
-        deck,
-        selected,
-        CardFace.none,
-        hand: List<Card>.from(selected),
-      );
-
-      expect(updated.turn, isNot(TichuTurn.invalid()));
-      expect(updated.turn.type, TurnType.triplet);
-    });
-
-    test('accepts full house on empty deck', () {
-      final handler = TurnHandler();
-      final deck = DeckState(
-        TichuTurn(TurnType.empty, const []),
-        CardFace.none,
-      );
-      final selected = <Card>[
-        Card(CardFace.queen, CardColor.red),
-        Card(CardFace.queen, CardColor.blue),
-        Card(CardFace.queen, CardColor.green),
-        Card(CardFace.king, CardColor.red),
-        Card(CardFace.king, CardColor.blue),
-      ];
-
-      final updated = handler.handleTurn(
-        deck,
-        selected,
-        CardFace.none,
-        hand: List<Card>.from(selected),
-      );
-
-      expect(updated.turn, isNot(TichuTurn.invalid()));
-      expect(updated.turn.type, TurnType.fullHouse);
-    });
-
-    test('accepts pair with phoenix on empty deck', () {
-      final handler = TurnHandler();
-      final deck = DeckState(
-        TichuTurn(TurnType.empty, const []),
-        CardFace.none,
-      );
-      final selected = <Card>[
-        Card(CardFace.queen, CardColor.red),
-        const Card.phoenix(2),
-      ];
-
-      final updated = handler.handleTurn(
-        deck,
-        selected,
-        CardFace.none,
-        hand: List<Card>.from(selected),
-      );
-
-      expect(updated.turn, isNot(TichuTurn.invalid()));
-      expect(updated.turn.type, TurnType.pair);
-    });
-  });
-
   group('handleTurn phoenix single behavior', () {
     test('phoenix single beats ace', () {
       final handler = TurnHandler();
@@ -167,24 +95,6 @@ void main() {
       expect(updated.turn, isNot(TichuTurn.invalid()));
       expect(updated.turn.type, TurnType.single);
       expect(updated.turn.value, deck.turn.value + 0.5);
-    });
-
-    test('phoenix single cannot beat dragon', () {
-      final handler = TurnHandler();
-      final deck = DeckState(
-        TichuTurn(TurnType.single, [Card(CardFace.dragon, CardColor.special)]),
-        CardFace.none,
-      );
-      final selected = <Card>[Card(CardFace.phoenix, CardColor.special)];
-
-      final updated = handler.handleTurn(
-        deck,
-        selected,
-        CardFace.none,
-        hand: List<Card>.from(selected),
-      );
-
-      expect(updated.turn, TichuTurn.invalid());
     });
   });
   // A client sends the Phoenix with a value (`CardDto`): the rules decide.

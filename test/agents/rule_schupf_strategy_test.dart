@@ -7,7 +7,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
+import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -56,6 +56,19 @@ List<Card> _deck() => [
   ])
     Card(f, CardColor.special),
 ];
+
+/// Whether [pass] keeps 2+HC Odd: with no high card left after the cards for
+/// the opponents an even card for the partner, with one that card, with more
+/// an odd one.
+bool _conforms(List<Card> hand, SchupfAction pass) {
+  final high =
+      PartnerConvention.highCards(hand) -
+      PartnerConvention.highCards([pass.toLeft, pass.toRight]);
+  final card = pass.toPartner;
+  if (high == 1) return PartnerConvention.isHighCard(card);
+  return !PartnerConvention.isHighCard(card) &&
+      PartnerConvention.isOdd(card) == (high >= 2);
+}
 
 void main() {
   group('RuleSchupfStrategy, 2+HC Odd to the partner', () {
@@ -284,11 +297,7 @@ void main() {
       }
       final kept = [...hand]..removeWhere(cards.contains);
       if (hasBombInHand(hand) && !hasBombInHand(kept)) brokenBombs++;
-      final ok = _convention.conforms(
-        hand,
-        pass.toPartner,
-        toOpponents: [pass.toLeft, pass.toRight],
-      );
+      final ok = _conforms(hand, pass);
       if (ok) conforming++;
       // What the partner reads is what the passer kept.
       final highKept =
@@ -316,18 +325,16 @@ void main() {
       0,
       1,
     );
-    const search = EndgameSearch(maxCards: 14);
+    const search = EndgameSearch(maxCards: 14, halvingBudget: 8);
     final rule = BotConfig(play: play, ruleSchupf: true, endgameSearch: search);
     expect(rule.convention, _convention);
-    final agent = rule.build(aiTestSelfId) as SmartAiAgent;
+    final agent = rule.build(aiTestSelfId);
     expect(agent.schupfStrategy, isA<RuleSchupfStrategy>());
     expect(agent.endgameSearch!.partnerConvention, _convention);
     final net = BotConfig(play: play, endgameSearch: search);
     expect(net.convention, PartnerConvention.none);
     expect(
-      (net.build(
-        aiTestSelfId,
-      ) as SmartAiAgent).endgameSearch!.partnerConvention,
+      net.build(aiTestSelfId).endgameSearch!.partnerConvention,
       PartnerConvention.none,
     );
   });

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
@@ -27,20 +26,20 @@ class LocalMatchRuntime {
   final AiTurnRunner _aiRunner;
   final Map<String, LocalGameState> _games = {};
 
-  /// Bots come from [agentFactory], the heuristic by default (the app
-  /// plays with its loaded bots: `AppBots.matchRuntime`). [belief], [value]
-  /// and [searchWorkers] serve their endgame search.
+  /// Bots come from [agentFactory] (the app plays with its loaded bots:
+  /// `AppBots.matchRuntime`). [belief], [value] and [searchWorkers] serve
+  /// their endgame search.
   LocalMatchRuntime({
     GameEngine? engine,
     Random? random,
-    AgentFactory? agentFactory,
+    required AgentFactory agentFactory,
     BeliefModel? belief,
     LeafEvaluator? value,
     RolloutWorkers? Function()? searchWorkers,
     Map<String, PlayerAgent>? automatedAgents,
   }) : this._(
          engine ?? GameEngineImpl(random: random),
-         agentFactory ?? BotConfig.heuristic.build,
+         agentFactory,
          belief,
          value,
          searchWorkers,

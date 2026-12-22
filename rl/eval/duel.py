@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Duplicate duel between two bots: every deal sequence twice with the seats swapped (same ``--deal-seed``).
 
-Side B defaults to the shipped bot (``BASELINE``). Whole AIs (``headless --ai``, ``lib/headless/ai_specs.dart``)
-bring their own nets and search; against one, side B defaults to the shipped AI with its search (``--opponent-ai=v10``).
+Side B defaults to the shipped play net (``BASELINE``). Whole AIs (``headless --ai``, ``lib/headless/ai_specs.dart``)
+bring their own nets and search; against one, side B defaults to the shipped AI with its search (``--opponent-ai=v11``).
 
   rl/.venv/bin/python -m rl.eval.duel --a="--nn-policy=new.safetensors" --deals=1000
-  rl/.venv/bin/python -m rl.eval.duel --a="--heuristic=latest,lowLeadPreference:4" --b="--opponent-heuristic=latest"
   rl/.venv/bin/python -m rl.eval.duel --a="--ai=value-search:value=value.safetensors,leaf=8" --deals=500
 """
 
@@ -22,12 +21,12 @@ from pathlib import Path
 from rl.common.headless_runner import run_headless_sharded
 
 SIDES = 2  # every deal is played from both seatings
-# The shipped bot: the heuristic is too weak to tell strong bots apart.
+# Against single nets: the shipped play net with the learned schupf, no search.
 BASELINE = (
     "--opponent-policy=assets/bots/tichu_q_v10.safetensors "
     "--opponent-schupf-net=assets/bots/tichu_schupf_v5.safetensors --opponent-schupf-extended"
 )
-AI_BASELINE = "--opponent-ai=v10"
+AI_BASELINE = "--opponent-ai=v11"
 
 
 def _read_side(
@@ -110,12 +109,12 @@ def duel(
 def main() -> None:
     """Run a duel from the command line."""
     p = argparse.ArgumentParser(description="Duplicate duel between two bots")
-    p.add_argument("--a", default="", help="headless args of side A (e.g. --nn-policy=.. --heuristic=..)")
+    p.add_argument("--a", default="", help="headless args of side A (e.g. --nn-policy=.. --schupf-net=..)")
     p.add_argument(
         "--b",
         default=None,
-        help="headless args of side B (default: the shipped bot, v10 + learned schupf, with its search against "
-        "an --ai side; '' for the heuristic)",
+        help="headless args of side B (default: the shipped play net + learned schupf; the shipped AI against "
+        "an --ai side; '' for the play net of side A with the hand-written schupf)",
     )
     p.add_argument("--deals", type=int, default=1000)
     p.add_argument("--seed", type=int, default=4242)

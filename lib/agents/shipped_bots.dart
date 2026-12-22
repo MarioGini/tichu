@@ -8,9 +8,9 @@ import 'package:tichu/agents/tichu_call_strategy.dart';
 
 /// The shipped bots: the assets and settings the app plays with
 /// (`AppBots`): v12, [config] with [search] and the value net
-/// [valueAsset]. The former bots' parts are here too: [v11] and
-/// [endgameSearch], v10's search. Plain Dart, so the headless runner builds
-/// the same bots (`--ai=v12`, `v11`, `v10`).
+/// [valueAsset]. The former bot is here too: [v11] with [valueSearch].
+/// Plain Dart, so the headless runner builds the same bots (`--ai=v12`,
+/// `v11`).
 abstract final class ShippedBots {
   /// The shipped bot (v12) around its nets: [play] ([playPolicyAsset]),
   /// [schupfNet] ([schupfNetAsset]) and the call actors [tichuActor]
@@ -93,24 +93,6 @@ abstract final class ShippedBots {
 
   /// The app bots search at decision time ([search], with the value net and the one-on-one solver). Flip to switch it off.
   static const useEndgameSearch = true;
-
-  /// v10's decision-time endgame search and one-on-one solver
-  /// (rl/README.md, "Search at decision time").
-  ///
-  /// Sequential halving with the net's prior (rl/FINDINGS.md): the same 56
-  /// rollouts as the former 8 worlds x 7 actions, spent on the moves still
-  /// in contention, a challenger only when it beats the net's move by a
-  /// standard error. Beats the former search (same nets) 56.0 % ± 1.1,
-  /// +86 per match (600 deals x 2). ~95 ms per searched decision on one
-  /// native core.
-  static const endgameSearch = EndgameSearch(
-    maxCards: 12,
-    solveOneOnOne: true,
-    beliefWorlds: true,
-    halvingBudget: 56,
-    priorWeight: 1,
-    minZ: 1,
-  );
 
   /// The v11 AI (headless `--ai=v11`): the v10 nets with the search over
   /// the whole round, its rollouts cut after 8 actions and finished by

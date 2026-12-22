@@ -98,7 +98,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   /// The see-through keyboard help over the table, toggled with `.
   bool _showKeyboardHelp = false;
   final FocusNode _keyboardFocusNode = FocusNode();
-  late final SmartAiAgent _suggestionAgent;
+  late final BotAgent _suggestionAgent;
   int _aiSuggestionRequestId = 0;
 
   /// Applies [options] now and keeps them for the next game.

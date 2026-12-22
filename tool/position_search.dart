@@ -13,18 +13,17 @@
 // Prints the position, the policy's move, for each move the mean round
 // result for the mover's team over the worlds and in how many worlds it is
 // better / worse than the policy's move, its result with the real hands,
-// what v10's decision rule and the expected-value rule pick on these worlds,
-// and what the app's search (v11) and v10's pick on their own worlds.
+// and what the app's search (v11) picks on its own worlds.
 import 'dart:io';
 import 'dart:math';
 
 import 'package:tichu/agents/bot_config.dart';
+import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/shipped_bots.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
@@ -143,10 +142,10 @@ Future<void> main(List<String> args) async {
 
   final bots = _shippedBots();
   PlayerAgent rollout(String id, int _) => bots.plain.build(id);
-  final agent = bots.plain.build(me.id) as SmartAiAgent;
+  final agent = bots.plain.build(me.id);
   final snapshot = simulationEngine.buildSnapshot(state);
   final policy = await agent.selectTurn(snapshot);
-  final options = agent.searchableActions(snapshot);
+  final options = searchableActions(snapshot, agent.playerId);
   if (options == null) {
     stdout.writeln('Policy: ${_label(policy)} (forced or finishing move)');
     return;
@@ -223,32 +222,9 @@ Future<void> main(List<String> args) async {
       '${real[i]?.toStringAsFixed(0) ?? '-'}',
     );
   }
-  const shipped = ShippedBots.endgameSearch;
-  // v10's decision rule (full rollouts, a margin over the policy's move).
-  for (final expectedValue in [false, true]) {
-    final pick = pickEndgameAction(
-      values,
-      chosen,
-      shipped.margin,
-      minBetterWorlds: shipped.minBetterWorlds,
-      expectedValue: expectedValue,
-    );
-    stdout.writeln(
-      "${expectedValue ? 'Expected-value rule' : "v10's rule"} "
-      'on these worlds: ${_label(actions[pick]!)}',
-    );
-  }
-
-  // The searches themselves (their own worlds): the app's (v11: the value
-  // search, value-net leaves), then v10's with both decision rules.
-  final searches = [
-    ('Search as shipped (v11)', ShippedBots.valueSearch),
-    for (final expectedValue in [false, true])
-      (
-        "v10's search${expectedValue ? ' + expectedValue' : ''}",
-        shipped.copyWith(expectedValue: expectedValue),
-      ),
-  ];
+  // The app's search on its own worlds (v11: the value search, value-net
+  // leaves).
+  final searches = [('Search as shipped (v11)', ShippedBots.valueSearch)];
   for (final (label, search) in searches) {
     final searcher = EndgameSearcher(
       rolloutAgent: rollout,

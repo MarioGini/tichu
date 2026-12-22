@@ -4,6 +4,7 @@ import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
+import '../utils/test_bots.dart';
 import 'ai_test_fixtures.dart';
 
 void main() {
@@ -29,7 +30,8 @@ void main() {
 
   test('loads the bundled play policy and makes legal moves', () async {
     await AppBots.load();
-    expect(AppBots.current.play, isNotNull);
+    // The shipped bots, in place of the tests' (flutter_test_config.dart).
+    expect(AppBots.current, isNot(same(testBots)));
     expect(AppBots.current.schupfNet, isNotNull);
     expect(AppBots.current.tichuActor, isNotNull);
     expect(AppBots.current.grandActor, isNotNull);

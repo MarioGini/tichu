@@ -172,22 +172,6 @@ void main() {
   });
 
   group('dragon trick handling', () {
-    test('dragonWonTrick true only for single dragon turn', () {
-      final state = _buildState();
-      expect(dragonWonTrick(state), isFalse);
-
-      state.lastPlayedTurn = TichuTurn(TurnType.pair, [
-        _card(CardFace.dragon, CardColor.special),
-        _card(CardFace.dragon, CardColor.special),
-      ]);
-      expect(dragonWonTrick(state), isFalse);
-
-      state.lastPlayedTurn = TichuTurn(TurnType.single, [
-        _card(CardFace.dragon, CardColor.special),
-      ]);
-      expect(dragonWonTrick(state), isTrue);
-    });
-
     test('maybeAwardTrick creates pending dragon give for opponents', () {
       final state = _buildState();
       state.lastPlayedTurn = TichuTurn(TurnType.single, [

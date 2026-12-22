@@ -6,6 +6,8 @@ import 'package:tichu/screens/lobby/lobby_screen.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 
+import '../../utils/test_bots.dart';
+
 /// Opens the lobby of [handle] from a button and records what it pops with.
 Future<List<GameLobbySnapshot?>> _openLobby(
   WidgetTester tester,
@@ -50,7 +52,7 @@ void main() {
   late GameSessionHandle guest;
 
   setUp(() async {
-    tableService = TableAuthority();
+    tableService = TableAuthority(runtimeFactory: testRuntime);
     backend = LocalMultiplayerBackend(tableService: tableService);
     host = await tableService.createLobby(
       const CreateGameLobbyRequest(displayName: 'Host', gameName: 'Table'),

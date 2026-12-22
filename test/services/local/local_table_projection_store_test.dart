@@ -3,10 +3,15 @@ import 'package:tichu/game/game_session.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/table_projection_store.dart';
 
+import '../../utils/test_bots.dart';
+
 void main() {
   test('publishes per-player lobby and match projections', () async {
     final projectionStore = _RecordingProjectionStore();
-    final service = TableAuthority(projectionStore: projectionStore);
+    final service = TableAuthority(
+      runtimeFactory: testRuntime,
+      projectionStore: projectionStore,
+    );
 
     final host = await service.createLobby(
       const CreateGameLobbyRequest(displayName: 'Host'),

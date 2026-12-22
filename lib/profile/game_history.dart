@@ -298,9 +298,6 @@ class ProfileStats {
   final int doubleWins;
   final int doubleLosses;
 
-  /// Share of finished games won, null before the first one.
-  double? get winRate => gamesFinished == 0 ? null : gamesWon / gamesFinished;
-
   /// Our team's points minus theirs per round, null before the first round.
   double? get pointDiffPerRound =>
       roundsPlayed == 0 ? null : (pointsFor - pointsAgainst) / roundsPlayed;

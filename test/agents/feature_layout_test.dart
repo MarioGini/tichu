@@ -24,10 +24,6 @@ void main() {
       groups = (spec['groups'] as List).cast<Map<String, dynamic>>();
     });
 
-    test('schema version is current (v10)', () {
-      expect(spec['version'], 10);
-    });
-
     test('group sizes match listed feature names', () {
       for (final g in groups) {
         final size = g['size'] as int;

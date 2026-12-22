@@ -323,7 +323,7 @@ def main() -> None:
     """Print the style profile."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--a", default="", help="headless args of the profiled side (team 0)")
-    p.add_argument("--b", default="", help="opponent args (--opponent-policy=...); '' = heuristic")
+    p.add_argument("--b", default="", help="opponent args (--opponent-policy=...); '' = side A's play net")
     p.add_argument("--self", action="store_true", help="all four seats play side A")
     p.add_argument("--matches", type=int, default=200)
     p.add_argument("--seed", type=int, default=5150)

@@ -14,7 +14,7 @@ class TurnHandler {
     final handCards = hand ?? selectedCards;
 
     // Selected cards must form a valid turn.
-    if (currentTurn == TichuTurn.invalid()) {
+    if (currentTurn.isInvalid) {
       return DeckState.invalid(); // TODO(turnHandler): inform user
     }
 

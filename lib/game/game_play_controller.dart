@@ -20,7 +20,7 @@ class GamePlayController {
     }
 
     final selectedTurn = _turnRules.detectTurn(selectedCards);
-    if (selectedTurn == TichuTurn.invalid()) {
+    if (selectedTurn.isInvalid) {
       return null;
     }
 
@@ -30,7 +30,7 @@ class GamePlayController {
       CardFace.none,
       hand: hand,
     );
-    if (updated.turn == TichuTurn.invalid()) {
+    if (updated.turn.isInvalid) {
       return null;
     }
 
@@ -71,7 +71,7 @@ class GamePlayController {
         CardFace.none,
         hand: hand,
       );
-      if (updated.turn != TichuTurn.invalid()) readings.add(turn);
+      if (!updated.turn.isInvalid) readings.add(turn);
     }
     return readings;
   }
@@ -128,7 +128,7 @@ class GamePlayController {
         CardFace.none,
         hand: hand,
       );
-      if (updated.turn != TichuTurn.invalid()) return turn.cards;
+      if (!updated.turn.isInvalid) return turn.cards;
     }
     return null;
   }
@@ -174,7 +174,7 @@ class GamePlayController {
       CardFace.none,
       hand: hand,
     );
-    return updated.turn != TichuTurn.invalid();
+    return !updated.turn.isInvalid;
   }
 
   /// Whether the given turn contains Mah Jong and thus requires a wish input.
@@ -240,7 +240,7 @@ class GamePlayController {
         CardFace.none,
         hand: hand,
       );
-      if (applied.turn == TichuTurn.invalid()) continue;
+      if (applied.turn.isInvalid) continue;
       final phoenixes = cards
           .where((card) => card.face == CardFace.phoenix)
           .length;

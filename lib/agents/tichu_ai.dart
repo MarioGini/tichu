@@ -14,7 +14,7 @@ import 'package:tichu/game/player_agent.dart';
 /// inside, so two AIs built on entirely different models can sit at one
 /// table (a duplicate duel, or the app switching its bots).
 abstract interface class TichuAi {
-  /// Short name for reports (e.g. `v10`).
+  /// Short name for reports (e.g. `v11`).
   String get name;
 
   /// A fresh player for [playerId], for one game.

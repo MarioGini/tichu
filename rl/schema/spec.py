@@ -98,6 +98,8 @@ STATE_GROUPS = tuple(g for g in SPEC.groups if g.name != "action")
 ACTION_FEATURE_COUNT = ACTION_GROUP.size
 ACTION_OFFSET = ACTION_GROUP.offset
 STATE_FEATURE_COUNT = ACTION_OFFSET
+# One-hot schupf cards received from left, partner, right: the call features after the state (Dart callFeatures).
+RECEIVED = 3 * 56
 TOTAL_FEATURE_COUNT = SPEC.total
 
 # Action features of the layouts up to v6; v7 appends the claim analysis of

@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/agents/app_bots.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
+import 'package:tichu/agents/bot_agent.dart';
 import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_match.dart';
@@ -110,7 +110,7 @@ class _GameScreenState extends _GameScreenStateBase
     _humanId = _sessionHandle.playerId;
     _selfSeat = _sessionHandle.seat;
     // Move hints come from the same bot the app plays against.
-    _suggestionAgent = AppBots.bots.build(_humanId) as SmartAiAgent;
+    _suggestionAgent = AppBots.bots.build(_humanId);
     _options = widget.options;
     _optionsStore =
         widget.optionsStore ?? const SharedPreferencesGameOptionsStore();

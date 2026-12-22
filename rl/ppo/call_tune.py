@@ -25,9 +25,17 @@ from torch.nn import functional
 from rl.common.qnet import select_device
 from rl.common.training import Objective, Schedule, expand, fit
 from rl.ppo.call_actor import CallActor, load_call_actor, save_call_actor
-from rl.schupf_calls.call_data import received_onehot
 
 POINTS = 100.0
+
+
+def received_onehot(received: list[int]) -> list[float]:
+    """One-hot the received schupf cards from left, partner and right (-1 = none yet)."""
+    out = [0.0] * (3 * 56)
+    for block, slot in enumerate(received):
+        if slot >= 0:
+            out[block * 56 + slot] = 1.0
+    return out
 
 
 @dataclass(frozen=True)

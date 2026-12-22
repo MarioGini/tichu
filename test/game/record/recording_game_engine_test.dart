@@ -2,11 +2,12 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/endgame_search.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
+
+import '../../utils/test_bots.dart';
 
 void main() {
   test('the endgame search does not leak its playouts into the game '
@@ -28,8 +29,10 @@ void main() {
     );
     engine.startGame(state);
     final record = engine.recordFor('g')!;
-    final agents = {for (final p in players) p.id: SmartAiAgent(p.id)};
-    final searcher = EndgameSearcher(rolloutAgent: (id, _) => SmartAiAgent(id));
+    final agents = {for (final p in players) p.id: testBots.build(p.id)};
+    final searcher = EndgameSearcher(
+      rolloutAgent: (id, _) => testBots.build(id),
+    );
 
     // Play the real game; at every on-turn endgame decision, run the search
     // (as the app's AiTurnRunner does) and check the record is untouched.
@@ -48,10 +51,9 @@ void main() {
         final log = record.roundLogs.last.encode();
         action = await searcher.refine(
           state: state,
-          agent: SmartAiAgent(
-            request.playerId,
-            endgameSearch: const EndgameSearch(worlds: 2),
-          ),
+          agent: testBots
+              .withEndgameSearch(const EndgameSearch(halvingBudget: 8))
+              .build(request.playerId),
           chosen: action,
         );
         expect(record.events.length, events);

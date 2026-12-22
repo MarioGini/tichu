@@ -67,7 +67,7 @@ class TableAuthority extends _LocalTableBase
     with _LocalLobbyApi, _LocalMatchApi
     implements GameSessionService {
   TableAuthority({
-    super.runtimeFactory,
+    required super.runtimeFactory,
     super.projectionEngine,
     super.projectionStore,
     super.heartbeatConfig,
@@ -287,9 +287,6 @@ class TableAuthority extends _LocalTableBase
   /// The id of each lobby that changed or closed, as it happens: its
   /// listing may be out of date.
   Stream<String> get lobbyChanges => _lobbyChanges.stream;
-
-  /// Ids of the lobbies that are open (not closed).
-  Iterable<String> get lobbyIds => _lobbies.keys;
 
   /// Gives [lobbyId] a new join code (another device holds the old one)
   /// and returns it.

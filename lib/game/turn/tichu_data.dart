@@ -161,6 +161,10 @@ class TichuTurn {
   /// No turn: an empty trick (type [TurnType.none]).
   TichuTurn.invalid() : this(TurnType.none, const []);
 
+  /// Whether this is [TichuTurn.invalid] (cards that make no play, an empty
+  /// trick), without comparing card lists.
+  bool get isInvalid => type == TurnType.none && cards.isEmpty;
+
   /// The turn's rank value: the highest card value (a full house takes its
   /// triplet's value, a bomb its [bombValue]). One pass over
   /// [cards] (the hot path of the move generator), the same values as
@@ -202,16 +206,17 @@ class TichuTurn {
 
   @override
   bool operator ==(Object other) {
-    if (other is! TichuTurn) {
+    if (other is! TichuTurn ||
+        value != other.value ||
+        type != other.type ||
+        cards.length != other.cards.length) {
       return false;
     }
 
     final sortedCards = [...cards]..sort(compareCards);
     final sortedOtherCards = [...other.cards]..sort(compareCards);
 
-    return value == other.value &&
-        type == other.type &&
-        _listEquals(sortedCards, sortedOtherCards);
+    return _listEquals(sortedCards, sortedOtherCards);
   }
 
   @override
@@ -225,16 +230,6 @@ bool _listEquals<T>(List<T> a, List<T> b) {
     if (a[i] != b[i]) return false;
   }
   return true;
-}
-
-int compareTurns(TichuTurn a, TichuTurn b) {
-  if (a.value == b.value) {
-    return 0;
-  } else if (a.value > b.value) {
-    return -1;
-  } else {
-    return 1;
-  }
 }
 
 // Contains all information about the deck state.

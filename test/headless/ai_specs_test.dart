@@ -6,13 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
-import 'package:tichu/agents/nn/nn_tichu_call_strategy.dart';
+import 'package:tichu/agents/nn/call_features.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/shipped_bots.dart';
-import 'package:tichu/agents/smart_ai_agent.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/headless/ai_specs.dart';
@@ -23,24 +22,9 @@ const _testNet = 'test/fixtures/value_transformer_test_net.safetensors';
 const _testPlayNet = 'test/fixtures/play_transformer_test_net.safetensors';
 
 void main() {
-  test('heuristic: no nets, no search', () {
-    final ai = loadAi('heuristic') as BotAi;
-    expect(ai.name, 'heuristic');
-    expect(ai.search, isNull);
-  });
-
-  test('v10: the shipped bot and its endgame search', () {
-    final ai = loadAi('v10') as BotAi;
-    expect(ai.search!.value, isNull);
-    expect(ai.player('p1').playerId, 'p1');
-    expect(
-      ai.bot.endgameSearch.toString(),
-      ShippedBots.endgameSearch.toString(),
-    );
-  });
-
   test('v11: the shipped value net and value search', () {
     final ai = loadAi('v11') as BotAi;
+    expect(ai.player('p1').playerId, 'p1');
     expect(ai.search!.value, isA<TransformerLeafEvaluator>());
     expect(ai.bot.endgameSearch.toString(), ShippedBots.valueSearch.toString());
     final search = ai.bot.endgameSearch!;
@@ -78,8 +62,8 @@ void main() {
       expect(mine.marginWeight, theirs.marginWeight);
       expect(mine.residual.predict(x), theirs.residual.predict(x));
     }
-    final state = List<double>.filled(bot.play!.network.inputSize, 1);
-    expect(bot.play!.network.predict(state), app.play!.network.predict(state));
+    final state = List<double>.filled(bot.play.network.inputSize, 1);
+    expect(bot.play.network.predict(state), app.play.network.predict(state));
     final hand = List<double>.filled(SchupfNet.inputs, 1);
     expect(
       bot.schupfNet!.network.predictAll(hand),
@@ -105,9 +89,6 @@ void main() {
       (loadAi('value-search:value=$_testNet') as BotAi).bot.ruleSchupf,
       isTrue,
     );
-    // The former bots keep schupf v5 unless asked.
-    expect((loadAi('v10') as BotAi).bot.ruleSchupf, isFalse);
-    expect((loadAi('v10:schupf=rule') as BotAi).bot.ruleSchupf, isTrue);
     final net = (loadAi('v11:schupf=net') as BotAi).bot;
     expect(net.ruleSchupf, isFalse);
     expect(net.schupf, isNotNull);
@@ -129,7 +110,6 @@ void main() {
       0.3,
     );
     expect(() => loadAi('v11:tichu=low'), throwsFormatException);
-    expect(() => loadAi('heuristic:tichu=0'), throwsFormatException);
   });
 
   test('tichu-actor and grand-actor: learned calls, the search kept', () {
@@ -173,7 +153,7 @@ void main() {
     );
     final bot = (loadAi('v11:schupf-net=$path') as BotAi).bot;
     expect(bot.convention, PartnerConvention.none);
-    final agent = bot.build('p1') as SmartAiAgent;
+    final agent = bot.build('p1');
     expect(agent.schupfStrategy, isA<SchupfNet>());
     expect(agent.endgameSearch!.partnerConvention, PartnerConvention.none);
     expect(
@@ -194,8 +174,8 @@ void main() {
   test('value-search with play=: the transformer play net chooses', () {
     final ai =
         loadAi('value-search:value=$_testNet,play=$_testPlayNet') as BotAi;
-    final agent = ai.bot.build('p1') as SmartAiAgent;
-    expect(agent.playSelectionStrategy, isA<TransformerPlayStrategy>());
+    final agent = ai.bot.build('p1');
+    expect(agent.playPolicy, isA<TransformerPlayStrategy>());
     expect(agent.endgameSearch, isNotNull);
   });
 
@@ -205,17 +185,15 @@ void main() {
     // The shipped belief has the structure heads the shipped sampler reads.
     expect(ai.search!.belief!.hasStructure, isTrue);
     expect(ai.bot.ruleSchupf, isTrue);
-    expect(() => loadAi('heuristic:belief=x'), throwsFormatException);
   });
 
   test('net=: that play net plays, in place of the shipped one', () {
     const net = 'test/fixtures/belief_input_play_net.safetensors';
-    for (final spec in ['v10', 'v11', 'value-search:value=$_testNet']) {
-      expect((loadAi(spec) as BotAi).bot.play!.belief, isNull);
+    for (final spec in ['v11', 'value-search:value=$_testNet']) {
+      expect((loadAi(spec) as BotAi).bot.play.belief, isNull);
       final ai = loadAi('$spec${spec.contains(':') ? ',' : ':'}net=$net');
-      expect((ai as BotAi).bot.play!.belief, isNotNull);
+      expect((ai as BotAi).bot.play.belief, isNotNull);
     }
-    expect(() => loadAi('heuristic:net=$net'), throwsFormatException);
   });
 
   test('sampler= picks how the search deals its worlds', () {
@@ -223,10 +201,6 @@ void main() {
     expect(
       (loadAi('v11') as BotAi).bot.endgameSearch!.sampler,
       WorldSampler.structured,
-    );
-    expect(
-      (loadAi('v10') as BotAi).bot.endgameSearch!.sampler,
-      WorldSampler.sequential,
     );
     expect(
       (loadAi(
@@ -252,22 +226,16 @@ void main() {
       WorldSampler.matched,
     );
     expect(
-      (loadAi('v10:sampler=matched') as BotAi).bot.endgameSearch!.sampler,
-      WorldSampler.matched,
-    );
-    expect(
       (loadAi(
         'value-search:value=$_testNet,sampler=structured',
       ) as BotAi).bot.endgameSearch!.sampler,
       WorldSampler.structured,
     );
     expect(() => loadAi('v11:sampler=exact'), throwsFormatException);
-    expect(() => loadAi('heuristic:sampler=matched'), throwsFormatException);
   });
 
   test('bad specs are refused', () {
     expect(() => loadAi('v99'), throwsFormatException);
-    expect(() => loadAi('v10:leaf=3'), throwsFormatException);
     expect(() => loadAi('value-search'), throwsFormatException);
     expect(() => loadAi('value-search:$_testNet'), throwsFormatException);
     expect(

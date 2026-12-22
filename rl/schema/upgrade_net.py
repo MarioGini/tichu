@@ -17,8 +17,7 @@ from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 
 from rl.common.qnet import BELIEF_PREFIX
-from rl.schema.spec import ACTION_FEATURE_COUNT, STATE_FEATURE_COUNT, V9_STATE_FEATURE_COUNT
-from rl.schupf_calls.call_data import RECEIVED
+from rl.schema.spec import ACTION_FEATURE_COUNT, RECEIVED, STATE_FEATURE_COUNT, V9_STATE_FEATURE_COUNT
 
 BELIEF_INPUTS = 56 * 3
 V9_INPUTS = {

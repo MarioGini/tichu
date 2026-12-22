@@ -106,6 +106,15 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   bad luck keeps that mean, so all moves but the net's own look worse than
   they are (17 points for seven equal moves). On such rows the training
   gained 0.00 ± 0.04. `--play-rows` of a halving search has this bias.
+- **A transformer belief net that reads the round's moves** (1.3 M parameters,
+  5 MB; code and net on `claude/belief-transformer`, `b1eff4e`): 0.7975 nats per
+  unseen card against v4's 0.8167 (an MLP on the same games 0.8259), 0.8055
+  against 0.8235 on searched games. In matches little of it is left: 51.3 % ± 0.7,
+  +24 ± 10 against v4 (1200 deals x 2), with ppo3 51.1 % ± 1.5, +22 ± 17 (400 x 2),
+  and 60.9 % against TichuBot (62.7 % without it). After 160 k more matches
+  0.7847, still falling, not played.
+- **The PPO critic as the search's value net** (`tichu_critic_ppo3` for
+  `tichu_value_v1`): 48.4 % ± 1.4, -32 ± 17 (400 deals x 2).
 - **Cutting the rollouts after 1 action instead of 8**: only a third less
   time, as the value net is the slow part; its strength was not measured.
 - **Schupf retrained on v10 play** (400 k labels): 51 %, not adopted.

@@ -56,10 +56,6 @@ class _HeadlessConfig {
   final bool recordGames;
   final double schupfEpsilon;
   final bool skipPlayRows;
-  final bool counterfactualCalls;
-  final double counterfactualRate;
-  final String? counterfactualKind;
-  final double? counterfactualMinLogit;
   final double rolloutRate;
   final int rolloutMaxActions;
   final bool describe;
@@ -75,14 +71,6 @@ class _HeadlessConfig {
   final bool nativeBf16;
   final double schupfRolloutRate;
   final int schupfCandidates;
-
-  /// Temperature the schupf net's candidate passes are drawn at.
-  final double schupfTemperature;
-  final int pimcWorlds;
-  final String? beliefNetPath;
-
-  /// The searching bot that also plays out the call labels.
-  final String? callLabelAi;
 
   const _HeadlessConfig({
     required this.seed,
@@ -118,10 +106,6 @@ class _HeadlessConfig {
     required this.recordGames,
     required this.schupfEpsilon,
     required this.skipPlayRows,
-    required this.counterfactualCalls,
-    required this.counterfactualRate,
-    required this.counterfactualKind,
-    required this.counterfactualMinLogit,
     required this.rolloutRate,
     required this.rolloutMaxActions,
     required this.describe,
@@ -130,10 +114,6 @@ class _HeadlessConfig {
     required this.nativeBf16,
     required this.schupfRolloutRate,
     required this.schupfCandidates,
-    required this.schupfTemperature,
-    required this.pimcWorlds,
-    required this.beliefNetPath,
-    required this.callLabelAi,
   });
 }
 
@@ -170,10 +150,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var schupfLabelExtended = false;
   var schupfEpsilon = 0.0;
   var skipPlayRows = false;
-  var counterfactualCalls = false;
-  var counterfactualRate = 1.0;
-  String? counterfactualKind;
-  String? minLogitText;
   var rolloutRate = 0.0;
   var rolloutMaxActions = 12;
   var describe = false;
@@ -182,10 +158,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var nativeBf16 = false;
   var schupfRolloutRate = 0.0;
   var schupfCandidates = 16;
-  var schupfTemperature = 1.0;
-  var pimcWorlds = 0;
-  String? callLabelAi;
-  String? beliefNetPath;
   String? ai;
   String? opponentAi;
   String? playRowsPath;
@@ -304,23 +276,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
       if (p != null && p >= 0 && p <= 1) schupfRolloutRate = p;
       continue;
     }
-    if (arg.startsWith('--call-label-ai=')) {
-      callLabelAi = arg.substring('--call-label-ai='.length);
-      continue;
-    }
-    if (arg.startsWith('--belief-net=')) {
-      beliefNetPath = arg.substring('--belief-net='.length);
-      continue;
-    }
-    if (arg.startsWith('--pimc-worlds=')) {
-      final p = int.tryParse(arg.split('=').last);
-      if (p != null && p >= 0) pimcWorlds = p;
-      continue;
-    }
-    if (arg.startsWith('--schupf-temperature=')) {
-      schupfTemperature = double.tryParse(arg.split('=').last) ?? 0;
-      continue;
-    }
     if (arg.startsWith('--schupf-candidates=')) {
       final p = int.tryParse(arg.split('=').last);
       if (p != null && p >= 2) schupfCandidates = p;
@@ -356,23 +311,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
     }
     if (arg == '--describe') {
       describe = true;
-      continue;
-    }
-    if (arg == '--counterfactual-calls') {
-      counterfactualCalls = true;
-      continue;
-    }
-    if (arg.startsWith('--counterfactual-rate=')) {
-      final p = double.tryParse(arg.split('=').last);
-      if (p != null && p > 0 && p <= 1) counterfactualRate = p;
-      continue;
-    }
-    if (arg.startsWith('--counterfactual-kind=')) {
-      counterfactualKind = arg.split('=').last;
-      continue;
-    }
-    if (arg.startsWith('--counterfactual-min-logit=')) {
-      minLogitText = arg.split('=').last;
       continue;
     }
     if (arg == '--skip-play-rows') {
@@ -444,9 +382,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
       '--opponent-schupf-net, --opponent-schupf-rule or --play-rows with it',
     );
   }
-  if (schupfTemperature <= 0) {
-    reject('--schupf-temperature needs a positive number');
-  }
   if (ai != null && (schupfRule || opponentSchupfRule)) {
     reject(
       '--ai brings its own schupf: use schupf=rule in the AI spec, not '
@@ -462,12 +397,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
   if (policyTemperature != null && nnPolicyPath == null) {
     reject('--policy-temperature needs --nn-policy');
   }
-  if (sampleCalls &&
-      tichuActorPath == null &&
-      grandActorPath == null &&
-      ai == null &&
-      opponentAi == null) {
-    reject('--sample-calls needs --tichu-actor, --grand-actor or an --ai');
+  if (sampleCalls && tichuActorPath == null && grandActorPath == null) {
+    reject('--sample-calls needs --tichu-actor or --grand-actor');
   }
   if (nativeBf16 && nativeKernelPath == null) {
     reject('--native-bf16 needs --native-kernel');
@@ -503,22 +434,11 @@ _HeadlessConfig _parseArgs(List<String> args) {
   }
   // Records hold no training rows: labelling work there would be thrown away.
   if (outputFormat == _HeadlessOutputFormat.records &&
-      (rolloutRate > 0 || schupfRolloutRate > 0 || counterfactualCalls)) {
+      (rolloutRate > 0 || schupfRolloutRate > 0)) {
     reject(
-      '--format=records writes no training rows: --rollout-rate, '
-      '--schupf-rollout-rate and --counterfactual-calls need '
-      '--format=bc-jsonl',
+      '--format=records writes no training rows: --rollout-rate '
+      'and --schupf-rollout-rate need --format=bc-jsonl',
     );
-  }
-  if (counterfactualKind != null &&
-      !const {'tichu', 'grand', 'pre'}.contains(counterfactualKind)) {
-    reject('--counterfactual-kind is tichu, grand or pre');
-  }
-  final counterfactualMinLogit = minLogitText == null
-      ? null
-      : double.tryParse(minLogitText);
-  if (minLogitText != null && counterfactualMinLogit == null) {
-    reject('--counterfactual-min-logit is not a number: $minLogitText');
   }
   if (recordGames &&
       outputFormat != _HeadlessOutputFormat.bcJsonl &&
@@ -559,10 +479,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
     recordGames: recordGames,
     schupfEpsilon: schupfEpsilon,
     skipPlayRows: skipPlayRows,
-    counterfactualCalls: counterfactualCalls,
-    counterfactualRate: counterfactualRate,
-    counterfactualKind: counterfactualKind,
-    counterfactualMinLogit: counterfactualMinLogit,
     rolloutRate: rolloutRate,
     rolloutMaxActions: rolloutMaxActions,
     describe: describe,
@@ -571,10 +487,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
     nativeBf16: nativeBf16,
     schupfRolloutRate: schupfRolloutRate,
     schupfCandidates: schupfCandidates,
-    schupfTemperature: schupfTemperature,
-    pimcWorlds: pimcWorlds,
-    beliefNetPath: beliefNetPath,
-    callLabelAi: callLabelAi,
   );
 }
 
@@ -595,14 +507,6 @@ void _printUsage() {
   stdout.writeln('       [--episode-offset=N] [--deal-seed=N]');
   stdout.writeln('       [--schupf-net=..] [--schupf-epsilon=p]');
   stdout.writeln('       [--skip-play-rows] [--describe]');
-  stdout.writeln(
-    '       [--counterfactual-calls] [--counterfactual-rate=p] '
-    '[--counterfactual-kind=tichu|grand|pre] [--counterfactual-min-logit=X]',
-  );
-  stdout.writeln(
-    '       [--pimc-worlds=N --belief-net=PATH] [--call-label-ai=SPEC]  '
-    '(call labels: simulated, and played by a searching bot)',
-  );
   stdout.writeln('       [--rollout-rate=p] [--rollout-max-actions=N]');
   stdout.writeln(
     '       [--schupf-extended] [--opponent-schupf-extended]  '
@@ -622,9 +526,6 @@ void _printUsage() {
   );
   stdout.writeln('       [--schupf-rollout-rate=p] [--schupf-candidates=N]');
   stdout.writeln(
-    '       [--schupf-temperature=T]  (the candidates --schupf-net draws)',
-  );
-  stdout.writeln(
     '       [--ai=SPEC] [--opponent-ai=SPEC]  (whole AIs: $aiSpecHelp; '
     '--opponent-ai alone: the policy flags, no search, play that AI)',
   );
@@ -639,7 +540,6 @@ void _printUsage() {
   stdout.writeln(
     '       [--tichu-actor=PATH] [--grand-actor=PATH] [--sample-calls]  '
     '(Tichu / Grand Tichu calls of the policy team from call actors, '
-    'rl/ppo/call_actor.py; drawn with --sample-calls, which also draws '
-    'the calls of --ai specs with tichu-actor= / grand-actor=)',
+    'rl/ppo/call_actor.py; drawn with --sample-calls)',
   );
 }

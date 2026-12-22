@@ -34,68 +34,6 @@ class _BcTransitionWriter {
 
   _BcTransitionWriter({required this.output, required this.episode});
 
-  /// One row per labelled Tichu or Grand Tichu decision
-  /// (`--counterfactual-calls`):
-  ///   {"episode", "round", "team", "call": "tichu"|"grand"|"pre",
-  ///    "cf": points, "called": bool, "state_features": [...], ...}
-  void emitCallDecision({
-    required String kind,
-    required GameSnapshot snapshot,
-    required String playerId,
-    required bool called,
-    required double counterfactual,
-    required Map<String, Object?>? cfDetails,
-  }) {
-    output.writeln(
-      jsonEncode(<String, Object?>{
-        'episode': episode,
-        'round': snapshot.scoreState.roundNumber,
-        'team': _teamForPlayer(snapshot, playerId),
-        'call': kind,
-        // Exact R(call) - R(no call) for this deal, in points.
-        'cf': counterfactual,
-        ...?cfDetails,
-        'seat': snapshot.players.firstWhere((p) => p.id == playerId).seat,
-        // The heuristic's margin, which a call actor reads (TichuCallActor);
-        // absent when the partner's Grand Tichu forbids the call.
-        if (!DefaultTichuCallStrategy.partnerCalledGrand(snapshot, playerId))
-          'margin': kind == 'grand'
-              ? const DefaultTichuCallStrategy().grandMargin(snapshot, playerId)
-              : const DefaultTichuCallStrategy().tichuMargin(
-                  snapshot,
-                  playerId,
-                ),
-        // Heuristic hand strength (for calibrating the call threshold).
-        'strength': DefaultTichuCallStrategy.tichuStrength(
-          snapshot.hands[playerId] ?? const <Card>[],
-        ),
-        'opp_called': snapshot.players.any(
-          (p) =>
-              p.seat % 2 !=
-                  snapshot.players.firstWhere((q) => q.id == playerId).seat %
-                      2 &&
-              (snapshot.scoreState.tichuCalls[p.id] ?? TichuCall.none) !=
-                  TichuCall.none,
-        ),
-        'hand': [
-          for (final c in snapshot.hands[playerId] ?? const <Card>[])
-            cardSlot(c),
-        ],
-        'oracle': _oracle(snapshot, playerId),
-        'called': called,
-        'state_features': encodeStateFeatures(
-          snapshot: snapshot,
-          playerId: playerId,
-        ),
-        // Received schupf cards [from left, partner, right] (-1 = none yet).
-        'received': [
-          for (final (_, card) in receivedSchupfCards(snapshot, playerId))
-            if (card == null) -1 else cardSlot(card),
-        ],
-      }),
-    );
-  }
-
   /// One row per schupf decision (features built in Python from it, see
   /// `SchupfFeatures`):
   ///   {"episode", "round", "team", "schupf": true, "hand": [slots...],

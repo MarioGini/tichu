@@ -217,45 +217,6 @@ Options worth knowing:
   net so that it still plays the same.
 - Each evaluation also duels the play net alone (`vs_init_play`, both sides
   with the heuristic's calls), on fresh deals every time.
-- `--call-boost=B`, `--grand-boost=B`: in training the actor's seats call
-  as the heuristic plus `B` on the logit, drawn (2: about 1.7 times the
-  calls, TichuBot's rate), so the play net learns to make and to defend
-  far more calls. The evaluations call by the heuristic.
-- `--pool-share=S`: that share of the matches against a frozen earlier
-  actor (greedy, the heuristic's calls): the starting actor or one kept
-  every `--snapshot-every` chunks (`pool/`), as TichuBot's opponent pool.
-  With `--opponent-ai=tichubot` and `--opponent-share` some go to TichuBot.
-
-### Calls against a panel
-
-The call actors of a PPO run learn in self-play, against a defender that
-plays as they do. Against TichuBot, which stops calls much more often,
-ppo2's learned Grand Tichu calls lose (Dec 2026: ppo2 net with the heuristic's
-calls −171 per match, with both learned calls −278). `ppo/call_loop.py`
-keeps the play fixed, a whole AI with its search (`--ai`, by default v11
-with the ppo2 net), and learns only its calls, from matches against
-several opponents (`--opponent=SHARE:SPEC`, `self` for the learner itself);
-`headless --sample-calls` draws the calls of `--ai` specs with
-`tichu-actor=` / `grand-actor=`. Returns are taken from the round's end
-(`--lam=1`) and the critic keeps learning on the panel's games.
-
-```bash
-dart compile exe lib/headless/ppo_rows_from_records.dart -o build/bin/ppo_rows
-rl/.venv/bin/python -m rl.ppo.call_loop --out-dir=rl/outputs/calls1 --chunks=40 \
-  --opponent=0.6:tichubot --opponent=0.15:dave-orr --opponent=0.25:self --eval=tichubot --eval=self
-```
-
-`ppo/first_out.py` learns the same calls with far less noise: per kind,
-a net predicts who goes out first and the rest of the round's points from
-the call inputs and whether the seat calls, on every seat-round of the
-learner in such records (called or not). The gain of calling (bonus times
-2 P(first) - 1, plus the change in the rest) is distilled into call actors
-(`tichu_actor.safetensors`, `grand_actor.safetensors`); the summary gives
-the calibration per opponent.
-
-```bash
-rl/.venv/bin/python -m rl.ppo.first_out --records='rl/outputs/calls1/records/*.xz' --out-dir=rl/outputs/first_out1
-```
 
 Not yet: schupf, wish and Dragon as actors of their own, and play nets
 with belief inputs.
@@ -304,9 +265,8 @@ The schupf net (Dart `SchupfNet`) scores every card for left, partner and
 right and may pass any card to anyone: no odd/even rule, no high card for the
 partner by rule. It starts as a copy of TichuBot `ppo_r4_2800`'s schupf,
 learned from labelled random hands (no games: 3 M hands in minutes), and is
-then tuned on our own bot's results: several passes per hand, drawn from the
-net, each played out on the same deal. The call actors are tuned the same way:
-each decision played out with and without the call.
+then tuned on what its passes are worth to the value net, which sees all four
+hands (`schupf_value`; slope 1 against playouts, an eighth of their variance).
 
 ```bash
 # labels from TichuBot (its own venv, tool/external/setup.sh)
@@ -315,22 +275,17 @@ each decision played out with and without the call.
     --output=../../../rl/outputs/schupf_net/labels/1.npz)
 rl/.venv/bin/python -m rl.schupf_calls.schupf_net_train \
     --labels=rl/outputs/schupf_net/labels --output=$NET
-# passes played out by our bot, then the tuned net
-build/bin/headless --format=bc-jsonl --skip-play-rows --episodes=250 --nn-policy=$PLAY \
-    --tichu-actor=$TICHU --grand-actor=$GRAND --schupf-net=$NET --schupf-rollout-rate=1 \
-    --schupf-candidates=8 --schupf-temperature=1.5 --output=tune/1.jsonl
-rl/.venv/bin/python -m rl.schupf_calls.schupf_net_tune --init=$NET --jsonl='tune/*.jsonl' --output=$TUNED
-# the calls: --counterfactual-calls instead of --schupf-rollout-rate
-rl/.venv/bin/python -m rl.ppo.call_tune --kind=tichu --init=$TICHU --jsonl='calls/*.jsonl' --output=$TICHU2
+# random deals, several passes per hand valued, then the tuned net
+rl/.venv/bin/python -m rl.schupf_calls.schupf_value --net=$NET --seed=1 --output=values/1.npz
+rl/.venv/bin/python -m rl.schupf_calls.schupf_net_tune --init=$NET --values='values/*.npz' --output=$TUNED
 ```
 
 The bot's own Tichu decision is searched (`EndgameSearch.callWorlds`): it calls
 when the mean advantage of calling over 64 belief worlds, plus 4.5 times the
-actor's logit, minus 35, is positive. The weights are a least-squares fit of the
-true advantage; its data are `--counterfactual-calls --pimc-worlds=64
---belief-net=$BELIEF` rows (`call_advantages` next to `cf`). `--call-label-ai=v12`
-adds the result with both branches played by the searching bot (`search_cf`).
-In specs: `cw=64,cl=4.5,cb=-35` (`cw=0`: the actor alone).
+actor's logit, minus 35, is positive: a least-squares fit of the true advantage
+on 20 k decisions played out with and without the call (the code that made them
+is in git history, `7d797bf`). In specs: `cw=64,cl=4.5,cb=-35` (`cw=0`: the actor
+alone).
 
 ## Belief net
 

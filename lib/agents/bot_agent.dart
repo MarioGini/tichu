@@ -85,15 +85,6 @@ class BotAgent extends PlayerAgent {
     _ => null,
   };
 
-  /// The Grand Tichu call actor's logit; null when no actor makes the calls.
-  double? grandLogit(GameSnapshot snapshot) => switch (tichuCallStrategy) {
-    final PolicyTichuCallStrategy policy => policy.grandLogit(
-      snapshot,
-      playerId,
-    ),
-    _ => null,
-  };
-
   /// Tichu may be called until the player's first card. The decision waits
   /// for the turn in which the bot plays its first card (while it passes it
   /// keeps the option and sees more of the round).

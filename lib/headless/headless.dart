@@ -4,11 +4,7 @@ import 'dart:math';
 
 import 'package:tichu/agents/bot_agent.dart';
 import 'package:tichu/agents/bot_config.dart';
-import 'package:tichu/agents/bot_turn_rules.dart';
-import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/legal_play_guard.dart';
-import 'package:tichu/agents/nn/belief_model.dart';
-import 'package:tichu/agents/nn/call_features.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
@@ -17,7 +13,6 @@ import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/agents/tichu_ai.dart';
-import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -155,8 +150,6 @@ Future<void> main(List<String> args) async {
     transformerEncoder: transformerEncoder,
     // Rows of the --ai side, or of both sides when it plays itself.
     onSearched: rows ? playRows?.add : null,
-    // --sample-calls: every call actor in the game draws its calls.
-    callSampling: config.sampleCalls ? random : null,
   );
   final ais = switch ((aiSpec, config.opponentAi)) {
     (final String spec, final opponent) => [
@@ -205,11 +198,6 @@ Future<void> main(List<String> args) async {
     dealSeed: config.dealSeed,
     schupfEpsilon: config.schupfEpsilon,
     skipPlayRows: config.skipPlayRows,
-    counterfactualCalls: config.counterfactualCalls,
-    counterfactualRate: config.counterfactualRate,
-    counterfactualKind: config.counterfactualKind,
-    counterfactualMinLogit: config.counterfactualMinLogit,
-    pimcWorlds: config.pimcWorlds,
     rolloutRate: config.rolloutRate,
     rolloutMaxActions: config.rolloutMaxActions,
     // Which seats get rollout labels: the policy team when it plays a
@@ -221,24 +209,6 @@ Future<void> main(List<String> args) async {
     describe: config.describe,
     schupfRolloutRate: config.schupfRolloutRate,
     schupfCandidates: config.schupfCandidates,
-    schupfNet: schupfNet,
-    schupfTemperature: config.schupfTemperature,
-    callSearcher: config.pimcWorlds == 0
-        ? null
-        : EndgameSearcher(
-            rolloutAgent: agentFactory,
-            belief: switch (await _loadNet(config.beliefNetPath)) {
-              final net? => BeliefModel(net.network),
-              null => null,
-            },
-          ),
-    callLabelAi: switch (config.callLabelAi) {
-      null => null,
-      final spec => switch (load(spec)) {
-        final BotAi ai => ai,
-        _ => throw FormatException('--call-label-ai=$spec is not our bot'),
-      },
-    },
     recordGames: config.recordGames,
     schupfExtended: config.schupfExtended || config.schupfLabelExtended,
     aiPlayer: ais == null

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the PPO trainer: rows, lambda-returns, the critic's call bonuses, both actors, the first-out net.
+"""Check the PPO trainer: rows, lambda-returns, the critic's call bonuses, both actors (no pytest needed).
 
 rl/.venv/bin/python -m rl.tests.test_ppo
 """
@@ -18,11 +18,9 @@ from rl.common.qnet import QNetwork, linear_layers
 from rl.ppo.call_actor import CallActor, call_inputs, call_log_probs, load_call_actor, save_call_actor
 from rl.ppo.critic import first_out, round_value
 from rl.ppo.distill import agreement, kl_loss
-from rl.ppo.first_out import FirstOutNet, gain, learner_and_opponent, seat_rounds
 from rl.ppo.holders import holder_head, holder_loss
 from rl.ppo.match_value import WIN, lookup, match_value, round_results, totals_before, win_table
 from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, VERSION, load
-from rl.ppo.ppo_loop import boosted_actor
 from rl.ppo.ppo_train import Learner, PpoConfig, lambda_returns, log_probs, update
 from rl.ppo.widen import widen
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, TOTAL_FEATURE_COUNT
@@ -370,64 +368,6 @@ def test_distill_loss_is_zero_for_the_teacher_itself() -> None:
         assert abs(float(kl_loss(teacher, teacher, rows, rows.plays, 5.0))) < 1e-6
         assert float(kl_loss(other, teacher, rows, rows.plays, 5.0)) > 0
         assert agreement(teacher, teacher, rows, 5.0)[1] == 1
-
-
-def test_first_out_seat_rounds_take_the_first_decision_and_any_call() -> None:
-    """Seat 0 calls at its second Tichu decision: one seat-round, called; rest drops the made call's bonus."""
-    with tempfile.TemporaryDirectory() as d:
-        _write(
-            Path(d, "a.bin"),
-            [
-                ((2, 0, 5, 0, 0, 0, 225, -25, 50), 0.1, CALL),
-                ((2, 1, 5, 0, 0, 1, 225, -25, 50), 0.1, CALL),
-                ((2, 0, 5, 0, 1, 0, -25, 225, -50), -0.3, CALL),
-                ((2, 0, 5, 0, 1, 0, -25, 225, -50), -0.5, GRAND),
-            ],
-        )
-        rows = load([Path(d, "a.bin")])
-    tichu = seat_rounds(rows, CALL, 0)
-    assert tichu.called.tolist() == [1.0, 0.0]
-    assert tichu.margin.tolist() == [0.10000000149011612, -0.30000001192092896]
-    # Every row says "me first": seat 0's Tichu is made (+100), seat 1 did not call.
-    assert tichu.rest.tolist() == [250.0 - 100.0, -250.0]
-    assert seat_rounds(rows, GRAND, 0).called.tolist() == [0.0]
-
-
-def test_first_out_gain_is_the_bonus_times_the_first_out_edge() -> None:
-    """A net sure the seat goes out first gains the bonus by calling; one sure it does not loses it."""
-    net = FirstOutNet(CALL_FEATURE_COUNT)
-    layers = linear_layers(net.mlp)
-    with torch.no_grad():
-        for layer in layers:
-            layer.weight.zero_()
-            layer.bias.zero_()
-    with tempfile.TemporaryDirectory() as d:
-        _write(Path(d, "a.bin"), [((2, 0, 5, 0, 0, 0, 0, 0, 0), 0.0, CALL)])
-        tichu = seat_rounds(load([Path(d, "a.bin")]), CALL, 0)
-    for me_first, bonus in ((20.0, 100.0), (-20.0, -100.0)):
-        with torch.no_grad():
-            layers[-1].bias[0] = me_first
-        assert torch.allclose(gain(net, tichu, CALL), torch.tensor([bonus]), atol=1e-3)
-        assert torch.allclose(gain(net, tichu, GRAND), torch.tensor([2 * bonus]), atol=1e-3)
-
-
-def test_first_out_names_learner_and_opponent() -> None:
-    """Our bot is the learner; an external bot, by name without options, the opponent; else self."""
-    assert learner_and_opponent(["v11:a", "tichubot", "v11:a", "tichubot"]) == ("v11:a", "tichubot")
-    assert learner_and_opponent(["dave-orr:bot=x", "v11", "dave-orr:bot=x", "v11"]) == ("v11", "dave-orr")
-    assert learner_and_opponent(["v11"] * 4) == ("v11", "self")
-
-
-def test_boosted_actor_adds_the_boost_to_the_heuristic() -> None:
-    """``--call-boost``: the heuristic's logit plus the boost, also after a save and load (as Dart reads it)."""
-    with tempfile.TemporaryDirectory() as d:
-        _write(Path(d, "a.bin"), [((2, 1, 0, 0, 0, 0, 0, 0, 0), 0.2), ((2, 0, 0, 0, 1, 0, 0, 0, 0), -0.3)])
-        rows = load([Path(d, "a.bin")])
-        save_call_actor(boosted_actor(2.0), Path(d, "b.safetensors"))
-        actor = load_call_actor(Path(d, "b.safetensors"))
-    with torch.no_grad():
-        logit = actor(*call_inputs(rows, torch.arange(2)))
-    assert torch.allclose(logit, torch.tensor([5.0 * 0.2 + 2.0, 5.0 * -0.3 + 2.0]))
 
 
 if __name__ == "__main__":

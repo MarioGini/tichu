@@ -45,7 +45,6 @@ jobs:
       - run: rl/.venv/bin/python -m rl.tests.test_schupf_net_tune
       - run: rl/.venv/bin/python -m rl.tests.test_schupf_value
       - run: rl/.venv/bin/python -m rl.tests.test_search_train
-      - run: rl/.venv/bin/python -m rl.tests.test_call_tune
       - run: rl/.venv/bin/python -m rl.tests.test_ppo
 
   test:

@@ -54,11 +54,7 @@ class ExternalAi implements TichuAi, TableObserver {
   final _tichuAsked = <String>{};
 
   @override
-  AiPlayer player(String playerId) => externalPlayer(playerId);
-
-  /// [player], with its Tichu question and its play apart.
-  ExternalPlayer externalPlayer(String playerId) =>
-      ExternalPlayer._(playerId, this);
+  AiPlayer player(String playerId) => _ExternalPlayer(playerId, this);
 
   Future<Map<String, Object?>> _call(Map<String, Object?> request) async =>
       (await _bridge).call(request);
@@ -154,53 +150,12 @@ int cardIndex(Card card) => switch (card.face) {
   _ => card.color.index * 13 + card.value.toInt() - 2,
 };
 
-/// One seat of an [ExternalAi].
-class ExternalPlayer implements AiPlayer {
+class _ExternalPlayer implements AiPlayer {
   @override
   final String playerId;
   final ExternalAi ai;
 
-  ExternalPlayer._(this.playerId, this.ai);
-
-  Future<Map<String, Object?>> _ask(
-    GameEngineState state,
-    String kind, [
-    Map<String, Object?> view = const {},
-  ]) => ai._call({
-    'op': 'decide',
-    'kind': kind,
-    'seat': state.players.firstWhere((p) => p.id == playerId).seat,
-    ...view,
-  });
-
-  /// Whether the bot calls Tichu before this turn's play; asked once a turn,
-  /// and only when the player may call.
-  Future<bool> callsTichu(GameSnapshot snapshot, GameEngineState state) async {
-    final turnKey =
-        '${snapshot.scoreState.roundNumber}:'
-        '${state.roundLog.length}:$playerId';
-    return (snapshot.canCallTichuByPlayer[playerId] ?? false) &&
-        (snapshot.scoreState.tichuCalls[playerId] ?? TichuCall.none) ==
-            TichuCall.none &&
-        ai._tichuAsked.add(turnKey) &&
-        _flag(await _ask(state, 'tichu'), 'call');
-  }
-
-  /// The bot's play or pass, with our trick and wish for the bridge to
-  /// check its mirror against.
-  Future<GameAction> play(GameSnapshot snapshot, GameEngineState state) async {
-    final deck = snapshot.deck;
-    return _play(
-      await _ask(state, 'play', {
-        'trick': [for (final c in deck.turn.cards) cardIndex(c)],
-        'wish': deck.wish == CardFace.none
-            ? null
-            : Card.getValue(deck.wish).toInt(),
-      }),
-      deck,
-      snapshot.hands[playerId]!,
-    );
-  }
+  _ExternalPlayer(this.playerId, this.ai);
 
   @override
   Future<GameAction?> decide(
@@ -208,6 +163,11 @@ class ExternalPlayer implements AiPlayer {
     GameSnapshot snapshot,
     GameEngineState state,
   ) async {
+    final seat = state.players.firstWhere((p) => p.id == playerId).seat;
+    Future<Map<String, Object?>> ask(
+      String kind, [
+      Map<String, Object?> view = const {},
+    ]) => ai._call({'op': 'decide', 'kind': kind, 'seat': seat, ...view});
     final hand = snapshot.hands[playerId]!;
 
     switch (request) {
@@ -217,13 +177,13 @@ class ExternalPlayer implements AiPlayer {
         // Neither bridge's bot calls Tichu before the exchange.
         return null;
       case GrandTichuRequest():
-        final answer = await _ask(state, 'grand');
+        final answer = await ask('grand');
         return GrandTichuDecisionAction(
           playerId: playerId,
           call: _flag(answer, 'call'),
         );
       case SchupfRequest():
-        final answer = await _ask(state, 'schupf');
+        final answer = await ask('schupf');
         final picks = [
           for (final key in const ['left', 'partner', 'right'])
             _cardFrom(hand, _number(answer, key)),
@@ -238,7 +198,7 @@ class ExternalPlayer implements AiPlayer {
           toRight: picks[2],
         );
       case DragonGiveRequest(:final opponentIds):
-        final answer = await _ask(state, 'dragon');
+        final answer = await ask('dragon');
         final seatTo = _number(answer, 'to');
         final to = state.players.firstWhere(
           (p) => p.seat == seatTo,
@@ -249,10 +209,28 @@ class ExternalPlayer implements AiPlayer {
         }
         return GiveDragonAction(playerId: playerId, targetPlayerId: to.id);
       case TurnRequest():
-        if (await callsTichu(snapshot, state)) {
+        final turnKey =
+            '${snapshot.scoreState.roundNumber}:'
+            '${state.roundLog.length}:$seat';
+        if ((snapshot.canCallTichuByPlayer[playerId] ?? false) &&
+            (snapshot.scoreState.tichuCalls[playerId] ?? TichuCall.none) ==
+                TichuCall.none &&
+            ai._tichuAsked.add(turnKey) &&
+            _flag(await ask('tichu'), 'call')) {
           return CallTichuAction(playerId: playerId);
         }
-        return play(snapshot, state);
+        // Our trick and wish, for the bridge to check its mirror against.
+        final deck = snapshot.deck;
+        return _play(
+          await ask('play', {
+            'trick': [for (final c in deck.turn.cards) cardIndex(c)],
+            'wish': deck.wish == CardFace.none
+                ? null
+                : Card.getValue(deck.wish).toInt(),
+          }),
+          deck,
+          hand,
+        );
     }
   }
 

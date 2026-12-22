@@ -145,19 +145,9 @@ class BotConfig {
       _with(endgameSearch, strategy);
 
   /// This config calling Tichu by [tichu] and Grand Tichu by [grand] (null:
-  /// as before); with [sampling] the actors draw their calls
-  /// ([callSampling]; null: as before).
-  BotConfig withCallActors({
-    TichuCallActor? tichu,
-    TichuCallActor? grand,
-    Random? sampling,
-  }) => _with(
-    endgameSearch,
-    playStrategy,
-    tichuActor: tichu,
-    grandActor: grand,
-    callSampling: sampling,
-  );
+  /// as before).
+  BotConfig withCallActors({TichuCallActor? tichu, TichuCallActor? grand}) =>
+      _with(endgameSearch, playStrategy, tichuActor: tichu, grandActor: grand);
 
   /// This config passing with [net].
   BotConfig withSchupfNet(SchupfNet net) =>
@@ -194,7 +184,6 @@ class BotConfig {
     SchupfNet? schupfNet,
     TichuCallActor? tichuActor,
     TichuCallActor? grandActor,
-    Random? callSampling,
   }) => BotConfig(
     play: play,
     schupf: noSchupfNet ? null : schupf,
@@ -211,7 +200,7 @@ class BotConfig {
     playSampling: playSampling,
     tichuActor: tichuActor ?? this.tichuActor,
     grandActor: grandActor ?? this.grandActor,
-    callSampling: callSampling ?? this.callSampling,
+    callSampling: callSampling,
   );
 
   /// The belief model the play net reads: the one it carries.

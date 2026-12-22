@@ -73,22 +73,6 @@ abstract interface class DecisionSearch {
   });
 }
 
-extension RequestSearch on DecisionSearch {
-  /// The action to make instead of [chosen], [agent]'s answer to
-  /// [request]: plays and Dragon gifts are searched, the rest stands.
-  Future<GameAction> refineRequest(
-    DecisionRequest request, {
-    required GameEngineState state,
-    required PlayerAgent agent,
-    required GameAction chosen,
-  }) async => switch (request) {
-    TurnRequest() => await refine(state: state, agent: agent, chosen: chosen),
-    DragonGiveRequest() when chosen is GiveDragonAction =>
-      await refineDragonGift(state: state, agent: agent, chosen: chosen),
-    _ => chosen,
-  };
-}
-
 /// An AI made of a [BotConfig] and, when the bot has an endgame search, an
 /// [EndgameSearcher] whose rollouts play `rollouts` (default: the same bot;
 /// a cheaper one when the bot's play net is slow) on every seat, with
@@ -145,11 +129,15 @@ class _BotAiPlayer implements AiPlayer {
     );
     final search = this.search;
     if (search == null || chosen == null) return chosen;
-    return search.refineRequest(
-      request,
-      state: state,
-      agent: agent,
-      chosen: chosen,
-    );
+    return switch (request) {
+      TurnRequest() => search.refine(
+        state: state,
+        agent: agent,
+        chosen: chosen,
+      ),
+      DragonGiveRequest() when chosen is GiveDragonAction =>
+        search.refineDragonGift(state: state, agent: agent, chosen: chosen),
+      _ => chosen,
+    };
   }
 }

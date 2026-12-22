@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math';
 
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
@@ -16,7 +15,6 @@ import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/headless/external_ai.dart';
-import 'package:tichu/headless/hybrid_ai.dart';
 
 /// The AIs a duel can name (`headless --ai=SPEC --opponent-ai=SPEC`):
 ///
@@ -82,11 +80,6 @@ import 'package:tichu/headless/hybrid_ai.dart';
 /// - `tichubot[:model=NAME]`: a model of github.com/yDiffraction/TichuBot,
 ///   by default `ppo_r4_2800` (its strongest).
 ///
-/// `v11:...,tichubot=PART+PART...` is that v11 with TichuBot making the
-/// named decisions ([HybridAi], [HybridPart]: `schupf`, `grand`, `tichu`,
-/// `ours`, `theirs`, `quiet`), to price each part of the bot. With TichuBot's
-/// `schupf` the search expects no 2+HC Odd promise from the partner.
-///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'v11 | v12 | '
@@ -94,24 +87,17 @@ const aiSpecHelp =
     '(each with [:|,]schupf=rule|net, net=PATH, belief=PATH, '
     'sampler=sequential|matched|structured, prior=points|z, pw=W, tichu=X, '
     'cw=N, cl=W, cb=B, budget=N, tichu-actor=PATH, grand-actor=PATH and '
-    'schupf-net=PATH; v11 also tichubot=PART+PART: TichuBot makes those '
-    'decisions) | '
+    'schupf-net=PATH) | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
-/// Whether [spec] names a bot of another project ([ExternalAi]), or one that
-/// takes decisions from it ([HybridAi]).
-bool isExternalAiSpec(String spec) {
-  final (name, options) = _split(spec);
-  return const {'dave-orr', 'tichubot'}.contains(name) ||
-      options.containsKey('tichubot');
-}
+/// Whether [spec] names a bot of another project ([ExternalAi]).
+bool isExternalAiSpec(String spec) =>
+    const {'dave-orr', 'tichubot'}.contains(_split(spec).$1);
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); the scorers run the
 /// play and schupf nets and [transformerEncoder] the transformers' encoder
 /// layers (the native kernels; null = Dart); [onSearched]
-/// receives the decisions its search makes. With [callSampling] its
-/// learned call actors (`tichu-actor`, `grand-actor`) draw their calls
-/// ([BotConfig.callSampling]: PPO on the calls of a whole AI).
+/// receives the decisions its search makes.
 TichuAi loadAi(
   String spec, {
   PrefixScorerFactory? playScorer,
@@ -119,43 +105,8 @@ TichuAi loadAi(
   bool simd = false,
   TokenEncoderFactory? transformerEncoder,
   void Function(SearchedDecision decision)? onSearched,
-  Random? callSampling,
 }) {
   final (name, options) = _split(spec);
-  if (options.remove('tichubot') case final String text) {
-    if (name != 'v11') {
-      throw FormatException('$spec: tichubot= is an option of v11 only');
-    }
-    final parts = hybridParts(spec, text);
-    if (parts.contains(HybridPart.schupf)) {
-      if (options.containsKey('schupf-net')) {
-        throw FormatException('$spec: TichuBot decides the schupf');
-      }
-      options['schupf'] = 'net';
-    }
-    if (parts.contains(HybridPart.tichu)) {
-      // The Tichu question is TichuBot's: the bot itself never calls.
-      if (options.containsKey('tichu') || options.containsKey('tichu-actor')) {
-        throw FormatException('$spec: TichuBot decides the Tichu calls');
-      }
-      options['tichu'] = '1000';
-    }
-    final rest = [for (final e in options.entries) '${e.key}=${e.value}'];
-    return HybridAi(
-      spec,
-      loadAi(
-        rest.isEmpty ? name : '$name:${rest.join(',')}',
-        playScorer: playScorer,
-        schupfScorer: schupfScorer,
-        simd: simd,
-        transformerEncoder: transformerEncoder,
-        onSearched: onSearched,
-        callSampling: callSampling,
-      ),
-      _tichuBot(spec),
-      parts,
-    );
-  }
   // v12 is v11's machinery with its own nets and prior ([ShippedBots.config]).
   if (name == 'v12') {
     if (!options.containsKey('schupf')) {
@@ -263,11 +214,10 @@ TichuAi loadAi(
     final path => TichuCallActor.fromBytes(File(path).readAsBytesSync()),
   };
   BotConfig shipped(EndgameSearch search, {required bool rule}) {
-    final bot = plain(search, rule: rule).withCallActors(
-      tichu: actor('tichu-actor'),
-      grand: actor('grand-actor'),
-      sampling: callSampling,
-    );
+    final bot = plain(
+      search,
+      rule: rule,
+    ).withCallActors(tichu: actor('tichu-actor'), grand: actor('grand-actor'));
     final schupfNet = options['schupf-net'];
     if (schupfNet == null) return bot;
     if (ruleSchupf != null) {
@@ -380,34 +330,20 @@ TichuAi loadAi(
       );
     case 'tichubot':
       _expectOptions(spec, options, const {'model'});
-      return _tichuBot(spec, model: options['model']);
+      final dir = '${_externalDir()}/TichuBot';
+      return ExternalAi(
+        spec,
+        executable: _installed('$dir/.venv/bin/python'),
+        arguments: [
+          _installed('tool/external/tichubot_bridge.py'),
+          '--model',
+          options['model'] ?? 'ppo_r4_2800',
+        ],
+        workingDirectory: dir,
+      );
     default:
       throw FormatException('unknown AI "$name" (known: $aiSpecHelp)');
   }
-}
-
-/// The parts named in [text] (`schupf+grand`), for [spec]'s `tichubot=`.
-Set<HybridPart> hybridParts(String spec, String text) => {
-  for (final part in text.split('+'))
-    HybridPart.values.asNameMap()[part] ??
-        (throw FormatException(
-          '$spec: tichubot=$part (known: '
-          '${HybridPart.values.map((p) => p.name).join(', ')})',
-        )),
-};
-
-ExternalAi _tichuBot(String name, {String? model}) {
-  final dir = '${_externalDir()}/TichuBot';
-  return ExternalAi(
-    name,
-    executable: _installed('$dir/.venv/bin/python'),
-    arguments: [
-      _installed('tool/external/tichubot_bridge.py'),
-      '--model',
-      model ?? 'ppo_r4_2800',
-    ],
-    workingDirectory: dir,
-  );
 }
 
 /// The value search: [search]'s bots, its rollouts finished by the value

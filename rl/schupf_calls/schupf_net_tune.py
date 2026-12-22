@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
-r"""Improve a schupf net on what its own passes were worth, played out by our bot.
+r"""Improve a schupf net on what its own passes are worth to the value net (``schupf_value.py``).
 
-``headless --schupf-net=NET --schupf-rollout-rate=1`` draws several passes per
-hand from the net and plays each out on the same deal. The tuned net moves its
-probability among those passes towards the ones that scored more, and pays for
-moving away from the starting net where the results do not justify it.
+The tuned net moves its probability among the passes tried per hand towards the ones worth more, and pays for
+moving away from the starting net where the values do not justify it.
 
   rl/.venv/bin/python -m rl.schupf_calls.schupf_net_tune --init=NET \
-      --jsonl='rl/outputs/schupf_net/tune/*.jsonl' --output=rl/outputs/schupf_net/tuned.safetensors
+      --values='values/*.npz' --output=tuned.safetensors
 """
 
 from __future__ import annotations
 
 import argparse
 import copy
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,49 +23,16 @@ from rl.common.training import Objective, Schedule, expand, fit, random_suit_per
 from rl.schupf_calls.schupf_net_train import DECK, RANKS, SLOTS, SUITS, features, picks, slot_log_probs
 
 POINTS = 100.0
-# The labels' context: Grand Tichu and Tichu called by me, partner, left, right; the net's order is by seat.
-CONTEXT_SEATS = (0, 2, 1, 3)
-IMPOSSIBLE = -1e9
 
 
 @dataclass(frozen=True)
 class Played:
-    """Hands, calls, the passes tried (positions in the hand; the bot's own first) and their round points."""
+    """Hands, calls, the passes tried (positions in the hand; the net's own first) and their worth."""
 
     cards: torch.Tensor  # [n, 14]
     called: torch.Tensor  # [n, 4]
     passes: torch.Tensor  # [n, k, 3]
     points: torch.Tensor  # [n, k], in POINTS
-    tried: torch.Tensor  # [n, k]: False for padding
-
-
-def load_played(pattern: str) -> Played:
-    """Read the label rows of the files matching ``pattern``."""
-    cards, called, passes, points = [], [], [], []
-    for path in expand(pattern):
-        with path.open(encoding="utf-8") as fh:
-            for line in fh:
-                if '"schupf_cf"' not in line:
-                    continue
-                row = json.loads(line)
-                if None in row["out"]:
-                    continue
-                hand = sorted(row["hands"][0])
-                cards.append(hand)
-                called.append([float(any(row["context"][2 * s : 2 * s + 2])) for s in CONTEXT_SEATS])
-                passes.append([[hand.index(c) for c in cand] for cand in row["cands"]])
-                points.append([o[0] / POINTS for o in row["out"]])
-    if not cards:
-        msg = f"no schupf labels in {pattern}"
-        raise SystemExit(msg)
-    width = max(map(len, points))
-    return Played(
-        torch.tensor(cards),
-        torch.tensor(called),
-        torch.tensor([p + [[0, 1, 2]] * (width - len(p)) for p in passes]),
-        torch.tensor([p + [0.0] * (width - len(p)) for p in points]),
-        torch.tensor([[i < len(p) for i in range(width)] for p in points]),
-    )
 
 
 def load_values(pattern: str) -> Played:
@@ -77,9 +41,7 @@ def load_values(pattern: str) -> Played:
     cards, called, passes, points = (
         torch.from_numpy(np.concatenate([f[k] for f in files])) for k in ("cards", "called", "passes", "points")
     )
-    return Played(
-        cards.long(), called.float(), passes.long(), points / POINTS, torch.ones_like(points, dtype=torch.bool)
-    )
+    return Played(cards.long(), called.float(), passes.long(), points / POINTS)
 
 
 def permute_suits(cards: torch.Tensor) -> torch.Tensor:
@@ -116,16 +78,15 @@ class Tuner:
     def among_tried(self, net: QNetwork, idx: torch.Tensor, cards: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Return the log-probabilities among the tried passes and the net's scores."""
         scores = card_scores(net, cards, self.data.called[idx])
-        logp = pass_log_probs(scores, self.data.passes[idx]).masked_fill(~self.data.tried[idx], IMPOSSIBLE)
+        logp = pass_log_probs(scores, self.data.passes[idx])
         return torch.log_softmax(logp, 1), scores
 
     def loss(self, net: QNetwork, idx: torch.Tensor) -> torch.Tensor:
         """Minus the expected points among the tried passes, plus ``keep`` times KL(start || net)."""
         cards = permute_suits(self.data.cards[idx])
         logp, scores = self.among_tried(net, idx, cards)
-        tried = self.data.tried[idx]
         points = self.data.points[idx]
-        gain = (points - points.sum(1, keepdim=True) / tried.sum(1, keepdim=True)) * tried
+        gain = points - points.mean(1, keepdim=True)
         with torch.no_grad():
             before = card_scores(self.start, cards, self.data.called[idx])
             taken = picks(before)
@@ -151,8 +112,7 @@ def main() -> None:
     """Parse the arguments, tune and export the net."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--init", type=Path, required=True)
-    p.add_argument("--jsonl", default="", help="passes played out")
-    p.add_argument("--values", default="", help="or passes the value net valued (schupf_value.py)")
+    p.add_argument("--values", required=True, help="rows of schupf_value.py")
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--keep", type=float, default=0.1, help="price of moving away from --init (100 points per nat)")
     p.add_argument("--epochs", type=int, default=8)
@@ -162,8 +122,8 @@ def main() -> None:
     args = p.parse_args()
     device = select_device()
     torch.manual_seed(1)
-    played = load_values(args.values) if args.values else load_played(args.jsonl)
-    data = Played(*(t.to(device) for t in (played.cards, played.called, played.passes, played.points, played.tried)))
+    played = load_values(args.values)
+    data = Played(*(t.to(device) for t in (played.cards, played.called, played.passes, played.points)))
     net = load_mlp(args.init).to(device)
     tuner = Tuner(data, net, args.keep)
     n = data.cards.shape[0]

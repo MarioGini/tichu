@@ -14,31 +14,12 @@ extension _SchupfLabels on _HeadlessSimulator {
   bool _sameCard(Card a, Card b) => a.face == b.face && a.color == b.color;
 
   /// The bot's own pass first, then up to [schupfCandidates] - 1 random
-  /// others: drawn from the schupf net when it passes ([schupfNet]), else
-  /// from [SchupfFeatures.candidates].
+  /// others from [SchupfFeatures.candidates].
   List<SchupfAction> _schupfCandidates(
-    GameSnapshot snapshot,
     String playerId,
     List<Card> hand,
     SchupfAction chosen,
   ) {
-    final net = schupfNet;
-    if (net != null) {
-      final passes = {
-        for (final action in [
-          chosen,
-          ...net.draw(
-            snapshot,
-            playerId,
-            count: 4 * schupfCandidates,
-            temperature: schupfTemperature,
-            random: random,
-          ),
-        ])
-          (action.toLeft, action.toPartner, action.toRight): action,
-      };
-      return passes.values.take(schupfCandidates).toList();
-    }
     bool isChosen(int l, int p, int r) =>
         _sameCard(hand[l], chosen.toLeft) &&
         _sameCard(hand[p], chosen.toPartner) &&
@@ -71,7 +52,7 @@ extension _SchupfLabels on _HeadlessSimulator {
   }) async {
     final hand = List<Card>.from(snapshot.hands[playerId] ?? const <Card>[]);
     if (hand.length < 3) return;
-    final candidates = _schupfCandidates(snapshot, playerId, hand, chosen);
+    final candidates = _schupfCandidates(playerId, hand, chosen);
     final me = state.players.firstWhere((p) => p.id == playerId);
     final team = me.seat % 2;
     final partnerId = state.players

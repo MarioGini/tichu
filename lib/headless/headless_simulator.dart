@@ -26,26 +26,6 @@ class _HeadlessSimulator {
   /// logged in bc-jsonl output.
   final double schupfEpsilon;
 
-  /// Label each Tichu and Grand Tichu decision with its exact
-  /// counterfactual value (round forked and played both ways), see [_counterfactualCall].
-  final bool counterfactualCalls;
-
-  /// Share of call decisions that get a counterfactual label (each label
-  /// replays the rest of the round twice, so labelling every decision makes
-  /// games ~30x slower).
-  final double counterfactualRate;
-
-  /// Label only calls of this kind (tichu, grand, pre; null = all).
-  final String? counterfactualKind;
-
-  /// Label only decisions whose call actor's logit is at least this: below
-  /// it nobody would call (null = all).
-  final double? counterfactualMinLogit;
-
-  /// Worlds per call label for the decision-time simulation
-  /// (`--pimc-worlds`, by [callSearcher]).
-  final int pimcWorlds;
-
   /// Whole AIs by seat (`--ai`): they make every decision; [agentFactory]
   /// is then unused.
   final AiPlayer Function(String playerId, int seat)? aiPlayer;
@@ -59,30 +39,6 @@ class _HeadlessSimulator {
 
   /// Told every deal and every applied action (external bots' bridges).
   final List<TableObserver> observers;
-
-  /// Branch details of the last [_counterfactualCall] (see there).
-  Map<String, Object?>? _lastCallDetails;
-
-  /// Whether to label [agent]'s call of [kind] ([counterfactualKind],
-  /// [counterfactualMinLogit]).
-  bool _labelCounterfactual(
-    String kind,
-    PlayerAgent agent,
-    GameSnapshot snapshot,
-  ) =>
-      counterfactualCalls &&
-      (counterfactualKind == null || counterfactualKind == kind) &&
-      _plausibleCall(kind, agent, snapshot) &&
-      (counterfactualRate >= 1 || random.nextDouble() < counterfactualRate);
-
-  bool _plausibleCall(String kind, PlayerAgent agent, GameSnapshot snapshot) {
-    final least = counterfactualMinLogit;
-    if (least == null || agent is! BotAgent) return true;
-    final logit = kind == 'grand'
-        ? agent.grandLogit(snapshot)
-        : agent.tichuLogit(snapshot);
-    return logit == null || logit >= least;
-  }
 
   /// Share of the learner seats' play decisions that get exact rollout
   /// values for every legal action (see [_rolloutValues]). When positive,
@@ -98,20 +54,6 @@ class _HeadlessSimulator {
   /// Share of schupf decisions labelled with exact candidate values.
   final double schupfRolloutRate;
   final int schupfCandidates;
-
-  /// Draws the schupf labels' candidates (at [schupfTemperature]) instead
-  /// of [SchupfFeatures.candidates]: any cards to anyone.
-  final SchupfNet? schupfNet;
-
-  /// Simulates the labelled Tichu and Grand Tichu decisions as the bots'
-  /// search does, in [pimcWorlds] worlds (null = not simulated).
-  final EndgameSearcher? callSearcher;
-
-  /// Also plays both branches of every labelled call out with this AI, its
-  /// search included (`search_cf`; null = with the plain bots only).
-  final BotAi? callLabelAi;
-
-  final double schupfTemperature;
 
   /// Write a compact record of every round (`--record-games`, bc-jsonl).
   final bool recordGames;
@@ -148,21 +90,12 @@ class _HeadlessSimulator {
     this.dealSeed,
     this.schupfEpsilon = 0,
     this.skipPlayRows = false,
-    this.counterfactualCalls = false,
-    this.counterfactualRate = 1,
-    this.counterfactualKind,
-    this.counterfactualMinLogit,
-    this.pimcWorlds = 0,
     this.rolloutRate = 0,
     this.rolloutMaxActions = 12,
     this.isLearnerSeat = _everySeat,
     this.describe = false,
     this.schupfRolloutRate = 0,
     this.schupfCandidates = 16,
-    this.schupfNet,
-    this.callSearcher,
-    this.callLabelAi,
-    this.schupfTemperature = 1,
     this.recordGames = false,
     this.schupfExtended = false,
     this.aiPlayer,

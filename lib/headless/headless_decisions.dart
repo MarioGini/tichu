@@ -30,7 +30,6 @@ extension _Decisions on _HeadlessSimulator {
         throw StateError('No agent registered for $playerId.');
       }
       final shouldCall = await agent.shouldCallTichuBeforeSchupf(snapshot);
-      await _labelCall(state, snapshot, agent, 'pre', called: shouldCall);
       if (shouldCall) return CallTichuAction(playerId: playerId);
       request = AgentDecisions.next(
         engine,
@@ -49,10 +48,6 @@ extension _Decisions on _HeadlessSimulator {
     // Training-only hooks around the shared decision logic: exploration of
     // schupf and plays, and logging of schupf decisions.
     switch (request) {
-      case GrandTichuRequest(:final playerId):
-        final shouldCall = await agent.shouldCallGrandTichu(snapshot);
-        await _labelCall(state, snapshot, agent, 'grand', called: shouldCall);
-        return GrandTichuDecisionAction(playerId: playerId, call: shouldCall);
       case SchupfRequest(:final playerId):
         var selection = await agent.selectSchupfCards(snapshot);
         final explored =
@@ -88,19 +83,7 @@ extension _Decisions on _HeadlessSimulator {
             return randomAction;
           }
         }
-        final action = await agent.selectAction(snapshot);
-        // The bot decides on Tichu when it plays its first card; a pass
-        // keeps the option (BotAgent.selectAction).
-        if (action is! PassAction && canStillCallTichu(snapshot, playerId)) {
-          await _labelCall(
-            state,
-            snapshot,
-            agent,
-            'tichu',
-            called: action is CallTichuAction,
-          );
-        }
-        return action;
+        return agent.selectAction(snapshot);
       case GrandTichuRequest() ||
           DragonGiveRequest() ||
           SchupfReceiptRequest() ||

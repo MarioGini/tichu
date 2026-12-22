@@ -1,9 +1,9 @@
 # Authority server on an Oracle Cloud VM
 
 The authority server (`tool/supabase_authority.dart`, see
-[doc/multiplayer.md](../../doc/multiplayer.md)) runs games for
-`TICHU_BACKEND=supabase`. It ships as a distroless image: the native
-executable from `dart compile exe` on `gcr.io/distroless/base-debian13:nonroot`
+[doc/multiplayer.md](../../doc/multiplayer.md)) runs games on one server.
+The app no longer connects to it; the image is kept to build by hand. It is
+distroless: the native executable from `dart compile exe` on `gcr.io/distroless/base-debian13:nonroot`
 (glibc and CA certificates, no shell), about 15 MB.
 
 ```
@@ -12,12 +12,7 @@ Supabase Edge Function ──HTTPS──► Caddy :443 ──► authority :8081
 
 ## Image
 
-CI (`.github/workflows/main.yml`, job *Publish authority image*) builds it
-for arm64 on every push to develop, after analyze and tests pass, and
-pushes it to `ghcr.io/mariogini/tichu-authority` with the tags `develop`
-and `sha-<short commit>`. Pull requests don't build it.
-
-Build it locally:
+CI does not build it. By hand:
 
 ```
 docker build -t tichu-authority .
@@ -96,6 +91,14 @@ An Ampere A1 shape (arm64, Always Free): CI publishes only arm64. Ubuntu
 ```
 cd ~/tichu
 docker compose pull && docker compose up -d
+```
+
+This gets the image last pushed to `ghcr.io/mariogini/tichu-authority`. To
+update it, build for the VM and push it from the repository:
+
+```
+docker buildx build --platform linux/arm64 \
+  -t ghcr.io/mariogini/tichu-authority:develop --push .
 ```
 
 Open lobbies and running matches live in memory: a restart ends them

@@ -40,6 +40,7 @@ import 'package:tichu/screens/game/widgets/top_bar_button.dart';
 import 'package:tichu/screens/game/widgets/wish_dialog.dart';
 import 'package:tichu/screens/shared/messages.dart';
 import 'package:tichu/screens/shared/table_seats.dart';
+import 'package:tichu/screens/shared/team_names.dart';
 import 'package:tichu/services/diagnostics/client_log.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 import 'package:tichu/services/sound_effects.dart';
@@ -116,6 +117,7 @@ class _GameScreenState extends _GameScreenStateBase
     _optionsStore =
         widget.optionsStore ?? const SharedPreferencesGameOptionsStore();
     SoundEffects.enabled = _options.soundEnabled;
+    unawaited(SoundEffects.preload());
     _historyStore = widget.historyStore ?? SharedPreferencesGameHistoryStore();
     _clientLog = widget.clientLog ?? createDefaultClientLog();
     unawaited(_initializeMatch());

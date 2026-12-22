@@ -65,6 +65,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
     }
     setState(() {
       _snapshot = snapshot;
+      if (_ownMove?.hasLanded(snapshot, _humanId) ?? false) _ownMove = null;
       if (_schupfAckPending && snapshot.schupfReceipts.isEmpty) {
         _schupfAckPending = false;
         _schupfSentCards = <Card>[];
@@ -131,8 +132,10 @@ mixin _GameScreenSync on _GameScreenStateBase {
     });
   }
 
+  /// Sends [action], decided on the view of [revision] (default: the
+  /// latest one).
   @override
-  Future<void> _submitGameAction(GameAction action) async {
+  Future<void> _submitGameAction(GameAction action, {int? revision}) async {
     final matchService = _matchService;
     final gameId = _gameId;
     if (gameId == null) {
@@ -141,19 +144,30 @@ mixin _GameScreenSync on _GameScreenStateBase {
     // Whatever the player does replaces a pending auto-pass.
     _autoPassTimer?.cancel();
     _autoPassTimer = null;
-    final endsTurn = action is PassAction || action is PlayTurnAction;
-    if (endsTurn) _ownMoveInFlight = true;
+    _OwnMove? move;
+    if (action is PassAction || action is PlayTurnAction) {
+      move = _OwnMove(
+        handSize: _hand.length,
+        onTurn: _snapshot?.currentPlayerId == _humanId,
+      );
+      setState(() => _ownMove = move);
+    }
     try {
       await matchService.submitAction(
         gameId,
         GameActionSubmission(
           clientActionId: _nextClientActionId(),
           action: action,
+          revision: revision ?? _matchRevision,
         ),
         accessToken: _sessionHandle.accessToken,
       );
     } finally {
-      if (endsTurn) _ownMoveInFlight = false;
+      // Not a later move's: this one may have landed before its answer.
+      if (move != null && identical(_ownMove, move)) {
+        _ownMove = null;
+        if (mounted) setState(() {});
+      }
     }
   }
 

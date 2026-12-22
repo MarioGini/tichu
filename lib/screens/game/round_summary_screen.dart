@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/screens/shared/messages.dart';
+import 'package:tichu/screens/shared/team_names.dart';
 import 'package:tichu/theme/team_colors.dart';
 import 'package:tichu/widgets/game_gradient_background.dart';
 
@@ -13,6 +15,7 @@ class RoundSummaryScreen extends StatefulWidget {
   const RoundSummaryScreen({
     super.key,
     required this.scoreState,
+    required this.players,
     required this.onBackHome,
     this.localTeam = 0,
     this.onStartNextRound,
@@ -20,6 +23,9 @@ class RoundSummaryScreen extends StatefulWidget {
   });
 
   final ScoreState scoreState;
+
+  /// The four players, for naming the winners.
+  final List<GamePlayer> players;
   final VoidCallback onBackHome;
 
   /// The local player's team (0 = even seats, 1 = odd seats).
@@ -58,7 +64,7 @@ class _RoundSummaryScreenState extends State<RoundSummaryScreen> {
     Widget label(List<String> names) => Text(
       names.isEmpty
           ? 'Waiting for other players…'
-          : 'Waiting for ${_joinNames(names)}…',
+          : 'Waiting for ${joinNames(names)}…',
       overflow: TextOverflow.ellipsis,
     );
     final awaiting = widget.awaitingPlayers;
@@ -78,8 +84,7 @@ class _RoundSummaryScreenState extends State<RoundSummaryScreen> {
     final winningTeam = scoreState.winningTeam;
     final winnerLabel = switch (winningTeam) {
       null => "It's a tie!",
-      final team when team == localTeam => 'Your team wins!',
-      _ => 'Other team wins!',
+      final team => '${teamNames(widget.players, team)} win!',
     };
 
     return PopScope(
@@ -120,6 +125,7 @@ class _RoundSummaryScreenState extends State<RoundSummaryScreen> {
                             Text(
                               winnerLabel,
                               style: Theme.of(context).textTheme.titleMedium,
+                              textAlign: TextAlign.center,
                             ),
                           ],
                           const SizedBox(height: 16),
@@ -279,8 +285,3 @@ class _ScoreSummaryCell extends StatelessWidget {
     child: Text(text, style: style, textAlign: TextAlign.center),
   );
 }
-
-/// "Joana", "Joana and Ben", "Joana, Ben and Lea".
-String _joinNames(List<String> names) => names.length < 2
-    ? names.join()
-    : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';

@@ -115,6 +115,11 @@ class PlayerSnapshot {
   /// older server).
   final List<Card>? playedCards;
 
+  /// The single under the Phoenix while a lone Phoenix is on top of the
+  /// trick; null when the Phoenix was led, when anything else is on top, or
+  /// when the sender does not track it (an older server).
+  final Card? cardUnderPhoenix;
+
   const PlayerSnapshot({
     required this.gameId,
     required this.players,
@@ -144,5 +149,6 @@ class PlayerSnapshot {
     required this.schupfCompletedPlayers,
     required this.schupfReceipts,
     this.playedCards,
+    this.cardUnderPhoenix,
   });
 }

@@ -52,6 +52,7 @@ extension _PublishHelpers on _LocalTableBase {
       ),
     );
     lobby.latestMatchState = event;
+    _noteMoves(lobby, event);
     lobby.matchEvents.add(event);
     unawaited(
       _projectionStore.replaceMatchViews(matchId, [
@@ -59,6 +60,24 @@ extension _PublishHelpers on _LocalTableBase {
           _buildProjectedMatchView(lobby, participant, event),
       ]),
     );
+  }
+
+  /// Remembers since which revision each player's latest move is on the
+  /// table (see [GameActionSubmission.revision]).
+  void _noteMoves(_LocalLobbyState lobby, _LocalMatchState event) {
+    final snapshot = event.snapshot;
+    for (final participant in lobby.participantsByPlayerId.values) {
+      final moveCount = (
+        snapshot.scoreState.roundNumber,
+        snapshot.roundLog
+            .where((entry) => entry.playerId == participant.playerId)
+            .length,
+      );
+      if (participant.moveCount == moveCount) continue;
+      participant
+        ..moveCount = moveCount
+        ..movedAtRevision = event.revision;
+    }
   }
 
   GameLobbySnapshot _buildLobbySnapshot(

@@ -124,16 +124,19 @@ class GameMatchViewDto {
 class GameActionSubmissionDto {
   final String clientActionId;
   final GameActionDto action;
+  final int? revision;
 
   const GameActionSubmissionDto({
     required this.clientActionId,
     required this.action,
+    this.revision,
   });
 
   factory GameActionSubmissionDto.fromDomain(GameActionSubmission submission) =>
       GameActionSubmissionDto(
         clientActionId: submission.clientActionId,
         action: GameActionDto.fromDomain(submission.action),
+        revision: submission.revision,
       );
 
   factory GameActionSubmissionDto.fromJson(Map<String, dynamic> json) =>
@@ -142,16 +145,19 @@ class GameActionSubmissionDto {
         action: GameActionDto.fromJson(
           Map<String, dynamic>.from(json['action'] as Map),
         ),
+        revision: (json['revision'] as num?)?.toInt(),
       );
 
   Map<String, dynamic> toJson() => {
     'clientActionId': clientActionId,
     'action': action.toJson(),
+    'revision': ?revision,
   };
 
   GameActionSubmission toDomain() => GameActionSubmission(
     clientActionId: clientActionId,
     action: action.toDomain(),
+    revision: revision,
   );
 }
 

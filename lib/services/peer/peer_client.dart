@@ -50,12 +50,14 @@ class PeerClient {
     _pending[id] = answer;
     try {
       await _network.ready.timeout(timeout);
-      await _network.send(host, {
-        'kind': 'request',
-        'id': id,
-        'action': action,
-        'body': body,
-      });
+      await _network
+          .send(host, {
+            'kind': 'request',
+            'id': id,
+            'action': action,
+            'body': body,
+          })
+          .timeout(timeout);
       return await answer.future.timeout(timeout);
     } on TimeoutException {
       throw const HostUnreachableException();

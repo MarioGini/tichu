@@ -59,6 +59,31 @@ void main() {
     expect(find.text('9'), findsOneWidget);
   });
 
+  testWidgets('a lone Phoenix half covers the single it was played on', (
+    tester,
+  ) async {
+    final king = Card(CardFace.king, CardColor.blue);
+    await tester.pumpWidget(
+      buildWidget(
+        TrickDisplay(
+          cards: const [Card.phoenix(13.5)],
+          cardUnderPhoenix: king,
+          currentWinnerLabel: 'Played by Joana',
+          activeWish: CardFace.none,
+        ),
+      ),
+    );
+
+    final cards = find.byType(CardWidget);
+    expect(cards, findsNWidgets(2));
+    // The later one is drawn on top.
+    expect(tester.widget<CardWidget>(cards.first).card, king);
+    final under = tester.getRect(cards.first);
+    final phoenix = tester.getRect(cards.last);
+    expect(phoenix.left, greaterThan(under.left));
+    expect(phoenix.left, lessThan(under.center.dx));
+  });
+
   testWidgets('a 14-card straight fits the trick box width', (tester) async {
     final straight = [
       Card(CardFace.mahJong, CardColor.special),

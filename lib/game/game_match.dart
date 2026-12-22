@@ -54,9 +54,16 @@ class GameActionSubmission {
   final String clientActionId;
   final GameAction action;
 
+  /// [GameMatchView.revision] of the view the player acted on. A move from
+  /// before the player's latest one is refused: on a bad connection it can
+  /// arrive that late, and would be played on a turn it was not meant for.
+  /// Null when the sender does not say (an older app).
+  final int? revision;
+
   const GameActionSubmission({
     required this.clientActionId,
     required this.action,
+    this.revision,
   });
 }
 

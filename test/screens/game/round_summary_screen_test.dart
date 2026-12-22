@@ -4,6 +4,8 @@ import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
 import 'package:tichu/services/peer/peer_network.dart';
 
+import '../../utils/test_game_fixtures.dart';
+
 const _afterRoundOne = ScoreState(
   roundNumber: 1,
   teamOneTotal: 0,
@@ -35,6 +37,7 @@ void main() {
               MaterialPageRoute<void>(
                 builder: (_) => RoundSummaryScreen(
                   scoreState: _afterRoundOne,
+                  players: testPlayers,
                   onBackHome: onBackHome,
                   onStartNextRound: onStartNextRound,
                 ),

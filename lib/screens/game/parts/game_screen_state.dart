@@ -1,5 +1,19 @@
 part of '../game_screen.dart';
 
+/// The table the player's move was made on, to tell when it landed.
+class _OwnMove {
+  _OwnMove({required this.handSize, required this.onTurn});
+
+  final int handSize;
+
+  /// False for a bomb out of turn.
+  final bool onTurn;
+
+  bool hasLanded(PlayerSnapshot snapshot, String playerId) =>
+      snapshot.hand.length != handSize ||
+      (onTurn && snapshot.currentPlayerId != playerId);
+}
+
 /// All mutable state of the game screen. The part-file mixins below build on
 /// this class; members they share with each other are declared here.
 abstract class _GameScreenStateBase extends State<GameScreen> {
@@ -79,12 +93,15 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   bool _autoPassHighlight = false;
   Timer? _autoPassHighlightTimer;
 
-  /// Whether the player's own pass or play is on its way: until it lands,
-  /// a view may still show their turn, and no auto-pass may follow it.
+  /// The player's own pass or play that is on its way, null when there is
+  /// none. Until a view shows that it landed (or it fails), a view may
+  /// still show their turn, and neither a tap nor auto-pass sends another:
+  /// on a bad connection both would arrive.
   /// Only moves count: any other action of theirs (confirming a bot's move,
   /// calling Tichu) leaves the turn to auto-pass, and nothing would check
   /// again when it lands.
-  bool _ownMoveInFlight = false;
+  _OwnMove? _ownMove;
+  bool get _ownMoveInFlight => _ownMove != null;
   bool _schupfAckPending = false;
 
   bool _grandTichuSelectNo = true;
@@ -177,7 +194,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   bool _shouldShowGrandTichuDecision(PlayerSnapshot snapshot);
   Future<void> _showOptionsDialog();
   void _showSnack(String message);
-  Future<void> _submitGameAction(GameAction action);
+  Future<void> _submitGameAction(GameAction action, {int? revision});
   Future<void> _submitGrandTichuDecision(bool call);
   Future<void> _submitSchupf();
   void _syncSchupfCursor();

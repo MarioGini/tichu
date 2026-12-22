@@ -3,84 +3,130 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 
-class SoundEffects {
+/// The game's sounds. On the web (phones included) they play as media, at
+/// the media volume.
+abstract final class SoundEffects {
   // Below assets/, as [AssetSource] wants them.
   static const String _dogAsset = 'sfx/dog.mp3';
   static const String _bombAsset = 'sfx/bomb.mp3';
 
-  static AudioPlayer? _player;
-  static Set<String>? _assetManifest;
-  static bool _audioSupported = true;
+  static final SoundBoard _board = SoundBoard(create: _AudioPlayerSound.new);
   static bool _enabled = true;
 
   static bool get enabled => _enabled;
 
   static set enabled(bool value) {
     _enabled = value;
-    if (!value) {
-      unawaited(_player?.stop());
+    if (!value) unawaited(_board.stop());
+  }
+
+  /// Loads the sounds, so that they start on time and also play while the
+  /// device is offline.
+  static Future<void> preload() => _board.preload([_dogAsset, _bombAsset]);
+
+  static Future<void> playDog() => _play(_dogAsset, SystemSoundType.click);
+
+  static Future<void> playBomb() => _play(_bombAsset, SystemSoundType.alert);
+
+  static Future<void> _play(String asset, SystemSoundType fallback) async {
+    if (!_enabled) return;
+    if (!await _board.play(asset)) await SystemSound.play(fallback);
+  }
+}
+
+abstract interface class Sound {
+  /// Loads it; to be done before the first [play].
+  Future<void> load();
+
+  /// Plays it from the start.
+  Future<void> play();
+  Future<void> stop();
+  Future<void> dispose();
+}
+
+/// Keeps sounds loaded. One that fails to load or play (e.g. without a
+/// connection) is dropped and loaded afresh the next time it is needed: no
+/// failure silences the rest of the session.
+class SoundBoard {
+  SoundBoard({
+    required this._create,
+    this._patience = const Duration(seconds: 2),
+  });
+
+  final Sound Function(String asset) _create;
+
+  /// How long [play] waits for a sound still loading: later it would no
+  /// longer fit what is on the table.
+  final Duration _patience;
+
+  final Map<String, Future<Sound?>> _sounds = {};
+
+  Future<void> preload(List<String> assets) => Future.wait(assets.map(_load));
+
+  /// Plays [asset]; false when it cannot be played now.
+  Future<bool> play(String asset) async {
+    final waited = Stopwatch()..start();
+    final sound = await _load(asset);
+    if (sound == null || waited.elapsed > _patience) return false;
+    final played = await _succeeds(sound.play);
+    if (!played) {
+      unawaited(_sounds.remove(asset));
+      await _succeeds(sound.dispose);
+    }
+    return played;
+  }
+
+  Future<void> stop() async {
+    for (final loading in _sounds.values.toList()) {
+      final sound = await loading;
+      if (sound != null) await _succeeds(sound.stop);
     }
   }
 
-  static Future<void> playDog() async {
-    await _playAsset(_dogAsset, SystemSoundType.click);
-  }
+  /// The sound of [asset], or null when it does not load.
+  Future<Sound?> _load(String asset) => _sounds[asset] ??= () async {
+    final sound = _create(asset);
+    if (await _succeeds(sound.load)) return sound;
+    unawaited(_sounds.remove(asset));
+    await _succeeds(sound.dispose);
+    return null;
+  }();
 
-  static Future<void> playBomb() async {
-    await _playAsset(_bombAsset, SystemSoundType.alert);
-  }
-
-  static Future<void> _playAsset(String asset, SystemSoundType fallback) async {
-    if (!_enabled) {
-      return;
-    }
-
+  /// Whether [action] completes. Browsers fail with JavaScript errors,
+  /// which are not [Exception]s; only a Dart [Error] is a bug.
+  Future<bool> _succeeds(Future<void> Function() action) async {
     try {
-      final exists = await _assetExists('assets/$asset');
-      if (exists) {
-        final player = await _getPlayer();
-        if (player == null) {
-          await SystemSound.play(fallback);
-          return;
-        }
-        await player.stop();
-        await player.play(AssetSource(asset));
-        return;
-      }
-    } on Exception catch (_) {
-      // Ignore and fall back to system sound.
-    }
-
-    await SystemSound.play(fallback);
-  }
-
-  static Future<bool> _assetExists(String assetPath) async {
-    if (_assetManifest == null) {
-      try {
-        final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-        _assetManifest = manifest.listAssets().toSet();
-      } on Exception {
-        _assetManifest = <String>{};
-      }
-    }
-    return _assetManifest!.contains(assetPath);
-  }
-
-  static Future<AudioPlayer?> _getPlayer() async {
-    if (!_audioSupported) {
-      return null;
-    }
-
-    try {
-      final player = _player ?? AudioPlayer();
-      if (_player == null) {
-        await player.setReleaseMode(ReleaseMode.stop);
-        _player = player;
-      }
-      return _player;
-    } on Exception {
-      _audioSupported = false;
-      return null;
+      await action();
+      return true;
+    } on Object catch (error) {
+      if (error is Error) rethrow;
+      return false;
     }
   }
+}
+
+/// A [Sound] with a player of its own, which keeps it loaded.
+class _AudioPlayerSound implements Sound {
+  _AudioPlayerSound(this._asset);
+
+  final String _asset;
+  final AudioPlayer _player = AudioPlayer();
+
+  @override
+  Future<void> load() async {
+    await _player.setReleaseMode(ReleaseMode.stop);
+    await _player.setSource(AssetSource(_asset));
+  }
+
+  @override
+  Future<void> play() async {
+    await _player.stop();
+    await _player.resume();
+  }
+
+  @override
+  Future<void> stop() => _player.stop();
+
+  @override
+  Future<void> dispose() => _player.dispose();
 }

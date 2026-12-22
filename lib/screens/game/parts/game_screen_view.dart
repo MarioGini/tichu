@@ -202,6 +202,7 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
 
     return TrickDisplay(
       cards: _trickCards,
+      cardUnderPhoenix: snapshot?.cardUnderPhoenix,
       currentWinnerLabel: trickLabel,
       dragonGiveLabel: dragonLabel,
       activeWish: snapshot?.activeWish ?? CardFace.none,
@@ -236,10 +237,14 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
           isPlayEnabled:
               snapshot != null &&
               _canPlaySelected(snapshot) &&
+              !_ownMoveInFlight &&
               !flags.pendingReceipts,
           isBombEnabled:
-              snapshot != null && snapshot.canBomb && !flags.pendingReceipts,
-          isPassEnabled: showTurnActions && canPass,
+              snapshot != null &&
+              snapshot.canBomb &&
+              !_ownMoveInFlight &&
+              !flags.pendingReceipts,
+          isPassEnabled: showTurnActions && canPass && !_ownMoveInFlight,
           isPassPreferred:
               showTurnActions &&
               snapshot?.currentPlayerId == _humanId &&

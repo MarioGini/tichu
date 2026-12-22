@@ -12,6 +12,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     unawaited(_recordRoundInHistory(snapshot));
     final gameResult = _buildGameResultMessage(
       scoreState,
+      players: snapshot.players,
       localTeam: _localTeam(snapshot),
     );
 
@@ -46,6 +47,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
       final route = MaterialPageRoute<void>(
         builder: (context) => RoundSummaryScreen(
           scoreState: scoreState,
+          players: snapshot.players,
           localTeam: _localTeam(snapshot),
           awaitingPlayers: _awaitingNextRound,
           onBackHome: () {
@@ -130,6 +132,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
 
   ({String message, bool isPositive})? _buildGameResultMessage(
     ScoreState scoreState, {
+    required List<GamePlayer> players,
     required int localTeam,
   }) {
     if (!scoreState.gameComplete) return null;
@@ -137,9 +140,10 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     if (winningTeam == null) {
       return (message: 'The game ends in a tie!', isPositive: false);
     }
-    return winningTeam == localTeam
-        ? (message: 'Your team wins the game!', isPositive: true)
-        : (message: 'Other team wins the game!', isPositive: false);
+    return (
+      message: '${teamNames(players, winningTeam)} win the game!',
+      isPositive: winningTeam == localTeam,
+    );
   }
 
   /// Called when players went out: celebrate (or announce) a successful

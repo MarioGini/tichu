@@ -46,6 +46,8 @@ mixin _GameScreenActions on _GameScreenStateBase {
   Future<void> _playSelected() async {
     final snapshot = _snapshot;
     if (snapshot == null || _selectedIndexes.isEmpty) return;
+    if (_ownMoveInFlight) return;
+    final revision = _matchRevision;
 
     var selectedTurn = _resolveSelectedTurn(snapshot);
     if (selectedTurn == null) {
@@ -84,6 +86,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
           cards: selectedTurn.cards,
           inputWish: inputWish,
         ),
+        revision: revision,
       );
       _clearSelection();
     } on Exception catch (error) {
@@ -96,6 +99,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
     final snapshot = _snapshot;
     if (snapshot == null) return;
 
+    if (_ownMoveInFlight) return;
     if (snapshot.schupfReceipts.isNotEmpty || _schupfAckPending) return;
     if (snapshot.phase != GamePhase.play) return;
     if (snapshot.pendingDragonGiveBy == _humanId) return;
@@ -145,7 +149,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
   Future<void> _pass() async {
     final snapshot = _snapshot;
     if (snapshot == null) return;
-    if (!_canPass(snapshot)) return;
+    if (_ownMoveInFlight || !_canPass(snapshot)) return;
     try {
       await _submitGameAction(PassAction(playerId: _humanId));
       _clearSelection();

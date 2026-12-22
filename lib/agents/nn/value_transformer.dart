@@ -34,11 +34,11 @@ class ValueTransformer {
 
   final TokenEncoder _encoder;
   final Float64List _rank;
-  final _Embedding _holders;
+  final SparseLinear _holders;
   final Float64List _seat;
-  final _Embedding _structure;
-  final _Embedding _public;
-  final _Norm _norm;
+  final SparseLinear _structure;
+  final SparseLinear _public;
+  final LayerNorm _norm;
   final Linear _head0;
   final Linear _head2;
 
@@ -98,11 +98,11 @@ class ValueTransformer {
       inputs,
       simd: simd,
     );
-    _Norm norm(String name) => _Norm(
+    LayerNorm norm(String name) => LayerNorm(
       file.tensor('$prefix$name.weight', [dim]),
       file.tensor('$prefix$name.bias', [dim]),
     );
-    _Embedding embedding(String name, int inputs) => _Embedding(
+    SparseLinear embedding(String name, int inputs) => SparseLinear(
       file.tensor('$prefix$name.weight', [dim, inputs]),
       file.tensor('$prefix$name.bias', [dim]),
       inputs,
@@ -603,12 +603,12 @@ List<double> endgameContext(List<double> s) {
   ];
 }
 
-/// An embedding layer (`out = weight * x + bias`) stored transposed, so
+/// A linear layer (`out = weight * x + bias`) stored transposed, so
 /// that each nonzero input adds its column: the inputs are mostly zeros
 /// (the holders one-hot, 4 of 20), which skips most of a dense product.
 /// The columns add in float32 lanes of 4 with `simd` (natively; [Linear]
 /// explains the web's float64).
-class _Embedding {
+class SparseLinear {
   final Float64List bias;
   final int inputs;
 
@@ -617,7 +617,7 @@ class _Embedding {
   final Float32x4List _lanes;
   final Float32x4List _sum;
 
-  factory _Embedding(
+  factory SparseLinear(
     Float64List weight,
     Float64List bias,
     int inputs, {
@@ -637,7 +637,7 @@ class _Embedding {
         }
       }
     }
-    return _Embedding._(
+    return SparseLinear._(
       bias,
       inputs,
       columns,
@@ -646,7 +646,7 @@ class _Embedding {
     );
   }
 
-  _Embedding._(this.bias, this.inputs, this._columns, this._lanes, this._sum);
+  SparseLinear._(this.bias, this.inputs, this._columns, this._lanes, this._sum);
 
   void apply(List<double> x, Float64List out) {
     final outputs = bias.length;
@@ -690,11 +690,12 @@ class _Embedding {
   }
 }
 
-class _Norm {
+/// Layer normalisation of one vector.
+class LayerNorm {
   final Float64List weight;
   final Float64List bias;
 
-  _Norm(this.weight, this.bias);
+  LayerNorm(this.weight, this.bias);
 
   void apply(Float64List x, Float64List out) {
     final n = x.length;
@@ -771,7 +772,7 @@ TokenEncoder dartTokenEncoder(
     inputs,
     simd: simd,
   );
-  _Norm norm(String name) => _Norm(
+  LayerNorm norm(String name) => LayerNorm(
     file.tensor('$prefix$name.weight', [dim]),
     file.tensor('$prefix$name.bias', [dim]),
   );
@@ -822,10 +823,10 @@ class _DartEncoder implements TokenEncoder {
 /// A pre-norm encoder layer: attention then feed-forward, each added to
 /// its input.
 class _Layer {
-  final _Norm norm1;
+  final LayerNorm norm1;
   final Linear qkv;
   final Linear out;
-  final _Norm norm2;
+  final LayerNorm norm2;
   final Linear up;
   final Linear down;
 

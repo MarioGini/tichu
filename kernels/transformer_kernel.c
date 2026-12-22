@@ -616,8 +616,8 @@ static void attend(tf_net *net, int batch, int tokens, int queries) {
   }
 #endif
   float scaling = 1.0f / sqrtf((float)width);
-  float weights[64];  // tokens per position (19 here)
-  if (tokens > 64) abort();
+  float weights[256];  // tokens per position (19; the belief net up to 143)
+  if (tokens > 256) abort();
   for (int n = 0; n < batch; n++) {
     const float *qkv = net->qkv + (size_t)n * tokens * 3 * d;
     for (int t = 0; t < queries; t++) {

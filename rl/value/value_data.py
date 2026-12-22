@@ -21,6 +21,8 @@ Replayed records add (``value_rows``):
                          or the Dog)
   m (N, 8) int8          per hand (me, left, partner, right): fewest plays
                          that empty it, singles among them
+  t (N, 56) int8         (--moves) per card slot the move that played it, -1 none
+  q (N, 128, 7) int8     (--moves) the round's moves (Dart ``encodeMoves``), -1 after the last
   a (N,) float32         (--playouts) mean call-free difference of noisy
                          playouts from the row's position (averaged label)
 
@@ -54,6 +56,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 CARDS = 56
+MOVE_FIELDS = 7  # Dart moveFieldCount
 COLUMNS = "shyfdvkel"
 
 
@@ -80,11 +83,11 @@ def labels(end: dict[str, Any], team: int, seat: int) -> tuple[list[float], int,
 def _save(out: Path, s: np.ndarray, cols: Mapping[str, list[Any] | np.ndarray]) -> None:
     tmp = out.with_suffix(".tmp.npz")
     types: dict[str, type[np.generic]] = {
-        **dict.fromkeys("hfdkelcm", np.int8),
+        **dict.fromkeys("hfdkelcmtq", np.int8),
         **dict.fromkeys("yva", np.float32),
         "o": np.float16,
     }
-    # Optional columns (o, c, m, a) are written only when the rows have them.
+    # Optional columns (o, c, m, t, q, a) are written only when the rows have them.
     arrays: dict[str, Any] = {k: np.asarray(cols[k], dtype) for k, dtype in types.items() if len(cols.get(k, ())) > 0}
     np.savez_compressed(tmp, s=pad_state(s), **arrays)
     tmp.rename(out)
@@ -120,7 +123,7 @@ def stream(cmd: list[str], out: Path, rate: float, seed: int) -> int:
 
 def row_dtype(header: dict[str, int]) -> np.dtype:
     """Return the packed little-endian row of ``build/bin/value_rows`` (header: state width, view columns, playouts)."""
-    fields: list[tuple[str, str] | tuple[str, str, tuple[int]]] = [
+    fields: list[tuple[str, str] | tuple[str, str, tuple[int, ...]]] = [
         ("s", "<f8", (header["s"],)),
         ("h", "i1", (CARDS,)),
         ("y", "<i4", (2,)),
@@ -129,6 +132,7 @@ def row_dtype(header: dict[str, int]) -> np.dtype:
         ("c", "i1", (CARDS,)),
         ("m", "i1", (8,)),
         *([("o", "<f8", (header["o"],))] if header["o"] else []),
+        *([("t", "i1", (CARDS,)), ("q", "i1", (header["q"] // MOVE_FIELDS, MOVE_FIELDS))] if header["q"] else []),
         *([("a", "<f8")] if header["a"] else []),
     ]
     return np.dtype(fields)
@@ -164,6 +168,7 @@ def main() -> None:
     p.add_argument("--end-cards", type=int, default=0, help="records: turns with at most this many cards left ...")
     p.add_argument("--end-rate", type=float, default=0.0, help="... are kept at this rate instead")
     p.add_argument("--views", action="store_true", help="records: add the other players' views (column o)")
+    p.add_argument("--moves", action="store_true", help="records: add the round's moves (columns t, q)")
     p.add_argument("--playouts", type=int, default=0, help="records: noisy playouts per row, averaged label (column a)")
     p.add_argument("--noise", type=float, default=0.02, help="records: random-play rate in those playouts")
     p.add_argument("--net", default="", help="records: play net of the playout bots")
@@ -175,6 +180,7 @@ def main() -> None:
         extra = (
             *([f"--end-cards={args.end_cards}", f"--end-rate={args.end_rate}"] if args.end_cards else []),
             *(["--views"] if args.views else []),
+            *(["--moves"] if args.moves else []),
             *([f"--playouts={args.playouts}", f"--noise={args.noise}", f"--net={args.net}"] if args.playouts else []),
         )
         jobs = [

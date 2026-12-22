@@ -50,6 +50,7 @@ Map<String, Object?> encodeEngineState(GameEngineState s) {
           e.trickType.index,
           e.trickValue,
           e.trickWinner,
+          e.wish.index,
         ],
     ],
     'phase': s.phase.index,
@@ -125,6 +126,7 @@ GameEngineState decodeEngineState(Map<String, Object?> json) {
         trickType: TurnType.values[entry[2]! as int],
         trickValue: (entry[3]! as num).toDouble(),
         trickWinner: entry[4]! as String,
+        wish: CardFace.values[entry[5]! as int],
       ),
     );
   }

@@ -20,12 +20,17 @@ class RoundLogEntry {
   /// Player winning the trick before this action ('' when leading).
   final String trickWinner;
 
+  /// The rank wished for that the player had to honour if they could
+  /// (`none`: no active wish).
+  final CardFace wish;
+
   const RoundLogEntry({
     required this.playerId,
     required this.cards,
     required this.trickType,
     required this.trickValue,
     required this.trickWinner,
+    this.wish = CardFace.none,
   });
 
   bool get isPass => cards.isEmpty;

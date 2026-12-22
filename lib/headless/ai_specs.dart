@@ -191,8 +191,9 @@ TichuAi _v12(
         ? bot
         : bot.withPlayStrategy((id) => TransformerPlayStrategy(play, id)),
     rollouts: bot,
-    belief: BeliefModel(
-      LoadedNet.fromBytes(net('belief', ShippedBots.beliefAsset)).network,
+    belief: BeliefModel.fromSafetensorsBytes(
+      net('belief', ShippedBots.beliefAsset),
+      encoder: transformerEncoder,
     ),
     value: loadLeafEvaluator(
       net('value', ShippedBots.valueAsset),

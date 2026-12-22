@@ -1,17 +1,28 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/nn/belief_transformer.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+import 'package:tichu/agents/nn/move_encoder.dart';
+import 'package:tichu/agents/nn/safetensors.dart';
+import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/game/game_snapshot.dart';
 
 /// Card-location model (`rl/value/belief_train.py`): for every card the decider
 /// cannot see, the probability that the left opponent, the partner or the
 /// right opponent holds it, from the decider's state features.
 class BeliefModel {
-  final Mlp network;
+  /// Its raw outputs for a player of a snapshot.
+  final List<double> Function(GameSnapshot snapshot, String playerId) _outputs;
+  final int _outputCount;
 
-  BeliefModel(this.network) {
+  BeliefModel(Mlp network)
+    : _outputCount = network.layerSizes.last,
+      _outputs = ((snapshot, playerId) => network.predictAll(
+        encodeStateFeatures(snapshot: snapshot, playerId: playerId),
+      )) {
     if (network.inputSize != stateFeatureCount) {
       throw ArgumentError.value(
         network.inputSize,
@@ -21,12 +32,34 @@ class BeliefModel {
     }
   }
 
+  BeliefModel.transformer(BeliefTransformer net)
+    : _outputCount = _marginals + net.structureCount,
+      _outputs = ((snapshot, playerId) => net.outputs(
+        encodeStateFeatures(snapshot: snapshot, playerId: playerId),
+        encodeMoves(snapshot, playerId),
+      ));
+
+  /// The belief net in [bytes], an MLP or a transformer, whose encoder
+  /// layers [encoder] runs (null: the Dart layers).
+  factory BeliefModel.fromSafetensorsBytes(
+    Uint8List bytes, {
+    TokenEncoderFactory? encoder,
+  }) {
+    final file = Safetensors.parse(bytes);
+    if (file.metadata['kind'] != BeliefTransformer.kind) {
+      return BeliefModel(Mlp.fromSafetensorsBytes(bytes).$1);
+    }
+    return BeliefModel.transformer(
+      BeliefTransformer.read(file, encoder: encoder),
+    );
+  }
+
   static const int _marginals = CardKnowledge.slotCount * 3;
 
   /// Whether the net has the structure heads ([BeliefStructure],
   /// `belief_train.py --structure`) after its marginals.
   bool get hasStructure =>
-      network.layerSizes.last >= _marginals + BeliefStructure.outputCount;
+      _outputCount >= _marginals + BeliefStructure.outputCount;
 
   /// `p[slot][k]` for card slot 0..55 and k = 0 left opponent, 1 partner,
   /// 2 right opponent (softmax of the net's 56 x 3 logits).
@@ -40,9 +73,7 @@ class BeliefModel {
     GameSnapshot snapshot,
     String playerId,
   ) {
-    final out = network.predictAll(
-      encodeStateFeatures(snapshot: snapshot, playerId: playerId),
-    );
+    final out = _outputs(snapshot, playerId);
     final holders = [
       for (var slot = 0; slot < CardKnowledge.slotCount; slot++)
         _softmax([out[slot * 3], out[slot * 3 + 1], out[slot * 3 + 2]]),

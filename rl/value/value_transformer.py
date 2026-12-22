@@ -64,6 +64,25 @@ def tokens(
     return loc, structure, torch.cat(public, 1)
 
 
+def encode(encoder: nn.TransformerEncoder, x: torch.Tensor, pad: torch.Tensor | None) -> torch.Tensor:
+    """Run the pre-norm layers of ``encoder`` on tokens ``x`` with plain ops: faster (``pad``: masked out)."""
+    n, length, dim = x.shape
+    bias = None
+    if pad is not None:
+        bias = torch.zeros(n, 1, 1, length, dtype=x.dtype, device=x.device)
+        bias = bias.masked_fill(pad[:, None, None, :], float("-inf"))
+    for layer in encoder.layers:
+        attention = layer.self_attn
+        heads = attention.num_heads
+        qkv = functional.linear(layer.norm1(x), attention.in_proj_weight, attention.in_proj_bias)
+        q, k, v = qkv.view(n, length, 3, heads, dim // heads).permute(2, 0, 3, 1, 4)
+        y = functional.scaled_dot_product_attention(q, k, v, attn_mask=bias)
+        # New tensors, not in place: autograd keeps x for the layer norms.
+        attended = x + attention.out_proj(y.transpose(1, 2).reshape(n, length, dim))
+        x = cast("torch.Tensor", attended + layer.linear2(functional.relu(layer.linear1(layer.norm2(attended)))))
+    return x
+
+
 @dataclass(frozen=True)
 class Layout:
     """Which tokens and outputs a :class:`CardTransformer` has (see the module docstring)."""
@@ -139,7 +158,7 @@ class CardTransformer(nn.Module):
             cards = self.card.weight.unsqueeze(0).expand(n, -1, -1) + self.location(loc)
             pad = torch.zeros(n, CARDS, dtype=torch.bool, device=loc.device)
         mask = torch.cat([torch.zeros(n, lead.shape[1], dtype=torch.bool, device=loc.device), pad], 1)
-        y = self.norm(self._encode(torch.cat([lead, cards], 1), mask))
+        y = self.norm(encode(self.encoder, torch.cat([lead, cards], 1), mask))
         out = cast("torch.Tensor", self.head(y[:, 0]))
         if self.fate is None:
             return out
@@ -169,22 +188,4 @@ class CardTransformer(nn.Module):
         suited = where[:, : SUITS * RANKS].view(n, SUITS, RANKS, LOCATIONS).transpose(1, 2).reshape(n, RANKS, -1)
         holders = torch.cat([suited, where[:, SUITS * RANKS :].reshape(n, 1, -1)], 1)
         ranks = self.holders(holders) + self.rank.weight.unsqueeze(0)
-        return cast("torch.Tensor", self.norm(self._encode(torch.cat([lead, ranks], 1), None)))
-
-    def _encode(self, x: torch.Tensor, pad: torch.Tensor | None) -> torch.Tensor:
-        """Run the pre-norm encoder layers with plain ops: ``self.encoder``'s weights and result, faster."""
-        n, length, dim = x.shape
-        bias = None
-        if pad is not None:
-            bias = torch.zeros(n, 1, 1, length, dtype=x.dtype, device=x.device)
-            bias = bias.masked_fill(pad[:, None, None, :], float("-inf"))
-        for layer in self.encoder.layers:
-            attention = layer.self_attn
-            heads = attention.num_heads
-            qkv = functional.linear(layer.norm1(x), attention.in_proj_weight, attention.in_proj_bias)
-            q, k, v = qkv.view(n, length, 3, heads, dim // heads).permute(2, 0, 3, 1, 4)
-            y = functional.scaled_dot_product_attention(q, k, v, attn_mask=bias)
-            # New tensors, not in place: autograd keeps x for the layer norms.
-            attended = x + attention.out_proj(y.transpose(1, 2).reshape(n, length, dim))
-            x = cast("torch.Tensor", attended + layer.linear2(functional.relu(layer.linear1(layer.norm2(attended)))))
-        return x
+        return cast("torch.Tensor", self.norm(encode(self.encoder, torch.cat([lead, ranks], 1), None)))

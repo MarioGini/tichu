@@ -31,7 +31,7 @@ flutter:
   assets:
     - assets/cards/
     - assets/sfx/
-    - assets/bots/tichu_q_ppo2.safetensors
+    - assets/bots/tichu_q_ppo3.safetensors
     - assets/bots/tichu_schupf_net.safetensors
     - assets/bots/tichu_call_v12.safetensors
     - assets/bots/tichu_grand_v12.safetensors

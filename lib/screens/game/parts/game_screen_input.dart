@@ -293,16 +293,8 @@ mixin _GameScreenInput on _GameScreenStateBase {
 
   @override
   bool get _hasKeyboard {
-    final mediaQuery = MediaQuery.maybeOf(context);
-    if (mediaQuery != null) {
-      final shortestSide = math.min(
-        mediaQuery.size.width,
-        mediaQuery.size.height,
-      );
-      if (shortestSide < 600) {
-        return false;
-      }
-    }
+    final size = MediaQuery.maybeSizeOf(context);
+    if (size != null && size.shortestSide < 600) return false;
 
     switch (defaultTargetPlatform) {
       case TargetPlatform.macOS:

@@ -5,7 +5,7 @@ Data: ``headless --rollout-rate=p`` (every legal action played out on the same d
 per-decision advantages, so card luck never enters the loss.
 
   rl/.venv/bin/python -m rl.play.rollout_train --jsonl=a.jsonl,b.jsonl \
-      --init-from=assets/bots/tichu_q_v10.safetensors --output=rl/outputs/rollout_policy.safetensors
+      --init-from=assets/bots/tichu_q_ppo2.safetensors --output=rl/outputs/rollout_policy.safetensors
 """
 
 from __future__ import annotations

@@ -18,7 +18,10 @@ void main() {
     await AppBots.load();
     // The shipped bots, in place of the tests' (flutter_test_config.dart).
     expect(AppBots.current, isNot(same(testBots)));
-    expect(AppBots.current.ruleSchupf, isTrue);
+    expect(AppBots.current.schupfNet, isNotNull);
+    expect(AppBots.current.tichuActor, isNotNull);
+    expect(AppBots.current.grandActor, isNotNull);
+    expect(AppBots.bots.schupfNet, isNotNull, reason: 'the default schupf');
 
     final hand = [
       Card(CardFace.two, CardColor.red),

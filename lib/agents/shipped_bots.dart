@@ -1,84 +1,78 @@
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/nn/mlp.dart';
-import 'package:tichu/agents/tichu_call_strategy.dart';
+import 'package:tichu/agents/nn/schupf_net.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 
-/// The shipped bots: the assets and settings the app plays with
-/// (`AppBots`): v11, [config] with [valueSearch] and the value net
+/// The shipped bot: the assets and settings the app plays with
+/// (`AppBots`): v12, [config] with [valueSearch] and the value net
 /// [valueAsset].
-/// Plain Dart, so the headless runner builds the same bot (`--ai=v11`).
+/// Plain Dart, so the headless runner builds the same bot (`--ai=v12`).
 abstract final class ShippedBots {
-  /// The shipped bot (v11) around its play net [play] ([playPolicyAsset]):
-  /// the one definition the app (`AppBots`) and the headless `--ai=v11`
-  /// build, so a duel against `v11` is a duel against the app. [search]:
-  /// [valueSearch], or none without [useEndgameSearch]; [calls]: the
-  /// call thresholds (headless `v11:tichu=X` to try others); the rest is
-  /// how it runs on this platform.
+  /// The shipped bot (v12) around its nets: [play] ([playPolicyAsset]),
+  /// [schupfNet] ([schupfNetAsset]), [tichuActor] ([tichuActorAsset]) and
+  /// [grandActor] ([grandActorAsset]): the one definition the app
+  /// (`AppBots`) and the headless `--ai=v12` build, so a duel against `v12`
+  /// is a duel against the app. Rollouts start after the schupf and the
+  /// Grand Tichu calls: their bots need neither net. [search]:
+  /// [valueSearch], or none without [useEndgameSearch]; the rest is how it
+  /// runs on this platform.
   static BotConfig config({
     required LoadedNet play,
+    required TichuCallActor tichuActor,
+    TichuCallActor? grandActor,
+    SchupfNet? schupfNet,
     EndgameSearch? search = useEndgameSearch ? valueSearch : null,
-    DefaultTichuCallStrategy calls = const DefaultTichuCallStrategy(),
     bool simdInference = false,
     PrefixScorerFactory? playScorer,
   }) => BotConfig(
     play: play,
-    ruleSchupf: ruleSchupf,
-    calls: calls,
+    schupfNet: schupfNet,
+    tichuActor: tichuActor,
+    grandActor: grandActor,
     simdInference: simdInference,
     playScorer: playScorer,
     endgameSearch: search,
   );
 
-  /// Passes by tichuengine.com's 2+HC Odd rule (`RuleSchupfStrategy`),
-  /// not with [schupfAsset]; the search reads the partner's promise. Beat
-  /// v11 with schupf v5 53.0 % (+47 a match).
-  static const ruleSchupf = true;
+  /// The play net, trained by PPO self-play (rl/ppo).
+  static const playPolicyAsset = 'assets/bots/tichu_q_ppo2.safetensors';
 
-  /// Trained play policy (rl/README.md): v10, schema v9 inputs.
-  /// With [schupfAsset] and the belief search it beats the previous bot
-  /// (v8 + schupf v4 + search <= 8) 63.7 %. Calls stay heuristic.
-  static const playPolicyAsset = 'assets/bots/tichu_q_v10.safetensors';
+  /// The schupf net ([SchupfNet]: any card to anyone).
+  static const schupfNetAsset = 'assets/bots/tichu_schupf_net.safetensors';
 
-  /// Learned schupf v5 (rl/schupf_calls/schupf_cf_train.py) on the extended candidate
-  /// set: v10's, and `--ai=v11:schupf=net`. Not in the app ([ruleSchupf]).
-  static const schupfAsset = 'assets/bots/tichu_schupf_v5.safetensors';
-  static const schupfExtended = true;
+  /// The Tichu and Grand Tichu call actors ([TichuCallActor]).
+  static const tichuActorAsset = 'assets/bots/tichu_call_v12.safetensors';
+  static const grandActorAsset = 'assets/bots/tichu_grand_v12.safetensors';
 
   /// Card-location model (rl/value/belief_train.py, "Belief net" in
-  /// rl/README.md): the endgame search re-deals its worlds with it instead
-  /// of uniformly. Belief v2: trained on rule-schupf self-play, with the
-  /// structure heads (bombs, high cards per player) that
-  /// [WorldSampler.structured] reads. Held out, 0.815 nats per unseen card
-  /// against 0.926 for v1 (uniform 0.971).
-  static const beliefAsset = 'assets/bots/tichu_belief_v2.safetensors';
+  /// rl/README.md): the search re-deals its worlds with it instead of
+  /// uniformly. It reads the passes: retrain it when the schupf changes
+  /// (that was worth +130 points per match).
+  static const beliefAsset = 'assets/bots/tichu_belief_v4.safetensors';
 
   /// The app bots search at decision time ([valueSearch], with the value
   /// net and the one-on-one solver). Flip to switch it off.
   static const useEndgameSearch = true;
 
-  /// The v11 AI (headless `--ai=v11`): the v10 nets with the search over
-  /// the whole round, its rollouts cut after 8 actions and finished by
-  /// this value net: the rank-token transformer `rk_td` (rl/README.md,
-  /// "Value net"), trained on the rollout results and refined with
-  /// TD(lambda = 0.8) targets. Beats v10 (with its search) 60.5 % ± 1.8,
-  /// +139 per match, and 62.0 % ± 1.9, +155, on new deals (200 deals x 2
-  /// each).
+  /// The value net that finishes the search's rollouts: the rank-token
+  /// transformer `rk_td` (rl/README.md, "Value net").
   static const valueAsset = 'assets/bots/tichu_value_v1.safetensors';
 
-  /// Actions a v11 rollout plays before the value net finishes it.
-  static const valueLeafAfter = 8;
-
-  /// Deals its worlds with belief v2 and [WorldSampler.structured]: beats
-  /// the previous v11 (belief v1, card by card) 60.1 % ± 1.1, +133 per
-  /// match (600 deals x 2; belief v2 card by card: 57.4 %, +107).
+  /// The search, over the whole round, its rollouts cut after 8 actions.
+  /// The prior is standardised: a PPO net's scores are not points. Twice
+  /// the rollouts take twice the time for about 2 % more wins
+  /// (rl/FINDINGS.md).
   static const valueSearch = EndgameSearch(
     maxCards: 14,
     solveOneOnOne: true,
     beliefWorlds: true,
     sampler: WorldSampler.structured,
     halvingBudget: 56,
-    priorWeight: 1,
+    priorWeight: 4,
+    priorScale: PriorScale.standardized,
     minZ: 1,
-    leafAfter: valueLeafAfter,
+    leafAfter: 8,
   );
 }

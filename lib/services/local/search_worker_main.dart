@@ -2,7 +2,7 @@
 // `tool/build_web.sh`): rolls out endgame-search worlds for the page
 // (`search_workers_web.dart`). Messages: an init array [init, play net
 // bytes, wasm kernel bytes or null, value net bytes or null, transformer
-// kernel bytes or null], answered with 'ready'; then JSON requests
+// kernel bytes or null, Tichu call actor bytes], answered with 'ready'; then JSON requests
 // {id, base, deals, actions, count, leafAfter}, answered with {id, points}.
 import 'dart:async';
 import 'dart:convert';
@@ -11,6 +11,7 @@ import 'dart:js_interop';
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/wasm_mlp_kernel.dart';
 import 'package:tichu/agents/nn/wasm_transformer_kernel.dart';
 import 'package:tichu/agents/shipped_bots.dart';
@@ -43,6 +44,7 @@ void main() {
           init[2] as JSUint8Array?,
           init[3] as JSUint8Array?,
           init[4] as JSUint8Array?,
+          init[5]! as JSUint8Array,
         ).then((loaded) {
           bots.complete(loaded);
           _self.postMessage('ready'.toJS);
@@ -92,6 +94,7 @@ Future<_Bots> _load(
   JSUint8Array? kernel,
   JSUint8Array? valueNet,
   JSUint8Array? transformerKernel,
+  JSUint8Array tichuActor,
 ) async {
   final kernelBytes = kernel?.toDart;
   final scorer = kernelBytes == null ? null : await loadWasmScorer(kernelBytes);
@@ -103,6 +106,7 @@ Future<_Bots> _load(
     // The rollouts play without a search of their own.
     ShippedBots.config(
       play: LoadedNet.fromBytes(playNet.toDart),
+      tichuActor: TichuCallActor.fromBytes(tichuActor.toDart),
       search: null,
       playScorer: scorer,
     ),

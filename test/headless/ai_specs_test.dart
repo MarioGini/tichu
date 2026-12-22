@@ -4,13 +4,16 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/call_features.dart';
 import 'package:tichu/agents/nn/play_transformer.dart';
+import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
+import 'package:tichu/agents/partner_convention.dart';
+import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/tichu_ai.dart';
-import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/headless/ai_specs.dart';
 
 import '../agents/mlp_safetensors_fixture.dart';
@@ -19,157 +22,119 @@ const _testNet = 'test/fixtures/value_transformer_test_net.safetensors';
 const _testPlayNet = 'test/fixtures/play_transformer_test_net.safetensors';
 
 void main() {
-  test('v11: the shipped value net and value search', () {
-    final ai = loadAi('v11') as BotAi;
-    expect(ai.player('p1').playerId, 'p1');
-    expect(ai.search!.value, isA<TransformerLeafEvaluator>());
-    expect(ai.bot.endgameSearch.toString(), ShippedBots.valueSearch.toString());
-    final search = ai.bot.endgameSearch!;
-    expect(search.maxCards, 14);
-    expect(search.leafAfter, 8);
-    expect(search.halvingBudget, 56);
-    expect(() => loadAi('v11:leaf=3'), throwsFormatException);
-  });
-
-  test("v11 is the app's bot: ShippedBots.config, no options needed", () {
-    final play = LoadedNet.fromBytes(
-      File(ShippedBots.playPolicyAsset).readAsBytesSync(),
-    );
-    final app = ShippedBots.config(play: play);
-    final bot = (loadAi('v11') as BotAi).bot;
-    expect(bot.ruleSchupf, app.ruleSchupf);
-    expect(bot.ruleSchupf, isTrue);
-    expect(bot.schupf, isNull);
-    expect(bot.endgameSearch.toString(), app.endgameSearch.toString());
-    expect(
-      (loadAi('value-search:value=$_testNet') as BotAi).bot.ruleSchupf,
-      isTrue,
-    );
-    final net = (loadAi('v11:schupf=net') as BotAi).bot;
-    expect(net.ruleSchupf, isFalse);
-    expect(net.schupf, isNotNull);
-  });
-
-  test('tichu=X: the Small Tichu threshold, for calls and the rule pass', () {
-    expect(
-      (loadAi('v11') as BotAi).bot.calls.tichuThreshold,
-      DefaultTichuCallStrategy.strengthThreshold,
-    );
-    final lower = (loadAi('v11:tichu=-0.2') as BotAi).bot.calls;
-    expect(lower.tichuThreshold, -0.2);
-    expect(
-      lower.tichuThresholdVsCall,
-      DefaultTichuCallStrategy.strengthThresholdVsCall,
-    );
-    expect(
-      (loadAi('v11:schupf=net,tichu=0.3') as BotAi).bot.calls.tichuThreshold,
-      0.3,
-    );
-    expect(() => loadAi('v11:tichu=low'), throwsFormatException);
-  });
-
-  test('tichu-actor and grand-actor: learned calls, the search kept', () {
-    final dir = Directory.systemTemp.createTempSync('call_actor_');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final path = '${dir.path}/actor.safetensors';
-    File(path).writeAsBytesSync(
-      mlpSafetensors(
-        [callFeatureCount, 1],
-        [Float32List(callFeatureCount)],
-        [Float32List(1)],
-        metadata: {TichuCallActor.marginWeightKey: '5.0'},
+  test("v12 is the app's bot: ShippedBots.config, no options needed", () {
+    TichuCallActor actor(String asset) =>
+        TichuCallActor.fromBytes(File(asset).readAsBytesSync());
+    final app = ShippedBots.config(
+      play: LoadedNet.fromBytes(
+        File(ShippedBots.playPolicyAsset).readAsBytesSync(),
       ),
+      schupfNet: SchupfNet(
+        LoadedNet.fromBytes(File(ShippedBots.schupfNetAsset).readAsBytesSync())
+            .network,
+      ),
+      tichuActor: actor(ShippedBots.tichuActorAsset),
+      grandActor: actor(ShippedBots.grandActorAsset),
     );
-    final both =
-        (loadAi('v11:tichu-actor=$path,grand-actor=$path') as BotAi).bot;
-    expect(both.tichuActor!.marginWeight, 5);
-    expect(both.grandActor, isNotNull);
-    expect(both.endgameSearch, isNotNull);
-    final one = (loadAi('v11:grand-actor=$path') as BotAi).bot;
-    expect(one.tichuActor, isNull);
-    expect(one.grandActor, isNotNull);
-  });
-
-  test('value-search: the whole round, value-net leaves', () {
-    final ai = loadAi('value-search:value=$_testNet,leaf=3,budget=20') as BotAi;
+    final ai = loadAi('v12') as BotAi;
+    final bot = ai.bot;
     expect(ai.search!.value, isA<TransformerLeafEvaluator>());
-    final search = ai.bot.endgameSearch!;
-    expect(search.maxCards, 14);
-    expect(search.leafAfter, 3);
-    expect(search.halvingBudget, 20);
+    expect(bot.endgameSearch.toString(), app.endgameSearch.toString());
+    expect(bot.convention, app.convention);
+    expect(bot.schupfNet, isNotNull);
+    final x = List<double>.filled(callFeatureCount, 1);
+    for (final (mine, theirs) in [
+      (bot.tichuActor!, app.tichuActor!),
+      (bot.grandActor!, app.grandActor!),
+    ]) {
+      expect(mine.marginWeight, theirs.marginWeight);
+      expect(mine.residual.predict(x), theirs.residual.predict(x));
+    }
+    final state = List<double>.filled(bot.play.network.inputSize, 1);
+    expect(bot.play.network.predict(state), app.play.network.predict(state));
+    final hand = List<double>.filled(SchupfNet.inputs, 1);
+    expect(
+      bot.schupfNet!.network.predictAll(hand),
+      app.schupfNet!.network.predictAll(hand),
+    );
   });
 
-  test('value-search with play=: the transformer play net chooses', () {
-    final ai =
-        loadAi('value-search:value=$_testNet,play=$_testPlayNet') as BotAi;
-    final agent = ai.bot.build('p1');
+  test('other nets take the place of the shipped ones', () {
+    final dir = Directory.systemTemp.createTempSync('nets_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    String net(String name, int inputs, int outputs) {
+      final path = '${dir.path}/$name.safetensors';
+      File(path).writeAsBytesSync(
+        mlpSafetensors(
+          [inputs, outputs],
+          [Float32List(inputs * outputs)],
+          [Float32List(outputs)],
+          metadata: {TichuCallActor.marginWeightKey: '5.0'},
+        ),
+      );
+      return path;
+    }
+
+    final calls = net('calls', callFeatureCount, 1);
+    final schupf = net('schupf', SchupfNet.inputs, SchupfNet.outputs);
+    const play = 'test/fixtures/belief_input_play_net.safetensors';
+    final ai = loadAi(
+      'v12:net=$play,schupf-net=$schupf,tichu-actor=$calls,'
+      'grand-actor=$calls,value=$_testNet,'
+      'belief=${ShippedBots.beliefAsset}',
+    ) as BotAi;
+    expect(ai.bot.play.belief, isNotNull);
+    expect(ai.bot.schupfNet!.network.layerSizes, hasLength(2));
+    expect(ai.bot.tichuActor!.marginWeight, 5);
+    expect(ai.bot.grandActor!.marginWeight, 5);
+    expect(ai.search!.value, isA<TransformerLeafEvaluator>());
+    // The structure heads the shipped sampler reads.
+    expect(ai.search!.belief!.hasStructure, isTrue);
+  });
+
+  test('play=: the transformer play net chooses, with the search', () {
+    final agent = (loadAi('v12:play=$_testPlayNet') as BotAi).bot.build('p1');
     expect(agent.playPolicy, isA<TransformerPlayStrategy>());
     expect(agent.endgameSearch, isNotNull);
   });
 
-  test('belief=: the search weights its worlds with that belief net', () {
-    final ai = loadAi('v11:belief=${ShippedBots.beliefAsset}') as BotAi;
-    expect(ai.search!.belief, isNotNull);
-    // The shipped belief has the structure heads the shipped sampler reads.
-    expect(ai.search!.belief!.hasStructure, isTrue);
-    expect(ai.bot.ruleSchupf, isTrue);
+  test('schupf=rule: the 2+HC Odd passes, whose promise the search reads', () {
+    final bot = (loadAi('v12:schupf=rule') as BotAi).bot;
+    expect(bot.schupfNet, isNull);
+    expect(bot.convention, RuleSchupfStrategy.convention);
+    expect((loadAi('v12') as BotAi).bot.convention, PartnerConvention.none);
   });
 
-  test('net=: that play net plays, in place of the shipped one', () {
-    const net = 'test/fixtures/belief_input_play_net.safetensors';
-    for (final spec in ['v11', 'value-search:value=$_testNet']) {
-      expect((loadAi(spec) as BotAi).bot.play.belief, isNull);
-      final ai = loadAi('$spec${spec.contains(':') ? ',' : ':'}net=$net');
-      expect((ai as BotAi).bot.play.belief, isNotNull);
-    }
-  });
-
-  test('sampler= picks how the search deals its worlds', () {
-    // Without the option each AI keeps its own: v11's is the shipped one.
+  test('search settings', () {
+    final bot = (loadAi(
+      'v12:budget=20,leaf=3,cards=6,sampler=matched,prior=points,pw=2',
+    ) as BotAi).bot;
     expect(
-      (loadAi('v11') as BotAi).bot.endgameSearch!.sampler,
-      WorldSampler.structured,
-    );
-    expect(
-      (loadAi(
-        'value-search:value=$_testNet',
-      ) as BotAi).bot.endgameSearch!.sampler,
-      WorldSampler.structured,
-    );
-    expect(
-      (loadAi('v11:sampler=sequential') as BotAi).bot.endgameSearch!.sampler,
-      WorldSampler.sequential,
-    );
-    final ai = loadAi('v11:sampler=matched') as BotAi;
-    expect(
-      ai.bot.endgameSearch.toString(),
+      bot.endgameSearch.toString(),
       ShippedBots.valueSearch
-          .copyWith(sampler: WorldSampler.matched)
+          .copyWith(
+            halvingBudget: 20,
+            leafAfter: 3,
+            maxCards: 6,
+            sampler: WorldSampler.matched,
+            priorScale: PriorScale.points,
+            priorWeight: 2,
+          )
           .toString(),
     );
-    expect(
-      (loadAi(
-        'v11:schupf=net,sampler=matched',
-      ) as BotAi).bot.endgameSearch!.sampler,
-      WorldSampler.matched,
-    );
-    expect(
-      (loadAi(
-        'value-search:value=$_testNet,sampler=structured',
-      ) as BotAi).bot.endgameSearch!.sampler,
-      WorldSampler.structured,
-    );
-    expect(() => loadAi('v11:sampler=exact'), throwsFormatException);
   });
 
   test('bad specs are refused', () {
-    expect(() => loadAi('v99'), throwsFormatException);
-    expect(() => loadAi('value-search'), throwsFormatException);
-    expect(() => loadAi('value-search:$_testNet'), throwsFormatException);
-    expect(
-      () => loadAi('value-search:value=$_testNet,leaf=1O'),
-      throwsFormatException,
-    );
+    for (final spec in [
+      'v99',
+      'v12:$_testNet',
+      'v12:leaf=1O',
+      'v12:sampler=exact',
+      'v12:schupf=net',
+      'v12:tichu=0',
+    ]) {
+      expect(() => loadAi(spec), throwsFormatException, reason: spec);
+    }
   });
 
   group('requireBuiltFrom', () {

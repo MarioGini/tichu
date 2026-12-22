@@ -9,6 +9,7 @@ import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
+import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/play_policy.dart';
@@ -59,7 +60,12 @@ class BotConfig {
   /// Schupf value net (`rl/schupf_calls/schupf_train.py`).
   final LoadedNet? schupf;
 
-  /// The schupf net scores the extended candidate set (see
+  /// Pass with the schupf net, free to pass any card, instead of
+  /// [ruleSchupf], [schupf] or the heuristic. It promises the partner
+  /// nothing: the search reads no convention.
+  final SchupfNet? schupfNet;
+
+  /// [schupf] scores the extended candidate set (see
   /// [SchupfFeatures.candidates]).
   final bool schupfExtended;
 
@@ -114,6 +120,7 @@ class BotConfig {
   const BotConfig({
     required this.play,
     this.schupf,
+    this.schupfNet,
     this.schupfExtended = false,
     this.ruleSchupf = false,
     this.bestToPartner = false,
@@ -137,21 +144,18 @@ class BotConfig {
   BotConfig withPlayStrategy(PlayPolicy Function(String playerId) strategy) =>
       _with(endgameSearch, strategy);
 
-  /// This config calling Tichu by [tichu] and Grand Tichu by [grand] (null:
-  /// as before).
-  BotConfig withCallActors({TichuCallActor? tichu, TichuCallActor? grand}) =>
-      _with(endgameSearch, playStrategy, tichuActor: tichu, grandActor: grand);
-
   /// This config passing at the schupf as [schupf] says (the app's
   /// option): [BotSchupf.twoHighCardsOdd] by [RuleSchupfStrategy],
   /// [BotSchupf.bestToPartner] by [DefaultSchupfStrategy] with [bestToPartner]
-  /// (no learned schupf net).
+  /// (neither with a net), [BotSchupf.learned] by its own [schupfNet].
   BotConfig withSchupf(BotSchupf schupf) => switch (schupf) {
+    BotSchupf.learned => this,
     BotSchupf.twoHighCardsOdd => _with(
       endgameSearch,
       playStrategy,
       ruleSchupf: true,
       bestToPartner: false,
+      noSchupfNet: true,
     ),
     BotSchupf.bestToPartner => _with(
       endgameSearch,
@@ -168,11 +172,10 @@ class BotConfig {
     bool? ruleSchupf,
     bool? bestToPartner,
     bool noSchupfNet = false,
-    TichuCallActor? tichuActor,
-    TichuCallActor? grandActor,
   }) => BotConfig(
     play: play,
     schupf: noSchupfNet ? null : schupf,
+    schupfNet: noSchupfNet ? null : schupfNet,
     schupfExtended: schupfExtended,
     ruleSchupf: ruleSchupf ?? this.ruleSchupf,
     bestToPartner: bestToPartner ?? this.bestToPartner,
@@ -183,8 +186,8 @@ class BotConfig {
     schupfScorer: schupfScorer,
     playStrategy: strategy,
     playSampling: playSampling,
-    tichuActor: tichuActor ?? this.tichuActor,
-    grandActor: grandActor ?? this.grandActor,
+    tichuActor: tichuActor,
+    grandActor: grandActor,
     callSampling: callSampling,
   );
 
@@ -195,13 +198,16 @@ class BotConfig {
   };
 
   /// The convention this bot's passes keep and its search reads.
-  PartnerConvention get convention =>
-      ruleSchupf ? RuleSchupfStrategy.convention : PartnerConvention.none;
+  PartnerConvention get convention => ruleSchupf && schupfNet == null
+      ? RuleSchupfStrategy.convention
+      : PartnerConvention.none;
 
   /// Build the agent for [playerId].
   BotAgent build(String playerId) {
     final play = this.play;
     final schupf = this.schupf;
+    final schupfNet = this.schupfNet;
+    final playStrategy = this.playStrategy;
     final convention = this.convention;
     return BotAgent(
       playerId,
@@ -227,15 +233,20 @@ class BotConfig {
               random: callSampling,
             )
           : calls,
-      schupfStrategy: ruleSchupf
-          ? RuleSchupfStrategy(calls: calls)
-          : schupf == null
-          ? DefaultSchupfStrategy(calls: calls, bestToPartner: bestToPartner)
-          : NnSchupfStrategy(
-              network: schupf.network,
-              extended: schupfExtended,
-              scorer: schupfScorer?.call(schupf.network),
-            ),
+      schupfStrategy:
+          schupfNet ??
+          (ruleSchupf
+              ? RuleSchupfStrategy(calls: calls)
+              : schupf == null
+              ? DefaultSchupfStrategy(
+                  calls: calls,
+                  bestToPartner: bestToPartner,
+                )
+              : NnSchupfStrategy(
+                  network: schupf.network,
+                  extended: schupfExtended,
+                  scorer: schupfScorer?.call(schupf.network),
+                )),
     );
   }
 }

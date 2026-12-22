@@ -13,7 +13,7 @@
 // Prints the position, the policy's move, for each move the mean round
 // result for the mover's team over the worlds and in how many worlds it is
 // better / worse than the policy's move, its result with the real hands,
-// and what the app's search (v11) picks on its own worlds.
+// and what the app's search (v12) picks on its own worlds.
 import 'dart:io';
 import 'dart:math';
 
@@ -22,6 +22,7 @@ import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
+import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
@@ -221,9 +222,9 @@ Future<void> main(List<String> args) async {
       '${real[i]?.toStringAsFixed(0) ?? '-'}',
     );
   }
-  // The app's search on its own worlds (v11: the value search, value-net
+  // The app's search on its own worlds (v12: the value search, value-net
   // leaves).
-  final searches = [('Search as shipped (v11)', ShippedBots.valueSearch)];
+  final searches = [('Search as shipped (v12)', ShippedBots.valueSearch)];
   for (final (label, search) in searches) {
     final searcher = EndgameSearcher(
       rolloutAgent: rollout,
@@ -253,6 +254,9 @@ Future<void> main(List<String> args) async {
   return (
     plain: ShippedBots.config(
       play: net(ShippedBots.playPolicyAsset),
+      tichuActor: TichuCallActor.fromBytes(
+        File(ShippedBots.tichuActorAsset).readAsBytesSync(),
+      ),
       search: null,
       simdInference: true,
     ),

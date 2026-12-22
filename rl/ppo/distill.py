@@ -5,7 +5,7 @@ PPO starts from a play net; a wider net cannot start from scratch without losing
 student here learns softmax(teacher points / T) over the legal actions of every play decision of the given game
 records (KL divergence, the temperature PPO plays with), then ``ppo_loop --init-actor`` continues from it.
 
-  rl/.venv/bin/python -m rl.ppo.distill --teacher=assets/bots/tichu_q_ppo1.safetensors \
+  rl/.venv/bin/python -m rl.ppo.distill --teacher=assets/bots/tichu_q_ppo2.safetensors \
       --records=rl/outputs/ppo_run3/records --hidden=1024,512,256 --out=rl/outputs/wide/student.safetensors
 """
 

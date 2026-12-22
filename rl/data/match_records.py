@@ -6,7 +6,7 @@ deal + every action of every finished round, ``ais`` naming each seat's AI). Two
 both seatings on the same deals (``--deal-seed``, as ``rl/eval/duel.py``); an AI against itself plays one seating.
 A game an external bot's bridge abandons keeps the rounds it finished.
 
-  rl/.venv/bin/python -m rl.data.match_records --out-dir=rl/outputs/mix --name=v11-tb --ai=v11 --opponent=tichubot \
+  rl/.venv/bin/python -m rl.data.match_records --out-dir=rl/outputs/mix --name=v12-tb --ai=v12 --opponent=tichubot \
       --last=99 --upload-run=mix-v1
   rl/.venv/bin/python -m rl.data.match_records --out-dir=rl/outputs/mix --name=tb-tb --ai=tichubot --opponent=tichubot \
       --last=99 --upload-run=mix-v1
@@ -91,7 +91,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out-dir", required=True)
     p.add_argument("--name", required=True, help="file name prefix of this pairing")
-    p.add_argument("--ai", default="v11", help="headless --ai")
+    p.add_argument("--ai", default="v12", help="headless --ai")
     p.add_argument("--opponent", default="tichubot", help="headless --opponent-ai")
     p.add_argument("--first", type=int, default=0, help="first chunk")
     p.add_argument("--last", type=int, required=True, help="last chunk (inclusive)")

@@ -18,8 +18,8 @@ runner refuses a Dave Orr bridge built from another version of it.
 
 ```sh
 tool/external/setup.sh
-rl/.venv/bin/python -m rl.eval.duel --a="--ai=v11" --b="--opponent-ai=dave-orr" --deals=200
-rl/.venv/bin/python -m rl.eval.duel --a="--ai=v11" --b="--opponent-ai=tichubot" --deals=200
+rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12" --b="--opponent-ai=dave-orr" --deals=200
+rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12" --b="--opponent-ai=tichubot" --deals=200
 ```
 
 ### Training data against an external bot
@@ -32,8 +32,8 @@ chunks of matches (two different AIs from both seatings on the same deals)
 and uploads the records to the training data store (`rl/README.md`):
 
 ```sh
-rl/.venv/bin/python -m rl.data.match_records --out-dir=rl/outputs/mix --name=v11-tb \
-    --ai=v11 --opponent=tichubot --last=99 --upload-run=mix-v1
+rl/.venv/bin/python -m rl.data.match_records --out-dir=rl/outputs/mix --name=v12-tb \
+    --ai=v12 --opponent=tichubot --last=99 --upload-run=mix-v1
 rl/.venv/bin/python -m rl.data.training_data_store download --run=mix-v1 \
     --dest=rl/outputs/mix/records
 ```

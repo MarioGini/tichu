@@ -26,10 +26,23 @@ error). Nets and bots are described in [README.md](README.md).
 | PPO run 3: temperature 5 and lr 1e-4 together, from the T 5 branch, 13 more chunks (`tichu_q_ppo1`) | **61.2 % ± 0.9, +148 ± 10** vs v10's play net on 1000 fresh deals (run 2's plateau 59.6 % ± 0.9); 51.0 % ± 0.9 vs that plateau head to head |
 | Learned Tichu and Grand Tichu calls (`--call-actor`, `--grand-actor`) with the match-winning reward (`--reward=match`) | ppo1's play with them vs ppo1 with the heuristic's calls: **54.6–55.1 % ± 0.3** on 10 000 fresh deals; all the gain of the runs before run 4 came from the calls |
 | PPO run 4 (`tichu_q_ppo2`): no entropy bonus, lambda 0.5, match reward, learned calls, 40 chunks of 2000 matches from a net level with ppo1 (49.4 %) | play net alone vs ppo1: 51.0, 52.6, 52.6, 53.7, 52.9, 53.6, 53.8, 54.2 % every 5 chunks (± 0.4); chunk 40 **54.6 % ± 0.3, +61 ± 3** on 10 000 fresh deals, with its calls **59.7 % ± 0.3, +93 ± 4**; vs v10's play net **63.2 % ± 0.3**, with the calls **67.2 % ± 0.3** |
+| v12: ppo2 play net, schupf net and call actors copied from TichuBot, v11's search with a standardised prior | vs TichuBot `ppo_r4_2800` 52.5 % ± 2.2, +45 ± 28 (v11: 38.5 %, -171 on the same deals); vs Dave Orr 69.0 % ± 2.1, +282 ± 28 (200 deals x 2 each) |
+| Tichu call decided by playing 64 belief worlds out with and without it, mixed with the call actor (`callWorlds`) | offline +3.6 ± 0.5 points per decision (20 033, cross-fitted); vs the actor alone 49.2 % ± 1.7, -19 ± 20 (200 deals), then **53.2 % ± 1.3, +56 ± 14** (400 fresh deals): about +31 ± 11 in all |
+| Belief v3: retrained on games with the schupf net (v2, trained on the rule schupf, was worse than uniform there: 1.054 vs 0.945 nats; v3 0.829) | v12 with it vs v12 with v2 **58.1 % ± 1.5, +130 ± 18** (400 deals x 2) |
+| With good worlds the search pays more: belief v4 (0.818 nats), 112 rollouts instead of 56, prior weight 4 instead of 8 | together vs v12 with v3 **53.4 % ± 1.4, +56 ± 16** (400 fresh deals x 2); before, alone on 200 deals: 112 rollouts 54.0 % ± 2.1, prior weight 4 52.8 % ± 1.6 |
+| v12 at its strongest (simulated Tichu call, belief v4, 112 rollouts), fresh deals | vs TichuBot `ppo_r4_2800` **62.9 % ± 1.4, +210 ± 17** (400 deals x 2); vs Dave Orr **80.5 % ± 1.9, +474 ± 25**; vs v11 **76.0 % ± 1.9, +427 ± 27** (200 x 2 each) |
+| The same after merging develop (each single, pair and triplet listed once, whatever its suits), same deals | vs TichuBot **63.6 % ± 1.4, +212 ± 18**; vs Dave Orr **76.8 % ± 1.9, +429 ± 26**; vs v11 **78.0 % ± 2.0, +463 ± 27**: no clear change |
+| **v12 as shipped**: 56 rollouts and no simulated Tichu call, 10.8 ms of CPU per move (v11 9.5, the strongest v12 21.7), same deals | vs TichuBot **58.9 % ± 1.5, +156 ± 17**; vs the strongest v12 48.0 % ± 1.4, -58 ± 16 (400 x 2 each); vs v11 **74.0 % ± 2.2, +396 ± 27** (200 x 2) |
 
 The play net sits at the fixed point of its training signal (rollout policy iteration's; PPO moved past it). Gains came
 from new information, from component nets retrained on the current play,
 and from search at decision time.
+
+Grand Tichu by simulation does not work: with 8 cards known, the mean advantage
+over 64 random deals correlates 0.04 with the true one (Tichu: 0.29). Tuning the
+Grand Tichu actor on 590 k played-out decisions: +0.3 ± 0.3 points per decision.
+The value net needs no retraining for the new schupf (it sees all four hands):
+slope 0.99, bias 0.7 points, RMSE 68 on the new games.
 
 ## What did not help
 
@@ -76,6 +89,23 @@ and from search at decision time.
   54.3 % ± 1.7, no gain over halving alone. It paid off only as the rule
   schupf together with a belief net trained on it.
 - **Other call thresholds**: 49.1–50.6 % over ten settings, none better.
+- **The schupf net tuned on the value net's ratings** (1 M random hands,
+  8 passes each, removed): +1.3 points per schupf held out by the ratings, but
+  47.2 % and -35.5 ± 9.5 points per match in 1,800 duplicate deals without
+  search. The gain exists only in the ratings; why they mislead was not
+  examined.
+- **The small play net taught by the search's values** (expert iteration,
+  352 k decisions, removed): +0.30 ± 0.04 points per
+  decision held out, +0.20 ± 0.06 when the rounds are played to the end, but
+  50.6 % and +13.0 ± 8.2 points per match in 1,500 duplicate deals without
+  search (a shorter training: 50.2 %, +4.8 ± 7.4). The held-out gain
+  predicts about three times that.
+- **Halving's means are no training labels as they are**: a move dropped after
+  bad luck keeps that mean, so all moves but the net's own look worse than
+  they are (17 points for seven equal moves). On such rows the training
+  gained 0.00 ± 0.04. `--play-rows` of a halving search has this bias.
+- **Cutting the rollouts after 1 action instead of 8**: only a third less
+  time, as the value net is the slow part; its strength was not measured.
 - **Schupf retrained on v10 play** (400 k labels): 51 %, not adopted.
 - **Also without gain**: stakes-weighted label sampling, out-of-turn bombs,
   more worlds per label, three-player exact solving, lead rollouts, a

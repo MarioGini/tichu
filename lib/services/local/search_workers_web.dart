@@ -95,6 +95,7 @@ class _PoolWorker {
           assets.kernel?.toJS,
           assets.valueNet?.toJS,
           assets.transformerKernel?.toJS,
+          assets.tichuActor.toJS,
         ].toJS,
       );
   }

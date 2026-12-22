@@ -68,19 +68,23 @@ and one of two runs hung the GPU. If `journalctl -k` shows `MES failed to
 respond to msg=REMOVE_QUEUE`, boot with `amdgpu.cwsr_enable=0` or update
 `linux-firmware` (ROCm/TheRock issues 9253 and 9285).
 
-## The bots
+## The bot
 
-| | Play net | Schupf | Search |
-|---|---|---|---|
-| v10 (`--ai=v10`) | `tichu_q_v10` | `tichu_schupf_v5`, extended candidates | halving search at ≤ 12 cards, worlds from `tichu_belief_v2` card by card, one-on-one solver |
-| v11, shipped (`--ai=v11`) | `tichu_q_v10` | the 2+HC Odd rule (`RuleSchupfStrategy`) | the same over the whole round, rollouts cut after 8 actions and finished by `tichu_value_v1`, worlds from the structured sampler |
+v12 (`--ai=v12`), one definition for the app and the headless runner
+(`ShippedBots.config`), its nets in `assets/bots/`:
 
-`ShippedBots.config` builds both, for the app and the headless runner.
-`--ai=v11:schupf=net` uses the schupf net instead. The nets are in
-`assets/bots/`; only nets of the current feature layout load
-(`rl.schema.upgrade_net` widens v9 nets), and older ones are in git history. `BotAgent` keeps the hard rules (go out when you can,
-honour the wish, never go out ahead of a calling partner). Calls, the wish
-and the Dragon gift are hand-written (`lib/agents/ai_strategy.md`).
+| Part | Net |
+|---|---|
+| Play | `tichu_q_ppo2` |
+| Schupf | `tichu_schupf_net` (any card to anyone) |
+| Tichu / Grand Tichu | `tichu_call_v12`, `tichu_grand_v12` |
+| Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds from `tichu_belief_v4`, rollouts cut after 8 actions and finished by `tichu_value_v1` |
+
+Only nets of the current feature layout load (`rl.schema.upgrade_net` widens
+v9 nets); older nets and bots (v11 and before) are in git history. `BotAgent`
+keeps the hard rules (go out when you can, honour the wish, never go out ahead
+of a calling partner). The wish and the Dragon gift are hand-written
+(`lib/agents/ai_strategy.md`).
 
 A play net with belief inputs carries its belief net in its own file
 (`belief.*`, `embed_belief` in `common/qnet.py`) and always runs with that
@@ -106,11 +110,10 @@ inputs on fresh data alone.
 ## Play net: the rollout loop
 
 ```bash
-rl/.venv/bin/python -m rl.play.rollout_loop --out-dir=rl/outputs/v10 --iterations=6 \
-  --init-policy=<net> --schupf-net=assets/bots/tichu_schupf_v5.safetensors \
-  --opponent-nets="assets/bots/tichu_q_v10.safetensors;<older net>" \
+rl/.venv/bin/python -m rl.play.rollout_loop --out-dir=rl/outputs/loop --iterations=6 \
+  --init-policy=<net> --opponent-nets="assets/bots/tichu_q_ppo2.safetensors;<older net>" \
   --mixed-episodes=1700 --self-episodes=500 --shards=2 \
-  --gate=panel --duel-deals=600 --epochs=3 --upload-run=v10
+  --gate=panel --duel-deals=600 --epochs=3 --upload-run=loop
 ```
 
 Each iteration:
@@ -132,16 +135,16 @@ machines, and `--schupf-episodes` retrains the schupf net as well.
 A play head on the value net's trunk, trained on the search's own values:
 
 ```bash
-# 1. the value-search AI's searched decisions
-build/bin/headless --ai=value-search:value=V.safetensors --opponent-ai=v11 \
+# 1. the bot's searched decisions
+build/bin/headless --ai=v12 --opponent-ai=v12 \
     --mixed --episodes=200 --play-rows=rl/outputs/play/rows01.jsonl
 # 2. train from the value net's .pt; --belief-net: the belief of the AI that wrote the rows
 rl/.venv/bin/python -m rl.play.play_train --data='rl/outputs/play/*.jsonl' \
-    --value-net=V.pt --belief-net=assets/bots/tichu_belief_v2.safetensors \
+    --value-net=V.pt --belief-net=assets/bots/tichu_belief_v4.safetensors \
     --output=rl/outputs/play/play.safetensors
 # 3. duel, then repeat with the new net in step 1
 rl/.venv/bin/python -m rl.eval.duel \
-    --a="--ai=value-search:value=V.safetensors,play=rl/outputs/play/play.safetensors"
+    --a="--ai=v12:play=rl/outputs/play/play.safetensors"
 ```
 
 ### A clone of TichuBot (behaviour cloning)
@@ -149,13 +152,13 @@ rl/.venv/bin/python -m rl.eval.duel \
 A play net trained to choose what TichuBot chose in the recorded games
 (`mix-v1`, its seats of tb-tb and v11-tb): a stand-in for TichuBot where
 the real one cannot run, as an opponent of the rollout loop or in a
-search's simulations (`v11:net=PATH`).
+search's simulations (`v12:net=PATH`).
 
 ```bash
 dart compile exe lib/headless/clone_rows_from_records.dart -o build/bin/clone_rows
 xzcat run.games.jsonl.xz | build/bin/clone_rows --ai=tichubot --rate=0.1 > outputs/clone/rows/run.bin
 rl/.venv/bin/python -m rl.play.clone_train --rows=outputs/clone/rows \
-    --init-from=assets/bots/tichu_q_v10.safetensors --output=outputs/clone/tb_clone1.safetensors --epochs=3
+    --init-from=assets/bots/tichu_q_ppo2.safetensors --output=outputs/clone/tb_clone1.safetensors --epochs=3
 ```
 
 From 667k rounds at rate 0.1 (1.95M decisions with at least two legal
@@ -221,24 +224,18 @@ Options worth knowing:
 Not yet: schupf, wish and Dragon as actors of their own, and play nets
 with belief inputs.
 
-`assets/bots/tichu_q_ppo2.safetensors` is the best actor, with its call
-actors `tichu_call_ppo2`, `tichu_grand_ppo2` and critic
-`tichu_critic_ppo2` (FINDINGS, PPO run 4). None of them is in the app. To go
-on from them:
+`tichu_q_ppo2` is the best actor, `tichu_critic_ppo2` its critic (FINDINGS, PPO
+run 4; the critic is not in the app). To go on from them:
 
 ```bash
 N=assets/bots
 rl/.venv-rocm/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo3 --reward=match --entropy=0 --lam=0.5 \
   --init-actor=$N/tichu_q_ppo2.safetensors --critic=$N/tichu_critic_ppo2.safetensors \
-  --call-actor --grand-actor --init-call-actor=$N/tichu_call_ppo2.safetensors \
-  --init-grand-actor=$N/tichu_grand_ppo2.safetensors --temperature=5 --actor-lr=1e-4 --epochs=2 \
+  --call-actor --grand-actor --init-call-actor=$N/tichu_call_v12.safetensors \
+  --init-grand-actor=$N/tichu_grand_v12.safetensors --temperature=5 --actor-lr=1e-4 --epochs=2 \
   --batch=2048 --call-lr=3e-4 --critic-warmup=0 --critic-fraction=0.1 --chunk-matches=2000 \
-  --eval-opponent-args="--opponent-schupf-rule --opponent-policy=$N/tichu_q_ppo1.safetensors" --eval-deals=5000
+  --eval-opponent-args="--opponent-schupf-rule --opponent-policy=$N/tichu_q_ppo2.safetensors" --eval-deals=5000
 ```
-
-`assets/bots/tichu_q_ppo1.safetensors` is the actor before it (run 3 in
-FINDINGS: about 0.6 M self-play rounds, 61 % against v10's play net without
-search), `tichu_critic_ppo1` its critic; the duels measure against it.
 
 ## Value net
 
@@ -259,27 +256,37 @@ rl/.venv/bin/python -m rl.value.value_export --net=rl/outputs/value_td_nets/rk_t
 
 On the web its encoder runs as wasm SIMD (`kernels/build_web.sh`).
 
+## Schupf net and calls
+
+The schupf net (Dart `SchupfNet`) scores every card for left, partner and
+right: no odd/even rule, no high card for the partner by rule. It and the two
+call actors learned to decide as TichuBot `ppo_r4_2800` (BSD-2-Clause) does, on
+3 M random hands and on recorded games. The app also offers two passing rules
+(`BotSchupf`). A new schupf needs a new belief net.
+
 ## Belief net
 
-`tichu_belief_v2` predicts who holds each unseen card. With `--structure` it
-also predicts each player's bombs and number of high cards, which
-`WorldSampler.structured` matches when it deals the search's worlds. It
-learned from games in which everyone passes by the 2+HC Odd rule, so it
-reads the passes the way the app plays them.
+`tichu_belief_v4` predicts who holds each unseen card, and (`--structure`)
+each player's bombs and number of high cards, which `WorldSampler.structured`
+matches when it deals the search's worlds. It reads the passes, so it learns
+from games with the schupf the app plays:
 
 ```bash
 # the script runs build/bin/headless_run, a copy of headless that a rebuild does not touch
 cp build/bin/headless build/bin/headless_run
-# 200 k matches -> 7.6 M rows
-SCHUPF_ARGS=--schupf-rule rl/data/selfplay_records.sh rl/outputs/bv2 1 200 4
-rl/.venv/bin/python -m rl.value.value_data --out-dir=rl/outputs/bv2/rows \
-    --records='rl/outputs/bv2/records/*.games.jsonl.xz' --rate=0.05 --shards=4
-# 6 epochs, one per call, each from the last (--init), lr 1e-3, 7e-4, 5e-4, 3e-4, 2e-4, 1e-4
-rl/.venv/bin/python -m rl.value.belief_train --data='rl/outputs/bv2/rows/*.npz' \
-    --output=rl/outputs/bv2/belief_v2.safetensors --epochs=1 --lr=1e-3 --structure=0.5
+# 160 k matches
+SCHUPF_ARGS="--schupf-net=$N/tichu_schupf_net.safetensors --tichu-actor=$N/tichu_call_v12.safetensors \
+  --grand-actor=$N/tichu_grand_v12.safetensors" rl/data/selfplay_records.sh rl/outputs/belief 1 200 4
+rl/.venv/bin/python -m rl.value.value_data --out-dir=rl/outputs/belief/rows \
+    --records='rl/outputs/belief/records/*.games.jsonl.xz' --rate=0.05 --shards=4
+# 6 to 10 epochs, one per call, each from the last (--init), lr 7e-4 down to 7e-5
+rl/.venv/bin/python -m rl.value.belief_train --data='rl/outputs/belief/rows/*.npz' \
+    --output=rl/outputs/belief/belief.safetensors --epochs=1 --lr=1e-3 --structure=0.5
 ```
 
-Held out, in nats per unseen card: uniform 0.971, v1 0.926, v2 0.815.
+Held out, in nats per unseen card: uniform 0.945, v4 0.818. The former v2,
+trained on games with the 2+HC Odd rule, was worse than uniform there (1.054):
+`belief_train --compare=OLD` shows in a minute whether a retrain is due.
 
 ## Data
 
@@ -311,8 +318,8 @@ files). Skip the rest of such a file.
 ## Evaluation
 
 ```bash
-# side B defaults to v11, the app's bot
-rl/.venv/bin/python -m rl.eval.duel --a="--ai=value-search:value=V.safetensors,leaf=8" --deals=600
+# side B defaults to v12, the app's bot
+rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12:value=V.safetensors" --deals=600
 # single nets, without search
 rl/.venv/bin/python -m rl.eval.duel --a="--nn-policy=A.safetensors" --deals=1000
 ```

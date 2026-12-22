@@ -22,9 +22,16 @@ void main() {
       GameOptions.fromJson(const {
         'autoPassMode': 'sometimes',
         'soundEnabled': false,
-        'botSchupf': 'model',
+        'schupf': 'model',
       }),
       const GameOptions(soundEnabled: false),
+    );
+  });
+
+  test('the schupf saved before the learned one gives way to it', () {
+    expect(
+      GameOptions.fromJson(const {'botSchupf': 'bestToPartner'}).botSchupf,
+      BotSchupf.learned,
     );
   });
 

@@ -12,12 +12,16 @@ import 'package:tichu/services/local/search_workers_web.dart'
 class SearchWorkerAssets {
   const SearchWorkerAssets({
     required this.playNet,
+    required this.tichuActor,
     this.kernel,
     this.valueNet,
     this.transformerKernel,
   });
 
   final Uint8List playNet;
+
+  /// Decides the Tichu calls of the rollouts.
+  final Uint8List tichuActor;
 
   /// The wasm SIMD scorer (`web/mlp_kernel*.wasm`), when used.
   final Uint8List? kernel;

@@ -1,6 +1,6 @@
 """One PPO update on a chunk of self-play: advantages from the critic, the clipped actor step, the critic step.
 
-The actor is the play net (:class:`QNetwork`, one score per legal action, the shipped ``tichu_q_v10`` to start).
+The actor is the play net (:class:`QNetwork`, one score per legal action, the shipped ``tichu_q_ppo2`` to start).
 Its scores in points divided by the temperature are the logits of the softmax Dart draws the moves from
 (``headless --policy-temperature``), so ``--temperature`` here must be the one the chunk was played with.
 

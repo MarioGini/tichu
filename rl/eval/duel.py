@@ -2,10 +2,10 @@
 """Duplicate duel between two bots: every deal sequence twice with the seats swapped (same ``--deal-seed``).
 
 Side B defaults to the shipped play net (``BASELINE``). Whole AIs (``headless --ai``, ``lib/headless/ai_specs.dart``)
-bring their own nets and search; against one, side B defaults to the shipped AI with its search (``--opponent-ai=v11``).
+bring their own nets and search; against one, side B defaults to the shipped AI with its search (``--opponent-ai=v12``).
 
   rl/.venv/bin/python -m rl.eval.duel --a="--nn-policy=new.safetensors" --deals=1000
-  rl/.venv/bin/python -m rl.eval.duel --a="--ai=value-search:value=value.safetensors,leaf=8" --deals=500
+  rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12:value=value.safetensors" --deals=500
 """
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ from pathlib import Path
 from rl.common.headless_runner import run_headless_sharded
 
 SIDES = 2  # every deal is played from both seatings
-# Against single nets: the shipped play net with the learned schupf, no search.
+# Against single nets: the shipped play and schupf nets, no search.
 BASELINE = (
-    "--opponent-policy=assets/bots/tichu_q_v10.safetensors "
-    "--opponent-schupf-net=assets/bots/tichu_schupf_v5.safetensors --opponent-schupf-extended"
+    "--opponent-policy=assets/bots/tichu_q_ppo2.safetensors "
+    "--opponent-schupf-net=assets/bots/tichu_schupf_net.safetensors"
 )
-AI_BASELINE = "--opponent-ai=v11"
+AI_BASELINE = "--opponent-ai=v12"
 
 
 def _read_side(

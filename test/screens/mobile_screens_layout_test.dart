@@ -5,6 +5,8 @@ import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
 import 'package:tichu/screens/home/home_screen.dart';
 
+import '../utils/test_game_fixtures.dart';
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -48,6 +50,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: RoundSummaryScreen(
+            players: testPlayers,
             scoreState: ScoreState(
               roundNumber: 13,
               teamOneTotal: 900,
@@ -100,6 +103,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: RoundSummaryScreen(
+          players: testPlayers,
           localTeam: 1,
           scoreState: const ScoreState(
             roundNumber: 5,
@@ -134,7 +138,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Your team wins!'), findsOneWidget);
+    expect(find.text('Opponent 1 and Opponent 3 win!'), findsOneWidget);
     expect(find.text('Finish'), findsOneWidget);
     // "Your team" column comes first and shows team two's total.
     final yourTotal = tester.getCenter(find.text('1100').last);

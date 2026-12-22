@@ -2,8 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/table_authority.dart';
+import 'package:tichu/services/request_rejected_exception.dart';
 
 import '../../utils/test_bots.dart';
 import 'local_table_fixtures.dart';
@@ -77,6 +79,91 @@ void main() {
           .first;
       expect(after.revision, greaterThan(views.last.revision));
       expect(after.snapshot.phase, GamePhase.schupf);
+    });
+
+    test("a move from before the player's latest one is refused", () async {
+      final realService = TableAuthority(runtimeFactory: testRuntime);
+      addTearDown(realService.dispose);
+      final handles = await createHumanTable(realService);
+      final matchId = handles.first.matchId!;
+      Future<GameMatchView> viewOf(int seat) => realService
+          .watchMatch(matchId, accessToken: handles[seat].accessToken)
+          .first;
+      var sent = 0;
+      Future<void> submit(int seat, GameAction action, int revision) =>
+          realService.submitAction(
+            matchId,
+            GameActionSubmission(
+              clientActionId: 'action-${sent++}',
+              action: action,
+              revision: revision,
+            ),
+            accessToken: handles[seat].accessToken,
+          );
+      Future<void> now(int seat, GameAction action) async =>
+          submit(seat, action, (await viewOf(seat)).revision);
+
+      for (final (seat, handle) in handles.indexed) {
+        await now(
+          seat,
+          GrandTichuDecisionAction(playerId: handle.playerId, call: false),
+        );
+      }
+      for (final (seat, handle) in handles.indexed) {
+        final hand = (await viewOf(seat)).snapshot.hand;
+        await now(
+          seat,
+          SchupfAction(
+            playerId: handle.playerId,
+            toLeft: hand[0],
+            toPartner: hand[1],
+            toRight: hand[2],
+          ),
+        );
+      }
+      for (final (seat, handle) in handles.indexed) {
+        await now(seat, AcknowledgeSchupfAction(playerId: handle.playerId));
+      }
+      await pumpEventQueue();
+
+      int seatOf(GameMatchView view) => handles.indexWhere(
+        (handle) => handle.playerId == view.snapshot.currentPlayerId,
+      );
+      final lead = await viewOf(0);
+      final leader = seatOf(lead);
+      final leaderId = handles[leader].playerId;
+      final leaderView = await viewOf(leader);
+      // Two taps on a bad connection, both decided on the same view.
+      final first = leaderView.snapshot.hand.firstWhere(
+        (card) => card.face == CardFace.mahJong,
+      );
+      final second = leaderView.snapshot.hand.firstWhere(
+        (card) => card.face.isRank,
+      );
+      await submit(
+        leader,
+        PlayTurnAction(playerId: leaderId, cards: [first]),
+        leaderView.revision,
+      );
+      await pumpEventQueue();
+      // Everyone passes: the leader has the lead again.
+      for (var i = 0; i < 3; i++) {
+        final seat = seatOf(await viewOf(0));
+        await now(seat, PassAction(playerId: handles[seat].playerId));
+        await pumpEventQueue();
+      }
+      expect(seatOf(await viewOf(0)), leader);
+
+      final late = PlayTurnAction(playerId: leaderId, cards: [second]);
+      await expectLater(
+        submit(leader, late, leaderView.revision),
+        throwsA(isA<RequestRejectedException>()),
+      );
+      expect((await viewOf(leader)).snapshot.hand, hasLength(13));
+      // The same play, decided on what is on the table now, is fine.
+      await now(leader, late);
+      await pumpEventQueue();
+      expect((await viewOf(leader)).snapshot.hand, hasLength(12));
     });
 
     test('deduplicates repeated client action ids', () async {

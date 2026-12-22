@@ -36,9 +36,12 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     if (_lastAutoConfirmKey == pendingKey) return;
     _lastAutoConfirmKey = pendingKey;
 
-    final delayMs = (_options.opponentDelaySeconds * 1000).round();
+    // The others see this move only after this player's play has been up.
+    final lead =
+        _ownPlayShownUntil?.difference(DateTime.now()) ?? Duration.zero;
+    final delay = _opponentDelay + (lead.isNegative ? Duration.zero : lead);
     _autoConfirmTimer?.cancel();
-    _autoConfirmTimer = Timer(Duration(milliseconds: delayMs), () {
+    _autoConfirmTimer = Timer(delay, () {
       if (!mounted) return;
       if (_snapshot?.opponentAwaitingConfirmation != true) return;
       if (_celebrating) {

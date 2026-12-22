@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:meta/meta.dart';
 import 'package:tichu/game/engine.dart';
+import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -252,6 +253,7 @@ class TableAuthority extends _LocalTableBase
               seatState.isConnected = false;
             }
           }
+          if (lobby.matchId != null) participant.seatTakenWhileOffline = true;
           _setMatchPlayerType(lobby, participant, PlayerType.automated);
           changed = true;
         }

@@ -1,5 +1,19 @@
 part of '../game_screen.dart';
 
+/// The table the player's move was made on, to tell when it landed.
+class _OwnMove {
+  _OwnMove({required this.handSize, required this.onTurn});
+
+  final int handSize;
+
+  /// False for a bomb out of turn.
+  final bool onTurn;
+
+  bool hasLanded(PlayerSnapshot snapshot, String playerId) =>
+      snapshot.hand.length != handSize ||
+      (onTurn && snapshot.currentPlayerId != playerId);
+}
+
 /// All mutable state of the game screen. The part-file mixins below build on
 /// this class; members they share with each other are declared here.
 abstract class _GameScreenStateBase extends State<GameScreen> {
@@ -16,6 +30,18 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   StreamSubscription<GameMatchView>? _matchSubscription;
   PlayerSnapshot? _snapshot;
   int? _selfSeat;
+
+  /// Views that wait while a person's play is shown at their seat, which
+  /// [_personsPlayTimer] ends; the first one holds that play.
+  final Queue<GameMatchView> _waitingViews = Queue();
+  Timer? _personsPlayTimer;
+
+  /// Until when the other people's screens show this player's latest play
+  /// at the seat; a bot's move after it stays up for longer by that much.
+  DateTime? _ownPlayShownUntil;
+
+  /// Whether the latest view said a bot took this seat meanwhile.
+  bool _seatWasTaken = false;
   int _matchRevision = 0;
   int _clientActionCounter = 0;
 
@@ -79,12 +105,15 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   bool _autoPassHighlight = false;
   Timer? _autoPassHighlightTimer;
 
-  /// Whether the player's own pass or play is on its way: until it lands,
-  /// a view may still show their turn, and no auto-pass may follow it.
+  /// The player's own pass or play that is on its way, null when there is
+  /// none. Until a view shows that it landed (or it fails), a view may
+  /// still show their turn, and neither a tap nor auto-pass sends another:
+  /// on a bad connection both would arrive.
   /// Only moves count: any other action of theirs (confirming a bot's move,
   /// calling Tichu) leaves the turn to auto-pass, and nothing would check
   /// again when it lands.
-  bool _ownMoveInFlight = false;
+  _OwnMove? _ownMove;
+  bool get _ownMoveInFlight => _ownMove != null;
   bool _schupfAckPending = false;
 
   bool _grandTichuSelectNo = true;
@@ -120,6 +149,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
             .catchError((Object _) {}, test: (e) => e is Exception),
       );
     }
+    _personsPlayTimer?.cancel();
     _autoConfirmTimer?.cancel();
     _autoPassTimer?.cancel();
     _autoPassHighlightTimer?.cancel();
@@ -173,11 +203,12 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
 
   /// Lets the bots wait [GameOptions.opponentDelaySeconds] between moves.
   Future<void> _applyOpponentDelay();
+  Duration get _opponentDelay;
   void _setSchupfSlot(SchupfSlot slot, Card card);
   bool _shouldShowGrandTichuDecision(PlayerSnapshot snapshot);
   Future<void> _showOptionsDialog();
   void _showSnack(String message);
-  Future<void> _submitGameAction(GameAction action);
+  Future<void> _submitGameAction(GameAction action, {int? revision});
   Future<void> _submitGrandTichuDecision(bool call);
   Future<void> _submitSchupf();
   void _syncSchupfCursor();

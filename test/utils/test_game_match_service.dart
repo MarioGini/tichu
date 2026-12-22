@@ -48,6 +48,7 @@ class FakeGameMatchService
     bool roundAcknowledgementRequired = false,
     List<String> awaitingRoundAcknowledgement = const [],
     int? selfSeat,
+    bool seatTakenWhileOffline = false,
   }) {
     final resolvedSelfSeat =
         selfSeat ??
@@ -60,6 +61,7 @@ class FakeGameMatchService
       revision: revision,
       roundAcknowledgementRequired: roundAcknowledgementRequired,
       awaitingRoundAcknowledgement: awaitingRoundAcknowledgement,
+      seatTakenWhileOffline: seatTakenWhileOffline,
       snapshot: snapshot,
     );
     final dto = match_dto.GameMatchViewDto.fromDomain(view);

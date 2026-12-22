@@ -149,7 +149,24 @@ PlayerSnapshot buildPlayerView(GameSnapshot snapshot, String playerId) {
     playedCards: snapshot.phase == GamePhase.play
         ? _playedCards(snapshot)
         : const <Card>[],
+    cardUnderPhoenix: _cardUnderPhoenix(snapshot),
   );
+}
+
+/// See [PlayerSnapshot.cardUnderPhoenix].
+Card? _cardUnderPhoenix(GameSnapshot snapshot) {
+  final top = snapshot.deck.turn;
+  if (top.type != TurnType.single || top.cards.first.face != CardFace.phoenix) {
+    return null;
+  }
+  final plays = [
+    for (final entry in snapshot.roundLog)
+      if (!entry.isPass) entry,
+  ];
+  // A led Phoenix answered no single; what was played before it belongs to
+  // an earlier trick.
+  if (plays.length < 2 || plays.last.trickType != TurnType.single) return null;
+  return plays[plays.length - 2].cards.single;
 }
 
 /// The cards no player holds: in the play phase, those played this round.

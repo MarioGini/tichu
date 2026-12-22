@@ -139,13 +139,15 @@ def main() -> None:
         )
         return -gain
 
+    def save(tuned: QNetwork) -> None:
+        export_safetensors(tuned, args.output, metadata={"kind": "schupf_net"})
+
     best = -fit(
         net,
         torch.arange(split, device=device),
         Schedule(args.epochs, args.batch, args.lr, ema=0.99),
-        Objective(lambda idx: tuner.loss(net, idx), evaluate),
+        Objective(lambda idx: tuner.loss(net, idx), evaluate, save),
     )
-    export_safetensors(net, args.output, metadata={"kind": "schupf_net"})
     print(f"saved {args.output}: {best:+.2f} points per schupf held out")
 
 

@@ -97,6 +97,11 @@ typedef WorldEvaluator = Future<List<List<double?>>> Function(
 /// e.g. the net's scores) breaks near-ties toward the net while the
 /// samples are few, read as [priorScale] says; with [priorWeight] 0 only
 /// the samples count.
+///
+/// [evenly]: every action sees the same worlds and none is dropped, for
+/// training rows. Halving keeps the bad luck an action was dropped for, so
+/// the means of all but the incumbent are too low (by 17 points for seven
+/// equal moves).
 Future<HalvingResult> sequentialHalving({
   required int count,
   required int incumbent,
@@ -107,6 +112,7 @@ Future<HalvingResult> sequentialHalving({
   PriorScale priorScale = PriorScale.points,
   double margin = 0,
   double minZ = 0,
+  bool evenly = false,
 }) async {
   if (count < 1 || incumbent < 0 || incumbent >= count) {
     throw ArgumentError('incumbent $incumbent out of $count actions');
@@ -158,8 +164,9 @@ Future<HalvingResult> sequentialHalving({
       : [for (final p in priorScale.scaled(prior)) priorWeight * p];
   double score(int a) => mean(a) + (bonus == null ? 0 : bonus[a]);
 
+  if (evenly) await sample(max(1, budget ~/ count));
   final rounds = max(1, (log(count) / ln2).ceil());
-  while (alive.length > 2 && budget - spent >= alive.length) {
+  while (!evenly && alive.length > 2 && budget - spent >= alive.length) {
     final per = max(1, budget ~/ (rounds * alive.length));
     await sample(min(per, (budget - spent) ~/ alive.length));
     if (alive.length <= 2) break;
@@ -172,7 +179,7 @@ Future<HalvingResult> sequentialHalving({
       ..addAll(ranked.take(keep - 1))
       ..sort();
   }
-  if (alive.length == 2 && budget - spent >= 2) {
+  if (!evenly && alive.length == 2 && budget - spent >= 2) {
     await sample((budget - spent) ~/ 2);
   }
 

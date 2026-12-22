@@ -62,6 +62,10 @@ class EndgameSearch {
   /// ([maxActions]) and larger hands ([maxCards]).
   final int halvingBudget;
 
+  /// Spends [halvingBudget] evenly on the moves, for training rows
+  /// ([sequentialHalving]'s `evenly`).
+  final bool evenly;
+
   /// Weight of the net's scores in the halving score: pulls few-sample
   /// means toward the net (0 = samples only). Points per point of the
   /// net's Q with [PriorScale.points], points per standard deviation of
@@ -100,6 +104,7 @@ class EndgameSearch {
     this.callLogitWeight = 0,
     this.callBias = 0,
     required this.halvingBudget,
+    this.evenly = false,
     this.partnerConvention = PartnerConvention.none,
     this.priorWeight = 0,
     this.priorScale = PriorScale.points,
@@ -125,6 +130,7 @@ class EndgameSearch {
     bool? beliefWorlds,
     WorldSampler? sampler,
     int? halvingBudget,
+    bool? evenly,
     double? priorWeight,
     PriorScale? priorScale,
     double? minZ,
@@ -139,6 +145,7 @@ class EndgameSearch {
     callBias: callBias ?? this.callBias,
     partnerConvention: partnerConvention ?? this.partnerConvention,
     halvingBudget: halvingBudget ?? this.halvingBudget,
+    evenly: evenly ?? this.evenly,
     priorWeight: priorWeight ?? this.priorWeight,
     priorScale: priorScale ?? this.priorScale,
     minZ: minZ ?? this.minZ,
@@ -158,6 +165,7 @@ class EndgameSearch {
       'EndgameSearch(maxCards: $maxCards, margin: $margin, '
       'maxActions: $maxActions, solveOneOnOne: $solveOneOnOne, '
       'solveBudget: $solveBudget, halvingBudget: $halvingBudget, '
+      'evenly: $evenly, '
       'priorWeight: $priorWeight, priorScale: ${priorScale.name}, '
       'minZ: $minZ, leafAfter: $leafAfter, '
       'partnerConvention: $partnerConvention, '
@@ -647,6 +655,7 @@ class EndgameSearcher implements DecisionSearch {
       priorScale: config.priorScale,
       margin: config.margin,
       minZ: config.minZ,
+      evenly: config.evenly,
     );
     onSearched?.call(
       SearchedDecision(

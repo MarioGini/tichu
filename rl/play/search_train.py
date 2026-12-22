@@ -4,10 +4,10 @@ r"""Teach the play net what the shipped bot's search finds (expert iteration for
 The bot searches its own games (``headless --ai=v12 --play-rows``); every searched decision gives the mean value
 of each candidate over the sampled worlds. The net moves its probability towards the candidates the search
 valued more (the expected search value of its softmax policy), and pays a KL penalty for leaving the starting
-net where the values do not justify it. The search's noise is independent of the net's choice, so the expected
-value is unbiased, in training and held out.
+net where the values do not justify it. Generate with ``even=1``: every candidate sees the same worlds, so the
+noise is independent of the net's choice. Halving's own means are too low for all moves but the net's.
 
-  build/bin/headless --ai=v12:budget=56,cw=0 --episodes=25 --format=none --play-rows=rows/1.jsonl
+  build/bin/headless --ai=v12:budget=56,cw=0,even=1 --episodes=25 --format=none --play-rows=rows/1.jsonl
   rl/.venv/bin/python -m rl.play.search_train --pack='rows/*.jsonl'      # to npz, a tenth of the size
   rl/.venv/bin/python -m rl.play.search_train --data='rows/*.npz' \
       --init=assets/bots/tichu_q_ppo2.safetensors --output=play.safetensors

@@ -37,6 +37,9 @@ class FakeGameMatchService
   final List<RoundSummaryAcknowledgement> acknowledgements =
       <RoundSummaryAcknowledgement>[];
   Duration? automatedActionDelay;
+
+  /// Holds back the answer to every action until it completes.
+  Completer<void>? holdAnswers;
   GameMatchView? _latestView;
 
   void emit(
@@ -105,6 +108,7 @@ class FakeGameMatchService
     ).toDomain();
     submissions.add(roundTrippedSubmission);
     actions.add(roundTrippedSubmission.action);
+    await holdAnswers?.future;
   }
 
   @override

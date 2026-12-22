@@ -31,6 +31,17 @@ mixin _GameScreenActions on _GameScreenStateBase {
     _requestKeyboardFocus();
   }
 
+  /// Deselects every card; nothing once the player has left the table (a
+  /// move's answer may come after that).
+  @override
+  void _clearSelection() {
+    if (!mounted) return;
+    setState(() {
+      _selectedIndexes.clear();
+      _aiSuggestionSelectionOwned = false;
+    });
+  }
+
   @override
   Future<void> _startRound() async {
     if (_gameId == null || !_roundCompleteAcknowledged) return;
@@ -80,10 +91,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
           inputWish: inputWish,
         ),
       );
-      setState(() {
-        _selectedIndexes.clear();
-        _aiSuggestionSelectionOwned = false;
-      });
+      _clearSelection();
     } on Exception catch (error) {
       _showSnack(error.toString());
     }
@@ -119,10 +127,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
       await _submitGameAction(
         PlayTurnAction(playerId: _humanId, cards: playableBomb.cards),
       );
-      setState(() {
-        _selectedIndexes.clear();
-        _aiSuggestionSelectionOwned = false;
-      });
+      _clearSelection();
     } on Exception catch (error) {
       _showSnack(error.toString());
     }
@@ -149,10 +154,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
     if (!_canPass(snapshot)) return;
     try {
       await _submitGameAction(PassAction(playerId: _humanId));
-      setState(() {
-        _selectedIndexes.clear();
-        _aiSuggestionSelectionOwned = false;
-      });
+      _clearSelection();
     } on Exception catch (error) {
       final gameId = _gameId;
       if (gameId != null) {

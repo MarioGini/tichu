@@ -226,6 +226,7 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
           toRight: toRight,
         ),
       );
+      if (!mounted) return;
       setState(() {
         _schupfSentCards = <Card>[toLeft, toPartner, toRight];
         _defaultWishFaceFromSchupf = wishDefault;

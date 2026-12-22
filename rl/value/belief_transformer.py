@@ -33,7 +33,7 @@ FIELD_SIZES = (4, 10, 27, 15, 5, 15, 15)  # Dart moveFieldSizes
 MOVES = 128  # Dart moveLimit
 MOVE_INPUTS = sum(FIELD_SIZES) + CARDS + MOVES  # rows of the move table: fields, cards, moves ago
 # Batches run in parts of similar length, so that a long round does not pad the others.
-PARTS = 4
+PARTS = 8
 
 
 class BeliefTransformer(nn.Module):

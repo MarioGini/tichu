@@ -76,7 +76,11 @@ def encode(encoder: nn.TransformerEncoder, x: torch.Tensor, pad: torch.Tensor | 
         heads = attention.num_heads
         qkv = functional.linear(layer.norm1(x), attention.in_proj_weight, attention.in_proj_bias)
         q, k, v = qkv.view(n, length, 3, heads, dim // heads).permute(2, 0, 3, 1, 4)
-        y = functional.scaled_dot_product_attention(q, k, v, attn_mask=bias)
+        if bias is None:
+            y = functional.scaled_dot_product_attention(q, k, v)
+        else:
+            # With a mask on the CPU plain products train twice as fast in bf16.
+            y = torch.softmax(q @ k.transpose(-1, -2) / (dim // heads) ** 0.5 + bias, -1) @ v
         # New tensors, not in place: autograd keeps x for the layer norms.
         attended = x + attention.out_proj(y.transpose(1, 2).reshape(n, length, dim))
         x = cast("torch.Tensor", attended + layer.linear2(functional.relu(layer.linear1(layer.norm2(attended)))))

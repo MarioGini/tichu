@@ -43,12 +43,6 @@ mixin _GameScreenActions on _GameScreenStateBase {
   }
 
   @override
-  Future<void> _startRound() async {
-    if (_gameId == null || !_roundCompleteAcknowledged) return;
-    await _acknowledgeRoundSummary();
-  }
-
-  @override
   Future<void> _playSelected() async {
     final snapshot = _snapshot;
     if (snapshot == null || _selectedIndexes.isEmpty) return;

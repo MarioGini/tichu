@@ -58,10 +58,7 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
     final receipts = snapshot?.schupfReceipts ?? const <SchupfReceipt>[];
     return _TableFlags(
       snapshot: snapshot,
-      isSchupfActive:
-          snapshot != null &&
-          snapshot.phase == GamePhase.schupf &&
-          !snapshot.schupfCompletedPlayers.contains(_humanId),
+      isSchupfActive: snapshot != null && _isSchupfing(snapshot),
       hasSchupfReceipts: !_schupfAckPending && receipts.isNotEmpty,
       pendingReceipts: _schupfAckPending || receipts.isNotEmpty,
       isPlayPhase:
@@ -104,7 +101,7 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                     ? const SizedBox.shrink()
                     : ScoreBar(
                         scoreState: scoreState,
-                        isTeamOne: (_resolveSelfSeat(snapshot) ?? 0).isEven,
+                        isTeamOne: _localTeam(snapshot) == 0,
                       ),
                 topBarTrailing: TopBarButton(
                   tooltip: 'Options',
@@ -151,7 +148,7 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                 trickArea: snapshot?.phase == GamePhase.play
                     ? _buildTrickArea(flags)
                     : const SizedBox.shrink(),
-                handArea: _buildHandArea(context, flags),
+                handArea: _buildHandArea(flags),
                 actionBar: _buildActionBar(flags),
               ),
             ),

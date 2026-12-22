@@ -210,7 +210,6 @@ class ProfileStats {
   factory ProfileStats.of(Iterable<GameHistoryEntry> games) {
     var finished = 0;
     var won = 0;
-    var lost = 0;
     var unfinished = 0;
     var rounds = 0;
     var pointsFor = 0;
@@ -226,7 +225,6 @@ class ProfileStats {
       if (game.complete) {
         finished++;
         if (game.won == true) won++;
-        if (game.won == false) lost++;
       } else {
         unfinished++;
       }
@@ -251,7 +249,6 @@ class ProfileStats {
     return ProfileStats._(
       gamesFinished: finished,
       gamesWon: won,
-      gamesLost: lost,
       gamesUnfinished: unfinished,
       roundsPlayed: rounds,
       pointsFor: pointsFor,
@@ -269,7 +266,6 @@ class ProfileStats {
   const ProfileStats._({
     required this.gamesFinished,
     required this.gamesWon,
-    required this.gamesLost,
     required this.gamesUnfinished,
     required this.roundsPlayed,
     required this.pointsFor,
@@ -285,7 +281,6 @@ class ProfileStats {
 
   final int gamesFinished;
   final int gamesWon;
-  final int gamesLost;
   final int gamesUnfinished;
   final int roundsPlayed;
   final int pointsFor;

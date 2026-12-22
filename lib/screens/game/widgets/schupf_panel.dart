@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/screens/game/schupf_selection.dart';
 import 'package:tichu/screens/game/widgets/schupf_layout.dart';
 import 'package:tichu/widgets/card_widget.dart';
 
@@ -20,18 +21,14 @@ sealed class SchupfPanelMode {
 /// Selection mode: the player picks cards to schupf.
 class SchupfSelectionMode extends SchupfPanelMode {
   const SchupfSelectionMode({
-    required this.schupfToLeft,
-    required this.schupfToPartner,
-    required this.schupfToRight,
+    required this.selection,
     required this.onSetSlot,
     required this.onClearSlot,
     required this.onSubmit,
     this.schupfCursorIndex,
   });
 
-  final Card? schupfToLeft;
-  final Card? schupfToPartner;
-  final Card? schupfToRight;
+  final SchupfSelection selection;
   final void Function(SchupfSlot slot, Card card) onSetSlot;
   final void Function(SchupfSlot slot) onClearSlot;
   final VoidCallback? onSubmit;
@@ -103,67 +100,41 @@ class SchupfPanel extends StatelessWidget {
     _PanelFrame frame,
     SchupfSelectionMode m,
   ) {
-    final canSubmit =
-        m.schupfToLeft != null &&
-        m.schupfToPartner != null &&
-        m.schupfToRight != null;
-    final selectedCards = <Card>{
-      ...[m.schupfToLeft, m.schupfToPartner, m.schupfToRight].whereType<Card>(),
-    };
-    final available = hand
-        .where((card) => !selectedCards.contains(card))
-        .toList();
+    final available = m.selection.available(hand);
 
-    Widget buildTarget({
-      required String label,
-      required Card? value,
-      required VoidCallback onRemove,
-      required ValueChanged<Card> onAccept,
-    }) => DragTarget<Card>(
-      onAcceptWithDetails: (details) => onAccept(details.data),
-      builder: (context, candidateData, rejectedData) => SchupfTargetBox(
-        label: label,
-        maxCardScale: frame.limits.slotScale,
-        labelGap: frame.gap,
-        content: (scale) => value == null
-            ? const Icon(
-                Icons.add_circle_outline,
-                color: Colors.white38,
-                size: 26,
-              )
-            : CardWidget(
-                card: value,
-                isSelected: false,
-                compact: true,
-                scale: scale,
-              ),
-        onTap: value == null ? null : onRemove,
-        isActive: candidateData.isNotEmpty,
-      ),
-    );
+    Widget target(String label, SchupfSlot slot) {
+      final value = m.selection[slot];
+      return DragTarget<Card>(
+        onAcceptWithDetails: (details) => m.onSetSlot(slot, details.data),
+        builder: (context, candidateData, rejectedData) => SchupfTargetBox(
+          label: label,
+          maxCardScale: frame.limits.slotScale,
+          labelGap: frame.gap,
+          content: (scale) => value == null
+              ? const Icon(
+                  Icons.add_circle_outline,
+                  color: Colors.white38,
+                  size: 26,
+                )
+              : CardWidget(
+                  card: value,
+                  isSelected: false,
+                  compact: true,
+                  scale: scale,
+                ),
+          onTap: value == null ? null : () => m.onClearSlot(slot),
+          isActive: candidateData.isNotEmpty,
+        ),
+      );
+    }
 
     final targets = [
-      buildTarget(
-        label: 'Left',
-        value: m.schupfToRight,
-        onRemove: () => m.onClearSlot(SchupfSlot.right),
-        onAccept: (card) => m.onSetSlot(SchupfSlot.right, card),
-      ),
-      buildTarget(
-        label: 'Partner',
-        value: m.schupfToPartner,
-        onRemove: () => m.onClearSlot(SchupfSlot.partner),
-        onAccept: (card) => m.onSetSlot(SchupfSlot.partner, card),
-      ),
-      buildTarget(
-        label: 'Right',
-        value: m.schupfToLeft,
-        onRemove: () => m.onClearSlot(SchupfSlot.left),
-        onAccept: (card) => m.onSetSlot(SchupfSlot.left, card),
-      ),
+      target('Left', SchupfSlot.right),
+      target('Partner', SchupfSlot.partner),
+      target('Right', SchupfSlot.left),
     ];
     final schupfButton = ElevatedButton.icon(
-      onPressed: canSubmit ? m.onSubmit : null,
+      onPressed: m.selection.isComplete ? m.onSubmit : null,
       icon: const Icon(Icons.swap_horiz),
       style: ElevatedButton.styleFrom(
         side: BorderSide(
@@ -175,13 +146,8 @@ class SchupfPanel extends StatelessWidget {
     );
 
     void quickAssign(Card card) {
-      if (m.schupfToRight == null) {
-        m.onSetSlot(SchupfSlot.right, card);
-      } else if (m.schupfToPartner == null) {
-        m.onSetSlot(SchupfSlot.partner, card);
-      } else if (m.schupfToLeft == null) {
-        m.onSetSlot(SchupfSlot.left, card);
-      }
+      final slot = m.selection.nextFreeSlot;
+      if (slot != null) m.onSetSlot(slot, card);
     }
 
     final handRow = SchupfHandRow(

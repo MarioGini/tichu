@@ -197,6 +197,3 @@ class SchupfHandRow extends StatelessWidget {
     },
   );
 }
-
-/// Which schupf slot a card is assigned to.
-enum SchupfSlot { left, partner, right }

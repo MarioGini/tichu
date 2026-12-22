@@ -9,7 +9,6 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     if (scoreState.roundNumber <= _lastDialogRoundNumber) return;
 
     _lastDialogRoundNumber = scoreState.roundNumber;
-    _roundCompleteAcknowledged = false;
     unawaited(_recordRoundInHistory(snapshot));
     final gameResult = _buildGameResultMessage(
       scoreState,
@@ -55,12 +54,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
           },
           onStartNextRound: scoreState.gameComplete
               ? null
-              : () async {
-                  setState(() {
-                    _roundCompleteAcknowledged = true;
-                  });
-                  await _startRound();
-                },
+              : _acknowledgeRoundSummary,
         ),
       );
       _roundSummaryRoute = route;
@@ -148,13 +142,6 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
         : (message: 'Other team wins the game!', isPositive: false);
   }
 
-  int _localTeam(PlayerSnapshot snapshot) {
-    for (final player in snapshot.players) {
-      if (player.id == _humanId) return player.seat % 2;
-    }
-    return 0;
-  }
-
   /// Called when players went out: celebrate (or announce) a successful
   /// Tichu when the caller goes out first, and a match when the partner goes
   /// out second, right away instead of waiting for the round end. Both
@@ -184,7 +171,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
       (TichuCall.grandTichu, true) => Celebration.grandTichuMatch,
     };
     if (celebration == null) return;
-    final isPositive = _isOurTeamPlayer(snapshot, outId);
+    final isPositive = _sameTeam(snapshot, _humanId, outId);
     setState(() {
       // A running Tichu overlay turns into the Tichu match one.
       if (_tichuOutEvent == null) _tichuOutEventId++;
@@ -210,15 +197,5 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     int seatOf(String id) =>
         snapshot.players.firstWhere((player) => player.id == id).seat;
     return seatOf(a) % 2 == seatOf(b) % 2;
-  }
-
-  bool _isOurTeamPlayer(PlayerSnapshot snapshot, String playerId) {
-    final mySeat = snapshot.players
-        .firstWhere((player) => player.id == _humanId)
-        .seat;
-    final winnerSeat = snapshot.players
-        .firstWhere((player) => player.id == playerId)
-        .seat;
-    return mySeat % 2 == winnerSeat % 2;
   }
 }

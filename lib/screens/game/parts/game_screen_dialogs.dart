@@ -198,18 +198,14 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
   Future<void> _submitSchupf() async {
     final snapshot = _snapshot;
     if (snapshot == null) return;
-    if (snapshot.phase != GamePhase.schupf) return;
-    if (snapshot.schupfCompletedPlayers.contains(_humanId)) return;
-    if (_schupfToLeft == null ||
-        _schupfToPartner == null ||
-        _schupfToRight == null) {
+    if (!_isSchupfing(snapshot)) return;
+    final toLeft = _schupf[SchupfSlot.left];
+    final toPartner = _schupf[SchupfSlot.partner];
+    final toRight = _schupf[SchupfSlot.right];
+    if (toLeft == null || toPartner == null || toRight == null) {
       _showSnack('Pick one card for each player before sending.');
       return;
     }
-
-    final toLeft = _schupfToLeft!;
-    final toPartner = _schupfToPartner!;
-    final toRight = _schupfToRight!;
 
     final wishDefault = defaultWishFaceFromSchupf(
       toLeft: toLeft,
@@ -232,9 +228,7 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
         _defaultWishFaceFromSchupf = wishDefault;
         _defaultWishRoundNumber = snapshot.scoreState.roundNumber;
         _selectedIndexes.clear();
-        _schupfToLeft = null;
-        _schupfToPartner = null;
-        _schupfToRight = null;
+        _schupf = const SchupfSelection();
       });
     } on Exception catch (error) {
       _showSnack(error.toString());

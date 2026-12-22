@@ -9,6 +9,7 @@ import 'package:tichu/game/record/game_record.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/observe/observe_controller.dart';
+import 'package:tichu/screens/shared/messages.dart';
 import 'package:tichu/services/records/default_game_record_store.dart';
 import 'package:tichu/services/supabase/supabase_app_client.dart';
 import 'package:tichu/services/supabase/supabase_game_record_store.dart';
@@ -84,8 +85,7 @@ class _ObserveScreenState extends State<ObserveScreen> {
   Future<void> _copy(String text, String what) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('$what copied')));
+    showMessage(context, '$what copied');
   }
 
   Future<void> _showRecordInfo() async {

@@ -4,8 +4,9 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 
 class SoundEffects {
-  static const String _dogAsset = 'assets/sfx/dog.mp3';
-  static const String _bombAsset = 'assets/sfx/bomb.mp3';
+  // Below assets/, as [AssetSource] wants them.
+  static const String _dogAsset = 'sfx/dog.mp3';
+  static const String _bombAsset = 'sfx/bomb.mp3';
 
   static AudioPlayer? _player;
   static Set<String>? _assetManifest;
@@ -29,20 +30,13 @@ class SoundEffects {
     await _playAsset(_bombAsset, SystemSoundType.alert);
   }
 
-  static Future<void> _playAsset(
-    String assetPath,
-    SystemSoundType fallback,
-  ) async {
+  static Future<void> _playAsset(String asset, SystemSoundType fallback) async {
     if (!_enabled) {
       return;
     }
 
-    final relativeAssetPath = assetPath.startsWith('assets/')
-        ? assetPath.substring('assets/'.length)
-        : assetPath;
-
     try {
-      final exists = await _assetExists(assetPath);
+      final exists = await _assetExists('assets/$asset');
       if (exists) {
         final player = await _getPlayer();
         if (player == null) {
@@ -50,11 +44,7 @@ class SoundEffects {
           return;
         }
         await player.stop();
-        try {
-          await player.play(AssetSource(relativeAssetPath));
-        } on Exception {
-          await player.play(AssetSource(assetPath));
-        }
+        await player.play(AssetSource(asset));
         return;
       }
     } on Exception catch (_) {

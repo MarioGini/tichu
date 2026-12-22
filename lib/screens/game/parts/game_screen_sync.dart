@@ -42,9 +42,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
   void _handleMatchView(GameMatchView view) {
     _matchRevision = view.revision;
     _selfSeat = view.selfSeat;
-    if (!view.roundAcknowledgementRequired) {
-      _roundCompleteAcknowledged = true;
-    }
     _gameId = view.matchId;
     _awaitingNextRound.value = [
       for (final id in view.awaitingRoundAcknowledgement)
@@ -101,20 +98,11 @@ mixin _GameScreenSync on _GameScreenStateBase {
         _dragonGiveKey = dragonKey;
         _dragonGiveTurn = snapshot.lastPlayedTurn;
       }
-      final isSchupfActive =
-          snapshot.phase == GamePhase.schupf &&
-          !snapshot.schupfCompletedPlayers.contains(_humanId);
-      if (!isSchupfActive) {
-        _schupfToLeft = null;
-        _schupfToPartner = null;
-        _schupfToRight = null;
-      }
-
-      // Initialize / reset schupf keyboard cursor.
-      if (_hasKeyboard && isSchupfActive && _schupfCursorIndex == null) {
-        _syncSchupfCursor(defaultToRightMost: true);
-      } else if (!isSchupfActive) {
+      if (!_isSchupfing(snapshot)) {
+        _schupf = const SchupfSelection();
         _schupfCursorIndex = null;
+      } else if (_schupfCursorIndex == null) {
+        _syncSchupfCursor();
       }
 
       final isShowingGrandTichuDecision = _shouldShowGrandTichuDecision(
@@ -204,7 +192,11 @@ mixin _GameScreenSync on _GameScreenStateBase {
   String _nextClientActionId() =>
       '$_humanId-${++_clientActionCounter}-$_matchRevision';
 
+  /// The local player's team (0 = even seats, 1 = odd seats).
   @override
+  int _localTeam(PlayerSnapshot? snapshot) =>
+      (_resolveSelfSeat(snapshot) ?? 0) % 2;
+
   int? _resolveSelfSeat(PlayerSnapshot? snapshot) {
     final currentSeat = _selfSeat;
     if (currentSeat != null) return currentSeat;

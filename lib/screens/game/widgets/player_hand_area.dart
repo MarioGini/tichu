@@ -4,13 +4,14 @@ import 'package:material_ui/material_ui.dart' hide Card;
 
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/screens/game/widgets/schupf_layout.dart';
+import 'package:tichu/screens/game/schupf_selection.dart';
 import 'package:tichu/screens/game/widgets/schupf_panel.dart';
 import 'package:tichu/widgets/hand_display.dart';
 import 'package:tichu/widgets/opponent_display.dart';
+import 'package:tichu/widgets/tichu_badge.dart';
 
-/// / receipt panel).
-/// / receipt panel), optionally overlaid with match-end banner.
+/// The local player's area: their hand, or the schupf panel (selection or
+/// receipts), or a seat tile once they are out.
 class PlayerHandArea extends StatelessWidget {
   const PlayerHandArea({
     super.key,
@@ -28,9 +29,7 @@ class PlayerHandArea extends StatelessWidget {
     required this.humanGrandTichu,
     required this.isSchupfActive,
     required this.hasSchupfReceipts,
-    required this.schupfToLeft,
-    required this.schupfToPartner,
-    required this.schupfToRight,
+    required this.schupfSelection,
     required this.schupfSentCards,
     required this.schupfReceipts,
     required this.schupfAckPending,
@@ -63,9 +62,7 @@ class PlayerHandArea extends StatelessWidget {
   // Schupf panel
   final bool isSchupfActive;
   final bool hasSchupfReceipts;
-  final Card? schupfToLeft;
-  final Card? schupfToPartner;
-  final Card? schupfToRight;
+  final SchupfSelection schupfSelection;
   final List<Card> schupfSentCards;
   final List<SchupfReceipt> schupfReceipts;
   final bool schupfAckPending;
@@ -80,7 +77,7 @@ class PlayerHandArea extends StatelessWidget {
   /// the opponents' seat tiles.
   static const double outTileSize = 112;
 
-  Widget? _buildHeader(BuildContext context) => FittedBox(
+  Widget _buildHeader(BuildContext context) => FittedBox(
     fit: BoxFit.scaleDown,
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -110,29 +107,7 @@ class PlayerHandArea extends StatelessWidget {
         ],
         if (humanTichu) ...[
           const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: humanGrandTichu ? Colors.deepOrange : Colors.orange,
-              borderRadius: BorderRadius.circular(8),
-              boxShadow: [
-                BoxShadow(
-                  color: (humanGrandTichu ? Colors.deepOrange : Colors.orange)
-                      .withValues(alpha: 0.4),
-                  blurRadius: 8,
-                  spreadRadius: 1,
-                ),
-              ],
-            ),
-            child: Text(
-              humanGrandTichu ? 'GRAND' : 'TICHU',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
-              ),
-            ),
-          ),
+          TichuBadge(isGrand: humanGrandTichu, glow: true),
         ],
       ],
     ),
@@ -196,9 +171,7 @@ class PlayerHandArea extends StatelessWidget {
               hand: hand,
               header: headerWidget,
               mode: SchupfSelectionMode(
-                schupfToLeft: schupfToLeft,
-                schupfToPartner: schupfToPartner,
-                schupfToRight: schupfToRight,
+                selection: schupfSelection,
                 onSetSlot: onSetSchupfSlot,
                 onClearSlot: onClearSchupfSlot,
                 onSubmit: onSubmitSchupf,

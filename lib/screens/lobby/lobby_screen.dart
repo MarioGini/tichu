@@ -9,10 +9,12 @@ import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/lobby/lobby_seats.dart';
 import 'package:tichu/screens/lobby/lobby_widgets.dart';
+import 'package:tichu/screens/shared/messages.dart';
 import 'package:tichu/services/invite/invite_link.dart';
 import 'package:tichu/services/invite/invite_share.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
+import 'package:tichu/widgets/game_gradient_background.dart';
 
 /// A game's lobby. Pops with the latest [GameLobbySnapshot] when the player
 /// steps out with Back (keeping their seat), and with null once they left
@@ -79,8 +81,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
 
   void _handleLobbyError(Object error) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('$error')));
+    showMessage(context, '$error');
     // The lobby is gone for this player (closed, or the seat was lost):
     // back home, where it is no longer among their games.
     if (error is RequestRejectedException) Navigator.of(context).pop();
@@ -114,8 +115,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
     if (joinCode == null) return;
     await Clipboard.setData(ClipboardData(text: joinCode));
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Join code copied.')));
+    showMessage(context, 'Join code copied.');
   }
 
   /// Opens the share sheet with the invite where there is one, else
@@ -127,14 +127,11 @@ class _LobbyScreenState extends State<LobbyScreen> {
     if (shareInvite(text: message)) return;
     await Clipboard.setData(ClipboardData(text: message));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          widget.pageUrl == null
-              ? 'Invite copied: send it to your friends.'
-              : 'Invite link copied: send it to your friends.',
-        ),
-      ),
+    showMessage(
+      context,
+      widget.pageUrl == null
+          ? 'Invite copied: send it to your friends.'
+          : 'Invite link copied: send it to your friends.',
     );
   }
 
@@ -223,8 +220,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
       await action();
     } on Exception catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$error')));
+      showMessage(context, '$error');
     } finally {
       if (mounted) {
         setState(() {
@@ -283,15 +279,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
             lobby?.gameName.isNotEmpty == true ? lobby!.gameName : 'Game Lobby',
           ),
         ),
-        body: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment(0, -0.4),
-              radius: 1.3,
-              colors: [Color(0xFF1C7A50), Color(0xFF0F5D3D), Color(0xFF07301F)],
-              stops: [0, 0.55, 1],
-            ),
-          ),
+        body: LobbyGradientBackground(
           child: SafeArea(
             top: false,
             child: lobby == null

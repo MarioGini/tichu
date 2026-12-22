@@ -6,6 +6,7 @@ import 'package:tichu/profile/game_history.dart';
 import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/screens/profile/rename_dialog.dart';
 import 'package:tichu/services/account/player_account.dart';
+import 'package:tichu/widgets/dark_panel.dart';
 import 'package:tichu/widgets/game_gradient_background.dart';
 import 'package:tichu/widgets/player_initial.dart';
 
@@ -239,15 +240,7 @@ class _ProfileHeader extends StatelessWidget {
     final name = account?.displayName ?? PlayerAccount.defaultDisplayName;
     return Row(
       children: [
-        CircleAvatar(
-          radius: 28,
-          backgroundColor: theme.colorScheme.secondary,
-          foregroundColor: Colors.black87,
-          child: Text(
-            playerInitial(name),
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-          ),
-        ),
+        PlayerAvatar(name: name, radius: 28, fontSize: 24),
         const SizedBox(width: 14),
         Expanded(
           child: Column(
@@ -395,38 +388,32 @@ class _StatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.22),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(color: Colors.white60),
+    return DarkPanel(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      radius: 14,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(color: Colors.white60),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w800,
             ),
-            const SizedBox(height: 2),
-            Text(
-              value,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            Text(
-              detail ?? '',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(color: Colors.white54),
-            ),
-          ],
-        ),
+          ),
+          Text(
+            detail ?? '',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(color: Colors.white54),
+          ),
+        ],
       ),
     );
   }

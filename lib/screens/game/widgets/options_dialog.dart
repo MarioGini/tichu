@@ -279,27 +279,13 @@ class _OptionsDialogState extends State<OptionsDialog> {
         childrenPadding: const EdgeInsets.only(bottom: 4),
         title: Text('Keyboard shortcuts', style: theme.textTheme.titleSmall),
         children: [
-          for (final (keys, action) in keyboardShortcuts)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 130,
-                    child: Text(
-                      keys,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(action, style: theme.textTheme.bodySmall),
-                  ),
-                ],
-              ),
+          KeyboardShortcutList(
+            keysWidth: 130,
+            keysStyle: theme.textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w700,
             ),
+            actionStyle: theme.textTheme.bodySmall,
+          ),
         ],
       ),
     );

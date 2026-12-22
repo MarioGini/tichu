@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_session.dart';
+import 'package:tichu/widgets/dark_panel.dart';
 
 /// A game the player stepped out of, keeping their seat.
 @immutable
@@ -40,12 +41,7 @@ class OpenGamesPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.22),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white12),
-      ),
+    return DarkPanel(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

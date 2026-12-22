@@ -264,9 +264,8 @@ On the web its encoder runs as wasm SIMD (`kernels/build_web.sh`).
 The schupf net (Dart `SchupfNet`) scores every card for left, partner and
 right and may pass any card to anyone: no odd/even rule, no high card for the
 partner by rule. It starts as a copy of TichuBot `ppo_r4_2800`'s schupf,
-learned from labelled random hands (no games: 3 M hands in minutes), and is
-then tuned on what its passes are worth to the value net, which sees all four
-hands (`schupf_value`; slope 1 against playouts, an eighth of their variance).
+learned from labelled random hands (no games: 3 M hands in minutes). Tuning it on the value net's ratings of its passes made it worse
+(`FINDINGS.md`).
 
 ```bash
 # labels from TichuBot (its own venv, tool/external/setup.sh)
@@ -275,9 +274,6 @@ hands (`schupf_value`; slope 1 against playouts, an eighth of their variance).
     --output=../../../rl/outputs/schupf_net/labels/1.npz)
 rl/.venv/bin/python -m rl.schupf_calls.schupf_net_train \
     --labels=rl/outputs/schupf_net/labels --output=$NET
-# random deals, several passes per hand valued, then the tuned net
-rl/.venv/bin/python -m rl.schupf_calls.schupf_value --net=$NET --seed=1 --output=values/1.npz
-rl/.venv/bin/python -m rl.schupf_calls.schupf_net_tune --init=$NET --values='values/*.npz' --output=$TUNED
 ```
 
 The bot's own Tichu decision is searched (`EndgameSearch.callWorlds`): it calls

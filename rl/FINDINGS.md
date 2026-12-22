@@ -88,6 +88,11 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   54.3 % ± 1.7, no gain over halving alone. It paid off only as the rule
   schupf together with a belief net trained on it.
 - **Other call thresholds**: 49.1–50.6 % over ten settings, none better.
+- **The schupf net tuned on the value net's ratings** (1 M random hands,
+  8 passes each, removed): +1.3 points per schupf held out by the ratings, but
+  47.2 % and -35.5 ± 9.5 points per match in 1,800 duplicate deals without
+  search. The gain exists only in the ratings; why they mislead was not
+  examined.
 - **Schupf retrained on v10 play** (400 k labels): 51 %, not adopted.
 - **Also without gain**: stakes-weighted label sampling, out-of-turn bombs,
   more worlds per label, three-player exact solving, lead rollouts, a

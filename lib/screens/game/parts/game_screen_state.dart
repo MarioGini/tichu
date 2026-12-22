@@ -136,6 +136,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   bool _canPlayAny(PlayerSnapshot snapshot);
   bool _canPlaySelected(PlayerSnapshot snapshot);
   void _clearAiSuggestionSelection();
+  void _clearSelection();
   void _clearSchupfSlot(SchupfSlot slot);
   Future<void> _confirmOpponentTurn();
   Future<void> _declareTichu();

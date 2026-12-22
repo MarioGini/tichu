@@ -42,6 +42,8 @@ mixin _GameScreenSuggestion on _GameScreenStateBase {
     final aiSnapshot = _buildAiSuggestionSnapshot(snapshot);
     final action = await _suggestionAgent.selectTurn(aiSnapshot);
     if (!mounted || requestId != _aiSuggestionRequestId) return;
+    // The player picked cards while the bot was thinking.
+    if (_selectedIndexes.isNotEmpty && !_aiSuggestionSelectionOwned) return;
 
     if (action is! PlayTurnAction) {
       _clearAiSuggestionSelection();
@@ -80,11 +82,7 @@ mixin _GameScreenSuggestion on _GameScreenStateBase {
   void _clearAiSuggestionSelection() {
     _aiSuggestionRequestId += 1;
     if (!_aiSuggestionSelectionOwned || _selectedIndexes.isEmpty) return;
-    if (!mounted) return;
-    setState(() {
-      _selectedIndexes.clear();
-      _aiSuggestionSelectionOwned = false;
-    });
+    _clearSelection();
   }
 
   GameSnapshot _buildAiSuggestionSnapshot(PlayerSnapshot snapshot) =>

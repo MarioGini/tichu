@@ -109,7 +109,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
         _schupfToPartner = null;
         _schupfToRight = null;
       }
-      _aiSuggestionSelectionOwned = false;
 
       // Initialize / reset schupf keyboard cursor.
       if (_hasKeyboard && isSchupfActive && _schupfCursorIndex == null) {

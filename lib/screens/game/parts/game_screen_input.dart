@@ -156,10 +156,7 @@ mixin _GameScreenInput on _GameScreenStateBase {
         _toggleSelect(cursor);
       }
     } else if (key == LogicalKeyboardKey.escape) {
-      setState(() {
-        _selectedIndexes.clear();
-        _aiSuggestionSelectionOwned = false;
-      });
+      _clearSelection();
     } else if (_isEnter(key)) {
       _playSelectedFromKeyboard(snapshot);
     } else if (key == LogicalKeyboardKey.keyP) {

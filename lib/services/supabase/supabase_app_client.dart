@@ -11,7 +11,7 @@ bool get supabaseConfigured => _url.isNotEmpty && _anonKey.isNotEmpty;
 Future<SupabaseClient>? _client;
 
 /// The app's Supabase client: initialised once and signed in anonymously.
-/// Shared by the Supabase multiplayer backend and the game-record upload.
+/// Shared by peer-hosted games and the game-record upload.
 Future<SupabaseClient> appSupabaseClient() =>
     _client ??= _connect().catchError((Object error, StackTrace stackTrace) {
       // Retry on the next call (e.g. after starting offline) instead of

@@ -66,208 +66,24 @@ phone suspends it), the game ends and guests are told the host is not
 answering. The host's device holds every hand, so a host could cheat with
 developer tools.
 
-## Authority server (`TICHU_BACKEND=supabase`)
+## Authority server (not used by the app)
 
-The original design below runs every game on one server process instead.
-
-## Architecture
-
-```
-Flutter Client (anonymous auth)
-  │
-  ├─ Mutations → Supabase Edge Function (tichu)
-  │                 │
-  │                 └─ proxy.ts → Dart Authority Server
-  │                                  │
-  │                                  ├─ TableAuthority (game engine)
-  │                                  ├─ Heartbeat sweep (30s timeout)
-  │                                  └─ SupabaseTableProjectionStore → Postgres
-  │
-  └─ Reads → Supabase Realtime subscriptions
-               (RLS: auth.uid() = auth_user_id)
-```
-
-All game logic runs in the authority server. Clients never write game state directly. The Edge Function is an action-agnostic proxy that extracts the authenticated user ID from the JWT and forwards requests.
-
-## What's implemented
-
-- **Lobby lifecycle**: create, join (random 5-digit codes), team-based seat preference, manual seat claim, readiness, bot fill, match start.
-- **Live match**: player-specific snapshots, idempotent action submission (players may act at the same time; the engine refuses moves the game has moved past), round acknowledgement gating: the next round starts once every player still at the table acknowledged the summary (one who left, or whose seat a bot plays after missed heartbeats, is not waited for).
-- **Heartbeat presence**: clients send heartbeats every 15 seconds while they watch a lobby or match. The authority sweeps every 10 seconds with a 30-second timeout. Disconnected players are marked offline; heartbeat reconnects them.
-- **Authority state lives in memory**: a restart loses open lobbies and running matches. Finished and running games are still recorded (game records).
-- **Realtime fan-out**: per-player projected views in Postgres (`tichu_lobby_views`, `tichu_match_player_views`, `tichu_match_connection_views`) with RLS. Flutter subscribes via Supabase Realtime.
-- **Backend selection**: compile-time `TICHU_BACKEND` flag: `peer` (default with Supabase configured), `local` (in-process, default without Supabase) or `supabase`.
-- **Solo play**: "Play Solo" button on the home screen creates a lobby, fills bots, starts the match, and navigates directly to the game — no lobby screen.
-
-## Prerequisites
-
-- [Dart SDK](https://dart.dev/get-dart) (3.x)
-- [Flutter SDK](https://docs.flutter.dev/get-started/install)
-- [Supabase CLI](https://supabase.com/docs/guides/cli) (`npm i -g supabase`)
-- [Docker](https://docs.docker.com/get-docker/) (for `supabase start`)
-
-## Local multiplayer setup
-
-### 1. Start the local Supabase stack
-
-```bash
-supabase start
-```
-
-Note the `API URL`, `anon key`, `service_role key`, and `DB URL` from the output.
-
-### 2. Enable anonymous auth
-
-In `supabase/config.toml`, ensure:
-
-```toml
-[auth]
-enable_anonymous_sign_ins = true
-```
-
-Then restart: `supabase stop && supabase start`.
-
-### 3. Create the environment file for the Edge Function
-
-```bash
-cat > supabase/.env.local <<'EOF'
-TICHU_AUTHORITY_URL=http://host.docker.internal:8081
-TICHU_AUTHORITY_PROXY_SECRET=dev-secret
-EOF
-```
-
-On Linux, use `http://172.17.0.1:8081` instead of `host.docker.internal`.
-
-### 4. Start the authority server
-
-Without Postgres projection (simpler, lobby state is in-memory only):
-
-```bash
-TICHU_AUTHORITY_PROXY_SECRET=dev-secret \
-  dart run tool/supabase_authority.dart
-```
-
-With Postgres projection and durable lobby state (recommended):
-
-```bash
-TICHU_AUTHORITY_PROXY_SECRET=dev-secret \
-SUPABASE_URL=http://127.0.0.1:54321 \
-SUPABASE_SERVICE_ROLE_KEY=<service-role-key> \
-SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres?sslmode=disable \
-  dart run tool/supabase_authority.dart
-```
-
-The authority bootstraps projection tables and RLS policies on startup.
-
-### 5. Serve the Edge Function
-
-```bash
-supabase functions serve --env-file supabase/.env.local
-```
-
-### 6. Run the Flutter client
-
-```bash
-flutter run -d chrome \
-  --dart-define=TICHU_BACKEND=supabase \
-  --dart-define=SUPABASE_URL=http://127.0.0.1:54321 \
-  --dart-define=SUPABASE_ANON_KEY=<anon-key>
-```
-
-The client calls the Edge Function `tichu`; another name goes in
-`--dart-define=TICHU_SUPABASE_FUNCTION_NAME=<name>`.
-
-### 7. Open a second client
-
-Use an incognito window or a separate Chromium profile so each tab gets its own anonymous Supabase session. One player creates a lobby, shares the 5-digit code, and the other joins.
-
-## Production deployment
-
-The authority server needs a persistent host reachable by the Edge Function.
-
-### Authority server
-
-`tool/supabase_authority.dart` is a standalone Dart HTTP server. Deploy it wherever you can run a long-lived Dart process:
-
-- **Cloud Run / Fly.io / Railway**: build with `dart compile exe tool/supabase_authority.dart -o authority` and deploy the binary.
-- **Docker**: the repository's `Dockerfile` builds a distroless image; it is
-  published to `ghcr.io/mariogini/tichu-authority`. An Oracle Cloud VM setup
-  (Caddy for HTTPS, compose) is in
-  [deploy/authority/README.md](../deploy/authority/README.md).
-- **VPS**: run directly with `dart run`.
-
-Environment variables for the authority:
-
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `TICHU_AUTHORITY_PROXY_SECRET` | Yes | Shared secret the Edge Function sends in `x-tichu-proxy-secret` |
-| `SUPABASE_URL` | For projections | Supabase project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | For projections | Service role key (authority is the only writer) |
-| `SUPABASE_DB_URL` | For projections + durability | Direct Postgres connection string |
-
-### Supabase project
-
-1. Create a project at [supabase.com](https://supabase.com) or self-host.
-2. Enable anonymous auth in Authentication → Settings.
-3. Deploy the Edge Function:
-
-```bash
-supabase functions deploy tichu
-```
-
-4. Set Edge Function secrets:
-
-```bash
-supabase secrets set \
-  TICHU_AUTHORITY_URL=https://your-authority-host:8081 \
-  TICHU_AUTHORITY_PROXY_SECRET=your-production-secret
-```
-
-### Flutter client
-
-Build for web with the Supabase backend:
-
-```bash
-flutter build web \
-  --dart-define=TICHU_BACKEND=supabase \
-  --dart-define=SUPABASE_URL=https://your-project.supabase.co \
-  --dart-define=SUPABASE_ANON_KEY=<anon-key>
-```
-
-Host the `build/web/` output on any static host (Supabase Storage, Vercel, Netlify, etc.).
+The original design ran every game on one server process,
+`tool/supabase_authority.dart`, behind the Edge Function in
+`supabase/functions`. The app no longer connects to it. The server and its
+`Dockerfile` are kept and can be built by hand
+([deploy/authority/README.md](../deploy/authority/README.md)); CI does not
+build the image.
 
 ## Testing
-
-### In-process (no network)
 
 ```bash
 flutter test test/services/
 ```
 
-All contract tests run against `TableAuthority` with a static engine. This validates lobby lifecycle, seat assignment, heartbeat presence, action idempotency, round acknowledgement gating, and Postgres projection fan-out.
+runs lobbies, matches and the peer-hosted games in process, without a
+network, and the authority server over HTTP on a random port.
 
-### Authority server over HTTP
-
-```bash
-flutter test test/services/supabase/supabase_authority_server_test.dart
-```
-
-Starts a real `HttpServer` on a random port and exercises the full create → seat → start → play → heartbeat path.
-
-### Manual multi-client
-
-Open two browser windows against the same Supabase stack (see steps 6–7 above). For failure-mode testing:
-
-- Throttle one client to Slow 3G in DevTools.
-- Disable the network for one client and observe the heartbeat timeout marking them offline.
-- Verify stale-revision rejection by having both clients race to submit.
-
-## Known limitations
-
-- **No crash recovery.** Lobbies and matches live only in the authority's memory; a restart loses them. Recovery could store the engine state with `encodeEngineState` / `decodeEngineState` (`lib/game/engine_state_codec.dart`, used today by the search workers).
-- **No lobby expiry.** Abandoned lobbies stay in memory and Postgres until the authority restarts. A TTL sweep would fix this.
-- **Anonymous auth only.** There are no real user accounts. Each browser session is a separate anonymous identity. The projection RLS is sound but tied to ephemeral UUIDs.
-- **Single-process authority.** No horizontal scaling or failover. Fine for small-scale play.
 ## Game records (Watch AI)
 
 Every game is recorded (each decision with the hand it was made from) under

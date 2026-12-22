@@ -4,12 +4,10 @@ import 'package:tichu/services/peer/joined_games_store.dart';
 import 'package:tichu/services/peer/peer_multiplayer_backend.dart';
 import 'package:tichu/services/peer/supabase_peer_network.dart';
 import 'package:tichu/services/supabase/supabase_app_client.dart';
-import 'package:tichu/services/supabase/supabase_multiplayer_backend.dart';
 
 /// The backend `TICHU_BACKEND` names: `peer` (the default when the build
-/// has a Supabase project: the creator's device hosts each game), `local`
-/// (this device only; the default without Supabase) or `supabase` (the
-/// authority server behind the Edge Function).
+/// has a Supabase project: the creator's device hosts each game) or `local`
+/// (this device only; the default without Supabase).
 Future<MultiplayerBackend> createConfiguredMultiplayerBackend() async {
   const backendId = String.fromEnvironment('TICHU_BACKEND');
 
@@ -29,13 +27,9 @@ Future<MultiplayerBackend> createConfiguredMultiplayerBackend() async {
           );
         },
       );
-    case 'supabase':
-      final config = SupabaseMultiplayerConfig.fromEnvironment();
-      final client = await appSupabaseClient();
-      return SupabaseMultiplayerBackend(config: config, client: client);
     default:
       throw const ConfigurationException(
-        'Unknown TICHU_BACKEND value: $backendId. Use peer, local or supabase.',
+        'Unknown TICHU_BACKEND value: $backendId. Use peer or local.',
       );
   }
 }

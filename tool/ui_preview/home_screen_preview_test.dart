@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_session.dart';
+import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/home/home_screen.dart';
 import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/account/player_account.dart';
@@ -81,13 +82,12 @@ Future<void> _shoot(
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: AppTheme.darkTheme,
-        darkTheme: AppTheme.darkTheme,
-        themeMode: ThemeMode.dark,
         home: HomeScreen(
           multiplayerBackend: LocalMultiplayerBackend(tableService: authority),
           accountService: _MemoryAccountService(
             returning ? 'Mario' : PlayerAccount.defaultDisplayName,
           ),
+          optionsStore: InMemoryGameOptionsStore(),
         ),
       ),
     ),

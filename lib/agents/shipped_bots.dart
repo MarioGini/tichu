@@ -85,11 +85,11 @@ abstract final class ShippedBots {
   /// games with the schupf net it is worse (1.054) than uniform (0.945).
   static const ruleBeliefAsset = 'assets/bots/tichu_belief_v2.safetensors';
 
-  /// Belief v3: v2 trained on with games of the [schupfNetAsset] bots
-  /// (0.829 there). v12 with it beats v12 with v2 58.1 % ± 1.5, +130 ± 18
-  /// per match (400 deals x 2). A belief net reads the passes, so retrain
-  /// it whenever the schupf changes.
-  static const beliefAsset = 'assets/bots/tichu_belief_v3.safetensors';
+  /// Belief v4: v2 trained on with games of the [schupfNetAsset] bots
+  /// (0.818 there). Its first version alone (v3, fewer games, 0.829) beat
+  /// v12 with v2 58.1 % ± 1.5, +130 ± 18 per match (400 deals x 2). A
+  /// belief net reads the passes, so retrain it whenever the schupf changes.
+  static const beliefAsset = 'assets/bots/tichu_belief_v4.safetensors';
 
   /// The app bots search at decision time ([search], with the value net and the one-on-one solver). Flip to switch it off.
   static const useEndgameSearch = true;
@@ -141,6 +141,10 @@ abstract final class ShippedBots {
   /// v12's search: v11's, with the PPO play net's scores standardised as
   /// its prior ([PriorScale.standardized]), since they are not points.
   ///
+  /// Twice v11's rollouts, and half the prior weight that suited the old
+  /// belief: with [beliefAsset] v4 instead of v3 53.4 % ± 1.4, +56 ± 16 per
+  /// match (400 fresh deals x 2, the three changes together).
+  ///
   /// It also decides the Tichu call: 64 worlds played out with and without
   /// it, mixed with the call actor's logit (weights fitted on 20 000
   /// decisions, rl/FINDINGS.md). Against the actor alone 53.2 % ± 1.3,
@@ -151,8 +155,8 @@ abstract final class ShippedBots {
     solveOneOnOne: true,
     beliefWorlds: true,
     sampler: WorldSampler.structured,
-    halvingBudget: 56,
-    priorWeight: 8,
+    halvingBudget: 112,
+    priorWeight: 4,
     priorScale: PriorScale.standardized,
     callWorlds: 64,
     callLogitWeight: 4.5,

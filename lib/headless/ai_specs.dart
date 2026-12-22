@@ -173,6 +173,7 @@ TichuAi loadAi(
       ..putIfAbsent('grand-actor', () => ShippedBots.grandActorAsset)
       ..putIfAbsent('prior', () => 'z')
       ..putIfAbsent('pw', () => '${ShippedBots.search.priorWeight}')
+      ..putIfAbsent('budget', () => '${ShippedBots.search.halvingBudget}')
       ..putIfAbsent('cw', () => '${ShippedBots.search.callWorlds}')
       ..putIfAbsent('cl', () => '${ShippedBots.search.callLogitWeight}')
       ..putIfAbsent('cb', () => '${ShippedBots.search.callBias}');

@@ -29,6 +29,7 @@ error). Nets and bots are described in [README.md](README.md).
 | v12: ppo2 play net, schupf net and call actors copied from TichuBot, v11's search with a standardised prior | vs TichuBot `ppo_r4_2800` 52.5 % ± 2.2, +45 ± 28 (v11: 38.5 %, -171 on the same deals); vs Dave Orr 69.0 % ± 2.1, +282 ± 28 (200 deals x 2 each) |
 | Tichu call decided by playing 64 belief worlds out with and without it, mixed with the call actor (`callWorlds`) | offline +3.6 ± 0.5 points per decision (20 033, cross-fitted); vs the actor alone 49.2 % ± 1.7, -19 ± 20 (200 deals), then **53.2 % ± 1.3, +56 ± 14** (400 fresh deals): about +31 ± 11 in all |
 | Belief v3: retrained on games with the schupf net (v2, trained on the rule schupf, was worse than uniform there: 1.054 vs 0.945 nats; v3 0.829) | v12 with it vs v12 with v2 **58.1 % ± 1.5, +130 ± 18** (400 deals x 2) |
+| With good worlds the search pays more: belief v4 (0.818 nats), 112 rollouts instead of 56, prior weight 4 instead of 8 | together vs v12 with v3 **53.4 % ± 1.4, +56 ± 16** (400 fresh deals x 2); before, alone on 200 deals: 112 rollouts 54.0 % ± 2.1, prior weight 4 52.8 % ± 1.6 |
 
 The play net sits at the fixed point of its training signal (rollout policy iteration's; PPO moved past it). Gains came
 from new information, from component nets retrained on the current play,

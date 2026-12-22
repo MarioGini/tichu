@@ -74,7 +74,7 @@ respond to msg=REMOVE_QUEUE`, boot with `amdgpu.cwsr_enable=0` or update
 |---|---|---|---|
 | v10 (`--ai=v10`) | `tichu_q_v10` | `tichu_schupf_v5`, extended candidates | halving search at ≤ 12 cards, worlds from `tichu_belief_v2` card by card, one-on-one solver |
 | v11 (`--ai=v11`) | `tichu_q_v10` | the 2+HC Odd rule (`RuleSchupfStrategy`) | the same over the whole round, rollouts cut after 8 actions and finished by `tichu_value_v1`, worlds from the structured sampler |
-| v12, shipped (`--ai=v12`) | `tichu_q_ppo2` | the schupf net `tichu_schupf_net` (any card to anyone), calls `tichu_call_v12` and `tichu_grand_v12` | v11's, the play net's scores standardised as its prior; worlds from `tichu_belief_v3`; it also decides the Tichu call (64 worlds played out with and without it) |
+| v12, shipped (`--ai=v12`) | `tichu_q_ppo2` | the schupf net `tichu_schupf_net` (any card to anyone), calls `tichu_call_v12` and `tichu_grand_v12` | v11's, the play net's scores standardised as its prior; twice the rollouts (112), worlds from `tichu_belief_v4`; it also decides the Tichu call (64 worlds played out with and without it) |
 
 `ShippedBots.config` builds v12 and `ShippedBots.v11` v11, for the app and the
 headless runner. `--ai=v11:schupf=net` uses v10's schupf net in v11. The nets are in
@@ -354,12 +354,13 @@ rl/.venv/bin/python -m rl.value.belief_train --data='rl/outputs/bv2/rows/*.npz' 
 
 Held out, in nats per unseen card: uniform 0.971, v1 0.926, v2 0.815.
 
-`tichu_belief_v3` is v2 trained on (4 epochs, lr 5e-4, 4 minutes) with 60 k
-matches of the bots with the schupf net:
-`SCHUPF_ARGS="--nn-policy=$PLAY --schupf-net=$NET --tichu-actor=$TICHU --grand-actor=$GRAND"`.
-On those games uniform is 0.945, v2 **1.054**, v3 0.829. The net reads the
-passes, so **a new schupf needs a new belief net** (`belief_train --compare=OLD`
-shows it in a minute). v12 uses v3; bots that pass by a rule use v2.
+`tichu_belief_v4` is v2 trained on with 160 k matches of the bots with the
+schupf net (`SCHUPF_ARGS="--nn-policy=$PLAY --schupf-net=$NET --tichu-actor=$TICHU
+--grand-actor=$GRAND"`; 8 minutes of games per 60 k): v3 after 4 epochs on the first
+60 k (lr 5e-4), then 2 epochs each on all at 7e-4, 5e-4, 3e-4, 1.5e-4, 7e-5. On those
+games uniform is 0.945, v2 **1.054**, v3 0.829, v4 0.818. The net reads the passes, so
+**a new schupf needs a new belief net** (`belief_train --compare=OLD` shows it in a
+minute). v12 uses v4; bots that pass by a rule use v2.
 
 ## Data
 

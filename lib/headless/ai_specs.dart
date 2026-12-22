@@ -53,6 +53,9 @@ import 'package:tichu/headless/hybrid_ai.dart';
 /// Grand Tichu calls of a learned call policy (`rl/ppo/call_actor.py`)
 /// instead of the heuristic's.
 ///
+/// v11 and v12 take `budget=N`: rollouts per searched play
+/// ([EndgameSearch.halvingBudget]).
+///
 /// They also take `cw=N,cl=W,cb=B`: the Tichu decision is played out in N
 /// worlds with and without the call, and calls when the mean advantage plus
 /// W times the call actor's logit plus B is positive
@@ -232,6 +235,7 @@ TichuAi loadAi(
       sampler: sampler,
       priorScale: priorScale,
       priorWeight: priorWeight,
+      halvingBudget: number('budget')?.toInt(),
       callWorlds: number('cw')?.toInt(),
       callLogitWeight: number('cl'),
       callBias: number('cb'),
@@ -327,6 +331,7 @@ TichuAi loadAi(
         'belief',
         'sampler',
         'prior',
+        'budget',
         'pw',
         'cw',
         'cl',

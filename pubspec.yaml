@@ -36,6 +36,7 @@ flutter:
     - assets/bots/tichu_call_v12.safetensors
     - assets/bots/tichu_grand_v12.safetensors
     - assets/bots/tichu_belief_v2.safetensors
+    - assets/bots/tichu_belief_v3.safetensors
     - assets/bots/tichu_value_v1.safetensors
     - assets/fonts/Roboto_LICENSE.txt
 

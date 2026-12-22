@@ -28,10 +28,17 @@ error). Nets and bots are described in [README.md](README.md).
 | PPO run 4 (`tichu_q_ppo2`): no entropy bonus, lambda 0.5, match reward, learned calls, 40 chunks of 2000 matches from a net level with ppo1 (49.4 %) | play net alone vs ppo1: 51.0, 52.6, 52.6, 53.7, 52.9, 53.6, 53.8, 54.2 % every 5 chunks (± 0.4); chunk 40 **54.6 % ± 0.3, +61 ± 3** on 10 000 fresh deals, with its calls **59.7 % ± 0.3, +93 ± 4**; vs v10's play net **63.2 % ± 0.3**, with the calls **67.2 % ± 0.3** |
 | v12: ppo2 play net, schupf net and call actors copied from TichuBot, v11's search with a standardised prior | vs TichuBot `ppo_r4_2800` 52.5 % ± 2.2, +45 ± 28 (v11: 38.5 %, -171 on the same deals); vs Dave Orr 69.0 % ± 2.1, +282 ± 28 (200 deals x 2 each) |
 | Tichu call decided by playing 64 belief worlds out with and without it, mixed with the call actor (`callWorlds`) | offline +3.6 ± 0.5 points per decision (20 033, cross-fitted); vs the actor alone 49.2 % ± 1.7, -19 ± 20 (200 deals), then **53.2 % ± 1.3, +56 ± 14** (400 fresh deals): about +31 ± 11 in all |
+| Belief v3: retrained on games with the schupf net (v2, trained on the rule schupf, was worse than uniform there: 1.054 vs 0.945 nats; v3 0.829) | v12 with it vs v12 with v2 **58.1 % ± 1.5, +130 ± 18** (400 deals x 2) |
 
 The play net sits at the fixed point of its training signal (rollout policy iteration's; PPO moved past it). Gains came
 from new information, from component nets retrained on the current play,
 and from search at decision time.
+
+Grand Tichu by simulation does not work: with 8 cards known, the mean advantage
+over 64 random deals correlates 0.04 with the true one (Tichu: 0.29). Tuning the
+Grand Tichu actor on 590 k played-out decisions: +0.3 ± 0.3 points per decision.
+The value net needs no retraining for the new schupf (it sees all four hands):
+slope 0.99, bias 0.7 points, RMSE 68 on the new games.
 
 ## What did not help
 

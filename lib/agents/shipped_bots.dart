@@ -81,8 +81,15 @@ abstract final class ShippedBots {
   /// of uniformly. Belief v2: trained on rule-schupf self-play, with the
   /// structure heads (bombs, high cards per player) that
   /// [WorldSampler.structured] reads. Held out, 0.815 nats per unseen card
-  /// against 0.926 for v1 (uniform 0.971).
-  static const beliefAsset = 'assets/bots/tichu_belief_v2.safetensors';
+  /// against 0.926 for v1 (uniform 0.971). For bots that pass by a rule: on
+  /// games with the schupf net it is worse (1.054) than uniform (0.945).
+  static const ruleBeliefAsset = 'assets/bots/tichu_belief_v2.safetensors';
+
+  /// Belief v3: v2 trained on with games of the [schupfNetAsset] bots
+  /// (0.829 there). v12 with it beats v12 with v2 58.1 % ± 1.5, +130 ± 18
+  /// per match (400 deals x 2). A belief net reads the passes, so retrain
+  /// it whenever the schupf changes.
+  static const beliefAsset = 'assets/bots/tichu_belief_v3.safetensors';
 
   /// The app bots search at decision time ([search], with the value net and the one-on-one solver). Flip to switch it off.
   static const useEndgameSearch = true;

@@ -68,7 +68,8 @@ import 'package:tichu/headless/hybrid_ai.dart';
 /// AIs take `net=PATH`: the play net at PATH (a Q net of
 /// `rl/play/rollout_loop.py`) instead of [ShippedBots.v11PlayPolicyAsset], as
 /// policy, search prior and rollout policy; and `belief=PATH`: the belief net at PATH
-/// weights the search's worlds instead of [ShippedBots.beliefAsset], and
+/// weights the search's worlds instead of [ShippedBots.beliefAsset] (bots with
+/// the schupf net) or [ShippedBots.ruleBeliefAsset] (the others), and
 /// `sampler=sequential|matched|structured`: how the search deals its worlds
 /// from the belief ([EndgameSearch.sampler]; by default the AI's own: v11's
 /// is `structured`, v10's `sequential`; `structured` needs a belief net
@@ -276,8 +277,15 @@ TichuAi loadAi(
     return bot.withSchupfNet(SchupfNet(_net(schupfNet).network));
   }
 
-  BeliefModel belief() =>
-      BeliefModel(_net(options['belief'] ?? ShippedBots.beliefAsset).network);
+  // The belief reads the passes: each schupf has its own.
+  BeliefModel belief() => BeliefModel(
+    _net(
+      options['belief'] ??
+          (options.containsKey('schupf-net')
+              ? ShippedBots.beliefAsset
+              : ShippedBots.ruleBeliefAsset),
+    ).network,
+  );
   int option(String key, int fallback) {
     final text = options[key];
     if (text == null) return fallback;

@@ -33,8 +33,12 @@ abstract final class AppBots {
   /// [current] passing by [schupf]: the bots a match plays with.
   static BotConfig get bots => current.withSchupf(schupf);
 
-  /// The searcher's card-location model; null until [load] (uniform worlds).
-  static BeliefModel? belief;
+  /// The searcher's card-location model for [schupf], which it reads the
+  /// passes by; null until [load] (uniform worlds).
+  static BeliefModel? get belief =>
+      schupf == BotSchupf.learned ? _learnedBelief : _ruleBelief;
+  static BeliefModel? _learnedBelief;
+  static BeliefModel? _ruleBelief;
 
   /// Values the search's truncated rollouts ([ShippedBots.valueAsset]);
   /// null until [load] or without the search.
@@ -93,6 +97,7 @@ abstract final class AppBots {
         for (final asset in const [
           ShippedBots.playPolicyAsset,
           ShippedBots.beliefAsset,
+          ShippedBots.ruleBeliefAsset,
           ShippedBots.schupfNetAsset,
           ShippedBots.tichuActorAsset,
           ShippedBots.grandActorAsset,
@@ -110,7 +115,14 @@ abstract final class AppBots {
     // Loading must never stop the app from starting.
     final loaded = [for (final net in nets) ?net?.buffer.asUint8List()];
     if (loaded.length < nets.length) return;
-    final [playNet, beliefNet, schupfNet, tichuActor, grandActor] = loaded;
+    final [
+      playNet,
+      beliefNet,
+      ruleBeliefNet,
+      schupfNet,
+      tichuActor,
+      grandActor,
+    ] = loaded;
     if (search && valueData == null) return;
     final valueBytes = valueData?.buffer.asUint8List();
     final encoder = transformerKernel == null
@@ -122,7 +134,8 @@ abstract final class AppBots {
     final playScorer = kernelBytes == null
         ? null
         : await loadWasmScorer(kernelBytes);
-    belief = BeliefModel(LoadedNet.fromBytes(beliefNet).network);
+    _learnedBelief = BeliefModel(LoadedNet.fromBytes(beliefNet).network);
+    _ruleBelief = BeliefModel(LoadedNet.fromBytes(ruleBeliefNet).network);
     current = ShippedBots.config(
       play: LoadedNet.fromBytes(playNet),
       schupfNet: SchupfNet(LoadedNet.fromBytes(schupfNet).network),

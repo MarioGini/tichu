@@ -2,8 +2,9 @@
 
 Tokens, each a ``dim``-vector:
 
-- 1 state token and 14 card tokens (one per rank, one for the 4 special cards), all from the state features by
-  one linear layer.
+- 1 state token and 14 card tokens (one per rank, one for the 4 special cards), each its own reading of a
+  ``SUMMARY``-wide linear summary of the state features. A card token adds the features about its own cards
+  (:func:`card_features`) by weights that all ranks share.
 - a token per move of the round (Dart ``encodeMoves``: columns ``q`` and ``t``): the sum of a learned vector for
   each of its fields, each card it played and how many moves ago it was.
 
@@ -23,6 +24,7 @@ from torch.nn import functional
 
 from rl.common.qnet import QNetwork, export_safetensors, load_mlp
 from rl.schema import STATE_FEATURE_COUNT
+from rl.value import value_inputs as vi
 from rl.value.value_transformer import CARDS, RANKS, SPECIALS, SUITS, encode
 
 if TYPE_CHECKING:
@@ -30,11 +32,30 @@ if TYPE_CHECKING:
 
 HOLDERS = 3
 STATE_TOKENS = 1 + RANKS + 1
+SUMMARY = 64
+# State features given once per rank (13, then the 4 specials): unseen; per other player played, received, passed.
+BY_RANK = (112, 201, 223, 245, 271, 288, 305, 322, 339, 356)
+RANK_FEATURES = 2 * SUITS + len(BY_RANK)
+CARD_FEATURES = RANK_FEATURES + SPECIALS * (2 + len(BY_RANK))
 FIELD_SIZES = (4, 10, 27, 15, 5, 15, 15)  # Dart moveFieldSizes
 MOVES = 128  # Dart moveLimit
 MOVE_INPUTS = sum(FIELD_SIZES) + CARDS + MOVES  # rows of the move table: fields, cards, moves ago
 # Batches run in parts of similar length, so that a long round does not pad the others.
 PARTS = 8
+
+
+def card_features() -> torch.Tensor:
+    """Return the state feature behind each input of the 14 card tokens (14, CARD_FEATURES); -1: none.
+
+    A rank fills the first RANK_FEATURES inputs (its 4 cards in my hand, played, then BY_RANK), the specials the rest.
+    """
+    rows = torch.full((RANKS + 1, CARD_FEATURES), -1)
+    for r in range(RANKS):
+        cards = [start + suit * RANKS + r for start in (vi.HAND.start, vi.PLAYED.start) for suit in range(SUITS)]
+        rows[r, :RANK_FEATURES] = torch.tensor(cards + [start + r for start in BY_RANK])
+    first = [vi.HAND.start + SUITS * RANKS, vi.PLAYED.start + SUITS * RANKS, *(start + RANKS for start in BY_RANK)]
+    rows[RANKS, RANK_FEATURES:] = torch.tensor([start + card for start in first for card in range(SPECIALS)])
+    return rows
 
 
 class BeliefTransformer(nn.Module):
@@ -43,7 +64,10 @@ class BeliefTransformer(nn.Module):
     def __init__(self, structure: int, dim: int = 128, layers: int = 4, heads: int = 4) -> None:
         """Build the embeddings, the encoder and the heads (``structure`` outputs after the marginals)."""
         super().__init__()
-        self.state = nn.Linear(STATE_FEATURE_COUNT, STATE_TOKENS * dim)
+        self.summary = nn.Linear(STATE_FEATURE_COUNT, SUMMARY, bias=False)
+        self.state = nn.Linear(SUMMARY, STATE_TOKENS * dim)
+        self.cards = nn.Linear(CARD_FEATURES, dim, bias=False)
+        self.register_buffer("features", card_features(), persistent=False)
         self.moves = nn.Embedding(MOVE_INPUTS, dim)
         nn.init.normal_(self.moves.weight, std=0.3)
         layer = nn.TransformerEncoderLayer(dim, heads, 2 * dim, dropout=0.0, batch_first=True, norm_first=True)
@@ -51,6 +75,13 @@ class BeliefTransformer(nn.Module):
         self.norm = nn.LayerNorm(dim)
         self.holders = nn.Linear(dim, SUITS * HOLDERS)
         self.structure = nn.Linear(dim, structure)
+
+    def state_tokens(self, s: torch.Tensor) -> torch.Tensor:
+        """Return the (N, STATE_TOKENS, dim) state and card tokens of state features ``s``."""
+        tokens = self.state(self.summary(s)).view(len(s), STATE_TOKENS, -1)
+        features = self.get_buffer("features")
+        own = self.cards(s[:, features.clamp_min(0)] * (features >= 0))
+        return torch.cat([tokens[:, :1], tokens[:, 1:] + own], 1)
 
     def move_tokens(self, t: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
         """Return the (N, L, dim) tokens of moves ``q`` (N, L, fields), whose cards ``t`` (N, 56) names."""
@@ -75,8 +106,7 @@ class BeliefTransformer(nn.Module):
 
     def _part(self, s: torch.Tensor, t: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
         n = len(s)
-        fixed = self.state(s).view(n, STATE_TOKENS, -1)
-        x = torch.cat([fixed, self.move_tokens(t, q)], 1)
+        x = torch.cat([self.state_tokens(s), self.move_tokens(t, q)], 1)
         pad = torch.cat([torch.zeros(n, STATE_TOKENS, dtype=torch.bool, device=s.device), q[:, :, 0] < 0], 1)
         y = self.norm(encode(self.encoder, x, pad, STATE_TOKENS))
         logits = self.holders(y[:, 1:])

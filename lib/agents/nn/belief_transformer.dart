@@ -9,7 +9,9 @@ import 'package:tichu/agents/nn/value_transformer.dart';
 
 /// The belief net that also reads the round's moves in order
 /// (`rl/value/belief_transformer.py`): a state token, 14 card tokens (one
-/// per rank, one for the specials) and a token per move.
+/// per rank, one for the specials) and a token per move. The state and card
+/// tokens read a narrow summary of the state features; a card token also
+/// the features about its own cards, by weights all ranks share.
 class BeliefTransformer {
   static const String kind = 'belief_transformer';
 
@@ -17,6 +19,41 @@ class BeliefTransformer {
   static const int _suits = 4;
   static const int _holders = 3;
   static const int _stateTokens = 1 + _ranks + 1;
+
+  static const int _summaryWidth = 64;
+
+  /// State features given once per rank (13, then the 4 specials): unseen;
+  /// per other player played, received, passed.
+  static final List<int> _byRank = [
+    unseenOffset,
+    for (final (start, width) in const [
+      (historyOffset, historyFeatureCount ~/ 3),
+      (receivedOffset, receivedRankFeatureCount ~/ 3),
+      (passedOffset, passedRankFeatureCount ~/ 3),
+    ])
+      for (var k = 0; k < 3; k++) start + k * width,
+  ];
+
+  static final int _rankFeatures = 2 * _suits + _byRank.length;
+  static final int _cardFeatures =
+      _rankFeatures + _suits * (2 + _byRank.length);
+
+  /// The state feature behind each input of a rank's card token.
+  static List<int> _featuresOf(int rank) => [
+    for (final start in const [handOffset, playedOffset])
+      for (var suit = 0; suit < _suits; suit++) start + suit * _ranks + rank,
+    for (final start in _byRank) start + rank,
+  ];
+
+  /// The same of the specials' token, whose inputs follow the ranks'.
+  static final List<int> _specialFeatures = [
+    for (final start in [
+      handOffset + _suits * _ranks,
+      playedOffset + _suits * _ranks,
+      for (final start in _byRank) start + _ranks,
+    ])
+      for (var card = 0; card < _suits; card++) start + card,
+  ];
 
   /// First row of the move table for a card slot; the rows for how many
   /// moves ago a move was follow the cards'.
@@ -28,7 +65,9 @@ class BeliefTransformer {
   /// Outputs after the marginals (`BeliefStructure`).
   final int structureCount;
 
-  final SparseLinear _state;
+  final SparseLinear _summary;
+  final Linear _state;
+  final SparseLinear _cards;
   final Float64List _moves;
   final TokenEncoder _encoder;
   final LayerNorm _norm;
@@ -38,7 +77,9 @@ class BeliefTransformer {
   BeliefTransformer._(
     this.dim,
     this.structureCount,
+    this._summary,
     this._state,
+    this._cards,
     this._moves,
     this._encoder,
     this._norm,
@@ -63,15 +104,23 @@ class BeliefTransformer {
       dim,
       simd: simd,
     );
+    SparseLinear sparse(String name, int inputs, int outputs) => SparseLinear(
+      file.tensor('$name.weight', [outputs, inputs]),
+      Float64List(outputs),
+      inputs,
+      simd: simd,
+    );
     return BeliefTransformer._(
       dim,
       structure,
-      SparseLinear(
-        file.tensor('state.weight', [_stateTokens * dim, stateFeatureCount]),
+      sparse('summary', stateFeatureCount, _summaryWidth),
+      Linear(
+        file.tensor('state.weight', [_stateTokens * dim, _summaryWidth]),
         file.tensor('state.bias', [_stateTokens * dim]),
-        stateFeatureCount,
+        _summaryWidth,
         simd: simd,
       ),
+      sparse('cards', _cardFeatures, dim),
       file.tensor('moves.weight', [_agoRows + moveLimit, dim]),
       encoder == null
           ? dartTokenEncoder(
@@ -95,8 +144,24 @@ class BeliefTransformer {
   /// The logits for state features [s] and the moves [log]: card slot x
   /// holder, then the structure heads.
   Float64List outputs(List<double> s, MoveSequence log) {
+    final summary = Float64List(_summaryWidth);
+    _summary.apply(s, summary);
     final fixed = Float64List(_stateTokens * dim);
-    _state.apply(s, fixed);
+    _state.apply(summary, fixed);
+    final own = Float64List(_cardFeatures);
+    final token = Float64List(dim);
+    for (var r = 0; r <= _ranks; r++) {
+      own.fillRange(0, _cardFeatures, 0);
+      final first = r < _ranks ? 0 : _rankFeatures;
+      final features = r < _ranks ? _featuresOf(r) : _specialFeatures;
+      for (final (i, feature) in features.indexed) {
+        own[first + i] = s[feature];
+      }
+      _cards.apply(own, token);
+      for (var d = 0; d < dim; d++) {
+        fixed[(1 + r) * dim + d] += token[d];
+      }
+    }
     final x = [
       for (var t = 0; t < _stateTokens; t++)
         Float64List.sublistView(fixed, t * dim, (t + 1) * dim),

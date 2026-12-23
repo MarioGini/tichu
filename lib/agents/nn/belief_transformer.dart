@@ -143,7 +143,10 @@ class BeliefTransformer {
 
   /// The logits for state features [s] and the moves [log]: card slot x
   /// holder, then the structure heads.
-  Float64List outputs(List<double> s, MoveSequence log) {
+  Float64List outputs(List<double> s, MoveSequence log) => run(s, log).$1;
+
+  /// [outputs] and the normed state and card tokens behind them.
+  (Float64List, List<Float64List>) run(List<double> s, MoveSequence log) {
     final summary = Float64List(_summaryWidth);
     _summary.apply(s, summary);
     final fixed = Float64List(_stateTokens * dim);
@@ -185,7 +188,10 @@ class BeliefTransformer {
       _norm.applied(x[0], dim),
       Float64List.sublistView(out, CardKnowledge.slotCount * _holders),
     );
-    return out;
+    return (
+      out,
+      [for (var t = 0; t < _stateTokens; t++) _norm.applied(x[t], dim)],
+    );
   }
 
   List<Float64List> _moveTokens(MoveSequence log) {

@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/hand_dealer.dart';
 import 'package:tichu/agents/nn/belief_transformer.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
@@ -19,7 +20,8 @@ class BeliefModel {
   final int _outputCount;
 
   BeliefModel(Mlp network)
-    : _outputCount = network.layerSizes.last,
+    : tokens = null,
+      _outputCount = network.layerSizes.last,
       _outputs = ((snapshot, playerId) => network.predictAll(
         encodeStateFeatures(snapshot: snapshot, playerId: playerId),
       )) {
@@ -32,8 +34,18 @@ class BeliefModel {
     }
   }
 
+  /// The tokens of a transformer net ([BeliefTokens]), null for an MLP.
+  final BeliefTokens Function(GameSnapshot snapshot, String playerId)? tokens;
+
   BeliefModel.transformer(BeliefTransformer net)
-    : _outputCount = _marginals + net.structureCount,
+    : tokens = ((snapshot, playerId) {
+        final (out, tokens) = net.run(
+          encodeStateFeatures(snapshot: snapshot, playerId: playerId),
+          encodeMoves(snapshot, playerId),
+        );
+        return BeliefTokens(tokens, out);
+      }),
+      _outputCount = _marginals + net.structureCount,
       _outputs = ((snapshot, playerId) => net.outputs(
         encodeStateFeatures(snapshot: snapshot, playerId: playerId),
         encodeMoves(snapshot, playerId),

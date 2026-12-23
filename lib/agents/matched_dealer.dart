@@ -10,6 +10,11 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// is the state with these hands).
 typedef Deal = Map<String, List<Card>>;
 
+/// Deals the worlds of one decision.
+abstract interface class WorldDealer {
+  Deal deal(Random random);
+}
+
 /// How the endgame search turns the belief net's per-card holder
 /// probabilities into worlds (`EndgameSearch.sampler`).
 enum WorldSampler {
@@ -28,6 +33,9 @@ enum WorldSampler {
   /// ([StructureFilter]): who holds a bomb and how many high cards. Plain
   /// [matched] with a net without the heads.
   structured,
+
+  /// `HandDealer`: whole hands, card by card.
+  hands,
 }
 
 /// What an actor cannot see in a state: the other players who hold
@@ -119,7 +127,7 @@ class UnseenCards {
 ///
 /// Built once per decision; [deal] then costs a pass over the cards. Plain
 /// `+ * /` (no `exp`), so the web build deals the same worlds.
-class MatchedDealer {
+class MatchedDealer implements WorldDealer {
   final UnseenCards unseen;
 
   /// The players a pool card can go to (room > 0), at most three.
@@ -339,6 +347,7 @@ class MatchedDealer {
 
   /// One deal: the pinned cards and the pool dealt by the fitted
   /// distribution.
+  @override
   Deal deal(Random random) {
     final holders = dealHolders(random);
     final dealt = <String, List<Card>>{

@@ -5,6 +5,7 @@ import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/endgame_table.dart';
 import 'package:tichu/agents/halving_search.dart';
+import 'package:tichu/agents/hand_dealer.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/matched_dealer.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
@@ -162,7 +163,7 @@ Deal dealUnseen(
   String actorId,
   Random random, {
   List<List<double>>? holders,
-  MatchedDealer? dealer,
+  WorldDealer? dealer,
   bool Function(Deal deal)? accept,
   int tries = 64,
 }) {
@@ -340,6 +341,9 @@ class EndgameSearcher implements DecisionSearch {
   /// Card-location model for [EndgameSearch.beliefWorlds].
   final BeliefModel? belief;
 
+  /// Deals whole hands from [belief] for [WorldSampler.hands].
+  final HandHead? hands;
+
   /// Rolls the worlds out in batches on these workers (the app: worker
   /// isolates); null = one after another here. The worlds are dealt
   /// before, so the result does not depend on it.
@@ -353,6 +357,7 @@ class EndgameSearcher implements DecisionSearch {
     required this.rolloutAgent,
     this.yieldBetweenRollouts = false,
     this.belief,
+    this.hands,
     this.workers,
     this.value,
   });
@@ -658,7 +663,7 @@ class EndgameSearcher implements DecisionSearch {
   /// belief's structure heads ([StructureFilter], seeded from [random]).
   ({
     List<List<double>>? holders,
-    MatchedDealer? dealer,
+    WorldDealer? dealer,
     bool Function(Deal deal)? accept,
   })
   _dealing(
@@ -672,6 +677,16 @@ class EndgameSearcher implements DecisionSearch {
     final belief = this.belief;
     if (!config.beliefWorlds || belief == null) {
       return (holders: null, dealer: null, accept: promise);
+    }
+    if (config.sampler == WorldSampler.hands) {
+      return (
+        holders: null,
+        dealer: hands!.dealer(
+          belief.tokens!(snapshot, playerId),
+          UnseenCards.of(state, playerId),
+        ),
+        accept: promise,
+      );
     }
     final (holders, structure) = belief.predict(snapshot, playerId);
     if (config.sampler == WorldSampler.sequential) {

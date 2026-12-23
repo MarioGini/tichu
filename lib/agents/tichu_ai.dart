@@ -1,5 +1,6 @@
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
+import 'package:tichu/agents/hand_dealer.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/game/agent_decisions.dart';
@@ -85,14 +86,20 @@ class BotAi implements TichuAi {
   final BotConfig bot;
   final EndgameSearcher? search;
 
-  BotAi(this.name, this.bot, {BeliefModel? belief, LeafEvaluator? value})
-    : search = bot.endgameSearch == null
-          ? null
-          : EndgameSearcher(
-              rolloutAgent: (playerId, _) => bot.build(playerId),
-              belief: belief,
-              value: value,
-            );
+  BotAi(
+    this.name,
+    this.bot, {
+    BeliefModel? belief,
+    LeafEvaluator? value,
+    HandHead? hands,
+  }) : search = bot.endgameSearch == null
+           ? null
+           : EndgameSearcher(
+               rolloutAgent: (playerId, _) => bot.build(playerId),
+               belief: belief,
+               hands: hands,
+               value: value,
+             );
 
   @override
   AiPlayer player(String playerId) => _BotAiPlayer(bot.build(playerId), search);

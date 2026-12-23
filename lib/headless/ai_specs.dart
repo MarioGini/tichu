@@ -5,6 +5,7 @@ import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/halving_search.dart';
+import 'package:tichu/agents/hand_dealer.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
@@ -118,6 +119,7 @@ TichuAi _v12(
     'tichu-actor',
     'grand-actor',
     'belief',
+    'hands',
     'value',
     'schupf',
     'budget',
@@ -173,6 +175,10 @@ TichuAi _v12(
   return BotAi(
     spec,
     bot,
+    hands: read(
+      'hands',
+      (path) => HandHead.fromSafetensorsBytes(File(path).readAsBytesSync()),
+    ),
     belief: BeliefModel.fromSafetensorsBytes(
       net('belief', ShippedBots.beliefAsset),
       encoder: transformerEncoder,

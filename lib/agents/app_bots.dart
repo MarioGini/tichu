@@ -27,10 +27,10 @@ abstract final class AppBots {
   static late BotConfig current;
 
   /// How the bots pass at the schupf: the player's option
-  /// (`GameOptions.botSchupf`), read when a match builds its bots.
+  /// (`GameOptions.botSchupf`), read when a round builds its bots.
   static BotSchupf schupf = BotSchupf.learned;
 
-  /// [current] passing by [schupf]: the bots a match plays with.
+  /// [current] passing by [schupf]: the bots a round plays with.
   static BotConfig get bots => current.withSchupf(schupf);
 
   /// The searcher's card-location model; null until [load] (uniform worlds).
@@ -70,7 +70,8 @@ abstract final class AppBots {
     AgentFactory? agentFactory,
   }) => LocalMatchRuntime(
     engine: engine,
-    agentFactory: agentFactory ?? bots.build,
+    // Looks [bots] up at every build: [schupf] may change between rounds.
+    agentFactory: agentFactory ?? (playerId) => bots.build(playerId),
     belief: belief,
     value: value,
     searchWorkers: agentFactory == null ? () => searchWorkers : null,

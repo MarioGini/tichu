@@ -4,7 +4,6 @@ import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/utils/bomb_utils.dart';
@@ -34,9 +33,8 @@ import 'package:tichu/game/turn/utils/bomb_utils.dart';
 ///     (a Tichu call or a hand the call heuristic would call), the Dog or
 ///     the lowest one.
 /// - Off while the team has a Grand Tichu call: a partner who called gets
-///   the strongest card, a caller passes a low card. Off too for a human
-///   partner, who does not read the promise: the highest normal card, or
-///   a low card with a hand that goes out first.
+///   the strongest card, a caller passes a low card. A human partner gets
+///   the same pass as a bot: the player chose the rule and can read it.
 ///
 /// When no card keeps the promise (e.g. no even card), the pass breaks it
 /// (rare). The partner's search notices only a broken upper bound (more
@@ -98,7 +96,6 @@ class RuleSchupfStrategy implements SchupfStrategy {
       bombCards: bombCards,
       ownCall: call(playerId),
       partnerCall: call(partner.id),
-      partnerReads: partner.type == PlayerType.automated,
     );
     remaining.remove(toPartner);
 
@@ -164,7 +161,6 @@ class RuleSchupfStrategy implements SchupfStrategy {
     required Set<Card> bombCards,
     required TichuCall ownCall,
     required TichuCall partnerCall,
-    required bool partnerReads,
   }) {
     final normal = [
       for (final c in remaining)
@@ -189,7 +185,6 @@ class RuleSchupfStrategy implements SchupfStrategy {
     }
     // The caller keeps the strength.
     if (ownCall == TichuCall.grandTichu) return low;
-    if (!partnerReads) return goingOut ? low : pool.lastOrNull ?? low;
 
     final high = [
       for (final c in remaining)

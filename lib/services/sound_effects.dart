@@ -9,6 +9,9 @@ abstract final class SoundEffects {
   // Below assets/, as [AssetSource] wants them.
   static const String _dogAsset = 'sfx/dog.mp3';
   static const String _bombAsset = 'sfx/bomb.mp3';
+  // Synthesized by tool/call_sounds.py.
+  static const String _tichuAsset = 'sfx/tichu.mp3';
+  static const String _grandTichuAsset = 'sfx/grand_tichu.mp3';
 
   static final SoundBoard _board = SoundBoard(create: _AudioPlayerSound.new);
   static bool _enabled = true;
@@ -22,11 +25,17 @@ abstract final class SoundEffects {
 
   /// Loads the sounds, so that they start on time and also play while the
   /// device is offline.
-  static Future<void> preload() => _board.preload([_dogAsset, _bombAsset]);
+  static Future<void> preload() =>
+      _board.preload([_dogAsset, _bombAsset, _tichuAsset, _grandTichuAsset]);
 
   static Future<void> playDog() => _play(_dogAsset, SystemSoundType.click);
 
   static Future<void> playBomb() => _play(_bombAsset, SystemSoundType.alert);
+
+  static Future<void> playTichu() => _play(_tichuAsset, SystemSoundType.alert);
+
+  static Future<void> playGrandTichu() =>
+      _play(_grandTichuAsset, SystemSoundType.alert);
 
   static Future<void> _play(String asset, SystemSoundType fallback) async {
     if (!_enabled) return;

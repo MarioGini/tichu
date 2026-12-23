@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/widgets/opponent_display.dart';
+import 'package:tichu/widgets/player_state_frame.dart';
 
 void main() {
   testWidgets('player box is always square', (tester) async {
@@ -65,6 +66,43 @@ void main() {
       ),
     ),
   );
+
+  testWidgets('a call outlines the seat, tile or pill', (tester) async {
+    for (final pill in [false, true]) {
+      for (final (grand, color) in [
+        (false, tichuCallColor(isGrand: false)),
+        (true, tichuCallColor(isGrand: true)),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: OpponentDisplay(
+              name: 'Alice',
+              cardCount: 8,
+              isActive: true,
+              isFinished: false,
+              tichuDeclared: true,
+              grandTichuDeclared: grand,
+              finishPosition: null,
+              isBot: true,
+              isOurTeam: true,
+              teamScore: 0,
+              pill: pill,
+            ),
+          ),
+        );
+        final outline = tester.widget<DecoratedBox>(
+          find
+              .descendant(
+                of: find.byType(TichuCallOutline),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        );
+        final border = (outline.decoration as BoxDecoration).border! as Border;
+        expect(border.top.color, color);
+      }
+    }
+  });
 
   testWidgets('every bot shows the same robot avatar', (tester) async {
     for (final name in ['Alice', 'Bob']) {

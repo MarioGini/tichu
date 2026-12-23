@@ -129,6 +129,27 @@ void main() {
         },
       ),
     ),
+    // Your own Grand Tichu, on your turn.
+    '4_own_grand': () => buildPlayerSnapshot(
+      players: _table(humanPartner: false),
+      currentPlayerId: testHumanId,
+      hand: fullHand,
+      scoreState: ScoreState.initial().copyWith(
+        tichuCalls: const {testHumanId: TichuCall.grandTichu},
+      ),
+    ),
+    // Round over: the last hand below its player's seat.
+    for (final (name, last) in [
+      ('left', testOpponentLeftId),
+      ('partner', testOpponentPartnerId),
+      ('right', testOpponentRightId),
+      ('own', testHumanId),
+    ])
+      '5_last_hand_$name': () => buildRoundEndSnapshot(last: last),
+    '6_last_hand_long': () => buildRoundEndSnapshot(
+      last: testOpponentRightId,
+      cards: fullHand.sublist(0, 12),
+    ),
   };
 
   for (final device in devices.entries) {

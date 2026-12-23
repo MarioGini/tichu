@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart' hide Card;
 
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/theme/team_colors.dart';
 import 'package:tichu/widgets/player_initial.dart';
 import 'package:tichu/widgets/player_state_frame.dart';
@@ -47,6 +48,8 @@ class OpponentDisplay extends StatelessWidget {
   final bool showPoints;
 
   static const double _maxNameWidth = 80;
+  static const double _tileRadius = 12;
+  static const double _pillRadius = 999;
 
   /// Width of a square tile's content, the same for every seat, so a badge
   /// never makes one tile's avatar and name smaller than the others'.
@@ -66,14 +69,19 @@ class OpponentDisplay extends StatelessWidget {
             0,
             math.min(constraints.maxWidth, constraints.maxHeight),
           ),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            margin: const EdgeInsets.all(6),
-            padding: const EdgeInsets.all(8),
-            decoration: _boxDecoration(),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: _tileContent(context),
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: _callOutline(
+              borderRadius: _tileRadius,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.all(8),
+                decoration: _boxDecoration(),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: _tileContent(context),
+                ),
+              ),
             ),
           ),
         ),
@@ -82,58 +90,61 @@ class OpponentDisplay extends StatelessWidget {
   }
 
   /// Wide seat pill: avatar with card count, name and points, badges.
-  Widget _buildPill(BuildContext context) => AnimatedContainer(
-    duration: const Duration(milliseconds: 200),
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-    decoration: _boxDecoration().copyWith(
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.centerLeft,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _avatar(size: 34),
-          const SizedBox(width: 8),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name,
-                maxLines: 1,
-                style: Theme.of(context).textTheme.titleSmall
-                    ?.copyWith(color: Colors.white, height: 1.1),
-              ),
-              // A finished seat keeps its points next to its place.
-              Text.rich(
-                TextSpan(
-                  children: [
-                    if (finishPosition != null)
-                      TextSpan(
-                        text: finishPlaceLabel(finishPosition!),
-                        style: const TextStyle(color: Colors.greenAccent),
-                      ),
-                    if (finishPosition != null && showPoints)
-                      const TextSpan(text: ' · '),
-                    if (showPoints)
-                      TextSpan(text: '$teamScore pts')
-                    else if (finishPosition == null)
-                      TextSpan(text: '$cardCount cards'),
-                  ],
+  Widget _buildPill(BuildContext context) => _callOutline(
+    borderRadius: _pillRadius,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: _boxDecoration().copyWith(
+        borderRadius: BorderRadius.circular(_pillRadius),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _avatar(size: 34),
+            const SizedBox(width: 8),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(color: Colors.white, height: 1.1),
                 ),
-                style: Theme.of(context).textTheme.labelSmall
-                    ?.copyWith(color: Colors.white60),
-              ),
+                // A finished seat keeps its points next to its place.
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      if (finishPosition != null)
+                        TextSpan(
+                          text: finishPlaceLabel(finishPosition!),
+                          style: const TextStyle(color: Colors.greenAccent),
+                        ),
+                      if (finishPosition != null && showPoints)
+                        const TextSpan(text: ' · '),
+                      if (showPoints)
+                        TextSpan(text: '$teamScore pts')
+                      else if (finishPosition == null)
+                        TextSpan(text: '$cardCount cards'),
+                    ],
+                  ),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: Colors.white60),
+                ),
+              ],
+            ),
+            if (tichuDeclared || grandTichuDeclared) ...[
+              const SizedBox(width: 6),
+              TichuBadge(isGrand: grandTichuDeclared),
             ],
-          ),
-          if (tichuDeclared || grandTichuDeclared) ...[
             const SizedBox(width: 6),
-            TichuBadge(isGrand: grandTichuDeclared),
           ],
-          const SizedBox(width: 6),
-        ],
+        ),
       ),
     ),
   );
@@ -274,8 +285,19 @@ class OpponentDisplay extends StatelessWidget {
   BoxDecoration _boxDecoration() => buildPlayerStateFrameDecoration(
     isActive: isActive,
     isFinished: isFinished,
-    borderRadius: 12,
+    borderRadius: _tileRadius,
   );
+
+  Widget _callOutline({required double borderRadius, required Widget child}) =>
+      TichuCallOutline(
+        call: grandTichuDeclared
+            ? TichuCall.grandTichu
+            : tichuDeclared
+            ? TichuCall.tichu
+            : TichuCall.none,
+        borderRadius: borderRadius,
+        child: child,
+      );
 
   Widget _outPill(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

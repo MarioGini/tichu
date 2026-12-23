@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:tichu/screens/shared/table_seats.dart';
 import 'package:tichu/widgets/card_widget.dart';
 import 'package:tichu/widgets/game_gradient_background.dart';
 import 'package:tichu/widgets/played_card_size_scope.dart';
@@ -11,6 +12,9 @@ part 'game_board_landscape.dart';
 /// Whether a screen of [size] gets the phone-landscape table: wider than
 /// tall. Opponents are then drawn as wide pills instead of square tiles.
 bool isLandscapeTable(Size size) => size.width > size.height;
+
+/// The last hand of a finished round and the seat ([TableSeat]) it goes below.
+typedef SeatLastHand = ({int seat, Widget view});
 
 /// Game table layout for portrait and landscape screens.
 ///
@@ -44,6 +48,7 @@ class GameBoard extends StatelessWidget {
     this.topPendingSlot = const SizedBox.shrink(),
     this.leftPendingSlot = const SizedBox.shrink(),
     this.rightPendingSlot = const SizedBox.shrink(),
+    this.lastHand,
   });
 
   final Widget topOpponent;
@@ -71,6 +76,15 @@ class GameBoard extends StatelessWidget {
 
   /// Right opponent's staged play.
   final Widget rightPendingSlot;
+
+  /// Another player's last hand, at the end of a round (when nothing is
+  /// staged).
+  final SeatLastHand? lastHand;
+
+  Widget? _lastHandOf(int seat) {
+    final hand = lastHand;
+    return hand != null && hand.seat == seat ? hand.view : null;
+  }
 
   @override
   Widget build(BuildContext context) => GameGradientBackground(
@@ -139,8 +153,13 @@ class GameBoard extends StatelessWidget {
     // The partner's staged play sits between the partner and the trick;
     // the trick starts below it (and shrinks on short screens) so the two
     // never overlap.
-    final topReserve =
-        op + gap + (reserveTopPendingSlot ? pendingH + gap : 0).toDouble();
+    final topLastHand = _lastHandOf(TableSeat.partner);
+    final topSlotH = topLastHand != null
+        ? (h * 0.26).clamp(80.0, 140.0)
+        : reserveTopPendingSlot
+        ? pendingH
+        : 0.0;
+    final topReserve = op + gap + (topSlotH > 0 ? topSlotH + gap : 0);
     final trickH = math
         .max(60, math.min(idealTrickH, h - topReserve - 4))
         .toDouble();
@@ -180,6 +199,30 @@ class GameBoard extends StatelessWidget {
             height: trickH,
             child: trickArea,
           ),
+          if (topLastHand != null)
+            Positioned(
+              top: op + gap,
+              left: (w - trickW) / 2,
+              width: trickW,
+              height: topSlotH,
+              child: Align(alignment: Alignment.topCenter, child: topLastHand),
+            ),
+          if (_lastHandOf(TableSeat.left) case final view?)
+            Positioned(
+              left: pad,
+              top: (h + op) / 2 + gap,
+              bottom: 0,
+              width: op,
+              child: Align(alignment: Alignment.topCenter, child: view),
+            ),
+          if (_lastHandOf(TableSeat.right) case final view?)
+            Positioned(
+              right: pad,
+              top: (h + op) / 2 + gap,
+              bottom: 0,
+              width: op,
+              child: Align(alignment: Alignment.topCenter, child: view),
+            ),
           // Staged plays go on top of everything else.
           if (reserveTopPendingSlot)
             Positioned(

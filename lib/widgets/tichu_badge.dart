@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:tichu/widgets/player_state_frame.dart';
 
 /// "TICHU" or "GRAND" next to a player who called it.
 class TichuBadge extends StatelessWidget {
@@ -11,7 +12,7 @@ class TichuBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isGrand ? Colors.deepOrange : Colors.orange;
+    final color = tichuCallColor(isGrand: isGrand);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(

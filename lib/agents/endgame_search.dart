@@ -10,7 +10,6 @@ import 'package:tichu/agents/matched_dealer.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/tichu_ai.dart';
-import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -81,13 +80,6 @@ class EndgameSearch {
   /// the rest of the round (null = play to the end).
   final int? leafAfter;
 
-  /// Compare two replies to the searched move: the first close decision
-  /// (the net's second choice is likely enough) before the searching
-  /// player's next turn is played both ways, and the replier leans to the
-  /// one better for their team, the more the fewer points this is
-  /// (null = always the net's choice).
-  final double? replyScale;
-
   /// The searching team's partner-passing convention: worlds must keep the
   /// partner's high-card promise ([conventionAccept]).
   final PartnerConvention partnerConvention;
@@ -99,7 +91,6 @@ class EndgameSearch {
     this.priorScale = PriorScale.points,
     this.minZ = 0,
     this.leafAfter,
-    this.replyScale,
     this.maxCards = 5,
     this.margin = 10,
     this.maxActions = 7,
@@ -124,10 +115,8 @@ class EndgameSearch {
     PriorScale? priorScale,
     double? minZ,
     int? leafAfter,
-    double? replyScale,
     PartnerConvention? partnerConvention,
   }) => EndgameSearch(
-    replyScale: replyScale ?? this.replyScale,
     partnerConvention: partnerConvention ?? this.partnerConvention,
     halvingBudget: halvingBudget ?? this.halvingBudget,
     priorWeight: priorWeight ?? this.priorWeight,
@@ -150,7 +139,7 @@ class EndgameSearch {
       'maxActions: $maxActions, solveOneOnOne: $solveOneOnOne, '
       'solveBudget: $solveBudget, halvingBudget: $halvingBudget, '
       'priorWeight: $priorWeight, priorScale: ${priorScale.name}, '
-      'minZ: $minZ, leafAfter: $leafAfter, replyScale: $replyScale, '
+      'minZ: $minZ, leafAfter: $leafAfter, '
       'partnerConvention: $partnerConvention, '
       'beliefWorlds: $beliefWorlds, sampler: ${sampler.name})';
 }
@@ -531,7 +520,6 @@ class EndgameSearcher implements DecisionSearch {
         {for (final k in which) k: actions[k]},
         actions.length,
         leafAfter: leafAfter,
-        replyScale: config.replyScale,
       );
       return [
         for (final row in points)
@@ -577,12 +565,8 @@ class EndgameSearcher implements DecisionSearch {
     Map<int, GameAction> actions,
     int count, {
     int? leafAfter,
-    double? replyScale,
   }) async {
     final pool = workers;
-    if (pool != null && replyScale != null) {
-      throw UnsupportedError('replyScale on workers');
-    }
     if (pool == null || pool.size < 2 || deals.length < 2) {
       return rollOutWorlds(
         base,
@@ -591,7 +575,6 @@ class EndgameSearcher implements DecisionSearch {
         count,
         rolloutAgent,
         leafAfter: leafAfter,
-        replyScale: replyScale,
         value: value,
         yieldBetweenRollouts: yieldBetweenRollouts,
       );
@@ -641,7 +624,6 @@ class EndgameSearcher implements DecisionSearch {
     PlayerAgent Function(String playerId, int seat) agentFor, {
     int? leafAfter,
     LeafEvaluator? value,
-    double? replyScale,
     bool yieldBetweenRollouts = false,
   }) async {
     if (leafAfter != null && value == null) {
@@ -650,9 +632,7 @@ class EndgameSearcher implements DecisionSearch {
     final points = [
       for (final _ in deals) List<(double, double)?>.filled(count, null),
     ];
-    // The branches of each rollout, one without a compared reply.
-    final branches = <(int, int, _Branch)>[];
-    final leaves = <(_Branch, GameEngineState, String)>[];
+    final leaves = <(int, int, GameEngineState, String)>[];
     for (final (w, deal) in deals.indexed) {
       final world = base.copy();
       deal.forEach((id, hand) => world.hands[id] = hand);
@@ -662,140 +642,30 @@ class EndgameSearcher implements DecisionSearch {
           for (final p in fork.players) p.id: agentFor(p.id, p.seat),
         };
         simulationEngine.applyAction(fork, _copyAction(action));
-        final (steps, forks) = replyScale == null
-            ? (0, [(fork, 0.0, 0)])
-            : await _replies(fork, agents, action.playerId);
-        for (final (state, prior, team) in forks) {
-          final playout = await playOutToLeaf(
-            state,
-            identical(state, fork)
-                ? agents
-                : {for (final p in state.players) p.id: agentFor(p.id, p.seat)},
-            leafAfter: leafAfter == null ? null : max(0, leafAfter - steps),
-          );
-          final branch = _Branch(prior, team);
-          branches.add((w, k, branch));
-          switch (playout) {
-            case null:
-              break;
-            case PlayoutEnd(:final teamOne, :final teamTwo):
-              branch.points = (teamOne, teamTwo);
-            case PlayoutLeaf(:final playerId):
-              leaves.add((branch, state, playerId));
-          }
-        }
+        final playout = await playOutToLeaf(fork, agents, leafAfter: leafAfter);
         if (yieldBetweenRollouts) await Future<void>.delayed(Duration.zero);
+        switch (playout) {
+          case null:
+            break;
+          case PlayoutEnd(:final teamOne, :final teamTwo):
+            points[w][k] = (teamOne, teamTwo);
+          case PlayoutLeaf(:final playerId):
+            leaves.add((w, k, fork, playerId));
+        }
       }
     }
     if (leaves.isNotEmpty) {
       final estimates = value!.roundPointsAll([
-        for (final (_, state, id) in leaves)
-          (simulationEngine.buildSnapshot(state), id),
+        for (final (_, _, fork, id) in leaves)
+          (simulationEngine.buildSnapshot(fork), id),
       ]);
-      for (final (i, (branch, state, id)) in leaves.indexed) {
+      for (final (i, (w, k, fork, id)) in leaves.indexed) {
         final (us, them) = estimates[i];
-        final seat = state.players.firstWhere((p) => p.id == id).seat;
-        branch.points = seat.isEven ? (us, them) : (them, us);
-      }
-    }
-    for (var i = 0; i < branches.length; i++) {
-      final (w, k, first) = branches[i];
-      if (i + 1 < branches.length &&
-          branches[i + 1].$1 == w &&
-          branches[i + 1].$2 == k) {
-        points[w][k] = first.mixedWith(branches[++i].$3, replyScale!);
-      } else {
-        points[w][k] = first.points;
+        final seat = fork.players.firstWhere((p) => p.id == id).seat;
+        points[w][k] = seat.isEven ? (us, them) : (them, us);
       }
     }
     return points;
-  }
-
-  /// The net's second choice is compared when the net at the temperature it
-  /// was trained with plays it at least this often per first choice.
-  static const double _replyMinOdds = 0.1;
-  static const double _replyTemperature = 5;
-
-  /// Decisions with a compared reply, of all rollouts asked for one.
-  static int repliesCompared = 0;
-  static int repliesAsked = 0;
-
-  /// Plays [fork] on to the first close decision before [searcherId]'s next
-  /// turn: the actions taken, and the positions after the net's choice and
-  /// its second choice, each with its log odds and the replier's team. Only
-  /// [fork] when there is none.
-  static Future<(int, List<(GameEngineState, double, int)>)> _replies(
-    GameEngineState fork,
-    Map<String, PlayerAgent> agents,
-    String searcherId,
-  ) async {
-    repliesAsked++;
-    var steps = 0;
-    while (!fork.scoreTracker.state.roundComplete) {
-      final request = AgentDecisions.next(simulationEngine, fork);
-      if (request is! TurnRequest || request.playerId == searcherId) break;
-      final id = request.playerId;
-      final agent = agents[id]! as BotAgent;
-      final snapshot = simulationEngine.buildSnapshot(fork);
-      final action = await AgentDecisions.resolve(
-        request,
-        agent,
-        snapshot,
-        fork,
-      );
-      if (action == null) break;
-      if (action is PlayTurnAction || action is PassAction) {
-        final second = _secondChoice(agent, snapshot, action);
-        if (second != null) {
-          final other = fork.copy();
-          simulationEngine
-            ..applyAction(fork, action)
-            ..applyAction(other, second.$1);
-          final team = fork.players.firstWhere((p) => p.id == id).seat % 2;
-          repliesCompared++;
-          return (steps + 1, [(fork, 0.0, team), (other, second.$2, team)]);
-        }
-      }
-      simulationEngine.applyAction(fork, action);
-      steps++;
-    }
-    return (steps, [(fork, 0.0, 0)]);
-  }
-
-  /// The best-scored action of [agent] besides [chosen] and its log odds
-  /// against it, or null when there is none or it is unlikely.
-  static (GameAction, double)? _secondChoice(
-    BotAgent agent,
-    GameSnapshot snapshot,
-    GameAction chosen,
-  ) {
-    final options = searchableActions(snapshot, agent.playerId);
-    if (options == null) return null;
-    final (:turns, :canPass) = options;
-    if (turns.length + (canPass ? 1 : 0) < 2) return null;
-    final q = agent.playPolicy.pointValues(snapshot, turns, canPass: canPass);
-    final key = chosen is PlayTurnAction ? slotKey(chosen.cards) : null;
-    var own = double.nan;
-    var best = -1;
-    for (var i = 0; i < q.length; i++) {
-      final mine = i == turns.length
-          ? key == null
-          : slotKey(turns[i].cards) == key;
-      if (mine) {
-        own = q[i];
-      } else if (best < 0 || q[i] > q[best]) {
-        best = i;
-      }
-    }
-    if (best < 0 || own.isNaN) return null;
-    final odds = (q[best] - own) / _replyTemperature;
-    if (odds < log(_replyMinOdds)) return null;
-    return (
-      best == turns.length
-          ? PassAction(playerId: agent.playerId)
-          : agent.playActionFor(snapshot, turns[best]),
-      odds,
-    );
   }
 
   /// How a decision deals its worlds: the belief's holder probabilities
@@ -963,26 +833,4 @@ class SearchedDecision {
     required this.holders,
     required this.result,
   });
-}
-
-/// One line of a rollout: its round points (team one, team two), null while
-/// unknown or stuck, and the log odds of the reply that led to it.
-class _Branch {
-  final double logOdds;
-  final int team;
-  (double, double)? points;
-
-  _Branch(this.logOdds, this.team);
-
-  /// The points expected when the replier of [team] picks this or [other]
-  /// by the net's odds and their lead, [scale] points per unit of log odds.
-  (double, double)? mixedWith(_Branch other, double scale) {
-    final a = points;
-    final b = other.points;
-    if (a == null || b == null) return null;
-    final gain = (b.$1 - b.$2) - (a.$1 - a.$2);
-    final x = other.logOdds - logOdds + (team == 0 ? gain : -gain) / scale;
-    final p = 1 / (1 + exp(-x));
-    return (a.$1 + p * (b.$1 - a.$1), a.$2 + p * (b.$2 - a.$2));
-  }
 }

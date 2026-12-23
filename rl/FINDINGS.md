@@ -128,6 +128,10 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   v12 has 62.7 %, +184): both 63.1 %, +92; Tichu alone 60.5 %, +151. Not adopted.
   The Grand net calls 2.5 times as often and makes 49 % once a team is over 700.
   A gain without search did not carry over: test calls with search.
+- **Comparing two replies in the search** (code in `b12d515`, removed): the
+  first close decision before the searcher's next turn is played both ways
+  and the replier leans to the better one for their team; 45 rollouts instead
+  of 56 for the same time per move. 50.6 % ± 0.8, -3 ± 10 against v12 (1200 deals x 2).
 - **The PPO critic as the search's value net** (`tichu_critic_ppo3` for
   `tichu_value_v1`): 48.4 % ± 1.4, -32 ± 17 (400 deals x 2).
 - **Cutting the rollouts after 1 action instead of 8**: only a third less
@@ -199,4 +203,4 @@ right, a split pair by suit (Red, Green, Blue, Black: the later right).
 - Tichu and Grand Tichu calls decided by search.
 - Expert iteration: the play net on the value net's trunk, trained on the
   search's values (`play/play_train.py` is ready).
-- A search tree per world (depth > 1).
+- A search tree per world, deeper than two replies.

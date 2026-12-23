@@ -349,17 +349,12 @@ class EndgameSearcher implements DecisionSearch {
   /// ([EndgameSearch.leafAfter]).
   final LeafEvaluator? value;
 
-  /// Called with every decision the halving search makes (training rows
-  /// for a play net, `rl/play/play_train.py`).
-  final void Function(SearchedDecision decision)? onSearched;
-
   EndgameSearcher({
     required this.rolloutAgent,
     this.yieldBetweenRollouts = false,
     this.belief,
     this.workers,
     this.value,
-    this.onSearched,
   });
 
   /// The action to play instead of [chosen] (which [agent] picked in
@@ -540,18 +535,6 @@ class EndgameSearcher implements DecisionSearch {
       priorScale: config.priorScale,
       margin: config.margin,
       minZ: config.minZ,
-    );
-    onSearched?.call(
-      SearchedDecision(
-        snapshot: snapshot,
-        playerId: playerId,
-        turns: [
-          for (final i in indices)
-            if (i < turns.length) turns[i] else null,
-        ],
-        holders: holders,
-        result: result,
-      ),
     );
     if (result.pick == indices.indexOf(chosenIndex)) return chosen;
     switches++;
@@ -807,30 +790,4 @@ class EndgameSearcher implements DecisionSearch {
           inputWish: action.inputWish,
         )
       : action;
-}
-
-/// A decision of the halving search: the candidates and what the search
-/// found for each.
-class SearchedDecision {
-  /// What the player saw.
-  final GameSnapshot snapshot;
-  final String playerId;
-
-  /// The candidates (null = the pass), in the order of [result]'s lists.
-  final List<TichuTurn?> turns;
-
-  /// The belief net's `p[slot][k]` the worlds were dealt from (null: the
-  /// search dealt uniformly).
-  final List<List<double>>? holders;
-
-  /// The pick, each candidate's mean value (points) and worlds.
-  final HalvingResult result;
-
-  const SearchedDecision({
-    required this.snapshot,
-    required this.playerId,
-    required this.turns,
-    required this.holders,
-    required this.result,
-  });
 }

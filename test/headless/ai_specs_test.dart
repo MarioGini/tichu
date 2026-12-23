@@ -7,7 +7,6 @@ import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/call_features.dart';
-import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/partner_convention.dart';
@@ -19,7 +18,6 @@ import 'package:tichu/headless/ai_specs.dart';
 import '../agents/mlp_safetensors_fixture.dart';
 
 const _testNet = 'test/fixtures/value_transformer_test_net.safetensors';
-const _testPlayNet = 'test/fixtures/play_transformer_test_net.safetensors';
 
 void main() {
   test("v12 is the app's bot: ShippedBots.config, no options needed", () {
@@ -90,12 +88,6 @@ void main() {
     expect(ai.search!.value, isA<TransformerLeafEvaluator>());
     // The structure heads the shipped sampler reads.
     expect(ai.search!.belief!.hasStructure, isTrue);
-  });
-
-  test('play=: the transformer play net chooses, with the search', () {
-    final agent = (loadAi('v12:play=$_testPlayNet') as BotAi).bot.build('p1');
-    expect(agent.playPolicy, isA<TransformerPlayStrategy>());
-    expect(agent.endgameSearch, isNotNull);
   });
 
   test('schupf=rule: the 2+HC Odd passes, whose promise the search reads', () {

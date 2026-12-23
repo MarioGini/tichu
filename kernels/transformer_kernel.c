@@ -1,4 +1,4 @@
-// Encoder layers of the rank-token value / play transformer
+// Encoder layers of the rank-token value / play transformer and the belief net
 // (lib/agents/nn/value_transformer.dart, rl/value/value_transformer.py) for the
 // headless runner, in float32: a batch of positions per call. The web app
 // runs it as wasm (kernels/build_web.sh: the portable paths, auto-vectorized
@@ -161,14 +161,15 @@ static void layer_norm(const float *x, const float *w, const float *b,
     return;
   }
 #endif
-  float mean = 0;
-  for (int i = 0; i < dim; i++) mean += x[i];
-  mean /= dim;
-  float variance = 0;
+  // Four partial sums: the compiler may not reorder a single one into SIMD.
+  float sums[4] = {0}, squares[4] = {0};
+  for (int i = 0; i < dim; i++) sums[i % 4] += x[i];
+  float mean = (sums[0] + sums[1] + sums[2] + sums[3]) / dim;
   for (int i = 0; i < dim; i++) {
     float d = x[i] - mean;
-    variance += d * d;
+    squares[i % 4] += d * d;
   }
+  float variance = squares[0] + squares[1] + squares[2] + squares[3];
   float inv = 1.0f / sqrtf(variance / dim + 1e-5f);
   for (int i = 0; i < dim; i++) out[i] = (x[i] - mean) * inv * w[i] + b[i];
 }
@@ -605,6 +606,59 @@ static void attend_avx512(tf_net *net, int batch, int tokens, int queries) {
 }
 #endif
 
+#if defined(__wasm_simd128__)
+// exp_ps in SIMD128 (0 below -87): web/libc.c's expf, four at a time.
+static inline v128_t exp_simd128(v128_t x) {
+#define F(v) wasm_f32x4_splat(v)
+#define MADD(a, b, c) wasm_f32x4_add(wasm_f32x4_mul(a, b), c)
+  v128_t kept = wasm_f32x4_ge(x, F(-87.0f));
+  x = wasm_f32x4_pmax(x, F(-87.0f));
+  v128_t n = wasm_f32x4_nearest(wasm_f32x4_mul(x, F(1.44269504088896341f)));
+  v128_t r = MADD(n, F(-0.693359375f), x);
+  r = MADD(n, F(2.12194440e-4f), r);
+  v128_t y = MADD(F(1.9875691500e-4f), r, F(1.3981999507e-3f));
+  y = MADD(y, r, F(8.3334519073e-3f));
+  y = MADD(y, r, F(4.1665795894e-2f));
+  y = MADD(y, r, F(1.6666665459e-1f));
+  y = MADD(y, r, F(5.0000001201e-1f));
+  y = MADD(wasm_f32x4_mul(y, r), r, wasm_f32x4_add(r, F(1.0f)));
+#undef F
+#undef MADD
+  v128_t power = wasm_i32x4_shl(
+      wasm_i32x4_add(wasm_i32x4_trunc_sat_f32x4(n), wasm_i32x4_splat(127)), 23);
+  return wasm_v128_and(wasm_f32x4_mul(y, power), kept);
+}
+#endif
+
+// Tokens per position (19; the belief net up to 143), a head's width.
+#define MAX_TOKENS 256
+
+// The softmax of x[0, n) in place; x[n, padded) becomes 0.
+static void softmax(float *x, int n, int padded) {
+  for (int u = n; u < padded; u++) x[u] = -INFINITY;
+#if defined(__wasm_simd128__)
+  v128_t tops = wasm_v128_load(x);
+  for (int u = 4; u < padded; u += 4) tops = wasm_f32x4_pmax(tops, wasm_v128_load(x + u));
+  float lanes[4];
+  wasm_v128_store(lanes, tops);
+  float top = lanes[0];
+  for (int j = 1; j < 4; j++) top = lanes[j] > top ? lanes[j] : top;
+  v128_t sums = wasm_f32x4_splat(0);
+  for (int u = 0; u < padded; u += 4) {
+    v128_t e = exp_simd128(wasm_f32x4_sub(wasm_v128_load(x + u), wasm_f32x4_splat(top)));
+    wasm_v128_store(x + u, e);
+    sums = wasm_f32x4_add(sums, e);
+  }
+  wasm_v128_store(lanes, sums);
+  float z = lanes[0] + lanes[1] + lanes[2] + lanes[3];
+#else
+  float top = x[0], z = 0;
+  for (int u = 1; u < n; u++) top = x[u] > top ? x[u] : top;
+  for (int u = 0; u < padded; u++) z += x[u] = expf(x[u] - top);
+#endif
+  for (int u = 0; u < padded; u++) x[u] /= z;
+}
+
 // Self-attention of the first `queries` tokens of each position over all
 // its tokens: net->qkv to net->attended.
 static void attend(tf_net *net, int batch, int tokens, int queries) {
@@ -615,36 +669,34 @@ static void attend(tf_net *net, int batch, int tokens, int queries) {
     return;
   }
 #endif
+  // Per head two products: the scores (queries x transposed keys) and the
+  // weighted values. Rows padded to whole blocks of 8.
+  static _Thread_local float keys[MAX_TOKENS * MAX_TOKENS],
+      values[MAX_TOKENS * MAX_TOKENS], weights[4 * MAX_TOKENS];
+  static const float zeros[MAX_TOKENS];
+  if (tokens > MAX_TOKENS || width > MAX_TOKENS) abort();
+  int padded = (tokens + 7) / 8 * 8;
   float scaling = 1.0f / sqrtf((float)width);
-  float weights[64];  // tokens per position (19 here)
-  if (tokens > 64) abort();
   for (int n = 0; n < batch; n++) {
     const float *qkv = net->qkv + (size_t)n * tokens * 3 * d;
-    for (int t = 0; t < queries; t++) {
-      const float *q = qkv + (size_t)t * 3 * d;
-      float *attended = net->attended + ((size_t)n * tokens + t) * d;
-      for (int h = 0; h < heads; h++) {
-        int from = h * width;
-        float top = -INFINITY;
-        for (int u = 0; u < tokens; u++) {
-          const float *k = qkv + (size_t)u * 3 * d + d;
-          float dot = 0;
-          for (int i = 0; i < width; i++) dot += q[from + i] * k[from + i];
-          weights[u] = dot * scaling;
-          if (weights[u] > top) top = weights[u];
+    float *attended = net->attended + (size_t)n * tokens * d;
+    for (int from = 0; from < d; from += width) {
+      for (int u = 0; u < padded; u++) {
+        const float *k = qkv + (size_t)u * 3 * d + d + from;
+        for (int i = 0; i < width; i++) {
+          keys[i * padded + u] = u < tokens ? k[i] * scaling : 0;
         }
-        float z = 0;
-        for (int u = 0; u < tokens; u++) {
-          weights[u] = expf(weights[u] - top);
-          z += weights[u];
+        if (u < tokens) memcpy(values + u * width, k + d, width * sizeof(float));
+      }
+      for (int t = 0; t < queries; t += 4) {
+        int rows = queries - t < 4 ? queries - t : 4;
+        linear_rows_fp32(qkv + (size_t)t * 3 * d + from, 3 * d, rows, keys,
+                         zeros, width, padded, weights, padded);
+        for (int r = 0; r < rows; r++) {
+          softmax(weights + r * padded, tokens, padded);
         }
-        float *a = attended + from;
-        for (int i = 0; i < width; i++) a[i] = 0;
-        for (int u = 0; u < tokens; u++) {
-          const float *v = qkv + (size_t)u * 3 * d + 2 * d + from;
-          float wu = weights[u] / z;
-          for (int i = 0; i < width; i++) a[i] += wu * v[i];
-        }
+        linear_rows_fp32(weights, padded, rows, values, zeros, tokens, width,
+                         attended + (size_t)t * d + from, d);
       }
     }
   }

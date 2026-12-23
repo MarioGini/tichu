@@ -260,7 +260,9 @@ Future<void> main(List<String> args) async {
       search: null,
       simdInference: true,
     ),
-    belief: BeliefModel(net(ShippedBots.beliefAsset).network),
+    belief: BeliefModel.fromSafetensorsBytes(
+      File(ShippedBots.beliefAsset).readAsBytesSync(),
+    ),
     value: loadLeafEvaluator(File(ShippedBots.valueAsset).readAsBytesSync()),
   );
 }

@@ -50,9 +50,6 @@ class _HeadlessConfig {
   final String? ai;
   final String? opponentAi;
 
-  /// Where [ai]'s searched decisions go as play net training rows
-  /// (`--play-rows`, `play_rows.dart`); null = none.
-  final String? playRowsPath;
   final bool recordGames;
   final double schupfEpsilon;
   final bool skipPlayRows;
@@ -102,7 +99,6 @@ class _HeadlessConfig {
     required this.schupfLabelExtended,
     this.ai,
     this.opponentAi,
-    this.playRowsPath,
     required this.recordGames,
     required this.schupfEpsilon,
     required this.skipPlayRows,
@@ -160,7 +156,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
   var schupfCandidates = 16;
   String? ai;
   String? opponentAi;
-  String? playRowsPath;
   var recordGames = false;
 
   for (final arg in args) {
@@ -289,10 +284,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
       opponentAi = arg.substring('--opponent-ai='.length);
       continue;
     }
-    if (arg.startsWith('--play-rows=')) {
-      playRowsPath = arg.substring('--play-rows='.length);
-      continue;
-    }
     if (arg == '--record-games') {
       recordGames = true;
       continue;
@@ -375,11 +366,10 @@ _HeadlessConfig _parseArgs(List<String> args) {
       opponentAi != null &&
       (opponentPolicyPath != null ||
           opponentSchupfNetPath != null ||
-          opponentSchupfRule ||
-          playRowsPath != null)) {
+          opponentSchupfRule)) {
     reject(
       '--opponent-ai brings its own nets and search: no --opponent-policy, '
-      '--opponent-schupf-net, --opponent-schupf-rule or --play-rows with it',
+      '--opponent-schupf-net or --opponent-schupf-rule with it',
     );
   }
   if (ai != null && (schupfRule || opponentSchupfRule)) {
@@ -387,9 +377,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
       '--ai brings its own schupf: use schupf=rule in the AI spec, not '
       '--schupf-rule or --opponent-schupf-rule',
     );
-  }
-  if (ai == null && playRowsPath != null) {
-    reject('--play-rows needs --ai');
   }
   if (policyTemperature != null && !(policyTemperature > 0)) {
     reject('--policy-temperature needs a positive number of points');
@@ -424,12 +411,11 @@ _HeadlessConfig _parseArgs(List<String> args) {
   // A game with an external bot can be abandoned mid-round: only its
   // summary row and the records of its finished rounds are written.
   if ([ai, opponentAi].nonNulls.any(isExternalAiSpec) &&
-      ((outputFormat != _HeadlessOutputFormat.summary &&
-              outputFormat != _HeadlessOutputFormat.records) ||
-          playRowsPath != null)) {
+      outputFormat != _HeadlessOutputFormat.summary &&
+      outputFormat != _HeadlessOutputFormat.records) {
     reject(
       'external bots (dave-orr, tichubot) play duels: --format=summary or '
-      'records, no --play-rows',
+      'records',
     );
   }
   // Records hold no training rows: labelling work there would be thrown away.
@@ -475,7 +461,6 @@ _HeadlessConfig _parseArgs(List<String> args) {
     schupfLabelExtended: schupfLabelExtended,
     ai: ai,
     opponentAi: opponentAi,
-    playRowsPath: playRowsPath,
     recordGames: recordGames,
     schupfEpsilon: schupfEpsilon,
     skipPlayRows: skipPlayRows,
@@ -528,9 +513,6 @@ void _printUsage() {
   stdout.writeln(
     '       [--ai=SPEC] [--opponent-ai=SPEC]  (whole AIs: $aiSpecHelp; '
     '--opponent-ai alone: the policy flags, no search, play that AI)',
-  );
-  stdout.writeln(
-    '       [--play-rows=PATH]  (--ai: its searched decisions, play net rows)',
   );
   stdout.writeln('       [--epsilon=0.1]');
   stdout.writeln(

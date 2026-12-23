@@ -31,6 +31,11 @@ error). Nets and bots are described in [README.md](README.md).
 | Belief v3: retrained on games with the schupf net (v2, trained on the rule schupf, was worse than uniform there: 1.054 vs 0.945 nats; v3 0.829) | v12 with it vs v12 with v2 **58.1 % ± 1.5, +130 ± 18** (400 deals x 2) |
 | With good worlds the search pays more: belief v4 (0.818 nats), 112 rollouts instead of 56, prior weight 4 instead of 8 | together vs v12 with v3 **53.4 % ± 1.4, +56 ± 16** (400 fresh deals x 2); before, alone on 200 deals: 112 rollouts 54.0 % ± 2.1, prior weight 4 52.8 % ± 1.6 |
 | v12 at its strongest (simulated Tichu call, belief v4, 112 rollouts), fresh deals | vs TichuBot `ppo_r4_2800` **62.9 % ± 1.4, +210 ± 17** (400 deals x 2); vs Dave Orr **80.5 % ± 1.9, +474 ± 25**; vs v11 **76.0 % ± 1.9, +427 ± 27** (200 x 2 each) |
+| Belief v5 candidate: a transformer that also reads the round's moves (1.29 M parameters, 7 passes over fresh self-play games; not shipped; the net of commit fc40256, the file since then is the small one below) | held out **0.780** nats per unseen card, v4 0.817 (an MLP on the same rows 0.826, v4 trained on 0.816); v12 with it vs with v4, both with play net ppo3: **53.3 % ± 0.8, +61 ± 10** (1200 fresh deals x 2). After 3 passes, at 0.798 and with the old play net: 51.3 % ± 0.7, +24 ± 10 |
+| Belief v5 with a small first layer: 0.73 M parameters instead of 1.29 M (each token reads a 64-wide summary of the state, card tokens also their own cards' features by shared weights), 4 passes over other turns of the same games | held out **0.772** nats per unseen card (the large net 0.780, v4 0.817); v12 with it vs with v4, play net ppo3: **54.0 % ± 0.8, +55 ± 10** (1200 fresh deals x 2) |
+| Belief v5 on the web: attention as two matrix products in SIMD (`kernels/transformer_kernel.c`), weights in float16 | Chromium on one x64 core, the whole net after 45 moves: 3.7 -> **2.4 ms** per searched move, 22 ms without the kernel (v4 0.14 ms; one batch of 56 value-net leaves about 30 ms); in the app, Watch AI, 173 ms per move (v4 171), with the CPU slowed 4x 645 ms (v4 661); the value net's leaves about 12 % faster; file 2.9 -> 1.5 MB (v4 1.5 MB) at the same loss |
+| Move check (not adopted): with at most 20 cards to deal, half the worlds come from chains of card swaps, accepted by belief x (likelihood of the others' moves under the play net at 25 points)^0.5; the unknown schupf cards are guessed from the deal | held out with v12's own games 0.828 to 0.817 nats, 0.427 to 0.370 with at most 16 unseen; v12 with it vs without, both with belief v5: **53.5 % ± 0.7, +40 ± 9** (1200 fresh deals x 2), but ~1.7x the time per round; a light one (a fifth of the steps) at no extra time gave nothing: 48.5 % ± 1.1 (600 x 2) |
+| Whole hands: the belief net told the true holders of a random share of the unseen cards (one more pass), then dealing card by card | true deal **0.620** nats per card vs 0.670 for independent cards fitted to the hand sizes (without the structure filter); not matched yet |
 | The same after merging develop (each single, pair and triplet listed once, whatever its suits), same deals | vs TichuBot **63.6 % ± 1.4, +212 ± 18**; vs Dave Orr **76.8 % ± 1.9, +429 ± 26**; vs v11 **78.0 % ± 2.0, +463 ± 27**: no clear change |
 | **v12 as shipped**: 56 rollouts and no simulated Tichu call, 10.8 ms of CPU per move (v11 9.5, the strongest v12 21.7), same deals | vs TichuBot **58.9 % ± 1.5, +156 ± 17**; vs the strongest v12 48.0 % ± 1.4, -58 ± 16 (400 x 2 each); vs v11 **74.0 % ± 2.2, +396 ± 27** (200 x 2) |
 | PPO run 5 (`tichu_q_ppo3`): on from ppo2 with run 4's settings, but v12's schupf net and call actors on all seats, fixed; 40 chunks of 2000 matches, 3 h on 4 cores | without search vs ppo2 every 5 chunks: 51.2, 52.1, 53.1, 52.9, 53.6, 54.4, 54.4, **54.2 % ± 0.5, +67 ± 6** (2500 deals x 2); in v12 with its search vs v12 with ppo2 **55.9 % ± 1.3, +46 ± 17**, vs TichuBot **62.7 % ± 1.5, +184 ± 18** (400 x 2 each; with ppo2 58.9 %, +156 on the same TichuBot deals) |
@@ -105,7 +110,7 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
 - **Halving's means are no training labels as they are**: a move dropped after
   bad luck keeps that mean, so all moves but the net's own look worse than
   they are (17 points for seven equal moves). On such rows the training
-  gained 0.00 ± 0.04. `--play-rows` of a halving search has this bias.
+  gained 0.00 ± 0.04.
 - **Cutting the rollouts after 1 action instead of 8**: only a third less
   time, as the value net is the slow part; its strength was not measured.
 - **Schupf retrained on v10 play** (400 k labels): 51 %, not adopted.
@@ -174,5 +179,5 @@ right, a split pair by suit (Red, Green, Blue, Black: the later right).
 
 - Tichu and Grand Tichu calls decided by search.
 - Expert iteration: the play net on the value net's trunk, trained on the
-  search's values (`play/play_train.py` is ready).
+  search's values (its trainer and Dart net were removed unused; last in commit 45b5220).
 - A search tree per world (depth > 1).

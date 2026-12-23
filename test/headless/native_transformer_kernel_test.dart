@@ -4,13 +4,14 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/agents/nn/play_transformer.dart';
+import 'package:tichu/agents/nn/belief_transformer.dart';
+import 'package:tichu/agents/nn/move_encoder.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/headless/native_transformer_kernel.dart';
 
 /// The native encoder must compute what PyTorch does (the parity fixtures
-/// of `rl/value/value_export.py` and `rl/play/play_fixtures.py`) and what the Dart
+/// of `rl/value/value_export.py` and `rl/value/belief_fixture.py`) and what the Dart
 /// layers do, up to float32 rounding.
 void main() {
   // Built while the tests are declared: the bf16 tests skip CPUs without
@@ -83,24 +84,26 @@ void main() {
         : 'no bf16 on this machine',
   );
 
-  test('play net values match PyTorch (every token through the encoder)', () {
-    final net = PlayTransformer.fromSafetensorsBytes(
-      File('test/fixtures/play_transformer_test_net.safetensors')
-          .readAsBytesSync(),
+  test('belief net outputs match PyTorch (every token, one per move)', () {
+    final net = BeliefTransformer.read(
+      Safetensors.parse(
+        File('test/fixtures/belief_transformer_test_net.safetensors')
+            .readAsBytesSync(),
+      ),
       encoder: kernel.encoder,
     );
     for (final (i, row) in rows(
-      'test/fixtures/play_transformer_test_net.json',
+      'test/fixtures/belief_transformer_test_net.json',
     ).indexed) {
-      final got = net.values(
+      final out = net.outputs(
         floats(row['s']),
-        [for (final slot in row['p'] as List) floats(slot)],
-        [for (final a in row['w'] as List) floats(a)],
-        [for (final a in row['f'] as List) floats(a)],
+        MoveSequence([
+          for (final move in row['moves'] as List) (move as List).cast<int>(),
+        ], (row['playedAt'] as List).cast<int>()),
       );
-      final want = floats(row['values']);
-      for (var a = 0; a < want.length; a++) {
-        expect(got[a], closeTo(want[a], 1e-3), reason: 'row $i action $a');
+      final want = floats(row['outputs']);
+      for (var k = 0; k < want.length; k++) {
+        expect(out[k], closeTo(want[k], 1e-3), reason: 'row $i output $k');
       }
     }
   });

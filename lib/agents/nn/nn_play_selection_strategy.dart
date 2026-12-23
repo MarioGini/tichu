@@ -31,7 +31,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
           : network.prefixScorer(_prefixLength));
 
   /// Card-location model whose holder probabilities follow the state
-  /// features in the net's input (`rollout_train.py --belief-net`), as in
+  /// features in the net's input, as in
   /// DouZero+ and tichuengine.com: the policy sees the belief. Required
   /// for a net with [beliefInputCount] extra inputs, null otherwise.
   final BeliefModel? belief;

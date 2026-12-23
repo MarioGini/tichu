@@ -154,28 +154,3 @@ def pad_state(s: np.ndarray) -> np.ndarray:
         msg = f"state rows have {n} features, expected {STATE_FEATURE_COUNT}"
         raise ValueError(msg)
     return _pad(s, STATE_FEATURE_COUNT)
-
-
-def pad_action(a: np.ndarray) -> np.ndarray:
-    """Action-feature rows in the current layout.
-
-    Rows of an older layout (51 columns up to v6, 54 in v7-v8) get zeros for
-    the later action features.
-
-    Args:
-        a: Action-feature rows (N, width).
-
-    Returns:
-        ``a`` itself when it is current, else a zero-padded copy.
-
-    Raises:
-        ValueError: ``a`` has the width of no known layout.
-
-    """
-    n = a.shape[1]
-    if n == ACTION_FEATURE_COUNT:
-        return a
-    if n not in {LEGACY_ACTION_FEATURE_COUNT, V8_ACTION_FEATURE_COUNT}:
-        msg = f"action rows have {n} features, expected {ACTION_FEATURE_COUNT}"
-        raise ValueError(msg)
-    return _pad(a, ACTION_FEATURE_COUNT)

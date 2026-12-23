@@ -45,10 +45,9 @@ import torch
 from rl.common.headless_runner import REPO_ROOT, run_headless_sharded
 from rl.common.qnet import carries_belief, load_qnetwork_from_safetensors, select_device
 from rl.eval.duel import duel
-from rl.play.rollout_train import export_play_net
+from rl.play.play_net import export_play_net
 from rl.ppo.call_actor import CallActor, load_call_actor, save_call_actor
 from rl.ppo.critic import load_critic, save_critic
-from rl.ppo.holders import holder_head
 from rl.ppo.match_value import round_results, win_table
 from rl.ppo.ppo_data import CALL, GRAND, load
 from rl.ppo.ppo_train import Learner, PpoConfig, chosen_probability, critic_pass, update
@@ -88,8 +87,6 @@ def _parse_args() -> argparse.Namespace:
     a("--init-grand-actor", default=None, help="Grand Tichu actor to start from (default: the heuristic's calls)")
     a("--call-lr", type=float, default=1e-4)
     a("--call-epochs", type=int, default=4)
-    a("--holders", type=float, default=0.0, help="weight of the extra task: who holds each unseen card")
-    a("--holder-lr", type=float, default=1e-3)
     a("--opponent-ai", default=None, help="an AI (headless --opponent-ai, e.g. tichubot) the actor also plays")
     a("--opponent-share", type=float, default=0.5, help="share of each chunk's matches against --opponent-ai")
     a("--eval-every", type=int, default=5, help="duel the starting actor every N chunks (0 = never)")
@@ -227,10 +224,6 @@ def _setup(args: argparse.Namespace, out: Path) -> tuple[Learner, int]:
         grand = load_call_actor(Path(args.init_grand_actor)) if args.init_grand_actor else CallActor.fresh()
         learner.grand_actor = grand.to(device)
         learner.grand_opt = torch.optim.Adam(grand.parameters(), lr=args.call_lr)
-    if args.holders:
-        head = holder_head(actor).to(device)
-        learner.holder_head = head
-        learner.holder_opt = torch.optim.Adam(head.parameters(), lr=args.holder_lr)
     start = 0
     state_path = out / "state.pt"
     if state_path.exists():
@@ -256,8 +249,7 @@ def _state_names(learner: Learner) -> tuple[str, ...]:
     """Return the learner's parts a resume restores."""
     calls = ("call_actor", "call_opt") if learner.call_actor is not None else ()
     grand = ("grand_actor", "grand_opt") if learner.grand_actor is not None else ()
-    holders = ("holder_head", "holder_opt") if learner.holder_head is not None else ()
-    return ("actor", "critic", "actor_opt", "critic_opt", *calls, *grand, *holders)
+    return ("actor", "critic", "actor_opt", "critic_opt", *calls, *grand)
 
 
 def _save(learner: Learner, out: Path, chunk: int, args: argparse.Namespace) -> None:
@@ -318,7 +310,6 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
         target_kl=args.target_kl,
         critic_fraction=args.critic_fraction,
         call_epochs=args.call_epochs,
-        holders=args.holders,
     )
     t0 = time.time()
     actor_path = out / "actor.safetensors"
@@ -349,7 +340,7 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
 
 def _export(learner: Learner, out: Path) -> None:
     """Write the actors for Dart."""
-    export_play_net(learner.actor, out / "actor.safetensors", 0)
+    export_play_net(learner.actor, out / "actor.safetensors", "ppo")
     for actor, path in zip((learner.call_actor, learner.grand_actor), _call_paths(out), strict=True):
         if actor is not None:
             save_call_actor(actor, path)

@@ -19,21 +19,18 @@ from typing import TYPE_CHECKING, cast
 import torch
 
 from rl.common.qnet import gather_batch_indices
+from rl.play.play_net import SCALE
 from rl.ppo.call_actor import call_log_probs
 from rl.ppo.critic import critic_loss, outputs, values
-from rl.ppo.holders import holder_loss
 from rl.ppo.match_value import match_returns, match_value, totals_before
 from rl.ppo.ppo_data import CALL, GRAND
 
 if TYPE_CHECKING:
-    from torch import nn
-
     from rl.common.qnet import QNetwork
     from rl.ppo.call_actor import CallActor
     from rl.ppo.ppo_data import PpoRows
     from rl.value.value_transformer import CardTransformer
 
-SCALE = 100.0  # points per unit of the play net's output (its target_std)
 EVAL_CHUNK = 65536
 MAX_ROUNDS = 1000  # rounds of a match, for a sort key
 MAX_DECISIONS = 1000  # decisions of a seat in a round, likewise
@@ -55,7 +52,6 @@ class PpoConfig:
     target_kl: float = 0.03  # stop the epochs early past this mean KL
     call_epochs: int = 4
     call_batch: int = 1024
-    holders: float = 0.0  # weight of the holder task (:mod:`rl.ppo.holders`)
 
 
 def lambda_returns(rows: PpoRows, value: torch.Tensor, lam: float, end: torch.Tensor | None = None) -> torch.Tensor:
@@ -137,7 +133,6 @@ class Stats:
     grand_kl: float = 0.0
     grand_entropy: float = 0.0
     grand_epochs: int = 0
-    holder_nll: float = 0.0  # of the holder task, per unseen card
 
 
 @dataclass
@@ -153,8 +148,6 @@ class Learner:
     call_opt: torch.optim.Optimizer | None = None
     grand_actor: CallActor | None = None
     grand_opt: torch.optim.Optimizer | None = None
-    holder_head: nn.Linear | None = None
-    holder_opt: torch.optim.Optimizer | None = None
     win: torch.Tensor | None = None  # P(win) by match totals: the reward is the match, not the round's points
 
 
@@ -189,7 +182,7 @@ def _actor_epoch(learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.
     actor, opt = learner.actor, learner.actor_opt
     plays = rows.plays
     order = plays[torch.randperm(plays.numel(), device=plays.device)]
-    kls, clips, ents, nlls = [], [], [], []
+    kls, clips, ents = [], [], []
     for i in range(0, order.numel(), cfg.batch):
         idx = order[i : i + cfg.batch]
         logp, entropy = log_probs(actor, rows, idx, cfg.temperature)
@@ -197,14 +190,7 @@ def _actor_epoch(learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.
         policy = -torch.min(ratio * adv[idx], ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * adv[idx]).mean()
         loss = policy - cfg.entropy * entropy.mean()
         opt.zero_grad(set_to_none=True)
-        if learner.holder_head is not None and learner.holder_opt is not None:
-            task = holder_loss(actor, learner.holder_head, rows, idx)
-            nlls.append(float(task.detach()))
-            learner.holder_opt.zero_grad(set_to_none=True)
-            (loss + cfg.holders * task).backward()
-            learner.holder_opt.step()
-        else:
-            loss.backward()
+        loss.backward()
         torch.nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm)
         opt.step()
         with torch.no_grad():
@@ -215,7 +201,6 @@ def _actor_epoch(learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.
         kl=sum(kls) / len(kls),
         clipped=sum(clips) / len(clips),
         entropy=sum(ents) / len(ents),
-        holder_nll=sum(nlls) / max(len(nlls), 1),
     )
 
 
@@ -316,7 +301,6 @@ def update(learner: Learner, rows: PpoRows, cfg: PpoConfig) -> Stats:
         epoch_stats = _actor_epoch(learner, rows, adv, old, cfg)
         stats.epochs = epoch + 1
         stats.kl, stats.clipped, stats.entropy = epoch_stats.kl, epoch_stats.clipped, epoch_stats.entropy
-        stats.holder_nll = epoch_stats.holder_nll
         if stats.kl > cfg.target_kl:
             break
     learner.actor.eval()

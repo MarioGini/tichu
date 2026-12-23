@@ -26,8 +26,8 @@ class LoadedNet {
   final double targetStd;
 
   /// The belief net a play net with belief inputs carries
-  /// (`rollout_train.py --belief-net`, [Mlp.beliefPrefix]): its holder
-  /// probabilities follow the state features. Null for other nets.
+  /// ([Mlp.beliefPrefix]): its holder probabilities follow the state
+  /// features. Null for other nets.
   final Mlp? belief;
 
   const LoadedNet(this.network, this.targetMean, this.targetStd, {this.belief});
@@ -53,7 +53,7 @@ class LoadedNet {
 /// agent factory) and by the headless training runner — so a policy that is
 /// trained and evaluated headlessly behaves the same in the app.
 class BotConfig {
-  /// Play/pass policy (Q(s, a), `rl/play/rollout_loop.py`).
+  /// Play/pass policy (Q(s, a), `rl/ppo/ppo_loop.py`).
   final LoadedNet play;
 
   /// Schupf value net (`rl/schupf_calls/schupf_train.py`).

@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -26,10 +27,27 @@ from torch import nn
 
 from rl.common.qnet import QNetwork, gather_batch_indices, load_qnetwork_from_safetensors, select_device
 from rl.common.training import Objective, Schedule, fit
-from rl.play.rollout_train import EVAL_CHUNK, RolloutData, export_play_net, permute_suits, split_by_match
+from rl.play.play_net import export_play_net, permute_suits
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, TOTAL_FEATURE_COUNT
 
 HEADER_INTS = 3  # action count, chosen index, match
+EVAL_CHUNK = 65536
+
+
+@dataclass
+class Decisions:
+    """Recorded decisions (state once, float16) with their legal actions (one row each)."""
+
+    s: torch.Tensor  # (D, ACTION_OFFSET) float16
+    a: torch.Tensor  # (rows, ACTION_FEATURE_COUNT) float16
+    starts: torch.Tensor  # (D + 1,) long
+    chosen: torch.Tensor  # (D,) row of the recorded choice
+    game: torch.Tensor  # (D,) long match id
+
+    @property
+    def num_decisions(self) -> int:
+        """Number of decisions."""
+        return int(self.starts.numel() - 1)
 
 
 def _parse(body: memoryview, s_len: int, a_len: int) -> tuple[list[np.ndarray], list[np.ndarray], np.ndarray]:
@@ -69,10 +87,10 @@ def read_rows(path: Path) -> dict[str, np.ndarray]:
     }
 
 
-def load_rows(paths: list[Path]) -> RolloutData:
+def load_rows(paths: list[Path]) -> Decisions:
     """Load and join row files (each file's matches are its own)."""
     parts = [d for d in (read_rows(p) for p in paths) if d]
-    rows = decisions = games = 0
+    rows = games = 0
     starts, chosen, game = [np.zeros(1, np.int64)], [], []
     for d in parts:
         starts.append(d["starts"][1:] + rows)
@@ -81,19 +99,27 @@ def load_rows(paths: list[Path]) -> RolloutData:
         game.append(g + games)
         games += int(g.max()) + 1
         rows += int(d["starts"][-1])
-        decisions += len(d["chosen"])
     s = torch.from_numpy(np.concatenate([d["s"] for d in parts]))
     a = torch.from_numpy(np.concatenate([d["a"] for d in parts]))
-    return RolloutData(
+    return Decisions(
         s=s,
         a=a,
-        q=torch.zeros(rows),
         starts=torch.from_numpy(np.concatenate(starts)),
         chosen=torch.from_numpy(np.concatenate(chosen)),
-        explore=torch.zeros(decisions, dtype=torch.bool),
         game=torch.from_numpy(np.concatenate(game)),
-        weight=torch.ones(decisions),
     )
+
+
+def split_by_match(data: Decisions, val_fraction: float, seed: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return (held-out, shuffled train) decisions, whole matches on either side."""
+    rng = np.random.default_rng(seed)
+    val_games = torch.from_numpy(rng.random(int(data.game.max()) + 1) < val_fraction)
+    is_val = val_games[data.game]
+    if not bool(is_val.any()):
+        is_val[0] = True
+    val = torch.nonzero(is_val).squeeze(1)
+    tr = torch.nonzero(~is_val).squeeze(1)
+    return val, tr[torch.from_numpy(rng.permutation(tr.numel()))]
 
 
 class Clone(nn.Module):
@@ -105,7 +131,7 @@ class Clone(nn.Module):
         self.net = net
         self.log_scale = nn.Parameter(torch.zeros(()))
 
-    def logits(self, data: RolloutData, idx: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def logits(self, data: Decisions, idx: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Return each row's logit, its decision in the batch and the batch decisions' first rows."""
         rows, group, offset = gather_batch_indices(idx, data.starts)
         st = permute_suits(data.s[idx].float()) if self.training else data.s[idx].float()
@@ -120,7 +146,7 @@ class Clone(nn.Module):
         ).squeeze(-1)
         return out * self.log_scale.exp(), group, offset
 
-    def nll(self, data: RolloutData, idx: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def nll(self, data: Decisions, idx: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Return each decision's negative log-likelihood of the recorded choice and whether it is the argmax."""
         z, group, offset = self.logits(data, idx)
         k = int(idx.numel())
@@ -192,7 +218,7 @@ def main() -> None:
             loss=lambda idx: model.nll(data, idx)[0].mean(),
             evaluate=lambda m, e: score(m, e + 1),
             best=best,
-            on_best=lambda m: export_play_net(m.net, Path(args.output), data.num_decisions),
+            on_best=lambda m: export_play_net(m.net, Path(args.output), "clone"),
         ),
     )
     print(f"Saved {args.output}")

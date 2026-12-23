@@ -124,11 +124,11 @@ def mlp_tensors(model: HasNet, prefix: str = "") -> tuple[dict[str, torch.Tensor
     return tensors, {f"{prefix}layer_sizes": json.dumps(layer_sizes(model))}
 
 
-def load_qnetwork_from_safetensors(path: Path, device: torch.device, *, belief_inputs: int = 0) -> QNetwork:
-    """Load a play net (optionally with ``belief_inputs`` after the state)."""
+def load_qnetwork_from_safetensors(path: Path, device: torch.device) -> QNetwork:
+    """Load a play net (without belief inputs)."""
     model = load_mlp(path)
     sizes = layer_sizes(model)
-    if sizes[0] not in {TOTAL_FEATURE_COUNT, TOTAL_FEATURE_COUNT + belief_inputs}:
+    if sizes[0] != TOTAL_FEATURE_COUNT:
         msg = f"{path}: input_dim={sizes[0]} != current TOTAL_FEATURE_COUNT={TOTAL_FEATURE_COUNT}"
         raise ValueError(msg)
     if sizes[-1] != 1:

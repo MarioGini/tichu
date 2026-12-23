@@ -64,7 +64,7 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   self-play deals): 49.9 % ± 0.3 head to head against the same training
   without it. The net uses it a little (50.7 % ± 0.2 against itself with it
   blanked), so the layout keeps it.
-- **A wider net (1024-512-256) with a card-holder task** (`--holders`),
+- **A wider net (1024-512-256) with a card-holder task** (removed),
   widened so that it first played the same: 49.2–49.6 % for the play net
   alone over 15 chunks, as at the start. The task's loss fell (0.886 to
   0.834 nats), the play did not change.
@@ -78,7 +78,7 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
 
 - **A wider play net** (512-256-128).
 - **New inputs trained on fresh data only.** The same inputs worked once
-  every old cache was rebuilt with them (`data/data_upgrade.py`).
+  every old cache was rebuilt with them (the rollout caches' upgrade, since removed with the rollout loop).
 - **One-outcome Monte-Carlo labels** (4 M): worse than rollout labels at
   every evaluation.
 - **One more rollout-loop iteration** on the retrained v10 net: 49.2 % ± 1.1.

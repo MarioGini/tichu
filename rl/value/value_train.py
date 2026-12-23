@@ -48,7 +48,6 @@ from torch.nn import functional
 
 from rl.common.qnet import QNetwork, export_safetensors, load_mlp, select_device
 from rl.common.training import Objective, Schedule, fit, load_rows, permute_suit_blocks, random_suit_perms
-from rl.play.rollout_train import HAND_OFFSET, PLAYED_OFFSET
 from rl.value import value_inputs
 from rl.value.value_transformer import CardTransformer, Layout
 
@@ -64,7 +63,7 @@ def augmented(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
     """Relabel the suits of a batch at random: state features, holders and (when given) card fates alike."""
     perms = random_suit_perms(len(s), s.device)
-    s = permute_suit_blocks(s.float(), perms, (HAND_OFFSET, PLAYED_OFFSET))
+    s = permute_suit_blocks(s.float(), perms, (value_inputs.HAND.start, value_inputs.PLAYED.start))
     h = permute_suit_blocks(h, perms, (0,))
     return s, h, None if c is None else permute_suit_blocks(c, perms, (0,))
 

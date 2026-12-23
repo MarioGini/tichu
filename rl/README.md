@@ -7,12 +7,12 @@ worked and what did not is in [FINDINGS.md](FINDINGS.md).
 | Folder | Contents |
 |---|---|
 | `common/` | MLP and export (`qnet`), training loop (`training`), transformer encoder (`transformer`), headless runner, oracle baseline |
-| `data/` | self-play and match records, the Supabase data store, data workers, rows of the value and belief nets (`value_data`), upgrades of old data |
-| `play/` | play net: rollout loop and trainer, transformer play net |
-| `ppo/` | PPO self-play: sampled play-net actor, value-transformer critic |
+| `data/` | self-play and match records, the Supabase data store, rows of the value and belief nets (`value_data`) |
+| `play/` | the play net's export (`play_net`), the TichuBot clone |
+| `ppo/` | trains the play net and the calls by PPO self-play: sampled actor, value-transformer critic |
 | `value/` | value net |
 | `belief/` | belief net and its hand head |
-| `schupf_calls/` | schupf net |
+| `schupf_calls/` | trainers of the older schupf net that rates whole passes (`NnSchupfStrategy`), not of the shipped one |
 | `eval/` | duels, style report |
 | `schema/` | feature layout shared with Dart |
 | `tests/` | checks that CI runs |
@@ -31,7 +31,7 @@ kernels/build_native.sh # optional: native kernels, ~1.4x faster rollouts
 
 # checks (no suppression comments)
 rl/.venv/bin/ruff check . && rl/.venv/bin/ruff format --check . && rl/.venv/bin/ty check
-rl/.venv/bin/python -m rl.tests.test_rollout_train   # and the others in rl/tests
+rl/.venv/bin/python -m rl.tests.test_ppo   # and the others in rl/tests
 ```
 
 Without access to download.pytorch.org:
@@ -104,51 +104,8 @@ embed_belief(Path('old_play.safetensors'), load_belief_net(Path('belief.safetens
 and `test/agents/feature_layout_test.dart` checks it against the spec. To
 change it, edit the JSON, then the Dart encoder, then run the Dart tests.
 
-Old data must come along. Add an upgrade to `UPGRADES` in
-`data/data_upgrade.py`, or list the group in `UNRECOVERABLE`. Never train new
-inputs on fresh data alone.
-
-## Play net: the rollout loop
-
-```bash
-rl/.venv/bin/python -m rl.play.rollout_loop --out-dir=rl/outputs/loop --iterations=6 \
-  --init-policy=<net> --opponent-nets="assets/bots/tichu_q_ppo3.safetensors;<older net>" \
-  --mixed-episodes=1700 --self-episodes=500 --shards=2 \
-  --gate=panel --duel-deals=600 --epochs=3 --upload-run=loop
-```
-
-Each iteration:
-
-1. **Labels.** `headless --rollout-rate` plays every legal action of a
-   sampled decision to the end of the round on the same deal.
-2. **Training.** `rollout_train` fits the advantages within each decision on
-   the caches of all iterations (older ones weigh less, `--recency`), holds
-   out whole matches and starts from the previous net.
-3. **Gate.** The candidate must beat a panel of opponents by `--promote-z`
-   standard errors.
-
-Steps whose output exists are skipped, so the loop can be killed and
-restarted. `--publish-run` lets `rl.data.data_worker` generate data on other
-machines, and `--schupf-episodes` retrains the schupf net as well.
-
-### A clone of TichuBot (behaviour cloning)
-
-A play net trained to choose what TichuBot chose in the recorded games
-(`mix-v1`, its seats of tb-tb and v11-tb): a stand-in for TichuBot where
-the real one cannot run, as an opponent of the rollout loop or in a
-search's simulations (`v12:net=PATH`).
-
-```bash
-dart compile exe lib/headless/clone_rows_from_records.dart -o build/bin/clone_rows
-xzcat run.games.jsonl.xz | build/bin/clone_rows --ai=tichubot --rate=0.1 > outputs/clone/rows/run.bin
-rl/.venv/bin/python -m rl.play.clone_train --rows=outputs/clone/rows \
-    --init-from=assets/bots/tichu_q_ppo3.safetensors --output=outputs/clone/tb_clone1.safetensors --epochs=3
-```
-
-From 667k rounds at rate 0.1 (1.95M decisions with at least two legal
-actions; 170 short straight-flush bombs have no action of the play net):
-held-out agreement with TichuBot's move 82.8 % (nll 0.531) after 3 epochs,
-from v10's 68.3 %.
+Old data must come along: rebuild the rows by replaying the game records. Never
+train new inputs on fresh data alone.
 
 ## Play net: PPO self-play
 
@@ -199,9 +156,6 @@ Options worth knowing:
   correction). Whole AIs take them as `tichu-actor=PATH`, `grand-actor=PATH`.
 - `--entropy=0`: the net trains for the greedy play it is judged by; with a
   bonus (0.05) PPO settles where bonus and reward cancel (FINDINGS).
-- `--holders=W`: an extra task, who holds each unseen card, read from the
-  second hidden layer (`ppo/holders.py`). `python -m rl.ppo.widen` widens a
-  net so that it still plays the same.
 - Each evaluation also duels the play net alone (`vs_init_play`, both sides
   with the heuristic's calls), on fresh deals every time.
 
@@ -223,6 +177,24 @@ rl/.venv/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo --reward=match -
 rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12:cards=0,net=rl/outputs/ppo/actor.safetensors" \
   --b="--opponent-ai=v12:cards=0" --deals=2500 --shards=4
 ```
+
+## A clone of TichuBot (behaviour cloning)
+
+A play net trained to choose what TichuBot chose in the recorded games
+(`mix-v1`, its seats of tb-tb and v11-tb): a stand-in for TichuBot where
+the real one cannot run, as an opponent or in a search's simulations (`v12:net=PATH`).
+
+```bash
+dart compile exe lib/headless/clone_rows_from_records.dart -o build/bin/clone_rows
+xzcat run.games.jsonl.xz | build/bin/clone_rows --ai=tichubot --rate=0.1 > outputs/clone/rows/run.bin
+rl/.venv/bin/python -m rl.play.clone_train --rows=outputs/clone/rows \
+    --init-from=assets/bots/tichu_q_ppo3.safetensors --output=outputs/clone/tb_clone1.safetensors --epochs=3
+```
+
+From 667k rounds at rate 0.1 (1.95M decisions with at least two legal
+actions; 170 short straight-flush bombs have no action of the play net):
+held-out agreement with TichuBot's move 82.8 % (nll 0.531) after 3 epochs,
+from v10's 68.3 %.
 
 ## Value net
 

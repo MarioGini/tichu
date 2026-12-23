@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -30,7 +30,6 @@ class Schedule:
     weight_decay: float = 1e-5
     pct_start: float = 0.3
     clip: float = 0.0  # gradient norm clip (0: off)
-    ema: float = 0.0  # evaluate an EMA of the weights with this decay (0: off)
 
 
 @dataclass(frozen=True)
@@ -53,14 +52,6 @@ def fit[M: nn.Module](model: M, train_idx: torch.Tensor, schedule: Schedule, obj
         total_steps=schedule.epochs * steps,
         pct_start=schedule.pct_start,
     )
-    averaged = (
-        torch.optim.swa_utils.AveragedModel(
-            model,
-            multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(schedule.ema),
-        )
-        if schedule.ema > 0
-        else None
-    )
     best = objective.best
     best_state = {k: v.clone() for k, v in model.state_dict().items()}
     for epoch in range(schedule.epochs):
@@ -74,18 +65,14 @@ def fit[M: nn.Module](model: M, train_idx: torch.Tensor, schedule: Schedule, obj
                 nn.utils.clip_grad_norm_(model.parameters(), schedule.clip)
             opt.step()
             sched.step()
-            if averaged is not None:
-                averaged.update_parameters(model)
-        # AveragedModel.module is a copy of model: the same type.
-        net = cast("M", averaged.module) if averaged is not None else model
-        net.eval()
+        model.eval()
         with torch.no_grad():
-            score = objective.evaluate(net, epoch)
+            score = objective.evaluate(model, epoch)
         if score < best:
             best = score
-            best_state = {k: v.clone() for k, v in net.state_dict().items()}
+            best_state = {k: v.clone() for k, v in model.state_dict().items()}
             if objective.on_best is not None:
-                objective.on_best(net)
+                objective.on_best(model)
     model.load_state_dict(best_state)
     return best
 

@@ -30,7 +30,8 @@ import 'package:tichu/headless/external_ai.dart';
 /// - `schupf=rule`: the 2+HC Odd passes ([BotSchupf.twoHighCardsOdd]), whose
 ///   promise the search reads;
 /// - other search settings ([EndgameSearch]): `budget=N` rollouts per play
-///   (1: none, the nets alone), `leaf=N` actions per rollout, `cards=N`: only
+///   (1: none, the nets alone), `leaf=N` actions per rollout, `reply=P`
+///   compares two replies ([EndgameSearch.replyScale]), `cards=N`: only
 ///   the last N cards, `sampler=sequential|matched|structured`,
 ///   `prior=points|z` ([PriorScale]) and `pw=W`, the prior's weight.
 ///
@@ -47,7 +48,7 @@ import 'package:tichu/headless/external_ai.dart';
 const aiSpecHelp =
     'v12[:net=PATH][,schupf-net=PATH][,tichu-actor=PATH][,grand-actor=PATH]'
     '[,belief=PATH][,value=PATH][,play=PATH][,schupf=rule][,budget=N]'
-    '[,leaf=N][,cards=N][,sampler=sequential|matched|structured]'
+    '[,leaf=N][,reply=P][,cards=N][,sampler=sequential|matched|structured]'
     '[,prior=points|z][,pw=W] | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 
@@ -130,6 +131,7 @@ TichuAi _v12(
     'schupf',
     'budget',
     'leaf',
+    'reply',
     'cards',
     'sampler',
     'prior',
@@ -160,6 +162,7 @@ TichuAi _v12(
     search: ShippedBots.valueSearch.copyWith(
       halvingBudget: read('budget', int.tryParse),
       leafAfter: read('leaf', int.tryParse),
+      replyScale: read('reply', double.tryParse),
       maxCards: read('cards', int.tryParse),
       sampler: read('sampler', (t) => WorldSampler.values.asNameMap()[t]),
       priorScale: read(

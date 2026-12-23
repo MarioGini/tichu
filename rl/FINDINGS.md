@@ -132,6 +132,14 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   first close decision before the searcher's next turn is played both ways
   and the replier leans to the better one for their team; 45 rollouts instead
   of 56 for the same time per move. 50.6 % ± 0.8, -3 ± 10 against v12 (1200 deals x 2).
+- **Shorter rollouts, more of them, at v12's time per move**: 4 actions x 74
+  rollouts 49.9 % ± 1.4; 2 actions x 80 rollouts 52.1 % ± 1.4 (picked as the better
+  of the two), then 50.8 % ± 1.0, +9 ± 12 on 800 fresh deals x 2: no worse, not better.
+- **A small value net taught by `tichu_value_v1`** (dim 64, 3 layers, 4.8 M
+  positions): RMSE against the results 69.3 points (v1 67.0), 18.9 against v1. It
+  allows 160 rollouts of 2 actions in the time of 56 of 8, but 47.5 % ± 1.3,
+  -61 ± 17 (400 deals x 2): the accuracy of the leaves is worth more than three
+  times the rollouts. Train on this CPU in float32: bf16 autocast was 3 times slower.
 - **The PPO critic as the search's value net** (`tichu_critic_ppo3` for
   `tichu_value_v1`): 48.4 % ± 1.4, -32 ± 17 (400 deals x 2).
 - **Cutting the rollouts after 1 action instead of 8**: only a third less

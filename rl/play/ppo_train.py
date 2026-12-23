@@ -4,7 +4,7 @@ The actor is the play net (:class:`QNetwork`, one score per legal action, the sh
 Its scores in points divided by the temperature are the logits of the softmax Dart draws the moves from
 (``headless --policy-temperature``), so ``--temperature`` here must be the one the chunk was played with.
 
-The call actors (:mod:`rl.ppo.call_actor`, optional: Tichu and Grand Tichu) learn from the same advantages: a
+The call actors (:mod:`rl.play.call_actor`, optional: Tichu and Grand Tichu) learn from the same advantages: a
 Tichu call sits in the seat's sequence before the play it comes with, a Grand Tichu call first.
 
 Advantages: per seat and round, the lambda-return over the seat's own decisions, ending at the round's result
@@ -19,16 +19,16 @@ from typing import TYPE_CHECKING, cast
 import torch
 
 from rl.common.qnet import gather_batch_indices
+from rl.play.call_actor import call_log_probs
+from rl.play.critic import critic_loss, outputs, values
+from rl.play.match_value import match_returns, match_value, totals_before
 from rl.play.play_net import SCALE
-from rl.ppo.call_actor import call_log_probs
-from rl.ppo.critic import critic_loss, outputs, values
-from rl.ppo.match_value import match_returns, match_value, totals_before
-from rl.ppo.ppo_data import CALL, GRAND
+from rl.play.ppo_data import CALL, GRAND
 
 if TYPE_CHECKING:
     from rl.common.qnet import QNetwork
-    from rl.ppo.call_actor import CallActor
-    from rl.ppo.ppo_data import PpoRows
+    from rl.play.call_actor import CallActor
+    from rl.play.ppo_data import PpoRows
     from rl.value.value_transformer import CardTransformer
 
 EVAL_CHUNK = 65536

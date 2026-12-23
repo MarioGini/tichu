@@ -39,6 +39,7 @@ jobs:
       - run: rl/.venv/bin/python -m rl.tests.test_value_train
       - run: rl/.venv/bin/python -m rl.tests.test_belief_train
       - run: rl/.venv/bin/python -m rl.tests.test_clone_train
+      - run: rl/.venv/bin/python -m rl.tests.test_clones
       - run: rl/.venv/bin/python -m rl.tests.test_ppo
 
   test:

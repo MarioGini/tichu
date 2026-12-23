@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING
 import torch
 from torch.nn import functional
 
-from rl.ppo.critic import BONUS
+from rl.play.critic import BONUS
 from rl.value.value_train import CLASSES, DOUBLE, DOUBLES
 
 if TYPE_CHECKING:
-    from rl.ppo.ppo_data import PpoRows
+    from rl.play.ppo_data import PpoRows
 
 STEP = 5  # every round result is a multiple of 5 points
 LOW, TARGET, HIGH = -1000, 1000, 1800

@@ -5,13 +5,13 @@ Each chunk:
 
 1. **Self-play.** ``headless --format=records --policy-temperature=T`` with the current actor on all four seats
    (calls, schupf, wish and Dragon stay fixed: ``--gen-args``).
-   With ``--call-actor`` the Tichu calls come from a call actor too (:mod:`rl.ppo.call_actor`, drawn:
+   With ``--call-actor`` the Tichu calls come from a call actor too (:mod:`rl.play.call_actor`, drawn:
    ``--sample-calls``), which learns with the play net (or alone: ``--epochs=0``); with ``--grand-actor`` the Grand
    Tichu calls from another.
 2. **Rows.** ``build/bin/ppo_rows`` replays the records into one row per play decision and per call decision.
 3. **Update.** The first ``--critic-warmup`` chunks fit only the critic, so the advantages mean something before
    the actor moves; then every chunk is one PPO update of the actor and one pass of the critic
-   (:mod:`rl.ppo.ppo_train`). Every chunk is used once; there is no gate.
+   (:mod:`rl.play.ppo_train`). Every chunk is used once; there is no gate.
 
 With ``--opponent-ai=SPEC`` (e.g. ``tichubot``) ``--opponent-share`` of every chunk's matches are against that AI,
 half from each seating; only the actor's seats there give rows (``ppo_rows --ai=policy``), and the evaluations
@@ -23,7 +23,7 @@ of each chunk are kept (``records/``, xz) as the data of later trainers.
 
   dart compile exe lib/headless/headless.dart -o build/bin/headless
   dart compile exe lib/headless/ppo_rows_from_records.dart -o build/bin/ppo_rows
-  rl/.venv/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo1 --chunks=100 --chunk-matches=1000
+  rl/.venv/bin/python -m rl.play.ppo_loop --out-dir=rl/outputs/ppo1 --chunks=100 --chunk-matches=1000
 """
 
 from __future__ import annotations
@@ -45,12 +45,12 @@ import torch
 from rl.common.headless_runner import REPO_ROOT, run_headless_sharded
 from rl.common.qnet import carries_belief, load_qnetwork_from_safetensors, select_device
 from rl.eval.duel import duel
+from rl.play.call_actor import CallActor, load_call_actor, save_call_actor
+from rl.play.critic import load_critic, save_critic
+from rl.play.match_value import round_results, win_table
 from rl.play.play_net import export_play_net
-from rl.ppo.call_actor import CallActor, load_call_actor, save_call_actor
-from rl.ppo.critic import load_critic, save_critic
-from rl.ppo.match_value import round_results, win_table
-from rl.ppo.ppo_data import CALL, GRAND, load
-from rl.ppo.ppo_train import Learner, PpoConfig, chosen_probability, critic_pass, update
+from rl.play.ppo_data import CALL, GRAND, load
+from rl.play.ppo_train import Learner, PpoConfig, chosen_probability, critic_pass, update
 
 PPO_ROWS = Path(os.environ.get("TICHU_PPO_ROWS") or REPO_ROOT / "build" / "bin" / "ppo_rows")
 EVAL_SEED = 31_337  # plus the chunk: fresh deals every time

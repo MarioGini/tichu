@@ -22,7 +22,7 @@ from rl.value.value_transformer import CardTransformer, Layout
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from rl.ppo.ppo_data import PpoRows
+    from rl.play.ppo_data import PpoRows
 
 BONUS = torch.tensor([0.0, 100.0, 200.0])  # no call, Tichu, Grand Tichu
 SIDE = torch.tensor([1.0, -1.0, 1.0, -1.0])  # self, left, partner, right: our team or theirs

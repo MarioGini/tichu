@@ -1,10 +1,10 @@
 import 'dart:math';
 
-/// The play net as a stochastic policy (PPO self-play, `rl/ppo/`): the
+/// The play net as a stochastic policy (PPO self-play, `rl/play/`): the
 /// actions' point values divided by [temperature] are the logits of a
 /// softmax, and the move is drawn from it with [random].
 ///
-/// `rl/ppo/ppo_train.py` computes the same probabilities from the same net,
+/// `rl/play/ppo_train.py` computes the same probabilities from the same net,
 /// so the temperature must match the one the trainer is given.
 class PolicySampling {
   /// Points per unit of logit: lower plays closer to the argmax.

@@ -16,12 +16,12 @@ from torch import nn
 from torch.nn import functional
 
 from rl.common.qnet import QNetwork, export_safetensors, layer_sizes, load_mlp
-from rl.ppo.ppo_data import CALL_FEATURE_COUNT
+from rl.play.ppo_data import CALL_FEATURE_COUNT
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from rl.ppo.ppo_data import PpoRows
+    from rl.play.ppo_data import PpoRows
 
 MARGIN_WEIGHT_KEY = "margin_weight"  # stored as builder.margin_weight (Dart TichuCallActor.marginWeightKey)
 MARGIN_WEIGHT = 5.0  # logit per point of margin: the heuristic's threshold, softened over about 0.2 strength

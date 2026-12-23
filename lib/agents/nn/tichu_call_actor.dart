@@ -6,7 +6,7 @@ import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/game_snapshot.dart';
 
-/// A call as a policy (PPO self-play, `rl/ppo/call_actor.py`): the logit
+/// A call as a policy (PPO self-play, `rl/play/call_actor.py`): the logit
 /// of P(call) is the heuristic's margin
 /// ([DefaultTichuCallStrategy.tichuMargin] for Tichu,
 /// [DefaultTichuCallStrategy.grandMargin] for Grand Tichu) times
@@ -30,10 +30,10 @@ class TichuCallActor {
     }
   }
 
-  /// The metadata key of [marginWeight] (`rl/ppo/call_actor.py`).
+  /// The metadata key of [marginWeight] (`rl/play/call_actor.py`).
   static const marginWeightKey = 'builder.margin_weight';
 
-  /// The actor written by `rl/ppo/call_actor.py` to [bytes].
+  /// The actor written by `rl/play/call_actor.py` to [bytes].
   factory TichuCallActor.fromBytes(Uint8List bytes) {
     final weight = double.tryParse(
       Mlp.metadataOf(bytes)[marginWeightKey] ?? '',

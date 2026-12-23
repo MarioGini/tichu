@@ -36,7 +36,7 @@ abstract final class ShippedBots {
     endgameSearch: search,
   );
 
-  /// The play net, trained by PPO self-play (rl/ppo).
+  /// The play net, trained by PPO self-play (rl/play).
   static const playPolicyAsset = 'assets/bots/tichu_q_ppo3.safetensors';
 
   /// The schupf net ([SchupfNet]: any card to anyone).

@@ -8,11 +8,10 @@ worked and what did not is in [FINDINGS.md](FINDINGS.md).
 |---|---|
 | `common/` | MLP and export (`qnet`), training loop (`training`), transformer encoder (`transformer`), headless runner, oracle baseline |
 | `data/` | self-play and match records, the Supabase data store, rows of the value and belief nets (`value_data`) |
-| `play/` | the play net's export (`play_net`), the TichuBot clone |
-| `ppo/` | trains the play net and the calls by PPO self-play: sampled actor, value-transformer critic |
+| `play/` | the play net: PPO self-play (`ppo_loop`: sampled actor, value-transformer critic, learned calls), the TichuBot clone (`clone_train`) |
 | `value/` | value net |
 | `belief/` | belief net and its hand head |
-| `schupf_calls/` | trainers of the older schupf net that rates whole passes (`NnSchupfStrategy`), not of the shipped one |
+| `schupf_calls/` | the shipped schupf net (`schupf_clone`) and call actors (`call_clone`); trainers of the older schupf net that rates whole passes (`schupf_train`, `schupf_cf_train`) |
 | `eval/` | duels, style report |
 | `schema/` | feature layout shared with Dart |
 | `tests/` | checks that CI runs |
@@ -97,6 +96,23 @@ rl/.venv/bin/python -c "from pathlib import Path; from rl.common.qnet import *; 
 embed_belief(Path('old_play.safetensors'), load_belief_net(Path('belief.safetensors')))"
 ```
 
+## Retraining the nets
+
+How to train each shipped net again. No run gives the same weights.
+
+| Net | Trainer | Learns from |
+|---|---|---|
+| `tichu_schupf_net` | `schupf_calls.schupf_clone` | TichuBot's games (run `mix-v1`) |
+| `tichu_call_v12`, `tichu_grand_v12` | `schupf_calls.call_clone` | TichuBot's games |
+| `tichu_value_v1` | `value.value_train`, `value.value_export` | rows of recorded games (`data.value_data --records`); its start `rk_all.pt` is in run `value_nets` |
+| `tichu_q_ppo3`, `tichu_critic_ppo3` | `play.ppo_loop` | self-play, from the nets before (ppo2, from ppo1, from v10; settings in FINDINGS) |
+| `tichu_belief_v6` | `belief.belief_train`, `belief.hand_head` | self-play records of the shipped schupf and calls |
+
+The play net's first ancestor, v10, came from the rollout loop, which is gone
+(last in commit acd4d85). Without an old net, start PPO from a clone of
+TichuBot instead (`play.clone_train --hidden=256,128,64`); how far PPO gets
+from there has not been tried.
+
 ## Feature schema
 
 `schema/feature_spec.json` (v10) is the single source of truth: 376 state and
@@ -120,7 +136,7 @@ Orr's dnet2).
 ```bash
 dart compile exe lib/headless/headless.dart -o build/bin/headless
 dart compile exe lib/headless/ppo_rows_from_records.dart -o build/bin/ppo_rows
-rl/.venv/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo1 --chunks=100 --chunk-matches=1000
+rl/.venv/bin/python -m rl.play.ppo_loop --out-dir=rl/outputs/ppo1 --chunks=100 --chunk-matches=1000
 ```
 
 Each chunk:
@@ -149,10 +165,10 @@ net.
 Options worth knowing:
 
 - `--reward=match`: the reward is the match won, not the round's points: a
-  P(win) table by both totals (`ppo/match_value.py`, from the chunk's own
+  P(win) table by both totals (`play/match_value.py`, from the chunk's own
   rounds) turns each round's end into the change of the win chance.
 - `--call-actor`, `--grand-actor`: the Tichu and Grand Tichu calls learn
-  too (`ppo/call_actor.py`: the heuristic's margin plus a learned
+  too (`play/call_actor.py`: the heuristic's margin plus a learned
   correction). Whole AIs take them as `tichu-actor=PATH`, `grand-actor=PATH`.
 - `--entropy=0`: the net trains for the greedy play it is judged by; with a
   bonus (0.05) PPO settles where bonus and reward cancel (FINDINGS).
@@ -168,7 +184,7 @@ calls fixed; the run's command, from the nets before:
 
 ```bash
 N=assets/bots
-rl/.venv/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo --reward=match --entropy=0 --lam=0.5 \
+rl/.venv/bin/python -m rl.play.ppo_loop --out-dir=rl/outputs/ppo --reward=match --entropy=0 --lam=0.5 \
   --init-actor=$N/tichu_q_ppo3.safetensors --critic=$N/tichu_critic_ppo3.safetensors \
   --temperature=5 --actor-lr=1e-4 --epochs=2 --batch=2048 --critic-warmup=0 --critic-fraction=0.1 \
   --chunks=40 --chunk-matches=2000 --eval-every=0 --shards=4 \
@@ -220,8 +236,35 @@ On the web its encoder and the belief net's run as wasm SIMD (`kernels/build_web
 The schupf net (Dart `SchupfNet`) scores every card for left, partner and
 right: no odd/even rule, no high card for the partner by rule. It and the two
 call actors learned to decide as TichuBot `ppo_r4_2800` (BSD-2-Clause) does, on
-3 M random hands and on recorded games. The app also offers two passing rules
-(`BotSchupf`). A new schupf needs a new belief net.
+3 M random hands and on recorded games. The script that did it was not kept.
+These train the same nets from TichuBot's recorded games alone, on 4 cores in
+about 5 minutes each:
+
+```bash
+N=assets/bots
+rl/.venv/bin/python -m rl.data.training_data_store download --run=mix-v1 --dest=rl/outputs/mix/records
+rl/.venv/bin/python -m rl.schupf_calls.schupf_clone --records='rl/outputs/mix/records/*.games.jsonl.xz' \
+  --output=rl/outputs/schupf_clone.safetensors --compare=$N/tichu_schupf_net.safetensors
+dart compile exe lib/headless/ppo_rows_from_records.dart -o build/bin/ppo_rows
+rl/.venv/bin/python -m rl.schupf_calls.call_clone --records='rl/outputs/mix/records/tb-tb*.games.jsonl.xz' \
+  --out-dir=rl/outputs/call_clone --compare-tichu=$N/tichu_call_v12.safetensors \
+  --compare-grand=$N/tichu_grand_v12.safetensors
+```
+
+Same choice as TichuBot in games held out from the retraining (the shipped
+nets may have learned from some of them):
+
+| | Retrained | Shipped |
+|---|---|---|
+| Schupf, all three cards of the same rank | 80.7 % | 82.8 % |
+| Tichu | 95.1 % | 96.0 % |
+| Grand Tichu | 98.8 % | 99.5 % |
+
+They play level: v12 without search with the three retrained nets won 50.6 % ± 0.7
+(+14 ± 8 a match, 1500 deals x 2) against the shipped ones.
+
+The app also offers two passing rules (`BotSchupf`). A new schupf needs a new
+belief net.
 
 ## Belief net
 

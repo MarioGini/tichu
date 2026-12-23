@@ -53,7 +53,7 @@ class LoadedNet {
 /// agent factory) and by the headless training runner — so a policy that is
 /// trained and evaluated headlessly behaves the same in the app.
 class BotConfig {
-  /// Play/pass policy (Q(s, a), `rl/ppo/ppo_loop.py`).
+  /// Play/pass policy (Q(s, a), `rl/play/ppo_loop.py`).
   final LoadedNet play;
 
   /// Schupf value net (`rl/schupf_calls/schupf_train.py`).
@@ -101,7 +101,7 @@ class BotConfig {
   /// argmax (PPO self-play); null in the app.
   final PolicySampling? playSampling;
 
-  /// Tichu calls from a learned call policy (`rl/ppo/call_actor.py`)
+  /// Tichu calls from a learned call policy (`rl/play/call_actor.py`)
   /// instead of [calls].
   final TichuCallActor? tichuActor;
 

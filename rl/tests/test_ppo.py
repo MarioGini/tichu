@@ -15,11 +15,11 @@ import numpy as np
 import torch
 
 from rl.common.qnet import QNetwork
-from rl.ppo.call_actor import CallActor, call_inputs, call_log_probs, load_call_actor, save_call_actor
-from rl.ppo.critic import first_out, round_value
-from rl.ppo.match_value import WIN, lookup, match_value, round_results, totals_before, win_table
-from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, VERSION, load
-from rl.ppo.ppo_train import Learner, PpoConfig, lambda_returns, log_probs, update
+from rl.play.call_actor import CallActor, call_inputs, call_log_probs, load_call_actor, save_call_actor
+from rl.play.critic import first_out, round_value
+from rl.play.match_value import WIN, lookup, match_value, round_results, totals_before, win_table
+from rl.play.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, VERSION, load
+from rl.play.ppo_train import Learner, PpoConfig, lambda_returns, log_probs, update
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, TOTAL_FEATURE_COUNT
 from rl.value.value_train import CLASSES
 from rl.value.value_transformer import CardTransformer, Layout

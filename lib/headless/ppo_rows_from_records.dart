@@ -2,7 +2,7 @@
 // --format=records --nn-policy=ACTOR --policy-temperature=T`): replays every
 // round in the engine and, for every play decision of the learner seats,
 // and every Tichu and Grand Tichu call decision, writes what the actor saw and chose and
-// what the critic needs (rl/ppo/ppo_data.py reads them).
+// what the critic needs (rl/play/ppo_data.py reads them).
 //
 //   dart compile exe lib/headless/ppo_rows_from_records.dart \
 //       -o build/bin/ppo_rows
@@ -10,7 +10,9 @@
 //
 // With `--ai=NAME`, a record that names its seats' AIs (`ais`, games against
 // `headless --opponent-ai`) has as learner seats those NAME plays (`policy`
-// for the policy flags); records without `ais` keep `--seats`.
+// for the policy flags); records without `ais` keep `--seats`. With
+// `--calls-only` the play decisions are left out
+// (rl/schupf_calls/call_clone.py).
 //
 // A decision is what BotAgent draws from with the play net
 // (`searchableActions`): the wish-filtered legal turns after the
@@ -282,9 +284,12 @@ Uint8List _pack(
 Future<void> main(List<String> args) async {
   var seats = {0, 1, 2, 3};
   String? learnerAi;
+  var callsOnly = false;
   for (final arg in args) {
     if (arg.startsWith('--ai=')) {
       learnerAi = arg.substring('--ai='.length);
+    } else if (arg == '--calls-only') {
+      callsOnly = true;
     } else if (arg.startsWith('--seats=')) {
       seats = {
         for (final s in arg.substring('--seats='.length).split(','))
@@ -359,7 +364,7 @@ Future<void> main(List<String> args) async {
             learners.contains(_seatOf(action.playerId))) {
           final seat = _seatOf(action.playerId);
           final snapshot = engine.buildSnapshot(state);
-          for (final decide in [_callDecision, _decision]) {
+          for (final decide in [_callDecision, if (!callsOnly) _decision]) {
             final d = decide(snapshot, action, numbers[seat]);
             if (d != null) {
               pending.add(d);

@@ -19,7 +19,7 @@ class _HeadlessConfig {
   /// a softmax (PPO self-play); null = argmax.
   final double? policyTemperature;
 
-  /// Tichu call actor of the policy team (`rl/ppo/call_actor.py`); null =
+  /// Tichu call actor of the policy team (`rl/play/call_actor.py`); null =
   /// the call rules.
   final String? tichuActorPath;
 
@@ -517,11 +517,11 @@ void _printUsage() {
   stdout.writeln('       [--epsilon=0.1]');
   stdout.writeln(
     '       [--policy-temperature=T]  (the policy team draws its turns '
-    'from softmax(points / T) of its play net; PPO self-play, rl/ppo/)',
+    'from softmax(points / T) of its play net; PPO self-play, rl/play/)',
   );
   stdout.writeln(
     '       [--tichu-actor=PATH] [--grand-actor=PATH] [--sample-calls]  '
     '(Tichu / Grand Tichu calls of the policy team from call actors, '
-    'rl/ppo/call_actor.py; drawn with --sample-calls)',
+    'rl/play/call_actor.py; drawn with --sample-calls)',
   );
 }

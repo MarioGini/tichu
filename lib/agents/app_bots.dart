@@ -109,7 +109,7 @@ abstract final class AppBots {
           _loadAsset(asset),
       ].wait,
       search ? _loadAsset(ShippedBots.valueAsset) : Future<ByteData?>.value(),
-      // The web: the value net's encoder on its wasm SIMD kernel.
+      // The web: the value and belief nets' encoder on its wasm SIMD kernel.
       kIsWeb && search
           ? fetchWasmTransformerKernel()
           : Future<Uint8List?>.value(),

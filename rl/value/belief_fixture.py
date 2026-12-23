@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from rl.value.belief_transformer import BeliefTransformer, export_belief
+from rl.value.belief_transformer import BeliefTransformer, export_belief, load_belief
 
 ROWS = 12
 FIXTURE = Path("test/fixtures/belief_transformer_test_net")
@@ -35,9 +35,9 @@ def main() -> None:
     length = (data["q"][:, :, 0] >= 0).sum(1)
     pick = np.argsort(length, kind="stable")[np.linspace(0, len(length) - 1, ROWS).astype(int)]
     s, t, q = (torch.from_numpy(data[k][pick]) for k in "stq")
-    with torch.no_grad():
-        out = net.eval()(s.float(), t, q)
     export_belief(net, FIXTURE.with_suffix(".safetensors"), {})
+    with torch.no_grad():
+        out = load_belief(FIXTURE.with_suffix(".safetensors"))(s.float(), t, q)
     cases = [
         {
             "s": s[i].float().tolist(),

@@ -119,7 +119,7 @@ KIND = "belief_transformer"
 
 
 def export_belief(net: nn.Module, path: Path, metadata: dict[str, object]) -> None:
-    """Write a belief net for Dart ``BeliefModel``: an MLP or a transformer."""
+    """Write a belief net for Dart ``BeliefModel``: an MLP, or a transformer in float16 (half the download)."""
     if isinstance(net, QNetwork):
         export_safetensors(net, path, metadata=metadata)
         return
@@ -135,7 +135,7 @@ def export_belief(net: nn.Module, path: Path, metadata: dict[str, object]) -> No
         "structure": str(net.structure.out_features),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    save_file({k: v.detach().float().cpu().contiguous() for k, v in net.state_dict().items()}, str(path), metadata=meta)
+    save_file({k: v.detach().half().cpu().contiguous() for k, v in net.state_dict().items()}, str(path), metadata=meta)
 
 
 def load_belief(path: Path) -> QNetwork | BeliefTransformer:

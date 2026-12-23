@@ -176,7 +176,7 @@ def embed_belief(path: Path, belief: HasNet) -> None:
     """Add ``belief`` to the net file at ``path`` (under :data:`BELIEF_PREFIX`).
 
     A play net that reads a belief net's outputs carries that net, so it always runs with the belief it was
-    trained with (Dart ``LoadedNet.belief``, ``PlayTransformer``).
+    trained with (Dart ``LoadedNet.belief``).
     """
     with safe_open(str(path), framework="pt", device="cpu") as reader:
         meta = dict(reader.metadata() or {})

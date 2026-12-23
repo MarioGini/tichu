@@ -234,6 +234,7 @@ void _logAction(GameEngineState state, String playerId, List<Card> cards) {
       trickType: turn.type,
       trickValue: turn.value,
       trickWinner: active ? state.lastPlayedBy ?? '' : '',
+      wish: state.deck.wish,
     ),
   );
 }

@@ -1,8 +1,9 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 /// A safetensors file (https://huggingface.co/docs/safetensors) of float32
-/// tensors, read into float64 for Dart's arithmetic: 8 bytes of
+/// or float16 tensors, read into float64 for Dart's arithmetic: 8 bytes of
 /// little-endian header length, the JSON header (tensor dtype, shape and
 /// data offsets, plus string `__metadata__`), then the raw data.
 class Safetensors {
@@ -34,23 +35,34 @@ class Safetensors {
         metadata.addAll(entry.cast<String, String>());
         continue;
       }
-      if (entry['dtype'] != 'F32') {
-        throw FormatException('$key: ${entry['dtype']}, expected F32');
-      }
       final offsets = (entry['data_offsets'] as List).cast<int>();
       // A copy: the data need not be 4-byte aligned in [bytes].
       final raw = Uint8List.fromList(
         bytes.sublist(start + offsets[0], start + offsets[1]),
       );
-      final floats = Float32List.view(raw.buffer);
-      final out = Float64List(floats.length);
-      for (var i = 0; i < floats.length; i++) {
-        out[i] = floats[i];
-      }
-      tensors[key] = out;
+      tensors[key] = switch (entry['dtype']) {
+        'F32' => Float64List.fromList(Float32List.view(raw.buffer)),
+        'F16' => _halves(Uint16List.view(raw.buffer)),
+        final other => throw FormatException('$key: $other, not F32 or F16'),
+      };
       shapes[key] = (entry['shape'] as List).cast<int>();
     }
     return Safetensors._(tensors, shapes, metadata);
+  }
+
+  /// Float16 [bits] (5 bits of exponent, 10 of fraction) as doubles.
+  static Float64List _halves(Uint16List bits) {
+    // The value of the last fraction bit, by exponent (0: subnormal).
+    final units = [
+      for (var e = 0; e < 32; e++) pow(2.0, max(e, 1) - 25).toDouble(),
+    ];
+    final out = Float64List(bits.length);
+    for (final (i, b) in bits.indexed) {
+      final exponent = (b >> 10) & 31;
+      final fraction = (b & 1023) + (exponent == 0 ? 0 : 1024);
+      out[i] = (b >= 0x8000 ? -fraction : fraction) * units[exponent];
+    }
+    return out;
   }
 
   /// The tensor [name], flat (row-major), checked to have [shape].

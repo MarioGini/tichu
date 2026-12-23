@@ -12,6 +12,11 @@ alone (Dart ``BeliefModel``) keeps working.
 
   rl/.venv/bin/python -m rl.value.belief_train --data='rl/outputs/belief/*.npz' \
       --output=rl/outputs/belief/belief.safetensors
+
+--arch=transformer reads the round's moves too (``belief_transformer.py``; rows of ``value_data --moves``).
+On the CPU it trains ~15 % faster when malloc keeps a step's memory for the next one:
+
+  export MALLOC_TOP_PAD_=1000000000 MALLOC_MMAP_THRESHOLD_=2000000000 MALLOC_TRIM_THRESHOLD_=8000000000
 """
 
 from __future__ import annotations
@@ -20,19 +25,21 @@ import argparse
 import math
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 
-from rl.common.qnet import QNetwork, export_safetensors, load_mlp, select_device
+from rl.common.qnet import QNetwork, select_device
 from rl.common.training import Objective, Schedule, fit, load_rows
 from rl.schema import SPEC, STATE_FEATURE_COUNT
+from rl.value.belief_transformer import BeliefTransformer, export_belief, load_belief
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from torch import nn
 
 SEATS = SPEC.group("seats").offset
 OUTPUTS = 56 * 3
+type Rows = dict[str, torch.Tensor]
 EVAL_CHUNK = 8192
 # Structure heads (--structure), after the marginals: four-of-a-kind (3
 # logits, one per seat), straight flush (3), high-card count (3 x 7 logits).
@@ -88,11 +95,11 @@ def structure_loss(out: torch.Tensor, h: torch.Tensor) -> tuple[torch.Tensor, to
     return bce, ce, ((expected - high) ** 2).sum()
 
 
-def held_out_structure(predict: Callable[[torch.Tensor], torch.Tensor], s: torch.Tensor, h: torch.Tensor) -> str:
+def held_out_structure(out: torch.Tensor, h: torch.Tensor) -> str:
     """Return the structure heads' held-out scores, next to the label base rates."""
     bce = ce = se = 0.0
     for i in range(0, len(h), EVAL_CHUNK):
-        b, c, e = structure_loss(predict(s[i : i + EVAL_CHUNK].float()), h[i : i + EVAL_CHUNK])
+        b, c, e = structure_loss(out[i : i + EVAL_CHUNK], h[i : i + EVAL_CHUNK])
         bce, ce, se = bce + float(b), ce + float(c), se + float(e)
     n = len(h)
     four, flush, high = structure_labels(h)
@@ -127,14 +134,39 @@ def widen_outputs(model: QNetwork, outputs: int) -> QNetwork:
     return model
 
 
-def held_out_nll(predict: Callable[[torch.Tensor], torch.Tensor], s: torch.Tensor, h: torch.Tensor) -> float:
-    """Return nats per unseen card of ``predict``."""
-    total, n = 0.0, 0
-    for i in range(0, len(h), EVAL_CHUNK):
-        loss, k = nll(predict(s[i : i + EVAL_CHUNK].float()), h[i : i + EVAL_CHUNK])
-        total += float(loss)
-        n += k
-    return total / n
+def predict(net: nn.Module, rows: Rows, index: torch.Tensor) -> torch.Tensor:
+    """Return the outputs of ``net`` (an MLP, or a transformer that reads the moves too) for the rows at ``index``."""
+    s = rows["s"][index].float()
+    if not isinstance(net, BeliefTransformer):
+        return cast("torch.Tensor", net(s))
+    with torch.autocast(s.device.type, torch.bfloat16):
+        return cast("torch.Tensor", net(s, rows["t"][index], rows["q"][index]))
+
+
+def outputs(net: nn.Module, rows: Rows) -> torch.Tensor:
+    """Return the outputs of ``net`` for all ``rows``."""
+    with torch.no_grad():
+        chunks = torch.arange(len(rows["h"]), device=rows["h"].device).split(EVAL_CHUNK)
+        return torch.cat([predict(net, rows, chunk) for chunk in chunks])
+
+
+def held_out_nll(out: torch.Tensor, h: torch.Tensor) -> float:
+    """Return nats per unseen card of the logits ``out``."""
+    total, n = nll(out, h)
+    return float(total) / n
+
+
+def starting_net(args: argparse.Namespace) -> nn.Module:
+    """Return the net to train: ``--init``, or a new one of ``--arch``."""
+    if args.init:
+        net = load_belief(Path(args.init))
+    elif args.arch == "transformer":
+        net = BeliefTransformer(STRUCTURE, args.dim, args.layers)
+    else:
+        net = QNetwork(STATE_FEATURE_COUNT, [int(x) for x in args.hidden.split(",")], OUTPUTS)
+    if args.structure > 0 and isinstance(net, QNetwork):
+        net = widen_outputs(net, OUTPUTS + STRUCTURE)
+    return net
 
 
 def main() -> None:
@@ -142,7 +174,10 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data", required=True)
     p.add_argument("--output", required=True)
-    p.add_argument("--hidden", default="512,256")
+    p.add_argument("--arch", choices=("mlp", "transformer"), default="mlp")
+    p.add_argument("--hidden", default="512,256", help="mlp")
+    p.add_argument("--dim", type=int, default=128, help="transformer")
+    p.add_argument("--layers", type=int, default=4, help="transformer")
     p.add_argument("--epochs", type=int, default=6)
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--batch", type=int, default=1024)
@@ -158,26 +193,18 @@ def main() -> None:
     args = p.parse_args()
     device = select_device()
     # s stays float16 until each batch: 10 M rows are 7.5 GB.
-    nfiles, tr, va = load_rows(args.data, "sh", args.val_files, device)
+    nfiles, tr, va = load_rows(args.data, "shtq" if args.arch == "transformer" else "sh", args.val_files, device)
     print(f"{nfiles} files: {len(tr['h'])} train / {len(va['h'])} held-out positions", flush=True)
-    base = held_out_nll(baseline_logp, va["s"], va["h"])
+    base = held_out_nll(baseline_logp(va["s"].float()).flatten(1), va["h"])
     print(f"uniform re-deal: {base:.4f} nats per unseen card (3-way uniform {math.log(3):.4f})", flush=True)
     if args.compare:
-        other = load_mlp(Path(args.compare)).to(device).eval()
-        with torch.no_grad():
-            v = held_out_nll(other, va["s"], va["h"])
+        v = held_out_nll(outputs(load_belief(Path(args.compare)).to(device), va), va["h"])
         print(f"{args.compare}: {v:.4f} nats per unseen card ({100 * (1 - v / base):.1f} % below the uniform re-deal)")
-    if args.init:
-        model = load_mlp(Path(args.init)).to(device)
-    else:
-        model = QNetwork(STATE_FEATURE_COUNT, [int(x) for x in args.hidden.split(",")], OUTPUTS).to(device)
-    if args.structure > 0:
-        model = widen_outputs(model, OUTPUTS + STRUCTURE)
-
+    model = starting_net(args).to(device)
     weight = float(args.structure)
 
     def loss(idx: torch.Tensor) -> torch.Tensor:
-        out = model(tr["s"][idx].float())
+        out = predict(model, tr, idx)
         total, n = nll(out, tr["h"][idx])
         if weight <= 0:
             return total / max(1, n)
@@ -186,20 +213,20 @@ def main() -> None:
 
     t0 = time.time()
 
-    def evaluate(net: QNetwork, epoch: int) -> float:
-        v = held_out_nll(net, va["s"], va["h"])
+    def evaluate(net: nn.Module, epoch: int) -> float:
+        out = outputs(net, va)
+        v = held_out_nll(out, va["h"])
         print(
             f"  epoch {epoch + 1}: held-out {v:.4f} nats per unseen card ({100 * (1 - v / base):.1f} % below "
             f"the uniform re-deal) [{time.time() - t0:.0f}s]",
             flush=True,
         )
         if args.structure > 0:
-            with torch.no_grad():
-                print(f"    structure: {held_out_structure(net, va['s'], va['h'])}", flush=True)
+            print(f"    structure: {held_out_structure(out, va['h'])}", flush=True)
         return v
 
-    def save(net: QNetwork) -> None:
-        export_safetensors(
+    def save(net: nn.Module) -> None:
+        export_belief(
             net,
             Path(args.output),
             metadata={
@@ -217,7 +244,8 @@ def main() -> None:
     best = fit(
         model,
         torch.arange(len(tr["h"]), device=device),
-        Schedule(epochs=args.epochs, batch=args.batch, lr=args.lr),
+        # A net trained before needs no long warm-up.
+        Schedule(epochs=args.epochs, batch=args.batch, lr=args.lr, pct_start=0.05 if args.init else 0.3),
         Objective(loss=loss, evaluate=evaluate, on_best=save),
     )
     print(f"saved {args.output} (held-out {best:.4f} nats, uniform re-deal {base:.4f})")

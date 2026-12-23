@@ -1,6 +1,6 @@
 // Checks the transformer kernel's wasm build (kernels/build_web.sh) against
 // a plain float64 JavaScript forward pass of a random encoder, and times
-// it on the value net's shape:
+// it on the shapes of the value net and the belief net:
 //   node kernels/web/check_transformer.mjs web/transformer_kernel.wasm
 // Exits non-zero when its output is off (beyond float32 rounding).
 import fs from 'fs';
@@ -77,6 +77,11 @@ function reference(net, d, heads, tokens) {
   return x;
 }
 
+const randomPositions = (batch, tokens, d) =>
+  Array.from({ length: batch }, () =>
+    Array.from({ length: tokens }, () => Array.from({ length: d }, () => rnd() * 2)),
+  );
+
 async function load(file, net, d, heads) {
   const { instance } = await WebAssembly.instantiate(fs.readFileSync(file), {});
   const e = instance.exports;
@@ -106,44 +111,45 @@ for (const file of process.argv.slice(2)) {
     console.log(`${file}: not supported by this runtime, skipped`);
     continue;
   }
-  // Correctness: a small encoder, 5 positions of 19 tokens.
-  const [d, heads, layers, tokens] = [32, 4, 2, 19];
+  // Correctness: a small encoder on 5 positions of 19 tokens (the value
+  // net's) and one of 63 (the belief net's: 15 and one per move).
+  const [d, heads, layers] = [32, 4, 2];
   const net = randomNet(d, layers);
-  const positions = Array.from({ length: 5 }, () =>
-    Array.from({ length: tokens }, () => Array.from({ length: d }, () => rnd() * 2)),
-  );
   const kernel = await load(file, net, d, heads);
-  const out = encode(kernel, d, positions, true);
-  const first = encode(kernel, d, positions, false);
   let worst = 0;
-  positions.forEach((position, n) => {
-    reference(net, d, heads, position).forEach((token, t) => {
-      token.forEach((v, i) => {
-        const at = (n * tokens + t) * d + i;
-        worst = Math.max(worst, Math.abs(out[at] - v) / (1 + Math.abs(v)));
-        if (t === 0) worst = Math.max(worst, Math.abs(first[at] - v) / (1 + Math.abs(v)));
+  for (const [batch, tokens] of [[5, 19], [1, 63]]) {
+    const positions = randomPositions(batch, tokens, d);
+    const out = encode(kernel, d, positions, true).slice();
+    const first = encode(kernel, d, positions, false);
+    positions.forEach((position, n) => {
+      reference(net, d, heads, position).forEach((token, t) => {
+        token.forEach((v, i) => {
+          const at = (n * tokens + t) * d + i;
+          worst = Math.max(worst, Math.abs(out[at] - v) / (1 + Math.abs(v)));
+          if (t === 0) worst = Math.max(worst, Math.abs(first[at] - v) / (1 + Math.abs(v)));
+        });
       });
     });
-  });
+  }
   const ok = worst < 1e-4;
   if (!ok) failed = true;
 
-  // Speed: the value net's shape (dim 128, 4 heads, 4 layers), 56 leaves of
-  // 20 tokens, token 0 only.
-  const [bd, bh, bl, bt, batch] = [128, 4, 4, 20, 56];
-  const big = await load(file, randomNet(bd, bl), bd, bh);
-  const leaves = Array.from({ length: batch }, () =>
-    Array.from({ length: bt }, () => Array.from({ length: bd }, () => rnd())),
-  );
-  let best = Infinity;
-  for (let i = 0; i < 5; i++) {
-    const start = performance.now();
-    encode(big, bd, leaves, false);
-    best = Math.min(best, performance.now() - start);
-  }
+  // Speed, both nets of dim 128, 4 heads, 4 layers: 56 leaves of 20 tokens,
+  // token 0 only; the belief after 48 moves, all tokens.
+  const big = await load(file, randomNet(128, 4), 128, 4);
+  const time = (batch, tokens, allTokens) => {
+    const positions = randomPositions(batch, tokens, 128);
+    let best = Infinity;
+    for (let i = 0; i < 5; i++) {
+      const start = performance.now();
+      encode(big, 128, positions, allTokens);
+      best = Math.min(best, performance.now() - start);
+    }
+    return ((best / batch) * 1000).toFixed(0);
+  };
   console.log(
     `${file}: max relative error ${worst.toExponential(2)} ${ok ? 'ok' : 'FAILED'}; ` +
-      `${((best / batch) * 1000).toFixed(0)} us per leaf (dim ${bd}, ${bt} tokens)`,
+      `${time(56, 20, false)} us per leaf, ${time(1, 63, true)} us per belief`,
   );
 }
 process.exit(failed ? 1 : 0);

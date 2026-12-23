@@ -30,7 +30,6 @@ import 'package:tichu/headless/ai_specs.dart';
 import 'package:tichu/headless/external_ai.dart';
 import 'package:tichu/headless/native_mlp_kernel.dart';
 import 'package:tichu/headless/native_transformer_kernel.dart';
-import 'package:tichu/headless/play_rows.dart';
 import 'package:tichu/headless/recorded_games.dart';
 
 part 'bc_action_encoding.dart';
@@ -136,24 +135,14 @@ Future<void> main(List<String> args) async {
   // Whole AIs (--ai): each team plays its own, nets and search included;
   // --swap-teams seats [ai] on the odd seats as in the duels below.
   final aiSpec = config.ai;
-  final playRowsSink = switch (config.playRowsPath) {
-    final String path => File(path).openWrite(),
-    null => null,
-  };
-  final playRows = playRowsSink == null ? null : PlayRowsWriter(playRowsSink);
-  TichuAi load(String spec, {bool rows = false}) => loadAi(
+  TichuAi load(String spec) => loadAi(
     spec,
     playScorer: playScorer,
     simd: config.simd,
     transformerEncoder: transformerEncoder,
-    // Rows of the --ai side only.
-    onSearched: rows ? playRows?.add : null,
   );
   final ais = switch ((aiSpec, config.opponentAi)) {
-    (final String spec, final opponent) => [
-      load(spec, rows: true),
-      load(opponent ?? spec),
-    ],
+    (final String spec, final opponent) => [load(spec), load(opponent ?? spec)],
     // --opponent-ai alone: the policy flags against that AI.
     (null, final String opponent) => [
       BotAi('policy', policyConfig),
@@ -215,19 +204,12 @@ Future<void> main(List<String> args) async {
         ? null
         : (playerId, seat) => aiAt(seat).player(playerId),
     seatAis: ais == null ? null : [for (var s = 0; s < 4; s++) aiAt(s).name],
-    onRoundEnd: playRows?.endRound,
     observers: [...?ais?.whereType<TableObserver>().toSet()],
   );
 
   try {
     await simulator.run();
   } finally {
-    // The rows first: closing a bridge that died can throw.
-    if (playRowsSink != null) {
-      await playRowsSink.flush();
-      await playRowsSink.close();
-      stderr.writeln('play rows: ${playRows!.rows} decisions');
-    }
     if (outputSink != null) {
       await outputSink.flush();
       await outputSink.close();

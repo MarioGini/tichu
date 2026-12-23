@@ -18,7 +18,7 @@
 // is a chaotic function of the opening, see rl/value/value_train.py --label=avg).
 //
 // Output: one JSON header line, {"s": state feature count, "o": view
-// columns (0 without --views), "a": 1 with --playouts, else 0}, then one
+// columns (0 without --views), "q": move columns (0 without --moves), "a": 1 with --playouts, else 0}, then one
 // packed little-endian binary row per position, its fields in this order
 // (rl/value/value_data.py reads them with one numpy.frombuffer; JSON rows cost
 // the reader ~2/3 of the time):
@@ -43,6 +43,10 @@
 //   "o" (with --views): float64 each, the other players' views (left,
 //    partner, right), each their own state features' unseen, history,
 //    received and passed blocks (185),
+//   "t" (with --moves): 56 int8, per card slot the move that played it
+//    (index into "q"), -1 none,
+//   "q" (with --moves): int8 x (moveLimit x moveFieldCount), the round's
+//    moves (`encodeMoves`), -1 after the last,
 //   "a" (with --playouts): float64, the mean call-free difference (ours
 //    minus theirs) of the noisy playouts
 //
@@ -64,6 +68,7 @@ import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
+import 'package:tichu/agents/nn/move_encoder.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -270,20 +275,30 @@ const int _viewLength =
 /// Packs rows (the layout in the header comment) and writes them to stdout
 /// in blocks.
 class _RowWriter {
-  _RowWriter({required this.views, required this.playouts}) {
+  _RowWriter({
+    required this.views,
+    required this.moves,
+    required this.playouts,
+  }) {
     stdout.writeln(
       jsonEncode({
         's': stateFeatureCount,
         'o': views ? 3 * _viewLength : 0,
+        'q': moves ? _moveColumns : 0,
         'a': playouts ? 1 : 0,
       }),
     );
   }
 
+  static const int _moveColumns = moveLimit * moveFieldCount;
+
   final bool views;
+  final bool moves;
   final bool playouts;
   final _buffer = BytesBuilder(copy: false);
-  final _row = ByteData(8 * (stateFeatureCount + 3 * _viewLength) + 256);
+  final _row = ByteData(
+    8 * (stateFeatureCount + 3 * _viewLength) + _moveColumns + 256,
+  );
   var _at = 0;
 
   void _f64(double x) {
@@ -311,6 +326,7 @@ class _RowWriter {
     required List<int> c,
     required List<int> m,
     required List<double> o,
+    required MoveSequence? moves,
     required double? a,
   }) {
     _at = 0;
@@ -322,6 +338,14 @@ class _RowWriter {
     c.forEach(_i8);
     m.forEach(_i8);
     if (views) o.forEach(_f64);
+    if (moves != null) {
+      moves.playedAt.forEach(_i8);
+      for (var i = 0; i < moveLimit; i++) {
+        for (var j = 0; j < moveFieldCount; j++) {
+          _i8(i < moves.moves.length ? moves.moves[i][j] : -1);
+        }
+      }
+    }
     if (playouts) _f64(a!);
     _buffer.add(Uint8List.fromList(_row.buffer.asUint8List(0, _at)));
     if (_buffer.length >= 1 << 20) flush();
@@ -336,6 +360,7 @@ Future<void> main(List<String> args) async {
   var endCards = 0;
   var endRate = 0.0;
   var views = false;
+  var moves = false;
   var playouts = 0;
   var noise = 0.01;
   BotConfig? bots;
@@ -356,6 +381,8 @@ Future<void> main(List<String> args) async {
       endCards = int.parse(arg.substring('--end-cards='.length));
     } else if (arg == '--views') {
       views = true;
+    } else if (arg == '--moves') {
+      moves = true;
     } else if (arg.startsWith('--end-rate=')) {
       endRate = double.parse(arg.substring('--end-rate='.length));
     } else if (arg.startsWith('--seed=')) {
@@ -379,7 +406,7 @@ Future<void> main(List<String> args) async {
     final row = jsonDecode(line) as Map<String, dynamic>;
     (byEpisode[row['episode'] as int] ??= []).add(row);
   }
-  final rows = _RowWriter(views: views, playouts: playouts > 0);
+  final rows = _RowWriter(views: views, moves: moves, playouts: playouts > 0);
   var rounds = 0;
   var skipped = 0;
   var written = 0;
@@ -394,9 +421,19 @@ Future<void> main(List<String> args) async {
     for (var i = 0; i < records.length; i++) {
       final rec = records[i];
       dealRecordedRound(engine, state, rec, i);
-      // (state features, holders, seat) of the sampled turns.
+      // (state features, holders, seat, ...) of the sampled turns.
       final pending =
-          <(List<double>, List<int>, int, List<double>, List<int>, double?)>[];
+          <
+            (
+              List<double>,
+              List<int>,
+              int,
+              List<double>,
+              List<int>,
+              MoveSequence?,
+              double?,
+            )
+          >[];
       var illegal = false;
       for (final a in rec['actions'] as List<dynamic>) {
         final request = AgentDecisions.next(engine, state);
@@ -443,6 +480,7 @@ Future<void> main(List<String> args) async {
                       const <Card>[],
                 ),
             ],
+            moves ? encodeMoves(snapshot, request.playerId) : null,
             average,
           ));
         }
@@ -491,7 +529,8 @@ Future<void> main(List<String> args) async {
           fate[cardSlot(card)] = 1 - lastSeat % 2;
         }
       }
-      for (final (i, (s, h, seat, other, plays, average)) in pending.indexed) {
+      for (final (i, (s, h, seat, other, plays, log, average))
+          in pending.indexed) {
         final ours = seat % 2;
         final team = seat % 2;
         final us = team == 0 ? score.teamOneRound : score.teamTwoRound;
@@ -519,6 +558,7 @@ Future<void> main(List<String> args) async {
           ],
           m: plays,
           o: other,
+          moves: log,
           a: average,
         );
         written++;

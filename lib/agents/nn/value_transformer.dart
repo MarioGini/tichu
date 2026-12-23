@@ -34,11 +34,11 @@ class ValueTransformer {
 
   final TokenEncoder _encoder;
   final Float64List _rank;
-  final _Embedding _holders;
+  final SparseLinear _holders;
   final Float64List _seat;
-  final _Embedding _structure;
-  final _Embedding _public;
-  final _Norm _norm;
+  final SparseLinear _structure;
+  final SparseLinear _public;
+  final LayerNorm _norm;
   final Linear _head0;
   final Linear _head2;
 
@@ -72,18 +72,6 @@ class ValueTransformer {
     if (file.meta('kind') != 'value_transformer') {
       throw const FormatException('not a value transformer');
     }
-    return ValueTransformer.read(file, encoder: encoder, simd: simd);
-  }
-
-  /// The trunk and value head in [file], their tensors named with [prefix]
-  /// (a play net's trunk: `trunk.`); [encoder] runs the encoder layers
-  /// (null: the Dart layers); [simd] as in [ValueTransformer.fromSafetensorsBytes].
-  factory ValueTransformer.read(
-    Safetensors file, {
-    String prefix = '',
-    TokenEncoderFactory? encoder,
-    bool simd = simdByDefault,
-  }) {
     if (file.meta('tokens') != 'rank') {
       throw const FormatException('not a rank-token transformer');
     }
@@ -93,18 +81,18 @@ class ValueTransformer {
     final context = file.meta('context') == 'true';
     final factored = file.meta('head') == 'factored';
     Linear linear(String name, int outputs, int inputs) => Linear(
-      file.tensor('$prefix$name.weight', [outputs, inputs]),
-      file.tensor('$prefix$name.bias', [outputs]),
+      file.tensor('$name.weight', [outputs, inputs]),
+      file.tensor('$name.bias', [outputs]),
       inputs,
       simd: simd,
     );
-    _Norm norm(String name) => _Norm(
-      file.tensor('$prefix$name.weight', [dim]),
-      file.tensor('$prefix$name.bias', [dim]),
+    LayerNorm norm(String name) => LayerNorm(
+      file.tensor('$name.weight', [dim]),
+      file.tensor('$name.bias', [dim]),
     );
-    _Embedding embedding(String name, int inputs) => _Embedding(
-      file.tensor('$prefix$name.weight', [dim, inputs]),
-      file.tensor('$prefix$name.bias', [dim]),
+    SparseLinear embedding(String name, int inputs) => SparseLinear(
+      file.tensor('$name.weight', [dim, inputs]),
+      file.tensor('$name.bias', [dim]),
       inputs,
       simd: simd,
     );
@@ -117,16 +105,16 @@ class ValueTransformer {
       encoder == null
           ? dartTokenEncoder(
               file,
-              prefix,
+              '',
               dim: dim,
               heads: heads,
               layers: layers,
               simd: simd,
             )
-          : encoder(file, prefix, dim: dim, heads: heads, layers: layers),
-      file.tensor('${prefix}rank.weight', [_ranks + 1, dim]),
+          : encoder(file, '', dim: dim, heads: heads, layers: layers),
+      file.tensor('rank.weight', [_ranks + 1, dim]),
       embedding('holders', _suits * _locations),
-      file.tensor('${prefix}seat.weight', [4, dim]),
+      file.tensor('seat.weight', [4, dim]),
       embedding('structure', handStructureCount),
       embedding('public', _publicCount + (context ? endgameContextCount : 0)),
       norm('norm'),
@@ -189,26 +177,9 @@ class ValueTransformer {
     if (context) ...endgameContext(s),
   ];
 
-  /// The trunk's normed token outputs: [publicInputs], the seats' hand
+  /// The tokens before the encoder: [publicInputs], the seats' hand
   /// [structures] (me, left, partner, right) and [where] each card slot is
-  /// (slot * 5 + location: mine, left, partner, right, played; one-hot, or
-  /// a play net's beliefs). Only token 0 (the head's input) unless
-  /// [allTokens]: then the public token, 4 seat tokens and 14 rank tokens.
-  List<Float64List> tokenStates(
-    List<double> publicInputs,
-    List<List<double>> structures,
-    Float64List where, {
-    required bool allTokens,
-  }) {
-    final x = _embed(publicInputs, structures, where);
-    _encoder.encode(x, allTokens: allTokens);
-    return [
-      for (var t = 0; t < (allTokens ? _tokens : 1); t++)
-        _norm.applied(x[t], dim),
-    ];
-  }
-
-  /// The tokens before the encoder (see [tokenStates]).
+  /// (slot * 5 + location: mine, left, partner, right, played; one-hot).
   List<Float64List> _embed(
     List<double> publicInputs,
     List<List<double>> structures,
@@ -603,12 +574,12 @@ List<double> endgameContext(List<double> s) {
   ];
 }
 
-/// An embedding layer (`out = weight * x + bias`) stored transposed, so
+/// A linear layer (`out = weight * x + bias`) stored transposed, so
 /// that each nonzero input adds its column: the inputs are mostly zeros
 /// (the holders one-hot, 4 of 20), which skips most of a dense product.
 /// The columns add in float32 lanes of 4 with `simd` (natively; [Linear]
 /// explains the web's float64).
-class _Embedding {
+class SparseLinear {
   final Float64List bias;
   final int inputs;
 
@@ -617,7 +588,7 @@ class _Embedding {
   final Float32x4List _lanes;
   final Float32x4List _sum;
 
-  factory _Embedding(
+  factory SparseLinear(
     Float64List weight,
     Float64List bias,
     int inputs, {
@@ -637,7 +608,7 @@ class _Embedding {
         }
       }
     }
-    return _Embedding._(
+    return SparseLinear._(
       bias,
       inputs,
       columns,
@@ -646,7 +617,7 @@ class _Embedding {
     );
   }
 
-  _Embedding._(this.bias, this.inputs, this._columns, this._lanes, this._sum);
+  SparseLinear._(this.bias, this.inputs, this._columns, this._lanes, this._sum);
 
   void apply(List<double> x, Float64List out) {
     final outputs = bias.length;
@@ -690,11 +661,12 @@ class _Embedding {
   }
 }
 
-class _Norm {
+/// Layer normalisation of one vector.
+class LayerNorm {
   final Float64List weight;
   final Float64List bias;
 
-  _Norm(this.weight, this.bias);
+  LayerNorm(this.weight, this.bias);
 
   void apply(Float64List x, Float64List out) {
     final n = x.length;
@@ -771,7 +743,7 @@ TokenEncoder dartTokenEncoder(
     inputs,
     simd: simd,
   );
-  _Norm norm(String name) => _Norm(
+  LayerNorm norm(String name) => LayerNorm(
     file.tensor('$prefix$name.weight', [dim]),
     file.tensor('$prefix$name.bias', [dim]),
   );
@@ -822,10 +794,10 @@ class _DartEncoder implements TokenEncoder {
 /// A pre-norm encoder layer: attention then feed-forward, each added to
 /// its input.
 class _Layer {
-  final _Norm norm1;
+  final LayerNorm norm1;
   final Linear qkv;
   final Linear out;
-  final _Norm norm2;
+  final LayerNorm norm2;
   final Linear up;
   final Linear down;
 

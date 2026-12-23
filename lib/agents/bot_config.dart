@@ -12,7 +12,6 @@ import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/partner_convention.dart';
-import 'package:tichu/agents/play_policy.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
@@ -46,8 +45,8 @@ class LoadedNet {
   }
 }
 
-/// Which components a bot uses. It plays with a play net ([play], or
-/// [playStrategy]); calls, the schupf, the wish and the Dragon gift follow
+/// Which components a bot uses. It plays with a play net ([play]);
+/// calls, the schupf, the wish and the Dragon gift follow
 /// hand-written rules unless a learned component is given for them.
 ///
 /// This is the single way bots are built — by the app (`LocalMatchRuntime`
@@ -98,10 +97,6 @@ class BotConfig {
   /// (the headless runner: the native kernel); null = Dart.
   final ColumnScorerFactory? schupfScorer;
 
-  /// A play strategy per player instead of [play]'s (e.g. the transformer
-  /// play net, `TransformerPlayStrategy`); with it, [play] is not used.
-  final PlayPolicy Function(String playerId)? playStrategy;
-
   /// The play net draws its turns from a softmax instead of taking the
   /// argmax (PPO self-play); null in the app.
   final PolicySampling? playSampling;
@@ -129,7 +124,6 @@ class BotConfig {
     this.endgameSearch,
     this.playScorer,
     this.schupfScorer,
-    this.playStrategy,
     this.playSampling,
     this.tichuActor,
     this.grandActor,
@@ -137,12 +131,7 @@ class BotConfig {
   });
 
   /// This config with [search] as its endgame search (null = off).
-  BotConfig withEndgameSearch(EndgameSearch? search) =>
-      _with(search, playStrategy);
-
-  /// This config with [strategy] choosing the plays instead of [play].
-  BotConfig withPlayStrategy(PlayPolicy Function(String playerId) strategy) =>
-      _with(endgameSearch, strategy);
+  BotConfig withEndgameSearch(EndgameSearch? search) => _with(search);
 
   /// This config passing at the schupf as [schupf] says (the app's
   /// option): [BotSchupf.twoHighCardsOdd] by [RuleSchupfStrategy],
@@ -152,14 +141,12 @@ class BotConfig {
     BotSchupf.learned => this,
     BotSchupf.twoHighCardsOdd => _with(
       endgameSearch,
-      playStrategy,
       ruleSchupf: true,
       bestToPartner: false,
       noSchupfNet: true,
     ),
     BotSchupf.bestToPartner => _with(
       endgameSearch,
-      playStrategy,
       ruleSchupf: false,
       bestToPartner: true,
       noSchupfNet: true,
@@ -167,8 +154,7 @@ class BotConfig {
   };
 
   BotConfig _with(
-    EndgameSearch? search,
-    PlayPolicy Function(String playerId)? strategy, {
+    EndgameSearch? search, {
     bool? ruleSchupf,
     bool? bestToPartner,
     bool noSchupfNet = false,
@@ -184,7 +170,6 @@ class BotConfig {
     endgameSearch: search,
     playScorer: playScorer,
     schupfScorer: schupfScorer,
-    playStrategy: strategy,
     playSampling: playSampling,
     tichuActor: tichuActor,
     grandActor: grandActor,
@@ -207,24 +192,21 @@ class BotConfig {
     final play = this.play;
     final schupf = this.schupf;
     final schupfNet = this.schupfNet;
-    final playStrategy = this.playStrategy;
     final convention = this.convention;
     return BotAgent(
       playerId,
       endgameSearch: convention == PartnerConvention.none
           ? endgameSearch
           : endgameSearch?.copyWith(partnerConvention: convention),
-      playPolicy:
-          playStrategy?.call(playerId) ??
-          NnPlaySelectionStrategy(
-            playerId: playerId,
-            network: play.network,
-            simd: simdInference,
-            scorerFactory: playScorer,
-            outputScale: play.targetStd,
-            belief: _playBelief(play),
-            sampling: playSampling,
-          ),
+      playPolicy: NnPlaySelectionStrategy(
+        playerId: playerId,
+        network: play.network,
+        simd: simdInference,
+        scorerFactory: playScorer,
+        outputScale: play.targetStd,
+        belief: _playBelief(play),
+        sampling: playSampling,
+      ),
       tichuCallStrategy: tichuActor != null || grandActor != null
           ? PolicyTichuCallStrategy(
               tichuActor: tichuActor,

@@ -109,7 +109,7 @@ abstract final class AppBots {
           _loadAsset(asset),
       ].wait,
       search ? _loadAsset(ShippedBots.valueAsset) : Future<ByteData?>.value(),
-      // The web: the value net's encoder on its wasm SIMD kernel.
+      // The web: the value and belief nets' encoder on its wasm SIMD kernel.
       kIsWeb && search
           ? fetchWasmTransformerKernel()
           : Future<Uint8List?>.value(),
@@ -131,7 +131,7 @@ abstract final class AppBots {
     final playScorer = kernelBytes == null
         ? null
         : await loadWasmScorer(kernelBytes);
-    belief = BeliefModel(LoadedNet.fromBytes(beliefNet).network);
+    belief = BeliefModel.fromSafetensorsBytes(beliefNet, encoder: encoder);
     current = ShippedBots.config(
       play: LoadedNet.fromBytes(playNet),
       schupfNet: SchupfNet(LoadedNet.fromBytes(schupfNet).network),

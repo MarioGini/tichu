@@ -79,7 +79,7 @@ def test_widened_net_keeps_the_marginals_and_the_loss_is_finite() -> None:
     assert torch.isclose(ce, torch.tensor(4 * 3 * float(torch.log(torch.tensor(float(HIGH_CLASSES))))), atol=1e-2)
     assert float(se) >= 0
     with torch.no_grad():
-        assert held_out_nll(wide, x, h) == held_out_nll(narrow, x, h)
+        assert held_out_nll(wide(x), h) == held_out_nll(narrow(x), h)
 
 
 if __name__ == "__main__":

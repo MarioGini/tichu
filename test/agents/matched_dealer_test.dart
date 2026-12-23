@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/matched_dealer.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
@@ -140,9 +139,8 @@ void main() {
   setUpAll(() async {
     states = await _states({14, 12, 10, 8, 6, 4});
     expect(states, hasLength(6));
-    belief = BeliefModel(
-      LoadedNet.fromBytes(File(ShippedBots.beliefAsset).readAsBytesSync())
-          .network,
+    belief = BeliefModel.fromSafetensorsBytes(
+      File(ShippedBots.beliefAsset).readAsBytesSync(),
     );
   });
 
@@ -327,7 +325,9 @@ void main() {
       straightFlush: target.$2,
       highCards: target.$3,
     );
-    final filter = StructureFilter(dealer, structure, Random(2), probes: 1024);
+    // Many probes: with 1024 the factors' sampling noise alone can move a
+    // feature by 0.07.
+    final filter = StructureFilter(dealer, structure, Random(2), probes: 16384);
     expect(filter.acceptance, greaterThan(0.05));
     const n = 4000;
     final before = _features(dealer, n, dealer.deal, random);

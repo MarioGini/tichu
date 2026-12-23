@@ -3,7 +3,7 @@
     rl/.venv/bin/python -m tool.call_sounds <output folder>
 
 Writes <style>_tichu.mp3 and <style>_grand.mp3 for every style. The app plays
-the "taiko" ones, as assets/sfx/tichu.mp3 and assets/sfx/grand_tichu.mp3.
+the "gong" ones, as assets/sfx/tichu.mp3 and assets/sfx/grand_tichu.mp3.
 """
 
 import subprocess

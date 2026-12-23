@@ -27,7 +27,7 @@ import 'package:tichu/headless/external_ai.dart';
 ///   promise the search reads;
 /// - other search settings ([EndgameSearch]): `budget=N` rollouts per play
 ///   (1: none, the nets alone), `leaf=N` actions per rollout, `cards=N`: only
-///   the last N cards, `sampler=sequential|matched|structured`,
+///   the last N cards, `sampler=sequential|matched|structured|hands`,
 ///   `prior=points|z` ([PriorScale]) and `pw=W`, the prior's weight.
 ///
 /// Bots of other projects, through their bridges ([ExternalAi], set up by
@@ -43,7 +43,8 @@ import 'package:tichu/headless/external_ai.dart';
 const aiSpecHelp =
     'v12[:net=PATH][,schupf-net=PATH][,tichu-actor=PATH][,grand-actor=PATH]'
     '[,belief=PATH][,value=PATH][,schupf=rule][,budget=N]'
-    '[,leaf=N][,cards=N][,sampler=sequential|matched|structured]'
+    '[,leaf=N][,cards=N]'
+    '[,sampler=sequential|matched|structured|hands]'
     '[,prior=points|z][,pw=W] | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
 

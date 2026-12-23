@@ -20,7 +20,13 @@ import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 export 'package:tichu/agents/matched_dealer.dart'
-    show Deal, MatchedDealer, StructureFilter, UnseenCards, WorldSampler;
+    show
+        Deal,
+        MatchedDealer,
+        StructureFilter,
+        UnseenCards,
+        WorldDealer,
+        WorldSampler;
 
 /// Settings of the decision-time endgame search (see [EndgameSearcher]).
 class EndgameSearch {
@@ -51,9 +57,9 @@ class EndgameSearch {
   final bool beliefWorlds;
 
   /// How [beliefWorlds] deals from the belief: card by card (the default,
-  /// v10's), matched to its marginals ([MatchedDealer]), or matched and
-  /// filtered by the net's structure heads ([StructureFilter]; the app's,
-  /// `ShippedBots.valueSearch`).
+  /// v10's), matched to its marginals ([MatchedDealer]), matched and
+  /// filtered by the net's structure heads ([StructureFilter]), or as whole
+  /// hands (`HandDealer`; the app's, `ShippedBots.valueSearch`).
   final WorldSampler sampler;
 
   /// Rollouts per searched decision for [sequentialHalving]. The budget
@@ -162,7 +168,7 @@ Deal dealUnseen(
   String actorId,
   Random random, {
   List<List<double>>? holders,
-  MatchedDealer? dealer,
+  WorldDealer? dealer,
   bool Function(Deal deal)? accept,
   int tries = 64,
 }) {
@@ -652,13 +658,13 @@ class EndgameSearcher implements DecisionSearch {
   }
 
   /// How a decision deals its worlds: the belief's holder probabilities
-  /// (null: uniformly), the [MatchedDealer] for [EndgameSearch.sampler]
+  /// (null: uniformly), the dealer for [EndgameSearch.sampler]
   /// (null: card by card), and the test a deal must pass: the partner's
   /// promise ([conventionAccept]) and, for [WorldSampler.structured], the
   /// belief's structure heads ([StructureFilter], seeded from [random]).
   ({
     List<List<double>>? holders,
-    MatchedDealer? dealer,
+    WorldDealer? dealer,
     bool Function(Deal deal)? accept,
   })
   _dealing(
@@ -672,6 +678,14 @@ class EndgameSearcher implements DecisionSearch {
     final belief = this.belief;
     if (!config.beliefWorlds || belief == null) {
       return (holders: null, dealer: null, accept: promise);
+    }
+    if (config.sampler == WorldSampler.hands) {
+      final unseen = UnseenCards.of(state, playerId);
+      return (
+        holders: null,
+        dealer: belief.handDealer!(snapshot, playerId, unseen),
+        accept: promise,
+      );
     }
     final (holders, structure) = belief.predict(snapshot, playerId);
     if (config.sampler == WorldSampler.sequential) {

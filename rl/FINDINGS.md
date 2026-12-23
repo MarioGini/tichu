@@ -212,6 +212,22 @@ pass. The rule schupf's opponent cards follow Aaron Fuegi's order:
 of the two cards, the one farther right in 3 5 7 9 J K A Q 10 8 6 4 2 goes
 right, a split pair by suit (Red, Green, Blue, Black: the later right).
 
+How strong it is, second hand: ainze/tichu lost to it by 43.9 ± 5.7 points a
+round, and by 13.4 ± 6.0 to its policy without search (their
+`docs/notes/2026-11-14-sean-bot-gap-*`). tichuengine's author ran that bot on
+his side; the site has no API and needs a login.
+
+## Other bots (Dec 2026)
+
+- dave-orr/Tichu-ai: `best` is still `dnet2`. New training code for the chance
+  of winning the match (`--objective winprob`); its `dnet4` run has no net yet.
+- yDiffraction/TichuBot: nothing new since its release of 7 Dec 2026.
+- ainze/tichu: four nets from 2.4 M human games and self-play, search in Rust;
+  no weights published. Per round, each deal played twice: dealing the hidden
+  hands with a net instead of evenly +13.1 ± 2.2, that net on 20 M instead of
+  2 M positions +6.9 ± 2.0 (a wider net +0.1 ± 1.9), knowing the partner's hand
+  +26.3 ± 3.6. Teaching the policy the search's choices gained nothing, as here.
+
 ## Not tried yet
 
 - Tichu and Grand Tichu calls decided by search.

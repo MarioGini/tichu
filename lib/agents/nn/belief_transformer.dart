@@ -7,6 +7,11 @@ import 'package:tichu/agents/nn/move_encoder.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 
+/// What the belief net makes of one decision: the normed state token and 14
+/// card tokens (one per rank, one for the specials), and the logits read from
+/// them ([BeliefTransformer.outputs]).
+typedef BeliefTokens = ({List<Float64List> tokens, Float64List logits});
+
 /// The belief net that also reads the round's moves in order
 /// (`rl/value/belief_transformer.py`): a state token, 14 card tokens (one
 /// per rank, one for the specials) and a token per move. The state and card
@@ -143,7 +148,10 @@ class BeliefTransformer {
 
   /// The logits for state features [s] and the moves [log]: card slot x
   /// holder, then the structure heads.
-  Float64List outputs(List<double> s, MoveSequence log) {
+  Float64List outputs(List<double> s, MoveSequence log) => run(s, log).logits;
+
+  /// [outputs] and the tokens they were read from.
+  BeliefTokens run(List<double> s, MoveSequence log) {
     final summary = Float64List(_summaryWidth);
     _summary.apply(s, summary);
     final fixed = Float64List(_stateTokens * dim);
@@ -168,12 +176,15 @@ class BeliefTransformer {
       ..._moveTokens(log),
     ];
     _encoder.encode(x, allTokens: true);
+    final tokens = [
+      for (var t = 0; t < _stateTokens; t++) _norm.applied(x[t], dim),
+    ];
     final out = Float64List(
       CardKnowledge.slotCount * _holders + structureCount,
     );
     final logits = Float64List(_suits * _holders);
     for (var r = 0; r <= _ranks; r++) {
-      _holderHead.apply(_norm.applied(x[1 + r], dim), logits);
+      _holderHead.apply(tokens[1 + r], logits);
       for (var card = 0; card < _suits; card++) {
         final slot = r < _ranks ? card * _ranks + r : _suits * _ranks + card;
         for (var k = 0; k < _holders; k++) {
@@ -182,10 +193,10 @@ class BeliefTransformer {
       }
     }
     _structureHead.apply(
-      _norm.applied(x[0], dim),
+      tokens[0],
       Float64List.sublistView(out, CardKnowledge.slotCount * _holders),
     );
-    return out;
+    return (tokens: tokens, logits: out);
   }
 
   List<Float64List> _moveTokens(MoveSequence log) {

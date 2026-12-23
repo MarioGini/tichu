@@ -14,7 +14,7 @@ belief net, in its order.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, cast, override
 
 import torch
 from safetensors import safe_open
@@ -99,16 +99,23 @@ class BeliefTransformer(nn.Module):
     @override
     def forward(self, s: torch.Tensor, t: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
         """Return the marginal logits (card slot x holder), then the structure logits."""
+        return self.logits(self.tokens(s, t, q))
+
+    def tokens(self, s: torch.Tensor, t: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
+        """Return the normed state and card tokens (N, STATE_TOKENS, dim) after the encoder."""
         length = (q[:, :, 0] >= 0).sum(1)
         order = torch.argsort(length)
         parts = [self._part(s[i], t[i], q[i, : max(1, int(length[i[-1]]))]) for i in order.chunk(PARTS)]
         return torch.cat(parts)[torch.argsort(order)]
 
     def _part(self, s: torch.Tensor, t: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
-        n = len(s)
         x = torch.cat([self.state_tokens(s), self.move_tokens(t, q)], 1)
-        pad = torch.cat([torch.zeros(n, STATE_TOKENS, dtype=torch.bool, device=s.device), q[:, :, 0] < 0], 1)
-        y = self.norm(encode(self.encoder, x, pad, STATE_TOKENS))
+        pad = torch.cat([torch.zeros(len(s), STATE_TOKENS, dtype=torch.bool, device=s.device), q[:, :, 0] < 0], 1)
+        return cast("torch.Tensor", self.norm(encode(self.encoder, x, pad, STATE_TOKENS)))[:, :STATE_TOKENS]
+
+    def logits(self, y: torch.Tensor) -> torch.Tensor:
+        """Return the outputs of :meth:`forward` from the :meth:`tokens` ``y``."""
+        n = len(y)
         logits = self.holders(y[:, 1:])
         suited = logits[:, :RANKS].view(n, RANKS, SUITS, HOLDERS).transpose(1, 2).reshape(n, -1)
         special = logits[:, RANKS].view(n, SPECIALS * HOLDERS)
@@ -116,6 +123,7 @@ class BeliefTransformer(nn.Module):
 
 
 KIND = "belief_transformer"
+HANDS = "hands."  # the tensors of the hand head (hand_head.py) in the same file
 
 
 def export_belief(net: nn.Module, path: Path, metadata: dict[str, object]) -> None:
@@ -145,5 +153,5 @@ def load_belief(path: Path) -> QNetwork | BeliefTransformer:
     if meta.get("kind") != KIND:
         return load_mlp(path).eval()
     net = BeliefTransformer(int(meta["structure"]), int(meta["dim"]), int(meta["layers"]), int(meta["heads"]))
-    net.load_state_dict(load_file(str(path)))
+    net.load_state_dict({k: v for k, v in load_file(str(path)).items() if not k.startswith(HANDS)})
     return net.eval()

@@ -378,6 +378,32 @@ void main() {
     expect(filter.acceptance, greaterThan(0.5));
   });
 
+  test('whole hands fill every hand and keep the cards passed on', () {
+    final belief = BeliefModel.fromSafetensorsBytes(
+      File(ShippedBots.beliefAsset).readAsBytesSync(),
+    );
+    for (final state in states) {
+      final id = state.players[state.currentPlayerIndex].id;
+      final unseen = UnseenCards.of(state, id);
+      final snapshot = GameEngineImpl().buildSnapshot(state);
+      final dealer = belief.handDealer!(snapshot, id, unseen);
+      final hidden = {
+        ...unseen.pool.map(cardSlot),
+        for (final cards in unseen.pinned.values) ...cards.map(cardSlot),
+      };
+      final random = Random(1);
+      for (var i = 0; i < 20; i++) {
+        final deal = dealer.deal(random);
+        expect({for (final hand in deal.values) ...hand.map(cardSlot)}, hidden);
+        expect(deal.keys, unorderedEquals(unseen.others));
+        for (final MapEntry(key: other, value: hand) in deal.entries) {
+          expect(hand, hasLength(state.hands[other]!.length));
+          expect(hand, containsAll(unseen.pinned[other] ?? const <Card>[]));
+        }
+      }
+    }
+  });
+
   test('a belief net with structure heads predicts them', () {
     final state = states.first;
     final id = state.players[state.currentPlayerIndex].id;

@@ -49,6 +49,12 @@ mixin _LocalMatchApi on _LocalTableBase
     if (decodedSubmission.action.playerId != resolved.participant.playerId) {
       throw const RequestRejectedException('You can only act for your seat.');
     }
+    // Acting at a table they are back at: they know by now. (Confirming a
+    // bot's move is the app's doing, not theirs.)
+    if (resolved.participant.isConnected &&
+        decodedSubmission.action is! ConfirmOpponentTurnAction) {
+      resolved.participant.seatTakenWhileOffline = false;
+    }
     // Acting is a sign of life: a returning player takes back the seat.
     _updateHeartbeat(lobby, resolved.participant);
     if (lobby.processedClientActionIds.contains(
@@ -57,9 +63,22 @@ mixin _LocalMatchApi on _LocalTableBase
       return;
     }
 
-    // Not checked against the revision the player saw: players act at
-    // the same time (Grand Tichu, schupf, Tichu calls, bombs), and the
-    // engine refuses a move the game has moved past.
+    // Players act at the same time (Grand Tichu, schupf, Tichu calls,
+    // bombs), so the player need not have seen the others' latest moves:
+    // the engine refuses what no longer fits. Their own they must have
+    // seen, or a second tap that arrives late is played on a later turn.
+    final revision = decodedSubmission.revision;
+    final isMove = switch (decodedSubmission.action) {
+      PlayTurnAction() || PassAction() || GiveDragonAction() => true,
+      _ => false,
+    };
+    if (isMove &&
+        revision != null &&
+        revision < resolved.participant.movedAtRevision) {
+      throw const RequestRejectedException(
+        'That move arrived too late and was not played.',
+      );
+    }
     await lobby.runtime!.submitAction(matchId, decodedSubmission.action);
     lobby.processedClientActionIds.add(decodedSubmission.clientActionId);
   }

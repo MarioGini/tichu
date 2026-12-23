@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -44,5 +45,36 @@ void main() {
         .toList();
 
     expect(selectedLabels, equals(<String>['No wish']));
+  });
+
+  testWidgets('Enter confirms the wish, whatever the arrows did before', (
+    tester,
+  ) async {
+    CardFace? wish;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => wish = await showDialog<CardFace>(
+                context: context,
+                builder: (_) => const WishDialog(defaultWish: CardFace.nine),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(WishDialog), findsNothing);
+    expect(wish, CardFace.nine);
   });
 }

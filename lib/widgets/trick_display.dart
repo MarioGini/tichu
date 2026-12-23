@@ -11,6 +11,7 @@ class TrickDisplay extends StatelessWidget {
   const TrickDisplay({
     super.key,
     required this.cards,
+    this.cardUnderPhoenix,
     required this.currentWinnerLabel,
     this.dragonGiveLabel = '',
     required this.activeWish,
@@ -23,6 +24,10 @@ class TrickDisplay extends StatelessWidget {
   static const double _visibleFraction = 0.35;
 
   final List<Card> cards;
+
+  /// The single the lone Phoenix in [cards] was played on, shown half
+  /// covered by it; null when there is none.
+  final Card? cardUnderPhoenix;
   final String currentWinnerLabel;
   final String dragonGiveLabel;
   final CardFace activeWish;
@@ -94,7 +99,7 @@ class TrickDisplay extends StatelessWidget {
               SizedBox(height: gap),
             ],
             if (showWish) ...[
-              _WishPill(label: _wishLabel(activeWish)),
+              _WishPill(label: rankLabel(activeWish)),
               SizedBox(height: gap),
             ],
             if (showTrickPoints && !pointsInHeader)
@@ -119,6 +124,8 @@ class TrickDisplay extends StatelessWidget {
   /// (PlayedCardSizeScope) caps it so all seats show the same size.
   Widget _cardRow(BuildContext context, BoxConstraints cardArea) {
     const lift = 8.0;
+    final under = cardUnderPhoenix;
+    final cardCount = cards.length + (under == null ? 0 : 1);
     final heightScale = cardArea.maxHeight.isFinite
         ? (cardArea.maxHeight - lift) / CardWidget.normalHeight
         : 1.0;
@@ -127,7 +134,7 @@ class TrickDisplay extends StatelessWidget {
     final widthScale =
         cardArea.maxWidth /
         (CardWidget.normalWidth *
-            (1 + math.max(0, cards.length - 1) * _visibleFraction));
+            (1 + math.max(0, cardCount - 1) * _visibleFraction));
     final scale = math
         .min(
           PlayedCardSizeScope.maybeOf(context) ?? 1.0,
@@ -136,6 +143,31 @@ class TrickDisplay extends StatelessWidget {
         .clamp(0.0, 1.0);
     final cardW = CardWidget.normalWidth * scale;
     final cardH = CardWidget.normalHeight * scale;
+    if (under != null) {
+      // Always overlapping: side by side the two would look like a pair.
+      return Center(
+        child: SizedBox(
+          width: cardW * (1 + _visibleFraction),
+          height: cardH,
+          child: Stack(
+            children: [
+              Opacity(
+                opacity: 0.75,
+                child: CardWidget(card: under, isSelected: false, scale: scale),
+              ),
+              Positioned(
+                left: cardW * _visibleFraction,
+                child: CardWidget(
+                  card: cards.single,
+                  isSelected: false,
+                  scale: scale,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Align(
       child: OverlappingCardRow(
         itemCount: cards.length,
@@ -149,15 +181,6 @@ class TrickDisplay extends StatelessWidget {
       ),
     );
   }
-
-  String _wishLabel(CardFace face) => switch (face) {
-    CardFace.none => 'None',
-    CardFace.mahJong => 'Mah Jong',
-    CardFace.dragon => 'Dragon',
-    CardFace.phoenix => 'Phoenix',
-    CardFace.dog => 'Dog',
-    _ => rankLabel(face),
-  };
 }
 
 class _WishPill extends StatelessWidget {

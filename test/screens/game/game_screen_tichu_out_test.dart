@@ -189,11 +189,17 @@ void main() {
     await _pumpFor(tester, Celebration.grandTichuMatch.duration);
     expect(find.byType(TichuOutOverlay), findsNothing);
     // The finished table stays up until "Continue to score".
-    expect(find.text('Your team wins the game!'), findsNothing);
+    expect(
+      find.text('You and Opponent 2 (Partner) win the game!'),
+      findsNothing,
+    );
     await tester.tap(find.text('Continue to score'));
     await tester.pump();
     await tester.pump();
-    expect(find.text('Your team wins the game!'), findsOneWidget);
+    expect(
+      find.text('You and Opponent 2 (Partner) win the game!'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();

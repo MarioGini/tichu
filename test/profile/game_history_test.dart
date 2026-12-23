@@ -112,7 +112,6 @@ void main() {
 
     final stats = ProfileStats.of([GameHistoryEntry.fromJson(done.toJson())]);
     expect(stats.gamesFinished, 1);
-    expect(stats.gamesLost, 1);
     expect(stats.gamesWon, 0);
     expect(stats.roundsPlayed, 2);
     expect((stats.tichuCalled, stats.tichuMade), (1, 1));

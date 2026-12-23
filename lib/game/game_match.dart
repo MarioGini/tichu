@@ -35,6 +35,10 @@ class GameMatchView {
   /// The players at the table who have not yet pressed "Start next round"
   /// after the round summary (empty when no acknowledgement is pending).
   final List<String> awaitingRoundAcknowledgement;
+
+  /// Whether a bot took this player's seat while they were offline, until
+  /// they act again themselves.
+  final bool seatTakenWhileOffline;
   final PlayerSnapshot snapshot;
 
   const GameMatchView({
@@ -45,6 +49,7 @@ class GameMatchView {
     required this.revision,
     required this.roundAcknowledgementRequired,
     this.awaitingRoundAcknowledgement = const [],
+    this.seatTakenWhileOffline = false,
     required this.snapshot,
   });
 }
@@ -54,9 +59,16 @@ class GameActionSubmission {
   final String clientActionId;
   final GameAction action;
 
+  /// [GameMatchView.revision] of the view the player acted on. A move from
+  /// before the player's latest one is refused: on a bad connection it can
+  /// arrive that late, and would be played on a turn it was not meant for.
+  /// Null when the sender does not say (an older app).
+  final int? revision;
+
   const GameActionSubmission({
     required this.clientActionId,
     required this.action,
+    this.revision,
   });
 }
 

@@ -38,6 +38,7 @@ class PlayerSnapshotDto {
   final List<String> schupfCompletedPlayers;
   final List<SchupfReceiptDto> schupfReceipts;
   final List<CardDto>? playedCards;
+  final CardDto? cardUnderPhoenix;
 
   const PlayerSnapshotDto({
     required this.gameId,
@@ -68,6 +69,7 @@ class PlayerSnapshotDto {
     required this.schupfCompletedPlayers,
     required this.schupfReceipts,
     this.playedCards,
+    this.cardUnderPhoenix,
   });
 
   factory PlayerSnapshotDto.fromDomain(
@@ -113,6 +115,9 @@ class PlayerSnapshotDto {
     playedCards: snapshot.playedCards == null
         ? null
         : [for (final card in snapshot.playedCards!) CardDto.fromDomain(card)],
+    cardUnderPhoenix: snapshot.cardUnderPhoenix == null
+        ? null
+        : CardDto.fromDomain(snapshot.cardUnderPhoenix!),
   );
 
   factory PlayerSnapshotDto.fromJson(
@@ -162,6 +167,10 @@ class PlayerSnapshotDto {
     playedCards: json['playedCards'] == null
         ? null
         : decodeMapList(json['playedCards']).map(CardDto.fromJson).toList(),
+    cardUnderPhoenix: decodeNullableMap(
+      json['cardUnderPhoenix'],
+      CardDto.fromJson,
+    ),
   );
 
   Map<String, dynamic> toJson() => {
@@ -195,6 +204,7 @@ class PlayerSnapshotDto {
     'schupfCompletedPlayers': schupfCompletedPlayers,
     'schupfReceipts': [for (final receipt in schupfReceipts) receipt.toJson()],
     'playedCards': ?playedCards?.map((card) => card.toJson()).toList(),
+    'cardUnderPhoenix': ?cardUnderPhoenix?.toJson(),
   };
 
   PlayerSnapshot toDomain() => PlayerSnapshot(
@@ -228,5 +238,6 @@ class PlayerSnapshotDto {
     schupfCompletedPlayers: schupfCompletedPlayers,
     schupfReceipts: [for (final receipt in schupfReceipts) receipt.toDomain()],
     playedCards: playedCards?.map((card) => card.toDomain()).toList(),
+    cardUnderPhoenix: cardUnderPhoenix?.toDomain(),
   );
 }

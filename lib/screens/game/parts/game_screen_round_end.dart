@@ -9,10 +9,10 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     if (scoreState.roundNumber <= _lastDialogRoundNumber) return;
 
     _lastDialogRoundNumber = scoreState.roundNumber;
-    _roundCompleteAcknowledged = false;
     unawaited(_recordRoundInHistory(snapshot));
     final gameResult = _buildGameResultMessage(
       scoreState,
+      players: snapshot.players,
       localTeam: _localTeam(snapshot),
     );
 
@@ -47,6 +47,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
       final route = MaterialPageRoute<void>(
         builder: (context) => RoundSummaryScreen(
           scoreState: scoreState,
+          players: snapshot.players,
           localTeam: _localTeam(snapshot),
           awaitingPlayers: _awaitingNextRound,
           onBackHome: () {
@@ -55,12 +56,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
           },
           onStartNextRound: scoreState.gameComplete
               ? null
-              : () async {
-                  setState(() {
-                    _roundCompleteAcknowledged = true;
-                  });
-                  await _startRound();
-                },
+              : _acknowledgeRoundSummary,
         ),
       );
       _roundSummaryRoute = route;
@@ -136,6 +132,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
 
   ({String message, bool isPositive})? _buildGameResultMessage(
     ScoreState scoreState, {
+    required List<GamePlayer> players,
     required int localTeam,
   }) {
     if (!scoreState.gameComplete) return null;
@@ -143,16 +140,10 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     if (winningTeam == null) {
       return (message: 'The game ends in a tie!', isPositive: false);
     }
-    return winningTeam == localTeam
-        ? (message: 'Your team wins the game!', isPositive: true)
-        : (message: 'Other team wins the game!', isPositive: false);
-  }
-
-  int _localTeam(PlayerSnapshot snapshot) {
-    for (final player in snapshot.players) {
-      if (player.id == _humanId) return player.seat % 2;
-    }
-    return 0;
+    return (
+      message: '${teamNames(players, winningTeam)} win the game!',
+      isPositive: winningTeam == localTeam,
+    );
   }
 
   /// Called when players went out: celebrate (or announce) a successful
@@ -184,7 +175,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
       (TichuCall.grandTichu, true) => Celebration.grandTichuMatch,
     };
     if (celebration == null) return;
-    final isPositive = _isOurTeamPlayer(snapshot, outId);
+    final isPositive = _sameTeam(snapshot, _humanId, outId);
     setState(() {
       // A running Tichu overlay turns into the Tichu match one.
       if (_tichuOutEvent == null) _tichuOutEventId++;
@@ -210,15 +201,5 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     int seatOf(String id) =>
         snapshot.players.firstWhere((player) => player.id == id).seat;
     return seatOf(a) % 2 == seatOf(b) % 2;
-  }
-
-  bool _isOurTeamPlayer(PlayerSnapshot snapshot, String playerId) {
-    final mySeat = snapshot.players
-        .firstWhere((player) => player.id == _humanId)
-        .seat;
-    final winnerSeat = snapshot.players
-        .firstWhere((player) => player.id == playerId)
-        .seat;
-    return mySeat % 2 == winnerSeat % 2;
   }
 }

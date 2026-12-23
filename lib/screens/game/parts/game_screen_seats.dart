@@ -2,7 +2,7 @@ part of '../game_screen.dart';
 
 /// The human's hand area and the three other seats around the table.
 mixin _GameScreenSeats on _GameScreenStateBase {
-  Widget _buildHandArea(BuildContext context, _TableFlags flags) {
+  Widget _buildHandArea(_TableFlags flags) {
     final snapshot = flags.snapshot;
     final lastHand = snapshot == null ? null : lastHandOf(snapshot, _humanId);
     final handArea = PlayerHandArea(
@@ -25,9 +25,7 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       humanGrandTichu: flags.humanGrandTichu,
       isSchupfActive: flags.isSchupfActive,
       hasSchupfReceipts: flags.hasSchupfReceipts,
-      schupfToLeft: _schupfToLeft,
-      schupfToPartner: _schupfToPartner,
-      schupfToRight: _schupfToRight,
+      schupfSelection: _schupf,
       schupfSentCards: _schupfSentCards,
       schupfReceipts: snapshot?.schupfReceipts ?? const [],
       schupfAckPending: _schupfAckPending,
@@ -49,7 +47,7 @@ mixin _GameScreenSeats on _GameScreenStateBase {
             constraints: const BoxConstraints(maxWidth: 360),
             child: LastHandView(
               lastHand: lastHand,
-              localTeam: (_resolveSelfSeat(snapshot) ?? 0) % 2,
+              localTeam: _localTeam(snapshot),
             ),
           ),
         ),

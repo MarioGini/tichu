@@ -31,16 +31,23 @@ mixin _GameScreenActions on _GameScreenStateBase {
     _requestKeyboardFocus();
   }
 
+  /// Deselects every card; nothing once the player has left the table (a
+  /// move's answer may come after that).
   @override
-  Future<void> _startRound() async {
-    if (_gameId == null || !_roundCompleteAcknowledged) return;
-    await _acknowledgeRoundSummary();
+  void _clearSelection() {
+    if (!mounted) return;
+    setState(() {
+      _selectedIndexes.clear();
+      _aiSuggestionSelectionOwned = false;
+    });
   }
 
   @override
   Future<void> _playSelected() async {
     final snapshot = _snapshot;
     if (snapshot == null || _selectedIndexes.isEmpty) return;
+    if (_ownMoveInFlight) return;
+    final revision = _matchRevision;
 
     var selectedTurn = _resolveSelectedTurn(snapshot);
     if (selectedTurn == null) {
@@ -79,11 +86,9 @@ mixin _GameScreenActions on _GameScreenStateBase {
           cards: selectedTurn.cards,
           inputWish: inputWish,
         ),
+        revision: revision,
       );
-      setState(() {
-        _selectedIndexes.clear();
-        _aiSuggestionSelectionOwned = false;
-      });
+      _clearSelection();
     } on Exception catch (error) {
       _showSnack(error.toString());
     }
@@ -94,6 +99,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
     final snapshot = _snapshot;
     if (snapshot == null) return;
 
+    if (_ownMoveInFlight) return;
     if (snapshot.schupfReceipts.isNotEmpty || _schupfAckPending) return;
     if (snapshot.phase != GamePhase.play) return;
     if (snapshot.pendingDragonGiveBy == _humanId) return;
@@ -119,10 +125,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
       await _submitGameAction(
         PlayTurnAction(playerId: _humanId, cards: playableBomb.cards),
       );
-      setState(() {
-        _selectedIndexes.clear();
-        _aiSuggestionSelectionOwned = false;
-      });
+      _clearSelection();
     } on Exception catch (error) {
       _showSnack(error.toString());
     }
@@ -146,13 +149,10 @@ mixin _GameScreenActions on _GameScreenStateBase {
   Future<void> _pass() async {
     final snapshot = _snapshot;
     if (snapshot == null) return;
-    if (!_canPass(snapshot)) return;
+    if (_ownMoveInFlight || !_canPass(snapshot)) return;
     try {
       await _submitGameAction(PassAction(playerId: _humanId));
-      setState(() {
-        _selectedIndexes.clear();
-        _aiSuggestionSelectionOwned = false;
-      });
+      _clearSelection();
     } on Exception catch (error) {
       final gameId = _gameId;
       if (gameId != null) {

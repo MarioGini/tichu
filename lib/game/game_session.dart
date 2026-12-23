@@ -136,6 +136,28 @@ class GameLobbyListEntry {
 
   /// Whether no seat is left to join.
   bool get isFull => occupiedSeats >= totalSeats;
+
+  @override
+  bool operator ==(Object other) =>
+      other is GameLobbyListEntry &&
+      other.lobbyId == lobbyId &&
+      other.gameName == gameName &&
+      other.hostDisplayName == hostDisplayName &&
+      other.targetScore == targetScore &&
+      other.visibility == visibility &&
+      other.occupiedSeats == occupiedSeats &&
+      other.totalSeats == totalSeats;
+
+  @override
+  int get hashCode => Object.hash(
+    lobbyId,
+    gameName,
+    hostDisplayName,
+    targetScore,
+    visibility,
+    occupiedSeats,
+    totalSeats,
+  );
 }
 
 /// Lobby and session lifecycle contract for multiplayer-capable backends.

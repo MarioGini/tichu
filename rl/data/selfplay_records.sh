@@ -38,7 +38,7 @@ chunk() {
   local t0=$SECONDS
   if "$BIN" --seed=$((2000000 + 10#$c)) --episodes=1000 --target-score=1000 \
       --format=records --epsilon=0 \
-      --nn-policy=assets/bots/tichu_q_ppo2.safetensors \
+      --nn-policy=assets/bots/tichu_q_ppo3.safetensors \
       $SCHUPF_ARGS \
       "${kernel[@]}" --output=/dev/stdout 2> "$OUT/logs/c$c.err" \
       | xz -T1 -6 > "$rec.tmp"; then

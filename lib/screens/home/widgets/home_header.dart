@@ -97,15 +97,7 @@ class _ProfileChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final avatar = CircleAvatar(
-      radius: 14,
-      backgroundColor: theme.colorScheme.secondary,
-      foregroundColor: Colors.black87,
-      child: Text(
-        playerInitial(name),
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-      ),
-    );
+    final avatar = PlayerAvatar(name: name, radius: 14, fontSize: 13);
     if (!showName) {
       return Tooltip(
         message: _profileTooltip,

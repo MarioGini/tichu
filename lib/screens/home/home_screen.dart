@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_session.dart';
@@ -13,6 +14,7 @@ import 'package:tichu/screens/lobby/lobby_screen.dart';
 import 'package:tichu/screens/observe/observe_screen.dart';
 import 'package:tichu/screens/profile/profile_screen.dart';
 import 'package:tichu/screens/rules/rules_screen.dart';
+import 'package:tichu/screens/shared/messages.dart';
 import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/account/player_account.dart';
 import 'package:tichu/services/invite/invite_link.dart';
@@ -21,6 +23,7 @@ import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/multiplayer/solo_match.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 import 'package:tichu/widgets/card_widget.dart';
+import 'package:tichu/widgets/game_gradient_background.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -192,11 +195,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _refreshGames() async {
     try {
       final games = await _multiplayerBackend.sessionService.listGames();
-      if (mounted) {
-        setState(() {
-          _games = games;
-        });
-      }
+      // Asked every few seconds: only a change rebuilds the screen.
+      if (!mounted || listEquals(games, _games)) return;
+      setState(() => _games = games);
     } on Exception catch (_) {}
   }
 
@@ -380,8 +381,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await action();
     } on Exception catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$error')));
+      showMessage(context, '$error');
     } finally {
       if (mounted) {
         setState(() {
@@ -393,15 +393,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0, -0.4),
-          radius: 1.3,
-          colors: [Color(0xFF1C7A50), Color(0xFF0F5D3D), Color(0xFF07301F)],
-          stops: [0, 0.55, 1],
-        ),
-      ),
+    body: LobbyGradientBackground(
       child: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {

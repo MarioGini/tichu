@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/screens/home/home_screen.dart';
 import 'package:tichu/screens/home/widgets/home_dialogs.dart';
+import 'package:tichu/screens/home/widgets/open_games_panel.dart';
 import 'package:tichu/screens/lobby/lobby_screen.dart';
 import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/local/table_authority.dart';
@@ -254,6 +255,36 @@ void main() {
     final game = (await authority.listGames()).single;
     expect(game.visibility, GameLobbyVisibility.public);
 
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('refreshing rebuilds home only when the games changed', (
+    tester,
+  ) async {
+    final authority = _CountingAuthority();
+    await _pumpHome(tester, authority);
+    OpenGamesPanel panel() => tester.widget(find.byType(OpenGamesPanel));
+
+    Future<void> openGame(String host) =>
+        authority.createLobby(CreateGameLobbyRequest(displayName: host));
+    Future<void> refresh() async {
+      final calls = authority.listCalls;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(authority.listCalls, greaterThan(calls));
+    }
+
+    await openGame('Anna');
+    await refresh();
+    expect(find.textContaining('Anna'), findsWidgets);
+
+    final before = panel();
+    await refresh();
+    expect(panel(), same(before));
+
+    await openGame('Luca');
+    await refresh();
+    expect(find.textContaining('Luca'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
   });
 }

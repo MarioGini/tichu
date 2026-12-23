@@ -48,7 +48,7 @@ class HandDisplay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (cards.isEmpty) {
-      return _buildEmpty(context);
+      return _buildEmpty();
     }
 
     return LayoutBuilder(
@@ -132,11 +132,9 @@ class HandDisplay extends StatelessWidget {
     },
   );
 
-  /// Hand played out: a slim full-width bar with the header and position.
-  Widget _buildEmpty(BuildContext context) {
-    if (header == null && finishPosition == null) {
-      return const SizedBox.shrink();
-    }
+  /// No cards to show (yet): a slim full-width bar with the header.
+  Widget _buildEmpty() {
+    if (header == null) return const SizedBox.shrink();
     return Container(
       width: double.infinity,
       constraints: const BoxConstraints(minHeight: 48),
@@ -146,34 +144,7 @@ class HandDisplay extends StatelessWidget {
         isFinished: isFinished,
         borderRadius: 16,
       ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ?header,
-            if (finishPosition != null) ...[
-              const SizedBox(width: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 3,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.greenAccent.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: Colors.greenAccent),
-                ),
-                child: Text(
-                  finishPlaceLabel(finishPosition!),
-                  style: Theme.of(context).textTheme.labelLarge
-                      ?.copyWith(color: Colors.greenAccent),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+      child: FittedBox(fit: BoxFit.scaleDown, child: header),
     );
   }
 }

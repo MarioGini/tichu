@@ -37,6 +37,9 @@ class FakeGameMatchService
   final List<RoundSummaryAcknowledgement> acknowledgements =
       <RoundSummaryAcknowledgement>[];
   Duration? automatedActionDelay;
+
+  /// Holds back the answer to every action until it completes.
+  Completer<void>? holdAnswers;
   GameMatchView? _latestView;
 
   void emit(
@@ -45,6 +48,7 @@ class FakeGameMatchService
     bool roundAcknowledgementRequired = false,
     List<String> awaitingRoundAcknowledgement = const [],
     int? selfSeat,
+    bool seatTakenWhileOffline = false,
   }) {
     final resolvedSelfSeat =
         selfSeat ??
@@ -57,6 +61,7 @@ class FakeGameMatchService
       revision: revision,
       roundAcknowledgementRequired: roundAcknowledgementRequired,
       awaitingRoundAcknowledgement: awaitingRoundAcknowledgement,
+      seatTakenWhileOffline: seatTakenWhileOffline,
       snapshot: snapshot,
     );
     final dto = match_dto.GameMatchViewDto.fromDomain(view);
@@ -105,6 +110,7 @@ class FakeGameMatchService
     ).toDomain();
     submissions.add(roundTrippedSubmission);
     actions.add(roundTrippedSubmission.action);
+    await holdAnswers?.future;
   }
 
   @override

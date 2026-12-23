@@ -101,10 +101,10 @@ mixin _GameScreenInput on _GameScreenStateBase {
     } else if (isRepeat) {
       return KeyEventResult.ignored;
     } else if (_isEnter(key)) {
-      _trySchupfCursorAssign(snapshot, submitWhenFull: true);
+      _assignSchupfCard(snapshot, submitWhenFull: true);
     } else if (key == LogicalKeyboardKey.space ||
         key == LogicalKeyboardKey.arrowUp) {
-      _trySchupfCursorAssign(snapshot, submitWhenFull: false);
+      _assignSchupfCard(snapshot, submitWhenFull: false);
     } else if (key == LogicalKeyboardKey.escape) {
       SchupfSlot.values.forEach(_clearSchupfSlot);
     } else {
@@ -156,10 +156,7 @@ mixin _GameScreenInput on _GameScreenStateBase {
         _toggleSelect(cursor);
       }
     } else if (key == LogicalKeyboardKey.escape) {
-      setState(() {
-        _selectedIndexes.clear();
-        _aiSuggestionSelectionOwned = false;
-      });
+      _clearSelection();
     } else if (_isEnter(key)) {
       _playSelectedFromKeyboard(snapshot);
     } else if (key == LogicalKeyboardKey.keyP) {
@@ -235,164 +232,69 @@ mixin _GameScreenInput on _GameScreenStateBase {
     });
   }
 
-  /// Returns the list of hand cards not yet assigned to a schupf slot,
-  /// or `null` if schupf cursor navigation is not applicable.
-  List<Card>? _schupfAvailableCards(PlayerSnapshot snapshot) {
-    final isSchupfActive =
-        snapshot.phase == GamePhase.schupf &&
-        !snapshot.schupfCompletedPlayers.contains(_humanId);
-    if (!isSchupfActive) return null;
-    if (!_hasKeyboard) return null;
-
-    final canSubmit =
-        _schupfToLeft != null &&
-        _schupfToPartner != null &&
-        _schupfToRight != null;
-    if (canSubmit) return null;
-
-    final selectedCards = <Card>{
-      ...[_schupfToLeft, _schupfToPartner, _schupfToRight].whereType<Card>(),
-    };
-    final available = _hand.where((c) => !selectedCards.contains(c)).toList();
-    return available.isEmpty ? null : available;
-  }
-
-  /// Assigns the card under the schupf cursor to the next empty slot.
-  /// Returns `true` if the event was handled.
-  /// With [submitWhenFull], schupfs once all three slots are filled.
-  bool _trySchupfCursorAssign(
+  /// Puts the card under the schupf cursor into the next free slot. With
+  /// [submitWhenFull], schupfs once all three slots are filled.
+  void _assignSchupfCard(
     PlayerSnapshot snapshot, {
     required bool submitWhenFull,
   }) {
-    final isSchupfActive =
-        snapshot.phase == GamePhase.schupf &&
-        !snapshot.schupfCompletedPlayers.contains(_humanId);
-    if (!isSchupfActive) return false;
-    if (!_hasKeyboard) return false;
-
-    final canSubmit =
-        _schupfToLeft != null &&
-        _schupfToPartner != null &&
-        _schupfToRight != null;
-    if (canSubmit) {
+    if (!_isSchupfing(snapshot) || !_hasKeyboard) return;
+    final slot = _schupf.nextFreeSlot;
+    if (slot == null) {
       if (submitWhenFull) unawaited(_submitSchupf());
-      return true;
+      return;
     }
-
-    final available = _schupfAvailableCards(snapshot);
-    if (available == null) return true;
-
-    final cursor = (_schupfCursorIndex ?? (available.length - 1)).clamp(
-      0,
-      available.length - 1,
-    );
-    final card = available[cursor];
-    if (_schupfToRight == null) {
-      _setSchupfSlot(SchupfSlot.right, card);
-    } else if (_schupfToPartner == null) {
-      _setSchupfSlot(SchupfSlot.partner, card);
-    } else if (_schupfToLeft == null) {
-      _setSchupfSlot(SchupfSlot.left, card);
-    }
-    return true;
+    final available = _schupf.available(_hand);
+    if (available.isEmpty) return;
+    final last = available.length - 1;
+    _setSchupfSlot(slot, available[math.min(_schupfCursorIndex ?? last, last)]);
   }
 
   /// Moves the schupf cursor by [delta] (-1 = left, +1 = right).
   void _moveSchupfCursor(PlayerSnapshot snapshot, int delta) {
-    final available = _schupfAvailableCards(snapshot);
-    if (available == null) return;
-
-    final cursor = _schupfCursorIndex ?? (available.length - 1);
+    if (!_isSchupfing(snapshot) || !_hasKeyboard || _schupf.isComplete) return;
+    final last = _schupf.available(_hand).length - 1;
+    if (last < 0) return;
     setState(() {
-      _schupfCursorIndex = (cursor + delta).clamp(0, available.length - 1);
+      _schupfCursorIndex = ((_schupfCursorIndex ?? last) + delta).clamp(
+        0,
+        last,
+      );
     });
   }
 
   @override
   void _setSchupfSlot(SchupfSlot slot, Card card) {
     setState(() {
-      if (_schupfToLeft == card) _schupfToLeft = null;
-      if (_schupfToPartner == card) _schupfToPartner = null;
-      if (_schupfToRight == card) _schupfToRight = null;
-
-      switch (slot) {
-        case SchupfSlot.left:
-          _schupfToLeft = card;
-        case SchupfSlot.partner:
-          _schupfToPartner = card;
-        case SchupfSlot.right:
-          _schupfToRight = card;
-      }
-      if (_hasKeyboard) {
-        _syncSchupfCursor(defaultToRightMost: true);
-      } else {
-        _schupfCursorIndex = null;
-      }
+      _schupf = _schupf.withCard(slot, card);
+      _syncSchupfCursor();
     });
   }
 
   @override
   void _clearSchupfSlot(SchupfSlot slot) {
     setState(() {
-      switch (slot) {
-        case SchupfSlot.left:
-          _schupfToLeft = null;
-        case SchupfSlot.partner:
-          _schupfToPartner = null;
-        case SchupfSlot.right:
-          _schupfToRight = null;
-      }
-      if (_hasKeyboard) {
-        _syncSchupfCursor(defaultToRightMost: true);
-      } else {
-        _schupfCursorIndex = null;
-      }
+      _schupf = _schupf.without(slot);
+      _syncSchupfCursor();
     });
   }
 
+  /// Keeps the cursor on a card that is still in the hand, starting at the
+  /// rightmost; none without a keyboard or once the slots are full.
   @override
-  void _syncSchupfCursor({required bool defaultToRightMost}) {
-    if (!_hasKeyboard) {
-      _schupfCursorIndex = null;
-      return;
-    }
-    final canSubmit =
-        _schupfToLeft != null &&
-        _schupfToPartner != null &&
-        _schupfToRight != null;
-    if (canSubmit) {
-      _schupfCursorIndex = null;
-      return;
-    }
-
-    final selectedCards = <Card>{
-      ...[_schupfToLeft, _schupfToPartner, _schupfToRight].whereType<Card>(),
-    };
-    final available = _hand.where((c) => !selectedCards.contains(c)).length;
-    if (available == 0) {
-      _schupfCursorIndex = null;
-      return;
-    }
-
-    if (_schupfCursorIndex == null) {
-      _schupfCursorIndex = defaultToRightMost ? available - 1 : 0;
-      return;
-    }
-    _schupfCursorIndex = _schupfCursorIndex!.clamp(0, available - 1);
+  void _syncSchupfCursor() {
+    final last = !_hasKeyboard || _schupf.isComplete
+        ? -1
+        : _schupf.available(_hand).length - 1;
+    _schupfCursorIndex = last < 0
+        ? null
+        : math.min(_schupfCursorIndex ?? last, last);
   }
 
   @override
   bool get _hasKeyboard {
-    final mediaQuery = MediaQuery.maybeOf(context);
-    if (mediaQuery != null) {
-      final shortestSide = math.min(
-        mediaQuery.size.width,
-        mediaQuery.size.height,
-      );
-      if (shortestSide < 600) {
-        return false;
-      }
-    }
+    final size = MediaQuery.maybeSizeOf(context);
+    if (size != null && size.shortestSide < 600) return false;
 
     switch (defaultTargetPlatform) {
       case TargetPlatform.macOS:

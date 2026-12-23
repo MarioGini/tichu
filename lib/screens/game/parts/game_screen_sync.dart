@@ -39,12 +39,89 @@ mixin _GameScreenSync on _GameScreenStateBase {
     }
   }
 
+  @override
+  Duration get _opponentDelay =>
+      Duration(milliseconds: (_options.opponentDelaySeconds * 1000).round());
+
   void _handleMatchView(GameMatchView view) {
+    _waitingViews.add(view);
+    if (_personsPlayTimer == null) _showWaitingViews();
+  }
+
+  /// Shows the waiting views in order. A person's play is first shown at
+  /// their seat for as long as a bot's, then on the table; only the latest
+  /// one when several wait, so that the screen keeps up.
+  void _showWaitingViews() {
+    while (_waitingViews.isNotEmpty) {
+      final shown = _snapshot;
+      final play = shown == null
+          ? null
+          : _waitingViews.first.snapshot.personsPlaySince(shown);
+      if (shown != null &&
+          play != null &&
+          _opponentDelay > Duration.zero &&
+          !_laterPlayWaits()) {
+        _handleSnapshot(shown.withPendingPlay(play.playerId, play.cards));
+        _personsPlayTimer = Timer(_opponentDelay, () {
+          _personsPlayTimer = null;
+          _applyView(_waitingViews.removeFirst());
+          _showWaitingViews();
+        });
+        return;
+      }
+      _applyView(_waitingViews.removeFirst());
+    }
+  }
+
+  bool _laterPlayWaits() {
+    var previous = _waitingViews.first.snapshot;
+    for (final view in _waitingViews.skip(1)) {
+      if (view.snapshot.personsPlaySince(previous) != null) return true;
+      previous = view.snapshot;
+    }
+    return false;
+  }
+
+  /// Tells when a bot takes over the seat of a person or hands it back.
+  void _announceSeatChanges(GameMatchView view) {
+    final before = {
+      for (final player in _snapshot?.players ?? const <GamePlayer>[])
+        player.id: player.type,
+    };
+    final taken = <String>[];
+    final back = <String>[];
+    for (final player in view.snapshot.players) {
+      if (player.id == _humanId) {
+        // Told once the seat is theirs again.
+        if (player.type != PlayerType.human) continue;
+        if (view.seatTakenWhileOffline && !_seatWasTaken) {
+          _showSnack('You were offline, so a bot played for you.');
+        }
+        _seatWasTaken = view.seatTakenWhileOffline;
+      } else if ((before[player.id] ?? player.type) != player.type) {
+        (player.type == PlayerType.human ? back : taken).add(player.name);
+      }
+    }
+    if (taken.isNotEmpty) {
+      _showSnack('A bot now plays for ${joinNames(taken)}.');
+    }
+    if (back.isNotEmpty) {
+      _showSnack('${joinNames(back)} ${back.length == 1 ? 'is' : 'are'} back.');
+    }
+  }
+
+  void _applyView(GameMatchView view) {
+    _announceSeatChanges(view);
+    final otherPeople = view.snapshot.players.any(
+      (player) => player.id != _humanId && player.type == PlayerType.human,
+    );
+    if (otherPeople &&
+        view.snapshot.phase == GamePhase.play &&
+        view.snapshot.hand.length < _hand.length) {
+      _ownPlayShownUntil = DateTime.now().add(_opponentDelay);
+    }
     _matchRevision = view.revision;
     _selfSeat = view.selfSeat;
-    if (!view.roundAcknowledgementRequired) {
-      _roundCompleteAcknowledged = true;
-    }
     _gameId = view.matchId;
     _awaitingNextRound.value = [
       for (final id in view.awaitingRoundAcknowledgement)
@@ -68,6 +145,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
     }
     setState(() {
       _snapshot = snapshot;
+      if (_ownMove?.hasLanded(snapshot, _humanId) ?? false) _ownMove = null;
       if (_schupfAckPending && snapshot.schupfReceipts.isEmpty) {
         _schupfAckPending = false;
         _schupfSentCards = <Card>[];
@@ -101,21 +179,11 @@ mixin _GameScreenSync on _GameScreenStateBase {
         _dragonGiveKey = dragonKey;
         _dragonGiveTurn = snapshot.lastPlayedTurn;
       }
-      final isSchupfActive =
-          snapshot.phase == GamePhase.schupf &&
-          !snapshot.schupfCompletedPlayers.contains(_humanId);
-      if (!isSchupfActive) {
-        _schupfToLeft = null;
-        _schupfToPartner = null;
-        _schupfToRight = null;
-      }
-      _aiSuggestionSelectionOwned = false;
-
-      // Initialize / reset schupf keyboard cursor.
-      if (_hasKeyboard && isSchupfActive && _schupfCursorIndex == null) {
-        _syncSchupfCursor(defaultToRightMost: true);
-      } else if (!isSchupfActive) {
+      if (!_isSchupfing(snapshot)) {
+        _schupf = const SchupfSelection();
         _schupfCursorIndex = null;
+      } else if (_schupfCursorIndex == null) {
+        _syncSchupfCursor();
       }
 
       final isShowingGrandTichuDecision = _shouldShowGrandTichuDecision(
@@ -144,8 +212,10 @@ mixin _GameScreenSync on _GameScreenStateBase {
     });
   }
 
+  /// Sends [action], decided on the view of [revision] (default: the
+  /// latest one).
   @override
-  Future<void> _submitGameAction(GameAction action) async {
+  Future<void> _submitGameAction(GameAction action, {int? revision}) async {
     final matchService = _matchService;
     final gameId = _gameId;
     if (gameId == null) {
@@ -154,19 +224,30 @@ mixin _GameScreenSync on _GameScreenStateBase {
     // Whatever the player does replaces a pending auto-pass.
     _autoPassTimer?.cancel();
     _autoPassTimer = null;
-    final endsTurn = action is PassAction || action is PlayTurnAction;
-    if (endsTurn) _ownMoveInFlight = true;
+    _OwnMove? move;
+    if (action is PassAction || action is PlayTurnAction) {
+      move = _OwnMove(
+        handSize: _hand.length,
+        onTurn: _snapshot?.currentPlayerId == _humanId,
+      );
+      setState(() => _ownMove = move);
+    }
     try {
       await matchService.submitAction(
         gameId,
         GameActionSubmission(
           clientActionId: _nextClientActionId(),
           action: action,
+          revision: revision ?? _matchRevision,
         ),
         accessToken: _sessionHandle.accessToken,
       );
     } finally {
-      if (endsTurn) _ownMoveInFlight = false;
+      // Not a later move's: this one may have landed before its answer.
+      if (move != null && identical(_ownMove, move)) {
+        _ownMove = null;
+        if (mounted) setState(() {});
+      }
     }
   }
 
@@ -188,9 +269,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
 
   @override
   Future<void> _applyOpponentDelay() async {
-    final delay = Duration(
-      milliseconds: (_options.opponentDelaySeconds * 1000).round(),
-    );
+    final delay = _opponentDelay;
     final gameId = _gameId;
     if (gameId != null && _matchService is AdjustableAutomatedActionDelay) {
       final delayService = _matchService as AdjustableAutomatedActionDelay;
@@ -205,7 +284,11 @@ mixin _GameScreenSync on _GameScreenStateBase {
   String _nextClientActionId() =>
       '$_humanId-${++_clientActionCounter}-$_matchRevision';
 
+  /// The local player's team (0 = even seats, 1 = odd seats).
   @override
+  int _localTeam(PlayerSnapshot? snapshot) =>
+      (_resolveSelfSeat(snapshot) ?? 0) % 2;
+
   int? _resolveSelfSeat(PlayerSnapshot? snapshot) {
     final currentSeat = _selfSeat;
     if (currentSeat != null) return currentSeat;

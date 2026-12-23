@@ -237,17 +237,10 @@ class LobbySeatCard extends StatelessWidget {
                   color: Colors.white70,
                 )
               else
-                CircleAvatar(
+                PlayerAvatar(
+                  name: _seatPrimaryLabel(seat),
                   radius: 10,
-                  backgroundColor: theme.colorScheme.secondary,
-                  foregroundColor: Colors.black87,
-                  child: Text(
-                    playerInitial(_seatPrimaryLabel(seat)),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
+                  fontSize: 11,
                 ),
               const SizedBox(width: 6),
               Expanded(

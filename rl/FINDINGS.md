@@ -214,8 +214,8 @@ right, a split pair by suit (Red, Green, Blue, Black: the later right).
 
 How strong it is, second hand: ainze/tichu lost to it by 43.9 ± 5.7 points a
 round, and by 13.4 ± 6.0 to its policy without search (their
-`docs/notes/2026-11-14-sean-bot-gap-*`). tichuengine's author ran that bot on
-his side; the site has no API and needs a login.
+`docs/notes/2026-11-14-sean-bot-gap-*`). Their notes mention an adapter by its
+author, so he probably ran their bot himself. The site shows no API and needs a login.
 
 ## Other bots (Dec 2026)
 

@@ -8,6 +8,10 @@ runner (`--ai=` / `--opponent-ai=`, `lib/headless/ai_specs.dart`):
 | `dave-orr[:bot=NAME]` | [dave-orr/Tichu-ai](https://github.com/dave-orr/Tichu-ai), default `best` (since Dec 2026 `dnet2`: one actor-critic self-play net makes every decision, no search), the bot of tichu.squidbox.com | none published: for private evaluation only |
 | `tichubot[:model=NAME]` | [yDiffraction/TichuBot](https://github.com/yDiffraction/TichuBot), default `ppo_r4_2800` (PPO self-play, its strongest) | BSD 2-Clause |
 
+A third connector, for the bots of [tichuengine.com](#tichuenginecom), is a
+client of its own: that site deals the cards and referees, so its bots cannot
+sit at our table and have no spec here.
+
 Their code is not in this repository. `tool/external/setup.sh` checks out
 the commits the bridges were written against under `build/external` (or
 `$TICHU_EXTERNAL_DIR`), builds Dave Orr's engine with our bridge
@@ -98,3 +102,38 @@ Almost all of the gap to TichuBot (about 23 points per round) comes from
 Tichu calls: TichuBot gains about +30 per round from its calls, v11 +6.5;
 card points without calls are even. On identical hands where both called
 Tichu, TichuBot made 84% of its calls and v11 60%.
+
+## tichuengine.com
+
+`tichuengine_client.dart` plays our AI against the site's Grandmaster bots
+through the site's own API. In a duplicate game both our seats play 8 deals
+that four all-Grandmaster tables have played; `vs_bots` is our score minus
+their average. In November 2026 v10 lost all 11 (-64 a hand).
+
+It is a hobby server and its owner has not been asked: one table at a time,
+small samples. It needs one account per seat; tokens come from
+`POST https://api.tichuengine.com/api/auth/login` and stay out of the repo.
+
+```sh
+kernels/build_native.sh
+dart compile exe tool/external/tichuengine_client.dart -o build/bin/tichuengine_client
+build/bin/tichuengine_client --mode=duplicate --games=6 --jwt-file=A --jwt-file2=B \
+    --out=rl/outputs/tichuengine.jsonl
+```
+
+Run it from the repository root. A game that broke off goes on with
+`--resume=TABLE` (the table is printed at the start) and the same `--mode`.
+
+The server sends every seat's cards; the client reads only its own seat's
+and the public moves. At each decision it rebuilds the hand in our engine,
+with the hidden cards guessed so that they explain every move so far, and
+asks the AI there. Where the site's moves do not fit our engine:
+
+- **Bomb after the last pass.** The site leaves time for a bomb before the
+  trick is taken (duplicate games keep that window); our engine takes the
+  trick with the last pass. The rebuilt trick stays open for such a bomb.
+- **A move against the wish** that no guess of the hidden cards explains
+  counts as played, and the wish stays open.
+
+Our AI never bombs out of turn. It sees the match score in standard games;
+in duplicate games, which count points, it always plays from 0-0.

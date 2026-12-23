@@ -135,6 +135,15 @@ class LocalScoreTracker {
     return tracker;
   }
 
+  /// Takes over a match that stands at these totals (a game followed from
+  /// another server), before its next round is played.
+  void resumeAt({required int teamOneTotal, required int teamTwoTotal}) {
+    _state = _state.copyWith(
+      teamOneTotal: teamOneTotal,
+      teamTwoTotal: teamTwoTotal,
+    );
+  }
+
   void startNewRound(List<GamePlayer> players) {
     _capturedCards
       ..clear()

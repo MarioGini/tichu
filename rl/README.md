@@ -78,7 +78,7 @@ v12 (`--ai=v12`), one definition for the app and the headless runner
 | Play | `tichu_q_ppo3` |
 | Schupf | `tichu_schupf_net` (any card to anyone) |
 | Tichu / Grand Tichu | `tichu_call_v12`, `tichu_grand_v12` |
-| Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds from `tichu_belief_v4`, rollouts cut after 8 actions and finished by `tichu_value_v1` |
+| Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds from `tichu_belief_v5`, rollouts cut after 8 actions and finished by `tichu_value_v1` |
 
 Only nets of the current feature layout load (`rl.schema.upgrade_net` widens
 v9 nets); older nets and bots (v11 and before) are in git history. `BotAgent`
@@ -135,12 +135,13 @@ machines, and `--schupf-episodes` retrains the schupf net as well.
 A play head on the value net's trunk, trained on the search's own values:
 
 ```bash
-# 1. the bot's searched decisions
-build/bin/headless --ai=v12 --opponent-ai=v12 \
+# 1. the bot's searched decisions, with the MLP belief net that the play net will carry
+B=assets/bots/tichu_belief_v4.safetensors
+build/bin/headless --ai=v12:belief=$B --opponent-ai=v12:belief=$B \
     --mixed --episodes=200 --play-rows=rl/outputs/play/rows01.jsonl
 # 2. train from the value net's .pt; --belief-net: the belief of the AI that wrote the rows
 rl/.venv/bin/python -m rl.play.play_train --data='rl/outputs/play/*.jsonl' \
-    --value-net=V.pt --belief-net=assets/bots/tichu_belief_v4.safetensors \
+    --value-net=V.pt --belief-net=$B \
     --output=rl/outputs/play/play.safetensors
 # 3. duel, then repeat with the new net in step 1
 rl/.venv/bin/python -m rl.eval.duel \
@@ -257,7 +258,7 @@ rl/.venv/bin/python -m rl.value.value_export --net=rl/outputs/value_td_nets/rk_t
     --output=assets/bots/tichu_value_v1.safetensors
 ```
 
-On the web its encoder runs as wasm SIMD (`kernels/build_web.sh`).
+On the web its encoder and the belief net's run as wasm SIMD (`kernels/build_web.sh`).
 
 ## Schupf net and calls
 
@@ -269,7 +270,8 @@ call actors learned to decide as TichuBot `ppo_r4_2800` (BSD-2-Clause) does, on
 
 ## Belief net
 
-`tichu_belief_v4` predicts who holds each unseen card, and (`--structure`)
+`tichu_belief_v5`, a transformer that also reads the round's moves in order
+(`rl/value/belief_transformer.py`), predicts who holds each unseen card, and (`--structure`)
 each player's bombs and number of high cards, which `WorldSampler.structured`
 matches when it deals the search's worlds. It reads the passes, so it learns
 from games with the schupf the app plays:
@@ -281,13 +283,13 @@ cp build/bin/headless build/bin/headless_run
 SCHUPF_ARGS="--schupf-net=$N/tichu_schupf_net.safetensors --tichu-actor=$N/tichu_call_v12.safetensors \
   --grand-actor=$N/tichu_grand_v12.safetensors" rl/data/selfplay_records.sh rl/outputs/belief 1 200 4
 rl/.venv/bin/python -m rl.value.value_data --out-dir=rl/outputs/belief/rows \
-    --records='rl/outputs/belief/records/*.games.jsonl.xz' --rate=0.05 --shards=4
+    --records='rl/outputs/belief/records/*.games.jsonl.xz' --rate=0.05 --shards=4 --moves
 # 6 to 10 epochs, one per call, each from the last (--init), lr 7e-4 down to 7e-5
 rl/.venv/bin/python -m rl.value.belief_train --data='rl/outputs/belief/rows/*.npz' \
-    --output=rl/outputs/belief/belief.safetensors --epochs=1 --lr=1e-3 --structure=0.5
+    --output=rl/outputs/belief/belief.safetensors --arch=transformer --epochs=1 --lr=1e-3 --structure=0.5
 ```
 
-Held out, in nats per unseen card: uniform 0.945, v4 0.818. The former v2,
+Held out, in nats per unseen card: uniform 0.946, v5 0.772, the MLP v4 0.817. The former v2,
 trained on games with the 2+HC Odd rule, was worse than uniform there (1.054):
 `belief_train --compare=OLD` shows in a minute whether a retrain is due.
 

@@ -127,9 +127,11 @@ void main() {
       isA<TransformerLeafEvaluator>(),
     );
     // Any other file is an MLP for the value model, which checks its
-    // shape: the belief net is not a value net.
+    // shape: the play net is not a value net.
     expect(
-      () => loadLeafEvaluator(File(ShippedBots.beliefAsset).readAsBytesSync()),
+      () => loadLeafEvaluator(
+        File(ShippedBots.playPolicyAsset).readAsBytesSync(),
+      ),
       throwsArgumentError,
     );
   });

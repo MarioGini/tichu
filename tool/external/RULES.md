@@ -24,6 +24,20 @@ is out); a trick won by a player who is out passes the lead to the next seat
 still in; a double victory ends the round at once; the last player's hand
 goes to the opponents and their tricks to the first one out.
 
+## The two bots added in December 2026
+
+- **rumoschilling** (72a37ca): offered an ambiguous Phoenix in the higher
+  reading only, as in the app. When a Dragon trick ends the round, its engine
+  gives the trick to the first opponent by itself.
+- **Tate-kwon94** (154c3ed): one opponent out, the Dragon trick goes to the
+  other without a choice; the bridge answers so. A Dog played when the partner
+  is out and one opponent is left keeps the lead there; the bridge follows the
+  app, where it goes to the next seat still in.
+
+Replayed in their engines, the rounds score as in the app (Tate-kwon94: 323
+rounds) and the bot sees the same table as in its own program (rumoschilling:
+11,492 decisions).
+
 ## Which ones are bugs
 
 - **3** was a bug in our Dave Orr bridge, not in his engine: his engine

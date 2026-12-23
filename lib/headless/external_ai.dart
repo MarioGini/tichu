@@ -174,7 +174,7 @@ class _ExternalPlayer implements AiPlayer {
       case SchupfReceiptRequest():
         return AcknowledgeSchupfAction(playerId: playerId);
       case PreSchupfTichuRequest():
-        // Neither bridge's bot calls Tichu before the exchange.
+        // No bridge's bot calls Tichu before the exchange.
         return null;
       case GrandTichuRequest():
         final answer = await ask('grand');

@@ -414,8 +414,8 @@ _HeadlessConfig _parseArgs(List<String> args) {
       outputFormat != _HeadlessOutputFormat.summary &&
       outputFormat != _HeadlessOutputFormat.records) {
     reject(
-      'external bots (dave-orr, tichubot) play duels: --format=summary or '
-      'records',
+      'external bots (dave-orr, tichubot, rumoschilling, tate-kwon94) '
+      'play duels: --format=summary or records',
     );
   }
   // Records hold no training rows: labelling work there would be thrown away.

@@ -38,6 +38,10 @@ import 'package:tichu/headless/external_ai.dart';
 ///   net for every decision, no search).
 /// - `tichubot[:model=NAME]`: a model of github.com/yDiffraction/TichuBot,
 ///   by default `ppo_r4_2800` (its strongest).
+/// - `rumoschilling`: the released net of github.com/rumoschilling/tichubot.
+/// - `tate-kwon94[:level=3|4]`: the search bot of
+///   github.com/Tate-kwon94/tichu, by default level 3 (0.95 s of search per
+///   play; level 4 takes 3.8 s).
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
@@ -46,11 +50,16 @@ const aiSpecHelp =
     '[,leaf=N][,cards=N]'
     '[,sampler=sequential|matched|structured|hands]'
     '[,prior=points|z][,pw=W] | '
-    'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
+    'dave-orr[:bot=NAME] | tichubot[:model=NAME] | rumoschilling | '
+    'tate-kwon94[:level=3|4] (external bots)';
 
 /// Whether [spec] names a bot of another project ([ExternalAi]).
-bool isExternalAiSpec(String spec) =>
-    const {'dave-orr', 'tichubot'}.contains(_split(spec).$1);
+bool isExternalAiSpec(String spec) => const {
+  'dave-orr',
+  'tichubot',
+  'rumoschilling',
+  'tate-kwon94',
+}.contains(_split(spec).$1);
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); [playScorer] runs the
 /// play net and [transformerEncoder] the transformers' encoder layers (the
@@ -99,6 +108,27 @@ TichuAi loadAi(
           options['model'] ?? 'ppo_r4_2800',
         ],
         workingDirectory: dir,
+      );
+    case 'rumoschilling':
+      _expectOptions(spec, options, const {});
+      final dir = '${_externalDir()}/rumoschilling';
+      return ExternalAi(
+        spec,
+        executable: _installed('$dir/.venv/bin/python'),
+        arguments: [_installed('tool/external/rumoschilling_bridge.py')],
+        workingDirectory: dir,
+      );
+    case 'tate-kwon94':
+      _expectOptions(spec, options, const {'level'});
+      final dir = '${_externalDir()}/tate-kwon94';
+      return ExternalAi(
+        spec,
+        executable: 'node',
+        arguments: [
+          _installed('tool/external/tate_kwon94_bridge.js'),
+          '--level=${options['level'] ?? '3'}',
+        ],
+        workingDirectory: File(_installed('$dir/server.js')).parent.path,
       );
     default:
       throw FormatException('unknown AI "$name" (known: $aiSpecHelp)');

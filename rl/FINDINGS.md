@@ -119,6 +119,15 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   55.0–55.8 % ± 0.7 against the clone, where ppo3 has 55.3 %.
 - **Grand Tichu learned from played-out rounds** (590 k decisions, a net of its
   own, not only a tuned one): +0.1 ± 1.0 points per decision.
+- **Call nets trained on the chance of winning the match** (each call played out
+  with and without it by v12's nets without search, 1.0 M decisions per call,
+  reward from `match_value.win_table`, rounds reused at other totals). Without
+  search, 2500 deals x 2 against v12's nets: Tichu 51.8 % ± 0.4, -3 ± 5; Tichu and
+  Grand 53.1 % ± 0.6, -90 ± 8. With search, 1200 deals x 2 against v12: both 51.7 %
+  ± 0.9, -103 ± 12; Tichu alone 50.7 % ± 0.8, -6 ± 9. Against TichuBot (400 x 2,
+  v12 has 62.7 %, +184): both 63.1 %, +92; Tichu alone 60.5 %, +151. Not adopted.
+  The Grand net calls 2.5 times as often and makes 49 % once a team is over 700.
+  A gain without search did not carry over: test calls with search.
 - **The PPO critic as the search's value net** (`tichu_critic_ppo3` for
   `tichu_value_v1`): 48.4 % ± 1.4, -32 ± 17 (400 deals x 2).
 - **Cutting the rollouts after 1 action instead of 8**: only a third less

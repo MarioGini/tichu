@@ -130,26 +130,29 @@ final testLastHand = [
   Card(CardFace.five, CardColor.blue),
 ];
 
-/// A finished round in which [last] is left with [testLastHand].
+/// A finished round in which [last] is left with [cards]
+/// (default: [testLastHand]).
 PlayerSnapshot buildRoundEndSnapshot({
   required String last,
   RoundEndType endType = RoundEndType.normal,
   bool gameComplete = false,
+  List<Card>? cards,
 }) {
+  final lastHand = cards ?? testLastHand;
+  // Around the table, so that no team goes out first and second.
+  final lastSeat = testPlayers.indexWhere((player) => player.id == last);
   final order = [
-    for (final player in testPlayers)
-      if (player.id != last) player.id,
-    last,
+    for (var i = 1; i <= 4; i++) testPlayers[(lastSeat + i) % 4].id,
   ];
   return buildPlayerSnapshot(
-    hand: last == testHumanId ? testLastHand : const [],
+    hand: last == testHumanId ? lastHand : const [],
     opponentCardCounts: {
       for (final id in order)
-        if (id != testHumanId) id: id == last ? testLastHand.length : 0,
+        if (id != testHumanId) id: id == last ? lastHand.length : 0,
     },
     playedCards: [
       for (final card in cardIdentifiers.values)
-        if (!testLastHand.contains(card)) card,
+        if (!lastHand.contains(card)) card,
     ],
     scoreState: ScoreState.initial().copyWith(
       roundComplete: true,

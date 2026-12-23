@@ -14,7 +14,8 @@ void main() {
           home: Scaffold(
             body: Center(
               child: SizedBox(
-                width: 300,
+                width: 90,
+                height: 150,
                 child: LastHandView(
                   lastHand: (player: testPlayers[seat], cards: cards),
                   localTeam: 0,
@@ -30,14 +31,13 @@ void main() {
       Card(CardFace.king, CardColor.red),
       Card(CardFace.five, CardColor.blue),
     ]);
-    expect(find.text('Left in hand: Opponent 1'), findsOne);
     expect(find.byType(CardWidget), findsNWidgets(2));
-    expect(find.text('15 points to your team'), findsOne);
+    expect(find.text('15 pts to us'), findsOne);
   });
 
   testWidgets('a Phoenix left by our team costs the others', (tester) async {
     await show(tester, 2, [Card(CardFace.phoenix, CardColor.special)]);
-    expect(find.text('−25 points to the other team'), findsOne);
+    expect(find.text('−25 pts to them'), findsOne);
   });
 
   testWidgets('a full hand fits a phone', (tester) async {

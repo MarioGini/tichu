@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart' hide Card;
 
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/schupf_selection.dart';
 import 'package:tichu/screens/game/widgets/schupf_panel.dart';
@@ -34,6 +35,7 @@ class PlayerHandArea extends StatelessWidget {
     required this.schupfReceipts,
     required this.schupfAckPending,
     required this.schupfCursorIndex,
+    this.headerNote,
 
     required this.onSetSchupfSlot,
     required this.onClearSchupfSlot,
@@ -68,6 +70,9 @@ class PlayerHandArea extends StatelessWidget {
   final bool schupfAckPending;
   final int? schupfCursorIndex;
 
+  /// Shown at the end of the hand's header.
+  final Widget? headerNote;
+
   final void Function(SchupfSlot slot, Card card) onSetSchupfSlot;
   final void Function(SchupfSlot slot) onClearSchupfSlot;
   final VoidCallback? onSubmitSchupf;
@@ -76,6 +81,12 @@ class PlayerHandArea extends StatelessWidget {
   /// Side of the square tile shown once the hand is played out, matching
   /// the opponents' seat tiles.
   static const double outTileSize = 112;
+
+  TichuCall get _call => humanGrandTichu
+      ? TichuCall.grandTichu
+      : humanTichu
+      ? TichuCall.tichu
+      : TichuCall.none;
 
   Widget _buildHeader(BuildContext context) => FittedBox(
     fit: BoxFit.scaleDown,
@@ -109,6 +120,7 @@ class PlayerHandArea extends StatelessWidget {
           const SizedBox(width: 8),
           TichuBadge(isGrand: humanGrandTichu, glow: true),
         ],
+        if (headerNote case final note?) ...[const SizedBox(width: 8), note],
       ],
     ),
   );
@@ -156,6 +168,7 @@ class PlayerHandArea extends StatelessWidget {
               finishPosition: finishPosition,
               header: headerWidget,
               cursorIndex: cursorIndex,
+              call: _call,
             );
 
       final hasPendingSchupfReceiptTransition =
@@ -170,6 +183,7 @@ class PlayerHandArea extends StatelessWidget {
           ? SchupfPanel(
               hand: hand,
               header: headerWidget,
+              call: _call,
               mode: SchupfSelectionMode(
                 selection: schupfSelection,
                 onSetSlot: onSetSchupfSlot,
@@ -182,6 +196,7 @@ class PlayerHandArea extends StatelessWidget {
           ? SchupfPanel(
               hand: hand,
               header: headerWidget,
+              call: _call,
               mode: SchupfReceiptMode(
                 schupfSentCards: schupfSentCards,
                 receipts: schupfReceipts,

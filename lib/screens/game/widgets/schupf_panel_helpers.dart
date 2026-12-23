@@ -80,7 +80,11 @@ extension _SchupfPanelLayout on SchupfPanel {
             ],
     );
 
-    return buildSchupfPanelContainer(panelWidth: panelWidth, child: content);
+    return buildSchupfPanelContainer(
+      panelWidth: panelWidth,
+      call: call,
+      child: content,
+    );
   }
 }
 

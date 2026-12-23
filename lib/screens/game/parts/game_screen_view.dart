@@ -9,6 +9,7 @@ class _TableFlags {
     required this.pendingReceipts,
     required this.isPlayPhase,
     required this.humanCall,
+    required this.lastHand,
   });
 
   final PlayerSnapshot? snapshot;
@@ -19,6 +20,9 @@ class _TableFlags {
   /// Play phase of a running round (no turn actions once the round is over).
   final bool isPlayPhase;
   final TichuCall? humanCall;
+
+  /// The hand a player was left with, once the round is over.
+  final LastHand? lastHand;
 
   /// Points, turn indicators and turn actions are shown together.
   bool get showPlayInfo => isPlayPhase && !pendingReceipts;
@@ -66,6 +70,7 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
           !(scoreState?.roundComplete ?? false) &&
           !(scoreState?.gameComplete ?? false),
       humanCall: scoreState?.tichuCalls[_humanId],
+      lastHand: snapshot == null ? null : lastHandOf(snapshot, _humanId),
     );
   }
 
@@ -110,6 +115,7 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
                 ),
                 reserveTopPendingSlot: showPending,
                 reserveSidePendingSlots: showPending,
+                lastHand: _seatLastHand(flags),
                 topOpponent: _buildOpponent(
                   flags,
                   player: partnerPlayer,

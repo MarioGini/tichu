@@ -175,6 +175,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   Future<void> _confirmOpponentTurn();
   Future<void> _declareTichu();
   KeyEventResult _handleKeyEvent(KeyEvent event);
+  void _announceCall(TichuCall call);
   void _handleTurnEffects(TichuTurn? previous, TichuTurn? current);
   bool get _hasKeyboard;
   Future<void> _maybeApplyAiSuggestion(PlayerSnapshot snapshot);

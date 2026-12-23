@@ -6,6 +6,7 @@ import 'package:tichu/screens/game/round_summary_screen.dart';
 import 'package:tichu/screens/game/widgets/last_hand_view.dart';
 import 'package:tichu/theme/app_theme.dart';
 import 'package:tichu/widgets/card_widget.dart';
+import 'package:tichu/widgets/opponent_display.dart';
 
 import '../../utils/test_game_fixtures.dart';
 import '../../utils/test_game_match_service.dart';
@@ -54,8 +55,8 @@ void main() {
     expect(tester.takeException(), isNull);
     final cards = find.byType(CardWidget);
     expect(cards, findsNWidgets(testLastHand.length));
-    expect(tester.getSize(cards.first).height, greaterThan(50));
-    expect(find.textContaining('−10 points to'), findsOne);
+    expect(tester.getSize(cards.first).height, greaterThan(40));
+    expect(find.textContaining('−10 pts to'), findsOne);
     expect(find.text('Continue to score'), findsOne);
   }
 
@@ -66,10 +67,31 @@ void main() {
     });
   }
 
-  testWidgets("the table shows an opponent's last hand", (tester) async {
-    await endRound(tester, size: _sizes.first, last: testOpponentRightId);
-    await expectHandShown(tester);
-  });
+  for (final size in _sizes) {
+    for (final last in [
+      testOpponentLeftId,
+      testOpponentPartnerId,
+      testOpponentRightId,
+    ]) {
+      testWidgets('the last hand is below the seat of $last at $size', (
+        tester,
+      ) async {
+        await endRound(tester, size: size, last: last);
+        await expectHandShown(tester);
+        final name = testPlayers.firstWhere((player) => player.id == last).name;
+        final seat = tester.getRect(
+          find.ancestor(
+            of: find.text(name),
+            matching: find.byType(OpponentDisplay),
+          ),
+        );
+        final hand = tester.getRect(find.byType(LastHandView));
+        expect(hand.top, greaterThanOrEqualTo(seat.bottom));
+        expect(hand.top - seat.bottom, lessThan(12));
+        expect(hand.center.dx, closeTo(seat.center.dx, 1));
+      });
+    }
+  }
 
   testWidgets('the table shows the last hand of the match', (tester) async {
     await endRound(

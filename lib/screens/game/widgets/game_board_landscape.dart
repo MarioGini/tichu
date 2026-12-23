@@ -29,19 +29,28 @@ extension _GameBoardLandscape on GameBoard {
       130.0,
     );
 
-    Widget sideColumn(Widget pill, Widget pending) => SizedBox(
-      width: sideW,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          SizedBox(width: pillW, height: pillH, child: pill),
-          if (reserveSidePendingSlots) ...[
-            const SizedBox(height: 6),
-            SizedBox(width: pillW, height: pendingH, child: pending),
-          ],
-        ],
-      ),
-    );
+    final topLastHand = _lastHandOf(TableSeat.partner);
+
+    Widget sideColumn(Widget pill, Widget pending, Widget? lastHand) =>
+        SizedBox(
+          width: sideW,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              SizedBox(width: pillW, height: pillH, child: pill),
+              if (reserveSidePendingSlots) ...[
+                const SizedBox(height: 6),
+                SizedBox(width: pillW, height: pendingH, child: pending),
+              ],
+              if (lastHand != null) ...[
+                const SizedBox(height: 6),
+                Flexible(
+                  child: SizedBox(width: pillW, child: lastHand),
+                ),
+              ],
+            ],
+          ),
+        );
 
     final body = Column(
       children: [
@@ -79,7 +88,7 @@ extension _GameBoardLandscape on GameBoard {
           Expanded(
             child: Row(
               children: [
-                sideColumn(leftOpponent, const SizedBox.shrink()),
+                sideColumn(leftOpponent, const SizedBox.shrink(), null),
                 Expanded(
                   // Centred: on tall screens (laptops, tablets) the panel
                   // does not fill the height.
@@ -91,7 +100,7 @@ extension _GameBoardLandscape on GameBoard {
                     ],
                   ),
                 ),
-                sideColumn(rightOpponent, const SizedBox.shrink()),
+                sideColumn(rightOpponent, const SizedBox.shrink(), null),
               ],
             ),
           )
@@ -100,10 +109,21 @@ extension _GameBoardLandscape on GameBoard {
             height: middleH,
             child: Row(
               children: [
-                sideColumn(leftOpponent, leftPendingSlot),
+                sideColumn(
+                  leftOpponent,
+                  leftPendingSlot,
+                  _lastHandOf(TableSeat.left),
+                ),
                 Expanded(
                   child: Column(
                     children: [
+                      if (topLastHand != null)
+                        Flexible(
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: topLastHand,
+                          ),
+                        ),
                       Expanded(
                         child: Padding(
                           padding: const EdgeInsets.only(top: 2),
@@ -140,7 +160,11 @@ extension _GameBoardLandscape on GameBoard {
                     ],
                   ),
                 ),
-                sideColumn(rightOpponent, rightPendingSlot),
+                sideColumn(
+                  rightOpponent,
+                  rightPendingSlot,
+                  _lastHandOf(TableSeat.right),
+                ),
               ],
             ),
           ),

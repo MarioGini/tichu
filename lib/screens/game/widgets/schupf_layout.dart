@@ -2,8 +2,10 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/widgets/card_widget.dart';
 import 'package:tichu/widgets/overlapping_card_row.dart';
+import 'package:tichu/widgets/player_state_frame.dart';
 
 /// Largest card scales in the schupf panels. The cards themselves take the
 /// room the panel has left once its text and buttons are laid out (see
@@ -41,20 +43,25 @@ double schupfSlotRowWidth(double scale) =>
 /// Shared container decoration for schupf panels.
 Widget buildSchupfPanelContainer({
   required double panelWidth,
+  required TichuCall call,
   required Widget child,
 }) => Align(
   alignment: Alignment.topCenter,
   heightFactor: 1,
   child: SizedBox(
     width: panelWidth,
-    child: Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.25),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white24),
+    child: TichuCallOutline(
+      call: call,
+      borderRadius: 16,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.25),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white24),
+        ),
+        child: child,
       ),
-      child: child,
     ),
   ),
 );

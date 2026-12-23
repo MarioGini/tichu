@@ -4,11 +4,11 @@ part of '../game_screen.dart';
 mixin _GameScreenSeats on _GameScreenStateBase {
   Widget _buildHandArea(_TableFlags flags) {
     final snapshot = flags.snapshot;
-    final lastHand = snapshot == null ? null : lastHandOf(snapshot, _humanId);
+    final lastHand = flags.lastHand;
+    final ownLastHand = lastHand?.player.id == _humanId ? lastHand : null;
     final handArea = PlayerHandArea(
-      // If it is the player's own, the last hand view shows it.
-      hand: lastHand == null ? _hand : const [],
-      selectedIndexes: _selectedIndexes,
+      hand: _hand,
+      selectedIndexes: ownLastHand == null ? _selectedIndexes : const {},
       onCardTap: _toggleSelect,
       cursorIndex: _handCursorIndex,
       // Kept for a moment after an auto-pass, so the instant pass does not
@@ -16,8 +16,11 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       isActive:
           flags.showPlayInfo &&
           (snapshot?.currentPlayerId == _humanId || _autoPassHighlight),
-      isFinished: flags.isFinished(_humanId),
-      finishPosition: flags.finishPositionFor(_humanId),
+      // Left with cards, the player never went out.
+      isFinished: ownLastHand == null && flags.isFinished(_humanId),
+      finishPosition: ownLastHand == null
+          ? flags.finishPositionFor(_humanId)
+          : null,
       showPoints: flags.showPlayerPoints,
       humanScore: flags.roundPointsFor(_humanId),
       humanName: _playerForRelativeSeat(snapshot, 0)?.name,
@@ -30,28 +33,37 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       schupfReceipts: snapshot?.schupfReceipts ?? const [],
       schupfAckPending: _schupfAckPending,
       schupfCursorIndex: _schupfCursorIndex,
+      headerNote: ownLastHand == null
+          ? null
+          : LastHandPoints(
+              lastHand: ownLastHand,
+              localTeam: _localTeam(snapshot),
+            ),
       onSetSchupfSlot: _setSchupfSlot,
       onClearSchupfSlot: _clearSchupfSlot,
       onSubmitSchupf: _submitSchupf,
       onAcknowledgeSchupf: _acknowledgeSchupfReceipts,
     );
-    if (lastHand == null) return handArea;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        handArea,
-        const SizedBox.square(dimension: 8),
-        Flexible(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: LastHandView(
-              lastHand: lastHand,
-              localTeam: _localTeam(snapshot),
-            ),
-          ),
-        ),
-      ],
+    // Nothing is played any more.
+    return IgnorePointer(ignoring: ownLastHand != null, child: handArea);
+  }
+
+  /// The last hand of a finished round below the seat of the other player
+  /// who was left with it. The player's own stays in their hand area.
+  SeatLastHand? _seatLastHand(_TableFlags flags) {
+    final lastHand = flags.lastHand;
+    if (lastHand == null || lastHand.player.id == _humanId) return null;
+    final seats = [TableSeat.left, TableSeat.partner, TableSeat.right];
+    return (
+      seat: seats.firstWhere(
+        (seat) =>
+            _playerForRelativeSeat(flags.snapshot, seat)?.id ==
+            lastHand.player.id,
+      ),
+      view: LastHandView(
+        lastHand: lastHand,
+        localTeam: _localTeam(flags.snapshot),
+      ),
     );
   }
 

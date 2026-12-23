@@ -17,6 +17,18 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
   }
 
   @override
+  void _announceCall(TichuCall call) {
+    switch (call) {
+      case TichuCall.none:
+        break;
+      case TichuCall.tichu:
+        unawaited(SoundEffects.playTichu());
+      case TichuCall.grandTichu:
+        unawaited(SoundEffects.playGrandTichu());
+    }
+  }
+
+  @override
   void _maybeAutoConfirmOpponentTurn(PlayerSnapshot snapshot) {
     if (!snapshot.opponentAwaitingConfirmation) return;
     if (snapshot.scoreState.roundComplete) return;

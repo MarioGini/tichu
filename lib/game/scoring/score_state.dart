@@ -61,6 +61,21 @@ class ScoreState {
     required this.tichuCalls,
   });
 
+  /// The highest call made between [previous] and this state (another
+  /// round's calls do not count), or [TichuCall.none].
+  TichuCall newCallSince(ScoreState previous) {
+    final before = previous.roundNumber == roundNumber
+        ? previous.tichuCalls
+        : const <String, TichuCall>{};
+    final made = {
+      for (final MapEntry(key: id, value: call) in tichuCalls.entries)
+        if (call != (before[id] ?? TichuCall.none)) call,
+    };
+    if (made.contains(TichuCall.grandTichu)) return TichuCall.grandTichu;
+    if (made.contains(TichuCall.tichu)) return TichuCall.tichu;
+    return TichuCall.none;
+  }
+
   ScoreState copyWith({
     int? roundNumber,
     int? teamOneTotal,

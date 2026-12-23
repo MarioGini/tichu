@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart' hide Card;
 
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/schupf_selection.dart';
 import 'package:tichu/screens/game/widgets/schupf_layout.dart';
@@ -59,11 +60,15 @@ class SchupfPanel extends StatelessWidget {
     required this.hand,
     required this.mode,
     this.header,
+    this.call = TichuCall.none,
   });
 
   final List<Card> hand;
   final SchupfPanelMode mode;
   final Widget? header;
+
+  /// The player's call, outlined around the panel.
+  final TichuCall call;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(

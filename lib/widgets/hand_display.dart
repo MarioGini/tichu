@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart' hide Card;
 
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/widgets/card_widget.dart';
 import 'package:tichu/widgets/overlapping_card_row.dart';
@@ -26,6 +27,7 @@ class HandDisplay extends StatelessWidget {
     this.finishPosition,
     this.header,
     this.cursorIndex,
+    this.call = TichuCall.none,
   });
 
   final List<Card> cards;
@@ -38,6 +40,11 @@ class HandDisplay extends StatelessWidget {
 
   /// Card the keyboard cursor is on, if the player uses the keyboard.
   final int? cursorIndex;
+
+  /// The player's call, outlined around the hand.
+  final TichuCall call;
+
+  static const double _frameRadius = 16;
 
   /// Share of a card's width left visible when cards overlap.
   static const double visibleFraction = 0.34;
@@ -65,21 +72,25 @@ class HandDisplay extends StatelessWidget {
         return Align(
           alignment: Alignment.topCenter,
           heightFactor: 1,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: buildPlayerStateFrameDecoration(
-              isActive: isActive,
-              isFinished: isFinished,
-              borderRadius: 16,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (header != null) ...[header!, const SizedBox(height: 4)],
-                if (finishPosition != null)
-                  buildPlayerOutLabel(context, finishPosition!),
-                Flexible(child: _cardRow(maxScale)),
-              ],
+          child: TichuCallOutline(
+            call: call,
+            borderRadius: _frameRadius,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: buildPlayerStateFrameDecoration(
+                isActive: isActive,
+                isFinished: isFinished,
+                borderRadius: _frameRadius,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (header != null) ...[header!, const SizedBox(height: 4)],
+                  if (finishPosition != null)
+                    buildPlayerOutLabel(context, finishPosition!),
+                  Flexible(child: _cardRow(maxScale)),
+                ],
+              ),
             ),
           ),
         );
@@ -135,16 +146,20 @@ class HandDisplay extends StatelessWidget {
   /// No cards to show (yet): a slim full-width bar with the header.
   Widget _buildEmpty() {
     if (header == null) return const SizedBox.shrink();
-    return Container(
-      width: double.infinity,
-      constraints: const BoxConstraints(minHeight: 48),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: buildPlayerStateFrameDecoration(
-        isActive: isActive,
-        isFinished: isFinished,
-        borderRadius: 16,
+    return TichuCallOutline(
+      call: call,
+      borderRadius: _frameRadius,
+      child: Container(
+        width: double.infinity,
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: buildPlayerStateFrameDecoration(
+          isActive: isActive,
+          isFinished: isFinished,
+          borderRadius: _frameRadius,
+        ),
+        child: FittedBox(fit: BoxFit.scaleDown, child: header),
       ),
-      child: FittedBox(fit: BoxFit.scaleDown, child: header),
     );
   }
 }

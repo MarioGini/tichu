@@ -12,7 +12,7 @@ one by one, from the specials and Aces down (:data:`ORDER`), and shifts each car
 The belief net runs once per decision, so a deal costs little (Dart ``HandHead``). Held out it is scored in nats per
 card, each given the cards before it. The head goes into a copy of the belief net's file:
 
-  rl/.venv/bin/python -m rl.value.hand_head --data='rl/outputs/belief/rows/*.npz' --tokens=rl/outputs/belief/tokens \
+  rl/.venv/bin/python -m rl.belief.hand_head --data='rl/outputs/belief/rows/*.npz' --tokens=rl/outputs/belief/tokens \
       --belief=rl/outputs/belief/belief.safetensors --output=rl/outputs/belief/belief_hands.safetensors
 
 ``--tokens`` keeps what the belief net makes of the rows (4 KB a row).
@@ -32,9 +32,9 @@ from safetensors.torch import load_file, save_file
 from torch import nn
 from torch.nn import functional
 
+from rl.belief.belief_transformer import HANDS, HOLDERS, BeliefTransformer, load_belief
 from rl.common.training import Objective, Schedule, fit
-from rl.value.belief_transformer import HANDS, HOLDERS, BeliefTransformer, load_belief
-from rl.value.value_transformer import CARDS, RANKS, SPECIALS, SUITS
+from rl.common.transformer import CARDS, RANKS, SPECIALS, SUITS
 
 SUITED = SUITS * RANKS
 # The deal, as card slots: Dragon, Phoenix, Dog, Mahjong, then the Aces, the Kings, ... (slot = suit * 13 + rank).

@@ -4,7 +4,7 @@
 # the search rollouts) plays, and only the replayable game records are
 # kept (deal + every action of every round). Value and belief rows come
 # from them later without running a net:
-#   rl/.venv/bin/python -m rl.value.value_data --records='<out>/records/*.games.jsonl.xz' ...
+#   rl/.venv/bin/python -m rl.data.value_data --records='<out>/records/*.games.jsonl.xz' ...
 #
 #   rl/data/selfplay_records.sh <out-dir> <first-chunk> <last-chunk> [parallel=8]
 #

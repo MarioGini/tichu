@@ -12,7 +12,7 @@ import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/game/game_snapshot.dart';
 
-/// Card-location model (`rl/value/belief_train.py`): for every card the decider
+/// Card-location model (`rl/belief/belief_train.py`): for every card the decider
 /// cannot see, the probability that the left opponent, the partner or the
 /// right opponent holds it, from the decider's state features.
 class BeliefModel {
@@ -134,7 +134,7 @@ class BeliefModel {
 double roundOdds(double p) => (p * _scale).roundToDouble() / _scale;
 const double _scale = 1073741824;
 
-/// The belief net's structure heads (`rl/value/belief_train.py --structure`):
+/// The belief net's structure heads (`rl/belief/belief_train.py --structure`):
 /// what the per-card marginals miss about whole hands. Per seat k (0 left
 /// opponent, 1 partner, 2 right opponent).
 class BeliefStructure {

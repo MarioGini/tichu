@@ -13,7 +13,7 @@ A game an external bot's bridge abandons keeps the rounds it finished.
 
 writes ``<out>/records/<name>_cNNNNN{a,b}.games.jsonl.xz`` (a: ``--ai`` on the even seats, b: on the odd ones) and
 uploads each file once written (``rl/data/training_data_store.py``, run ``--upload-run``). Value / belief rows come from
-them later (``rl/value/value_data.py --records=...``). Restart-safe: finished files are skipped, an upload of a stored
+them later (``rl/data/value_data.py --records=...``). Restart-safe: finished files are skipped, an upload of a stored
 file is a no-op; ``--hours`` starts no chunk after that time, so a run stops between chunks.
 
 Records are stored as JSON lines under ``xz -9e``: about 115 bytes per round. A binary encoding of the same records

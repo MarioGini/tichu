@@ -4,7 +4,7 @@
 ``test/agents/belief_transformer_test.dart`` checks the Dart port against it, ``hand_dealer_test.dart`` its hand head
 against the nats of the rows' true hands.
 
-  rl/.venv/bin/python -m rl.value.belief_fixture --rows=rl/outputs/belief/rows/c00501.npz
+  rl/.venv/bin/python -m rl.belief.belief_fixture --rows=rl/outputs/belief/rows/c00501.npz
 """
 
 from __future__ import annotations
@@ -16,9 +16,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from rl.value.belief_transformer import HOLDERS, BeliefTransformer, export_belief, load_belief
-from rl.value.hand_head import HandHead, add_hands
-from rl.value.value_transformer import CARDS
+from rl.belief.belief_transformer import HOLDERS, BeliefTransformer, export_belief, load_belief
+from rl.belief.hand_head import HandHead, add_hands
+from rl.common.transformer import CARDS
 
 ROWS = 12
 FIXTURE = Path("test/fixtures/belief_transformer_test_net")

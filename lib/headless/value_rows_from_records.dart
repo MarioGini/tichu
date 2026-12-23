@@ -2,7 +2,7 @@
 // `*.games.jsonl.xz` files in Supabase Storage): replays every round in the
 // engine from its deal and actions and, for a sample of play-phase turns,
 // writes the player's state features, who holds every card, and how the
-// round ended (rl/value/value_data.py --records reads them).
+// round ended (rl/data/value_data.py --records reads them).
 //
 //   dart compile exe lib/headless/value_rows_from_records.dart \
 //       -o build/bin/value_rows
@@ -20,7 +20,7 @@
 // Output: one JSON header line, {"s": state feature count, "o": view
 // columns (0 without --views), "q": move columns (0 without --moves), "a": 1 with --playouts, else 0}, then one
 // packed little-endian binary row per position, its fields in this order
-// (rl/value/value_data.py reads them with one numpy.frombuffer; JSON rows cost
+// (rl/data/value_data.py reads them with one numpy.frombuffer; JSON rows cost
 // the reader ~2/3 of the time):
 //   "s": state features, float64 each,
 //   "h": 56 int8, holder per card slot: -1 none, 0 left, 1 partner, 2 right,

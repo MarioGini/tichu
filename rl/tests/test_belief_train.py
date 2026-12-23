@@ -10,8 +10,7 @@ import copy
 
 import torch
 
-from rl.common.qnet import QNetwork
-from rl.value.belief_train import (
+from rl.belief.belief_train import (
     HIGH_CLASSES,
     OUTPUTS,
     STRUCTURE,
@@ -20,6 +19,7 @@ from rl.value.belief_train import (
     structure_loss,
     widen_outputs,
 )
+from rl.common.qnet import QNetwork
 
 
 def _slot(colour: int, rank: int) -> int:

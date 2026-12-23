@@ -6,11 +6,12 @@ worked and what did not is in [FINDINGS.md](FINDINGS.md).
 
 | Folder | Contents |
 |---|---|
-| `common/` | MLP and export (`qnet`), training loop (`training`), headless runner, oracle baseline |
-| `data/` | self-play and match records, the Supabase data store, data workers, upgrades of old data |
+| `common/` | MLP and export (`qnet`), training loop (`training`), transformer encoder (`transformer`), headless runner, oracle baseline |
+| `data/` | self-play and match records, the Supabase data store, data workers, rows of the value and belief nets (`value_data`), upgrades of old data |
 | `play/` | play net: rollout loop and trainer, transformer play net |
 | `ppo/` | PPO self-play: sampled play-net actor, value-transformer critic |
-| `value/` | value net and belief net |
+| `value/` | value net |
+| `belief/` | belief net and its hand head |
 | `schupf_calls/` | schupf net |
 | `eval/` | duels, style report |
 | `schema/` | feature layout shared with Dart |
@@ -253,9 +254,9 @@ call actors learned to decide as TichuBot `ppo_r4_2800` (BSD-2-Clause) does, on
 ## Belief net
 
 `tichu_belief_v6`, a transformer that also reads the round's moves in order
-(`rl/value/belief_transformer.py`), predicts who holds each unseen card, and (`--structure`)
+(`rl/belief/belief_transformer.py`), predicts who holds each unseen card, and (`--structure`)
 each player's bombs and number of high cards. Its hand head
-(`rl/value/hand_head.py`) deals the search's worlds as whole hands
+(`rl/belief/hand_head.py`) deals the search's worlds as whole hands
 (`WorldSampler.hands`): card by card, each given the ones dealt before it.
 The net reads the passes, so it learns from games with the schupf the app plays:
 
@@ -265,13 +266,13 @@ cp build/bin/headless build/bin/headless_run
 # 160 k matches
 SCHUPF_ARGS="--schupf-net=$N/tichu_schupf_net.safetensors --tichu-actor=$N/tichu_call_v12.safetensors \
   --grand-actor=$N/tichu_grand_v12.safetensors" rl/data/selfplay_records.sh rl/outputs/belief 1 200 4
-rl/.venv/bin/python -m rl.value.value_data --out-dir=rl/outputs/belief/rows \
+rl/.venv/bin/python -m rl.data.value_data --out-dir=rl/outputs/belief/rows \
     --records='rl/outputs/belief/records/*.games.jsonl.xz' --rate=0.05 --shards=4 --moves
 # 6 to 10 epochs, one per call, each from the last (--init), lr 7e-4 down to 7e-5
-rl/.venv/bin/python -m rl.value.belief_train --data='rl/outputs/belief/rows/*.npz' \
+rl/.venv/bin/python -m rl.belief.belief_train --data='rl/outputs/belief/rows/*.npz' \
     --output=rl/outputs/belief/belief.safetensors --arch=transformer --epochs=1 --lr=1e-3 --structure=0.5
 # then the hand head, into a copy of the net's file
-rl/.venv/bin/python -m rl.value.hand_head --data='rl/outputs/belief/rows/*.npz' --tokens=rl/outputs/belief/tokens \
+rl/.venv/bin/python -m rl.belief.hand_head --data='rl/outputs/belief/rows/*.npz' --tokens=rl/outputs/belief/tokens \
     --belief=rl/outputs/belief/belief.safetensors --output=rl/outputs/belief/belief_hands.safetensors
 ```
 

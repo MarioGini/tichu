@@ -10,7 +10,7 @@ bomb, and how many high cards (Aces, Phoenix, Dragon: 0..6) it holds. These
 STRUCTURE outputs follow the 168 marginals, so a reader of the marginals
 alone (Dart ``BeliefModel``) keeps working.
 
-  rl/.venv/bin/python -m rl.value.belief_train --data='rl/outputs/belief/*.npz' \
+  rl/.venv/bin/python -m rl.belief.belief_train --data='rl/outputs/belief/*.npz' \
       --output=rl/outputs/belief/belief.safetensors
 
 --arch=transformer reads the round's moves too (``belief_transformer.py``; rows of ``value_data --moves``).
@@ -29,10 +29,10 @@ from typing import TYPE_CHECKING, cast
 
 import torch
 
+from rl.belief.belief_transformer import BeliefTransformer, export_belief, load_belief
 from rl.common.qnet import QNetwork, select_device
 from rl.common.training import Objective, Schedule, fit, load_rows
 from rl.schema import SPEC, STATE_FEATURE_COUNT
-from rl.value.belief_transformer import BeliefTransformer, export_belief, load_belief
 
 if TYPE_CHECKING:
     from torch import nn

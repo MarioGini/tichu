@@ -11,7 +11,7 @@ import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/headless/native_transformer_kernel.dart';
 
 /// The native encoder must compute what PyTorch does (the parity fixtures
-/// of `rl/value/value_export.py` and `rl/value/belief_fixture.py`) and what the Dart
+/// of `rl/value/value_export.py` and `rl/belief/belief_fixture.py`) and what the Dart
 /// layers do, up to float32 rounding.
 void main() {
   // Built while the tests are declared: the bf16 tests skip CPUs without

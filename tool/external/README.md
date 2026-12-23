@@ -35,7 +35,7 @@ rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12" --b="--opponent-ai=tichubot" 
 `--format=records` works in these games too: the replayable game records
 (deal and every action of every finished round, `ais` naming each seat's
 bot), so TichuBot's decisions and the rounds' results can feed any trainer
-later (`rl/value/value_data.py --records=...`). `rl/data/match_records.py` plays
+later (`rl/data/value_data.py --records=...`). `rl/data/match_records.py` plays
 chunks of matches (two different AIs from both seatings on the same deals)
 and uploads the records to the training data store (`rl/README.md`):
 

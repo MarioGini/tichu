@@ -7,7 +7,7 @@ import 'package:tichu/agents/nn/belief_transformer.dart';
 import 'package:tichu/agents/nn/move_encoder.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 
-/// `rl/value/belief_fixture.py`: a small random belief net with a hand head,
+/// `rl/belief/belief_fixture.py`: a small random belief net with a hand head,
 /// and rows with the true holders and PyTorch's nats of them.
 const _fixture = 'test/fixtures/belief_transformer_test_net';
 

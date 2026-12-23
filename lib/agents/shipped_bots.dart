@@ -46,7 +46,7 @@ abstract final class ShippedBots {
   static const tichuActorAsset = 'assets/bots/tichu_call_v12.safetensors';
   static const grandActorAsset = 'assets/bots/tichu_grand_v12.safetensors';
 
-  /// Card-location model (rl/value/belief_train.py, "Belief net" in
+  /// Card-location model (rl/belief/belief_train.py, "Belief net" in
   /// rl/README.md): the search re-deals its worlds with it instead of
   /// uniformly. It reads the passes: retrain it when the schupf changes
   /// (that was worth +130 points per match).

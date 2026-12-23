@@ -23,14 +23,14 @@ from torch import nn
 from torch.nn import functional
 
 from rl.common.qnet import QNetwork, export_safetensors, load_mlp
-from rl.schema import STATE_FEATURE_COUNT
-from rl.value import value_inputs as vi
-from rl.value.value_transformer import CARDS, RANKS, SPECIALS, SUITS, encode
+from rl.common.transformer import CARDS, RANKS, SPECIALS, SUITS, encode
+from rl.schema import SPEC, STATE_FEATURE_COUNT
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 HOLDERS = 3
+HAND, PLAYED = SPEC.group("hand").offset, SPEC.group("played").offset
 STATE_TOKENS = 1 + RANKS + 1
 SUMMARY = 64
 # State features given once per rank (13, then the 4 specials): unseen; per other player played, received, passed.
@@ -51,9 +51,9 @@ def card_features() -> torch.Tensor:
     """
     rows = torch.full((RANKS + 1, CARD_FEATURES), -1)
     for r in range(RANKS):
-        cards = [start + suit * RANKS + r for start in (vi.HAND.start, vi.PLAYED.start) for suit in range(SUITS)]
+        cards = [start + suit * RANKS + r for start in (HAND, PLAYED) for suit in range(SUITS)]
         rows[r, :RANK_FEATURES] = torch.tensor(cards + [start + r for start in BY_RANK])
-    first = [vi.HAND.start + SUITS * RANKS, vi.PLAYED.start + SUITS * RANKS, *(start + RANKS for start in BY_RANK)]
+    first = [HAND + SUITS * RANKS, PLAYED + SUITS * RANKS, *(start + RANKS for start in BY_RANK)]
     rows[RANKS, RANK_FEATURES:] = torch.tensor([start + card for start in first for card in range(SPECIALS)])
     return rows
 

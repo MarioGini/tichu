@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING
 import torch
 from torch import nn
 
+from rl.belief.belief_train import nll
 from rl.common.qnet import BELIEF_MARGINALS, QNetwork, linear_layers
-from rl.value.belief_train import nll
 
 if TYPE_CHECKING:
     from rl.ppo.ppo_data import PpoRows

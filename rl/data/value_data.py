@@ -28,8 +28,8 @@ Replayed records add (``value_rows``):
 
 From self-play, or (much cheaper) by replaying recorded games with ``build/bin/value_rows``:
 
-  rl/.venv/bin/python -m rl.value.value_data --out-dir=rl/outputs/value --seed=1 --episodes=200 --shards=4 --args="..."
-  rl/.venv/bin/python -m rl.value.value_data --out-dir=rl/outputs/value_rec \
+  rl/.venv/bin/python -m rl.data.value_data --out-dir=rl/outputs/value --seed=1 --episodes=200 --shards=4 --args="..."
+  rl/.venv/bin/python -m rl.data.value_data --out-dir=rl/outputs/value_rec \
       --records='rl/outputs/records/*.games.jsonl.xz'
 """
 

@@ -10,7 +10,7 @@ import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// Deals whole hands from the belief net's tokens, card by card from the
-/// specials and Aces down (`rl/value/hand_head.py`): each card's odds are the
+/// specials and Aces down (`rl/belief/hand_head.py`): each card's odds are the
 /// net's, shifted by what the hands already hold (a hidden state that adds one
 /// vector per dealt card, and the pairs, runs and high cards around the card)
 /// and by the room left. The net runs once a decision, and so does everything

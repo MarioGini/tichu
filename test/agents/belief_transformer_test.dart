@@ -12,7 +12,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import 'ai_test_fixtures.dart';
 import 'feature_encoder_fixtures.dart';
 
-/// `rl/value/belief_fixture.py`: a small random net, and rows from a round's
+/// `rl/belief/belief_fixture.py`: a small random net, and rows from a round's
 /// first moves to its last with the outputs PyTorch computes.
 const _fixture = 'test/fixtures/belief_transformer_test_net';
 

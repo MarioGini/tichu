@@ -13,7 +13,7 @@ import 'package:tichu/agents/nn/value_transformer.dart';
 typedef BeliefTokens = ({List<Float64List> tokens, Float64List logits});
 
 /// The belief net that also reads the round's moves in order
-/// (`rl/value/belief_transformer.py`): a state token, 14 card tokens (one
+/// (`rl/belief/belief_transformer.py`): a state token, 14 card tokens (one
 /// per rank, one for the specials) and a token per move. The state and card
 /// tokens read a narrow summary of the state features; a card token also
 /// the features about its own cards, by weights all ranks share.

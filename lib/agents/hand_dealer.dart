@@ -19,15 +19,17 @@ class BeliefTokens {
 }
 
 /// Deals whole hands from the belief net's tokens, card by card from the
-/// specials and Aces down: each card's odds are the net's, shifted by what
-/// the hands already hold (a hidden state that adds one vector per dealt
-/// card, and the pairs, runs and high cards around the card) and by the room
-/// left. The net runs once; a card costs a few hundred additions.
+/// specials and Aces down (`rl/value/hand_head.py`): each card's odds are the
+/// net's, shifted by what the hands already hold (a hidden state that adds one
+/// vector per dealt card, and the pairs, runs and high cards around the card)
+/// and by the room left. The net runs once a decision, and so does everything
+/// here that reads its tokens; a card costs a few hundred additions.
 class HandHead {
   static const int _dim = 128;
-  static const int _near = 21;
-  static const int _card = 24;
-  static const int _hand = 16;
+
+  /// What a hand holds around a card, one of each group: of its rank (0-3),
+  /// ranks in a row above it (0-4), the same in its suit, high cards (0-6).
+  static const int _near = 4 + 5 + 5 + 7;
   static const int _mixed = 32;
 
   /// The order of the deal: Dragon, Phoenix, Dog, Mahjong, then rank by rank.
@@ -40,47 +42,50 @@ class HandHead {
       for (var suit = 0; suit < 4; suit++) suit * 13 + rank,
   ];
 
+  /// Size of the hidden state.
   final int _hidden;
   final Float64List _room;
-  final Float64List _startWeight;
-  final Float64List _startBias;
-  final Float64List _dealt;
-  final Float64List _left;
-  final Float64List _read;
-  final Float64List _tokenWeight;
-  final Float64List _tokenBias;
-  final Float64List _nearRead;
-  final Float64List _nearWeight;
-  final Float64List _nearBias;
 
-  /// The joint reading (card, holder, hands around it) of each step.
-  final Linear _cardOf;
-  final Linear _hands;
-  final Linear _mix;
-  final Linear _out;
+  /// The state before the first card, of the state token and the room.
+  final Linear _start;
+  final Float64List _startRoom;
+
+  /// What a dealt card (slot x holder) adds to the state.
+  final Float64List _dealt;
+
+  /// Per slot x holder: what it reads off the state and off [_near]; the
+  /// card tokens add theirs.
+  final Float64List _read;
+  final Linear _tokenRead;
+  final Float64List _nearRead;
+  final Linear _tokenNear;
+
+  /// A small layer over the card, the state and [_near] together.
+  final Linear _mixCard;
+  final Linear _mixState;
+  final Float64List _mixNear;
+  final Float64List _out;
 
   HandHead._(
     this._hidden,
     this._room,
-    this._startWeight,
-    this._startBias,
+    this._start,
+    this._startRoom,
     this._dealt,
-    this._left,
     this._read,
-    this._tokenWeight,
-    this._tokenBias,
+    this._tokenRead,
     this._nearRead,
-    this._nearWeight,
-    this._nearBias,
-    this._cardOf,
-    this._hands,
-    this._mix,
+    this._tokenNear,
+    this._mixCard,
+    this._mixState,
+    this._mixNear,
     this._out,
   );
 
   factory HandHead.fromSafetensorsBytes(Uint8List bytes) {
     final file = Safetensors.parse(bytes);
     final h = int.parse(file.meta('hidden'));
+    const slots = CardKnowledge.slotCount;
     Linear linear(String name, int inputs, int outputs) => Linear(
       file.tensor('$name.weight', [outputs, inputs]),
       file.tensor('$name.bias', [outputs]),
@@ -89,58 +94,45 @@ class HandHead {
     return HandHead._(
       h,
       file.tensor('room', [3]),
-      file.tensor('start.weight', [h, _dim]),
-      file.tensor('start.bias', [h]),
-      file.tensor('dealt', [CardKnowledge.slotCount, 3, h]),
-      file.tensor('left.weight', [h, 3]),
-      file.tensor('read', [CardKnowledge.slotCount, 3, h]),
-      file.tensor('token.weight', [12 * h, _dim]),
-      file.tensor('token.bias', [12 * h]),
-      file.tensor('nw', [CardKnowledge.slotCount, 3, _near]),
-      file.tensor('nt.weight', [3 * _near, _dim]),
-      file.tensor('nt.bias', [3 * _near]),
-      linear('pt', _dim, 4 * _card),
-      linear('ph', h, 3 * _hand),
-      linear('mix.0', _card + _hand + _near, _mixed),
-      linear('mix.2', _mixed, 1),
+      linear('start', _dim, h),
+      file.tensor('start_room', [3, h]),
+      file.tensor('dealt', [slots, 3, h]),
+      file.tensor('read', [slots, 3, h]),
+      linear('token_read', _dim, 12 * h),
+      file.tensor('near_read', [slots, 3, _near]),
+      linear('token_near', _dim, 3 * _near),
+      linear('mix_card', _dim, 4 * _mixed),
+      linear('mix_state', h, 3 * _mixed),
+      file.tensor('mix_near', [_near, _mixed]),
+      file.tensor('out', [_mixed]),
     );
-  }
-
-  /// `weight[row] . x + bias[row]`.
-  static double _dot(
-    Float64List weight,
-    Float64List bias,
-    int row,
-    Float64List x,
-  ) {
-    var sum = bias[row];
-    final at = row * x.length;
-    for (var i = 0; i < x.length; i++) {
-      sum += weight[at + i] * x[i];
-    }
-    return sum;
   }
 
   /// Nats of the deal [holders] (card slot -> 0..2, -1 not hidden).
   double nats(BeliefTokens belief, List<int> holders) {
-    final slots = [
-      for (final slot in order)
-        if (holders[slot] >= 0) slot,
-    ];
     final room = Int32List(3);
-    for (final slot in slots) {
-      room[holders[slot]]++;
+    for (final holder in holders) {
+      if (holder >= 0) room[holder]++;
     }
-    return HandDealer._(
+    var nats = 0.0;
+    HandDealer._(
       this,
       belief,
-      slots,
+      [
+        for (final slot in order)
+          if (holders[slot] >= 0) slot,
+      ],
       Int8List(CardKnowledge.slotCount)
         ..fillRange(0, CardKnowledge.slotCount, -1),
       room,
       const [],
       const [],
-    ).score([for (final slot in slots) holders[slot]]);
+    )._walk((slot, odds) {
+      final holder = holders[slot];
+      nats -= log(odds[holder] / (odds[0] + odds[1] + odds[2]));
+      return holder;
+    });
+    return nats;
   }
 
   /// The dealer of [unseen]'s cards.
@@ -187,32 +179,16 @@ class HandDealer implements WorldDealer {
   final List<Card?> _cards;
   final List<String?> _ids;
 
-  late final Float64List _start;
+  final Float64List _start;
 
-  /// Per card of [_slots] and holder: its logit with the room's expected
-  /// demand taken off, what it reads off the hidden state, and its weights
-  /// for the hands around it.
-  late final Float64List _base;
-  late final Float64List _read;
-  late final Float64List _near;
+  /// Per card of [_slots] and holder: its logit less the demand expected for
+  /// the room, its weights for the state and for the hands around it.
+  final Float64List _base;
+  final Float64List _read;
+  final Float64List _near;
 
-  late final List<Float64List> _cardTokens;
-  final Float64List _open;
-  final Float64List _handsNow = Float64List(3 * HandHead._hand);
-  final Float64List _x = Float64List(
-    HandHead._card + HandHead._hand + HandHead._near,
-  );
-  final Float64List _y = Float64List(HandHead._mixed);
-  final Float64List _z = Float64List(1);
-
-  final Float64List _state;
-  final Int32List _left = Int32List(3);
-  final Int32List _kept = Int32List(3);
-  final Int32List _ranks = Int32List(3);
-  final Int32List _suits = Int32List(12);
-  final Int32List _same = Int32List(3);
-  final Int32List _high = Int32List(3);
-  final Float64List _p = Float64List(3);
+  /// Per card of [_slots], its part of the small layer.
+  final Float64List _mix;
 
   HandDealer._(
     this._head,
@@ -222,85 +198,84 @@ class HandDealer implements WorldDealer {
     this._room,
     this._cards,
     this._ids,
-  ) : _state = Float64List(_head._hidden),
-      _open = Float64List(_head._hidden) {
+  ) : _start = Float64List(_head._hidden),
+      _base = Float64List(_slots.length * 3),
+      _read = Float64List(_slots.length * 3 * _head._hidden),
+      _near = Float64List(_slots.length * 3 * HandHead._near),
+      _mix = Float64List(_slots.length * HandHead._mixed) {
     final h = _head._hidden;
-    final tokens = belief.tokens;
-    _cardTokens = [
-      for (var t = 1; t < tokens.length; t++) Float64List(4 * HandHead._card),
-    ];
-    for (var t = 1; t < tokens.length; t++) {
-      _head._cardOf.apply(tokens[t], _cardTokens[t - 1]);
-    }
-    _start = Float64List.fromList([
-      for (var i = 0; i < h; i++)
-        HandHead._dot(_head._startWeight, _head._startBias, i, tokens[0]) +
-            [for (var k = 0; k < 3; k++) _head._left[i * 3 + k] * _room[k]]
-                    .reduce((a, b) => a + b) /
-                14,
-    ]);
     const near = HandHead._near;
-    final n = _slots.length;
-    _base = Float64List(n * 3);
-    _read = Float64List(n * 3 * h);
-    _near = Float64List(n * 3 * near);
+    const mixed = HandHead._mixed;
+    _head._start.apply(belief.tokens[0], _start);
+    for (var k = 0; k < 3; k++) {
+      for (var d = 0; d < h; d++) {
+        _start[d] += _head._startRoom[k * h + d] * _room[k];
+      }
+    }
     final due = Float64List(3);
-    for (var i = n - 1; i >= 0; i--) {
+    final tokenRead = Float64List(12 * h);
+    final tokenNear = Float64List(3 * near);
+    final tokenMix = Float64List(4 * mixed);
+    var last = -1;
+    for (var i = _slots.length - 1; i >= 0; i--) {
       final slot = _slots[i];
-      final special = slot >= 52;
-      final token = tokens[1 + (special ? 13 : slot % 13)];
-      final card = special ? slot - 52 : slot ~/ 13;
-      final logits = [for (var k = 0; k < 3; k++) belief.logits[slot * 3 + k]];
-      final top = logits.reduce(max);
-      final e = [for (final x in logits) exp(x - top)];
-      final z = e[0] + e[1] + e[2];
+      final token = 1 + (slot >= 52 ? 13 : slot % 13);
+      if (token != last) {
+        last = token;
+        _head._tokenRead.apply(belief.tokens[token], tokenRead);
+        _head._tokenNear.apply(belief.tokens[token], tokenNear);
+        _head._mixCard.apply(belief.tokens[token], tokenMix);
+      }
+      final card = slot >= 52 ? slot - 52 : slot ~/ 13;
+      // This layer counts the special cards in the order of the deal.
+      final mixCard = slot >= 52 ? 3 - card : card;
+      _mix.setRange(i * mixed, (i + 1) * mixed, tokenMix, mixCard * mixed);
+      final top = max(
+        belief.logits[slot * 3],
+        max(belief.logits[slot * 3 + 1], belief.logits[slot * 3 + 2]),
+      );
+      var total = 0.0;
       for (var k = 0; k < 3; k++) {
-        due[k] += e[k] / z;
-        _base[i * 3 + k] = logits[k] - _head._room[k] * log(max(due[k], 1e-3));
+        total += exp(belief.logits[slot * 3 + k] - top);
+      }
+      for (var k = 0; k < 3; k++) {
+        final logit = belief.logits[slot * 3 + k];
+        due[k] += exp(logit - top) / total;
+        _base[i * 3 + k] = logit - _head._room[k] * log(max(due[k], 1e-3));
         for (var d = 0; d < h; d++) {
           _read[(i * 3 + k) * h + d] =
               _head._read[(slot * 3 + k) * h + d] +
-              HandHead._dot(
-                _head._tokenWeight,
-                _head._tokenBias,
-                (card * 3 + k) * h + d,
-                token,
-              );
+              tokenRead[(card * 3 + k) * h + d];
         }
         for (var f = 0; f < near; f++) {
           _near[(i * 3 + k) * near + f] =
               _head._nearRead[(slot * 3 + k) * near + f] +
-              HandHead._dot(
-                _head._nearWeight,
-                _head._nearBias,
-                k * near + f,
-                token,
-              );
+              tokenNear[k * near + f];
         }
       }
     }
   }
 
-  /// Deals with [random], or scores [holders], choosing each free card's holder from its odds.
-  void _walk(
-    void Function(int i, int slot, int holder) dealt,
-    Random? random,
-    List<int>? holders,
-  ) {
+  /// Goes through the deal: [choose] gives each free card's holder from its
+  /// odds (not normed; 0 without room).
+  void _walk(int Function(int slot, Float64List odds) choose) {
     final h = _head._hidden;
-    const near = HandHead._near;
-    final state = _state..setAll(0, _start);
-    final left = _left..setAll(0, _room);
+    const mixed = HandHead._mixed;
+    final state = Float64List.fromList(_start);
+    final open = Float64List(h);
+    final mixState = Float64List(3 * mixed);
+    final odds = Float64List(3);
+    final left = Int32List.fromList(_room);
     // Room kept for the pinned cards still to come.
-    final kept = _kept..fillRange(0, 3, 0);
-    if (holders == null) {
-      for (final slot in _slots) {
-        if (_pinned[slot] >= 0) kept[_pinned[slot]]++;
-      }
+    final kept = Int32List(3);
+    for (final slot in _slots) {
+      if (_pinned[slot] >= 0) kept[_pinned[slot]]++;
     }
-    _ranks.fillRange(0, 3, 0);
-    _suits.fillRange(0, 12, 0);
-    _high.fillRange(0, 3, 0);
+    // Each hand's ranks and, per suit, ranks as bits; its high cards.
+    final ranks = Int32List(3);
+    final suits = Int32List(12);
+    final high = Int32List(3);
+    final same = Int32List(3);
     var rankNow = -1;
     for (var i = 0; i < _slots.length; i++) {
       final slot = _slots[i];
@@ -309,103 +284,73 @@ class HandDealer implements WorldDealer {
       final suit = special ? 0 : slot ~/ 13;
       if (rank != rankNow) {
         rankNow = rank;
-        _same.fillRange(0, 3, 0);
+        same.fillRange(0, 3, 0);
       }
       var holder = _pinned[slot];
-      if (holder < 0 || holders != null) {
-        var top = double.negativeInfinity;
+      if (holder < 0) {
         for (var d = 0; d < h; d++) {
-          _open[d] = state[d] > 0 ? state[d] : 0;
+          open[d] = state[d] > 0 ? state[d] : 0;
         }
-        _head._hands.apply(_open, _handsNow);
-        const cardWidth = HandHead._card;
-        const handWidth = HandHead._hand;
-        final own = _cardTokens[special ? 13 : rank];
-        final card = special ? 55 - slot : suit; // in the deal's order
-        for (var d = 0; d < cardWidth; d++) {
-          _x[d] = own[card * cardWidth + d];
-        }
+        _head._mixState.apply(open, mixState);
+        var top = double.negativeInfinity;
         for (var k = 0; k < 3; k++) {
-          if (left[k] - kept[k] <= 0) {
-            _p[k] = double.negativeInfinity;
-            continue;
-          }
-          final at = (i * 3 + k) * h;
+          if (left[k] <= kept[k]) continue;
           var x = _base[i * 3 + k] + _head._room[k] * log(left[k]);
+          final read = (i * 3 + k) * h;
           for (var d = 0; d < h; d++) {
-            final s = state[d];
-            if (s > 0) x += s * _read[at + d];
+            x += open[d] * _read[read + d];
           }
-          final w = (i * 3 + k) * near;
-          const around = cardWidth + handWidth;
-          _x.fillRange(around, around + near, 0);
-          for (var d = 0; d < handWidth; d++) {
-            _x[cardWidth + d] = _handsNow[k * handWidth + d];
-          }
-          void see(int feature) {
-            x += _near[w + feature];
-            _x[around + feature] = 1;
-          }
-
+          // The one feature of each group; a special card has only the last.
+          final f3 = 14 + high[k];
+          final near = (i * 3 + k) * HandHead._near;
+          x += _near[near + f3];
+          var f0 = f3;
+          var f1 = f3;
+          var f2 = f3;
           if (!special) {
-            see(_same[k]);
-            see(4 + _run(_ranks[k], rank));
-            see(9 + _run(_suits[k * 4 + suit], rank));
+            f0 = same[k];
+            f1 = 4 + _run(ranks[k], rank);
+            f2 = 9 + _run(suits[k * 4 + suit], rank);
+            x += _near[near + f0] + _near[near + f1] + _near[near + f2];
           }
-          see(14 + _high[k]);
-          _head._mix.apply(_x, _y);
-          for (var d = 0; d < _y.length; d++) {
-            if (_y[d] < 0) _y[d] = 0;
+          final mixNear = _head._mixNear;
+          for (var d = 0; d < mixed; d++) {
+            var y =
+                _mix[i * mixed + d] +
+                mixState[k * mixed + d] +
+                mixNear[f3 * mixed + d];
+            if (!special) {
+              y +=
+                  mixNear[f0 * mixed + d] +
+                  mixNear[f1 * mixed + d] +
+                  mixNear[f2 * mixed + d];
+            }
+            if (y > 0) x += y * _head._out[d];
           }
-          _head._out.apply(_y, _z);
-          x += _z[0];
-          _p[k] = x;
+          odds[k] = x;
           if (x > top) top = x;
         }
-        var total = 0.0;
         for (var k = 0; k < 3; k++) {
-          _p[k] = left[k] - kept[k] <= 0 ? 0 : exp(_p[k] - top);
-          total += _p[k];
+          odds[k] = left[k] <= kept[k] ? 0 : exp(odds[k] - top);
         }
-        if (holders != null) {
-          holder = holders[i];
-          nats -= log(_p[holder] / total);
-        } else {
-          var x = random!.nextDouble() * total;
-          holder = -1;
-          for (var k = 0; k < 3; k++) {
-            if (_p[k] <= 0 || (holder >= 0 && x <= 0)) continue;
-            holder = k;
-            x -= _p[k];
-          }
-        }
+        holder = choose(slot, odds);
+      } else {
+        kept[holder]--;
       }
-      dealt(i, slot, holder);
-      if (holders == null && _pinned[slot] >= 0) kept[holder]--;
       left[holder]--;
-      final at = (slot * 3 + holder) * h;
+      final dealt = (slot * 3 + holder) * h;
       for (var d = 0; d < h; d++) {
-        state[d] += _head._dealt[at + d] - _head._left[d * 3 + holder] / 14;
+        state[d] += _head._dealt[dealt + d];
       }
       if (special) {
-        if (slot >= 54) _high[holder]++;
+        if (slot >= 54) high[holder]++;
       } else {
-        _same[holder]++;
-        _ranks[holder] |= 1 << rank;
-        _suits[holder * 4 + suit] |= 1 << rank;
-        if (rank == 12) _high[holder]++;
+        same[holder]++;
+        ranks[holder] |= 1 << rank;
+        suits[holder * 4 + suit] |= 1 << rank;
+        if (rank == 12) high[holder]++;
       }
     }
-  }
-
-  /// Nats of the deal last scored by [score].
-  double nats = 0;
-
-  /// The nats of the deal [holders] (per card of the order that is hidden).
-  double score(List<int> holders) {
-    nats = 0;
-    _walk((_, _, _) {}, null, holders);
-    return nats;
   }
 
   /// Ranks held in a row right above [rank], at most 4.
@@ -419,8 +364,21 @@ class HandDealer implements WorldDealer {
 
   @override
   Deal deal(Random random) {
+    final holders = Int8List.fromList(_pinned);
+    _walk((slot, odds) {
+      var x = random.nextDouble() * (odds[0] + odds[1] + odds[2]);
+      var holder = -1;
+      for (var k = 0; k < 3; k++) {
+        if (odds[k] <= 0 || (holder >= 0 && x <= 0)) continue;
+        holder = k;
+        x -= odds[k];
+      }
+      return holders[slot] = holder;
+    });
     final hands = [for (var k = 0; k < 3; k++) <Card>[]];
-    _walk((_, slot, k) => hands[k].add(_cards[slot]!), random, null);
+    for (final slot in _slots) {
+      hands[holders[slot]].add(_cards[slot]!);
+    }
     return {
       for (var k = 0; k < 3; k++)
         if (_ids[k] case final id? when _room[k] > 0) id: hands[k],

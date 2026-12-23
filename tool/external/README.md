@@ -98,3 +98,20 @@ Almost all of the gap to TichuBot (about 23 points per round) comes from
 Tichu calls: TichuBot gains about +30 per round from its calls, v11 +6.5;
 card points without calls are even. On identical hands where both called
 Tichu, TichuBot made 84% of its calls and v11 60%.
+
+## tichuengine.com
+
+`tichuengine_client.dart` plays our AI against the site's Grandmaster bots
+through the site's own API. In a duplicate game both our seats play 8 deals
+that four all-Grandmaster tables have played; `vs_bots` is our score minus
+their average. In November 2026 v10 lost all 11 (-64 a hand).
+
+It is a hobby server and its owner has not been asked: one table at a time,
+small samples. It needs one account per seat; tokens come from
+`POST https://api.tichuengine.com/api/auth/login` and stay out of the repo.
+
+```sh
+dart compile exe tool/external/tichuengine_client.dart -o build/bin/tichuengine_client
+build/bin/tichuengine_client --mode=duplicate --games=6 --jwt-file=A --jwt-file2=B \
+    --out=rl/outputs/tichuengine.jsonl
+```

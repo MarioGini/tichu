@@ -26,7 +26,7 @@ import importlib
 import json
 import sys
 from collections.abc import Callable
-from typing import Protocol, cast
+from typing import Protocol, TextIO, cast
 
 SEATS = 4
 NORMAL_CARDS = 52
@@ -319,6 +319,22 @@ class Bridge:
                 raise BridgeError(msg)
 
 
+def serve(handle: Callable[[dict[str, object]], Answer], answers: TextIO) -> None:
+    """Answer each request line of stdin with ``handle`` until stdin closes."""
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        try:
+            answer = handle(parse_request(line))
+        # The other engine refusing one of our moves (a card it does not
+        # hold, a play it cannot read) abandons the game, as a refusal of
+        # the bridge's own does.
+        except (BridgeError, ValueError, KeyError, IndexError) as e:
+            answer = {"error": f"{type(e).__name__}: {e}"}
+        answers.write(json.dumps(answer) + "\n")
+        answers.flush()
+
+
 def main() -> None:
     """Answer the runner's requests, one JSON line each, until stdin closes."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -327,19 +343,7 @@ def main() -> None:
     answers = sys.stdout
     # stdout carries the answers only: anything TichuBot prints goes to stderr.
     with contextlib.redirect_stdout(sys.stderr):
-        bridge = Bridge(*load(args.model))
-        for line in sys.stdin:
-            if not line.strip():
-                continue
-            try:
-                answer = bridge.handle(parse_request(line))
-            # TichuBot's engine refusing one of our moves (a card it does
-            # not hold, a play it cannot read) abandons the game, as a
-            # refusal of the bridge's own does.
-            except (BridgeError, ValueError, KeyError, IndexError) as e:
-                answer = {"error": f"{type(e).__name__}: {e}"}
-            answers.write(json.dumps(answer) + "\n")
-            answers.flush()
+        serve(Bridge(*load(args.model)).handle, answers)
 
 
 if __name__ == "__main__":

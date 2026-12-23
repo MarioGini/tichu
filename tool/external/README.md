@@ -7,12 +7,20 @@ runner (`--ai=` / `--opponent-ai=`, `lib/headless/ai_specs.dart`):
 |---|---|---|
 | `dave-orr[:bot=NAME]` | [dave-orr/Tichu-ai](https://github.com/dave-orr/Tichu-ai), default `best` (since Dec 2026 `dnet2`: one actor-critic self-play net makes every decision, no search), the bot of tichu.squidbox.com | none published: for private evaluation only |
 | `tichubot[:model=NAME]` | [yDiffraction/TichuBot](https://github.com/yDiffraction/TichuBot), default `ppo_r4_2800` (PPO self-play, its strongest) | BSD 2-Clause |
+| `rumoschilling` | [rumoschilling/tichubot](https://github.com/rumoschilling/tichubot), its released net (self-play, no search) | CC BY-NC 4.0: not for a paid app |
+| `tate-kwon94[:level=3\|4]` | [Tate-kwon94/tichu](https://github.com/Tate-kwon94/tichu), a net with 0.95 s (level 3, default) or 3.8 s of search per play | none published: for private evaluation only |
+
+Another connector, for the bots of [tichuengine.com](#tichuenginecom), is a
+client of its own: that site deals the cards and referees, so its bots cannot
+sit at our table and have no spec here.
 
 Their code is not in this repository. `tool/external/setup.sh` checks out
 the commits the bridges were written against under `build/external` (or
 `$TICHU_EXTERNAL_DIR`), builds Dave Orr's engine with our bridge
-(`dave_orr/tichu_bridge.rs`, needs cargo) and installs TichuBot with its
-weights in its own venv (needs uv).
+(`dave_orr/tichu_bridge.rs`, needs cargo) and installs TichuBot and
+rumoschilling with their weights in their own venvs (needs uv). Tate-kwon94's
+bot runs on Node as it is. It searches by the clock, so nothing else may run
+on the machine during its matches.
 After a change to `dave_orr/tichu_bridge.rs`, run it again: the headless
 runner refuses a Dave Orr bridge built from another version of it.
 
@@ -58,7 +66,7 @@ Rules of the match, the same for both sides:
 - no bombs out of turn (our bots never throw them; Dave Orr's engine
   offers them, the bridge never does), bombs on one's own turn are fine;
 - Small Tichu is offered to the external bot before each of its turns
-  until it plays its first card; neither bridge's bot calls before the
+  until it plays its first card; no bridge's bot calls before the
   exchange;
 - TichuBot gives the Dragon to its left opponent, as in its own arena.
 
@@ -76,25 +84,39 @@ the full list is in [RULES.md](RULES.md)):
 
 ## Results
 
-Duplicate duels, 200 deals × 2 seatings, deal seed 4242, `rl/eval/duel.py`;
-win rate and margin (points per game) are v11's, ± one standard error.
+How our bot does against each of them: [RESULTS.md](RESULTS.md).
 
-| opponent | v11 wins | v11 margin | abandoned |
-|---|---|---|---|
-| TichuBot `ppo_r4_2800` | 35.8% ± 2.3 | −209 ± 31 | 0 |
-| TichuBot, before the wish fix | 32.6% ± 2.1 | −224 ± 28 | 8 |
-| dave-orr `best` = `dnet2` (664e4ba, Dec 2026) | 48.2% ± 2.2 | −20 ± 28 | 0 |
-| dave-orr old `best` (search + learned calls), before the wish fix | 61.0% ± 2.4 | +411 ± 42 | 14 |
+## tichuengine.com
 
-Against `dnet2` v11 is even in card play (+1.5 card points and +3.0 from
-double wins per round, 4150 rounds) but loses 5.2 per round on calls:
-`dnet2` calls Small Tichu on 0.35 rounds per team against v11's 0.22 and
-makes about two thirds of them. Lowering v11's Small Tichu threshold
-(`--ai=v11:tichu=X`, shipped 0.08) on the same deals: −0.1 wins 48.2% ±
-2.3 (−2 ± 28), −0.25 wins 51.5% ± 2.2 (+8 ± 29); within noise, and not
-checked against other opponents, so the shipped threshold stays.
+`tichuengine_client.dart` plays our AI against the site's Grandmaster bots
+through the site's own API. In a duplicate game both our seats play 8 deals
+that four all-Grandmaster tables have played; `vs_bots` is our score minus
+their average. In November 2026 v10 lost all 11 (-64 a hand).
 
-Almost all of the gap to TichuBot (about 23 points per round) comes from
-Tichu calls: TichuBot gains about +30 per round from its calls, v11 +6.5;
-card points without calls are even. On identical hands where both called
-Tichu, TichuBot made 84% of its calls and v11 60%.
+It is a hobby server and its owner has not been asked: one table at a time,
+small samples. It needs one account per seat; tokens come from
+`POST https://api.tichuengine.com/api/auth/login` and stay out of the repo.
+
+```sh
+kernels/build_native.sh
+dart compile exe tool/external/tichuengine_client.dart -o build/bin/tichuengine_client
+build/bin/tichuengine_client --mode=duplicate --games=6 --jwt-file=A --jwt-file2=B \
+    --out=rl/outputs/tichuengine.jsonl
+```
+
+Run it from the repository root. A game that broke off goes on with
+`--resume=TABLE` (the table is printed at the start) and the same `--mode`.
+
+The server sends every seat's cards; the client reads only its own seat's
+and the public moves. At each decision it rebuilds the hand in our engine,
+with the hidden cards guessed so that they explain every move so far, and
+asks the AI there. Where the site's moves do not fit our engine:
+
+- **Bomb after the last pass.** The site leaves time for a bomb before the
+  trick is taken (duplicate games keep that window); our engine takes the
+  trick with the last pass. The rebuilt trick stays open for such a bomb.
+- **A move against the wish** that no guess of the hidden cards explains
+  counts as played, and the wish stays open.
+
+Our AI never bombs out of turn. It sees the match score in standard games;
+in duplicate games, which count points, it always plays from 0-0.

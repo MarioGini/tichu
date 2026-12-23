@@ -29,7 +29,9 @@ class RecordingGameEngine implements GameEngine {
 
   final GameEngine _inner;
   final GameRecordStore? store;
-  final String? botDescription;
+
+  /// Describes the bots as they play now, asked at every deal.
+  final String Function()? botDescription;
 
   final Map<String, GameRecord> _records = {};
   final Map<String, StreamController<GameRecord>> _controllers = {};
@@ -64,7 +66,7 @@ class RecordingGameEngine implements GameEngine {
       id: gameId,
       players: List<GamePlayer>.unmodifiable(players),
       targetScore: targetScore,
-      botDescription: botDescription,
+      botDescription: botDescription?.call(),
     );
     _changed(gameId);
     return state;
@@ -133,6 +135,7 @@ class RecordingGameEngine implements GameEngine {
     if (record == null) return;
     final round = state.scoreTracker.state.roundNumber;
     record.roundsPlayed = round;
+    if (botDescription?.call() case final bots?) record.noteBots(round, bots);
     final log = RoundLog(round: round);
     for (final p in state.players) {
       final seat = _seatOf(record, p.id);

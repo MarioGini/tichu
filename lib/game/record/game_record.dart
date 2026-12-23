@@ -110,7 +110,10 @@ class GameRecord {
   final String id;
   final List<GamePlayer> players;
   final int targetScore;
-  final String? botDescription;
+
+  /// The bots the game started with, then what changed and from which round
+  /// ([noteBots]).
+  String? botDescription;
   final DateTime createdAt;
   DateTime updatedAt;
 
@@ -133,6 +136,23 @@ class GameRecord {
   /// `observe` when every seat is a bot, otherwise `play`.
   String get mode =>
       players.every((p) => p.type == PlayerType.automated) ? 'observe' : 'play';
+
+  String? _currentBots;
+
+  /// The bots of [round] are [description], parts separated by `; `: adds
+  /// the parts that changed to [botDescription].
+  void noteBots(int round, String description) {
+    final before = (_currentBots ?? botDescription)?.split('; ').toSet();
+    _currentBots = description;
+    if (before == null) {
+      botDescription = description;
+      return;
+    }
+    final changed = description.split('; ').where((p) => !before.contains(p));
+    if (changed.isEmpty) return;
+    botDescription =
+        '$botDescription; from round $round: ${changed.join('; ')}';
+  }
 
   String nameOf(String? playerId) {
     if (playerId == null) return '?';

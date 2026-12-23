@@ -162,31 +162,36 @@ void main() {
       expect(pass.toPartner.face, CardFace.dragon);
     });
 
-    test('a human partner gets the highest normal card, no signal', () async {
-      final hand = [
-        _c(CardFace.ace),
-        _c(CardFace.two),
-        _c(CardFace.three),
-        _c(CardFace.queen),
-        _c(CardFace.king),
-      ];
+    test('a human partner gets the same pass as a bot', () async {
       final players = [
         for (final p in aiTestPlayers)
-          if (p.id == aiTestPartnerId)
-            GamePlayer(
-              id: p.id,
-              name: p.name,
-              seat: p.seat,
-              type: PlayerType.human,
-            )
-          else
-            p,
+          GamePlayer(
+            id: p.id,
+            name: p.name,
+            seat: p.seat,
+            type: p.id == aiTestPartnerId ? PlayerType.human : p.type,
+          ),
       ];
-      final pass = await _strategy.selectSchupfCards(
-        aiSnapshot(myHand: hand, players: players),
-        aiTestSelfId,
+      Future<CardFace> toPartner(List<CardFace> faces) async =>
+          (await _strategy.selectSchupfCards(
+            aiSnapshot(
+              myHand: [for (final f in faces) _c(f)],
+              players: players,
+            ),
+            aiTestSelfId,
+          )).toPartner.face;
+      const low = [CardFace.two, CardFace.three, CardFace.queen, CardFace.king];
+      expect(await toPartner([CardFace.phoenix, ...low]), CardFace.phoenix);
+      expect(await toPartner(low), CardFace.queen);
+      expect(
+        await toPartner([
+          CardFace.ace,
+          CardFace.dragon,
+          CardFace.seven,
+          ...low,
+        ]),
+        isIn([CardFace.king, CardFace.seven]),
       );
-      expect(pass.toPartner.face, CardFace.king);
     });
   });
 

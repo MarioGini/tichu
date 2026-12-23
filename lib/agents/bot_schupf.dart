@@ -19,11 +19,12 @@ enum BotSchupf {
   ),
 
   /// tichuengine.com's 2+HC Odd: the partner card tells how many high
-  /// cards the hand holds, and the partner bot's search reads it.
+  /// cards the hand holds; a partner bot's search reads it.
   twoHighCardsOdd(
     '2+HC Odd',
-    'The partner card tells the partner bot how many high cards '
-        '(Aces, Phoenix, Dragon) the hand holds.',
+    'The partner card tells how many high cards (Aces, Phoenix, Dragon) '
+        'the hand holds: one: that card; none: an even card; more: an odd '
+        'card.',
   );
 
   const BotSchupf(this.label, this.description);

@@ -49,7 +49,7 @@ class GameOptions {
   /// Whether the bot's suggested move is preselected in the hand.
   final bool aiSuggestionEnabled;
 
-  /// How the bots pass at the schupf (from the next game on).
+  /// How the bots pass at the schupf (from the next round on).
   final BotSchupf botSchupf;
 
   GameOptions copyWith({

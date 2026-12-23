@@ -48,7 +48,7 @@ class PeerMultiplayerBackend implements MultiplayerBackend {
                  engine: RecordingGameEngine(
                    GameEngineImpl(),
                    store: recordStore ?? createDefaultGameRecordStore(),
-                   botDescription: AppBots.describe(),
+                   botDescription: AppBots.describe,
                  ),
                ),
              ),

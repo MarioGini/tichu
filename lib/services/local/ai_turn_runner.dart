@@ -75,8 +75,22 @@ class AiTurnRunner {
   final Set<String> _preSchupfDecided = {};
   Duration automatedActionDelay = const Duration(seconds: 1);
 
-  void addAgents(Map<String, PlayerAgent> agents) =>
-      _automatedAgents.addAll(agents);
+  /// The agents given to [addAgents]: [renewAgents] keeps them.
+  final Set<String> _givenAgents = {};
+
+  void addAgents(Map<String, PlayerAgent> agents) {
+    _automatedAgents.addAll(agents);
+    _givenAgents.addAll(agents.keys);
+  }
+
+  /// Builds the bots of [players] anew for a new round, so that it is
+  /// played as the player's options say now (the schupf rule).
+  void renewAgents(List<GamePlayer> players) {
+    for (final player in players) {
+      if (!_givenAgents.contains(player.id)) _automatedAgents.remove(player.id);
+    }
+    ensureAgents(players);
+  }
 
   /// Ensures every automated player has a registered agent.
   void ensureAgents(List<GamePlayer> players) {

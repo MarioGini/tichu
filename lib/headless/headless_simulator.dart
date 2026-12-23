@@ -34,9 +34,6 @@ class _HeadlessSimulator {
   /// game records.
   final List<String>? seatAis;
 
-  /// Called with the state when a round is complete.
-  final void Function(GameEngineState state)? onRoundEnd;
-
   /// Told every deal and every applied action (external bots' bridges).
   final List<TableObserver> observers;
 
@@ -100,7 +97,6 @@ class _HeadlessSimulator {
     this.schupfExtended = false,
     this.aiPlayer,
     this.seatAis,
-    this.onRoundEnd,
     this.observers = const [],
   });
 
@@ -289,7 +285,6 @@ class _HeadlessSimulator {
       if (!before.scoreState.roundComplete &&
           snapshot.scoreState.roundComplete) {
         completedRounds++;
-        onRoundEnd?.call(state);
         final recorder = _recorder;
         if (recorder != null) {
           output?.writeln(jsonEncode(recorder.record(episodeNumber, snapshot)));

@@ -130,24 +130,6 @@ Steps whose output exists are skipped, so the loop can be killed and
 restarted. `--publish-run` lets `rl.data.data_worker` generate data on other
 machines, and `--schupf-episodes` retrains the schupf net as well.
 
-### Transformer play net (expert iteration)
-
-A play head on the value net's trunk, trained on the search's own values:
-
-```bash
-# 1. the bot's searched decisions, with the MLP belief net that the play net will carry
-B=assets/bots/tichu_belief_v4.safetensors
-build/bin/headless --ai=v12:belief=$B --opponent-ai=v12:belief=$B \
-    --mixed --episodes=200 --play-rows=rl/outputs/play/rows01.jsonl
-# 2. train from the value net's .pt; --belief-net: the belief of the AI that wrote the rows
-rl/.venv/bin/python -m rl.play.play_train --data='rl/outputs/play/*.jsonl' \
-    --value-net=V.pt --belief-net=$B \
-    --output=rl/outputs/play/play.safetensors
-# 3. duel, then repeat with the new net in step 1
-rl/.venv/bin/python -m rl.eval.duel \
-    --a="--ai=v12:play=rl/outputs/play/play.safetensors"
-```
-
 ### A clone of TichuBot (behaviour cloning)
 
 A play net trained to choose what TichuBot chose in the recorded games

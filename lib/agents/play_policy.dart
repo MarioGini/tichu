@@ -1,8 +1,7 @@
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// How a bot plays its turns: the play net (`NnPlaySelectionStrategy`) or
-/// the transformer play net (`TransformerPlayStrategy`).
+/// How a bot plays its turns: the play net (`NnPlaySelectionStrategy`).
 ///
 /// It chooses from the legal turns the agent gives it (`botTurnOptions`):
 /// the hard rules (go out when possible, the wish, never finish ahead of

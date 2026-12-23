@@ -1,5 +1,5 @@
 // Dense layers of the Dart transformers (value_transformer.dart,
-// play_transformer.dart): float32 SIMD natively, float64 on the web.
+// belief_transformer.dart): float32 SIMD natively, float64 on the web.
 import 'dart:typed_data';
 
 /// `out = weight * x + bias`.

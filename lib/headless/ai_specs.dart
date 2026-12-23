@@ -8,7 +8,6 @@ import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
-import 'package:tichu/agents/nn/play_transformer.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
@@ -24,9 +23,6 @@ import 'package:tichu/headless/external_ai.dart';
 /// - other nets: `net=PATH` (play net: policy, search prior and rollouts),
 ///   `schupf-net=PATH`, `tichu-actor=PATH`, `grand-actor=PATH`,
 ///   `belief=PATH`, `value=PATH` (a value transformer or an MLP value net);
-/// - `play=PATH`: the transformer play net at PATH (`rl/play/play_train.py`)
-///   chooses the plays and is the search's prior; the rollouts keep `net`.
-///   It reads the belief net it carries, whatever `belief=` the search uses;
 /// - `schupf=rule`: the 2+HC Odd passes ([BotSchupf.twoHighCardsOdd]), whose
 ///   promise the search reads;
 /// - other search settings ([EndgameSearch]): `budget=N` rollouts per play
@@ -46,7 +42,7 @@ import 'package:tichu/headless/external_ai.dart';
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'v12[:net=PATH][,schupf-net=PATH][,tichu-actor=PATH][,grand-actor=PATH]'
-    '[,belief=PATH][,value=PATH][,play=PATH][,schupf=rule][,budget=N]'
+    '[,belief=PATH][,value=PATH][,schupf=rule][,budget=N]'
     '[,leaf=N][,cards=N][,sampler=sequential|matched|structured]'
     '[,prior=points|z][,pw=W] | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] (external bots)';
@@ -57,13 +53,12 @@ bool isExternalAiSpec(String spec) =>
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); [playScorer] runs the
 /// play net and [transformerEncoder] the transformers' encoder layers (the
-/// native kernels; null = Dart); [onSearched] receives the decisions its search makes.
+/// native kernels; null = Dart).
 TichuAi loadAi(
   String spec, {
   PrefixScorerFactory? playScorer,
   bool simd = false,
   TokenEncoderFactory? transformerEncoder,
-  void Function(SearchedDecision decision)? onSearched,
 }) {
   final (name, options) = _split(spec);
   switch (name) {
@@ -74,7 +69,6 @@ TichuAi loadAi(
         playScorer: playScorer,
         simd: simd,
         transformerEncoder: transformerEncoder,
-        onSearched: onSearched,
       );
     case 'dave-orr':
       _expectOptions(spec, options, const {'bot'});
@@ -117,7 +111,6 @@ TichuAi _v12(
   PrefixScorerFactory? playScorer,
   required bool simd,
   TokenEncoderFactory? transformerEncoder,
-  void Function(SearchedDecision decision)? onSearched,
 }) {
   _expectOptions(spec, options, const {
     'net',
@@ -126,7 +119,6 @@ TichuAi _v12(
     'grand-actor',
     'belief',
     'value',
-    'play',
     'schupf',
     'budget',
     'leaf',
@@ -178,19 +170,9 @@ TichuAi _v12(
     read('schupf', (t) => t == 'rule' ? BotSchupf.twoHighCardsOdd : null) ??
         BotSchupf.learned,
   );
-  final play = read(
-    'play',
-    (path) => PlayTransformer.fromSafetensorsBytes(
-      File(path).readAsBytesSync(),
-      encoder: transformerEncoder,
-    ),
-  );
   return BotAi(
     spec,
-    play == null
-        ? bot
-        : bot.withPlayStrategy((id) => TransformerPlayStrategy(play, id)),
-    rollouts: bot,
+    bot,
     belief: BeliefModel.fromSafetensorsBytes(
       net('belief', ShippedBots.beliefAsset),
       encoder: transformerEncoder,
@@ -199,7 +181,6 @@ TichuAi _v12(
       net('value', ShippedBots.valueAsset),
       encoder: transformerEncoder,
     ),
-    onSearched: onSearched,
   );
 }
 

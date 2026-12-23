@@ -194,8 +194,7 @@ class CardTransformer(nn.Module):
     def ranked_states(self, lead: torch.Tensor, where: torch.Tensor) -> torch.Tensor:
         """Return the normed outputs of every token (N, 5 + 14, dim) of the rank-token layout.
 
-        ``lead`` the public and seat tokens (N, 5, dim); ``where`` each card's location (N, 56, 5), one-hot or (a
-        play net's beliefs about hidden cards) probabilities.
+        ``lead`` the public and seat tokens (N, 5, dim); ``where`` each card's location (N, 56, 5), one-hot.
         """
         n = len(where)
         suited = where[:, : SUITS * RANKS].view(n, SUITS, RANKS, LOCATIONS).transpose(1, 2).reshape(n, RANKS, -1)

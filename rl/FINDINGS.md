@@ -167,6 +167,11 @@ therefore uses a panel and also asks for ≥ 50 % against the best.
 
 ## Worth knowing
 
+- **What is left to gain in the search** (200 deals x 2 against v12): with four
+  times the rollouts (224, 3.5 times the time) **56.5 % ± 1.7, +74 ± 21**; when it
+  knows every hand (cheating, a limit no belief net can reach) 92.0 % ± 1.3,
+  +771 ± 22. About half the search's time is the 8 moves of each rollout, the
+  other half mostly the value net.
 - **Score play and calls apart.** A duel of whole bots hid for several runs
   that only the calls improved: the evaluations now also duel the play net
   alone (`vs_init_play`), on fresh deals each time (repeated deals favour

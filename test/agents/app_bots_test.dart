@@ -1,6 +1,14 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/app_bots.dart';
+import 'package:tichu/agents/bot_schupf.dart';
+import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/record/game_record.dart';
+import 'package:tichu/game/record/recording_game_engine.dart';
+import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/test_bots.dart';
@@ -34,4 +42,110 @@ void main() {
     final played = (action as PlayTurnAction).cards.single;
     expect(hand.any((c) => c.face == played.face), isTrue);
   });
+
+  test('a schupf option changed in a game holds from its next round', () async {
+    // The loaded nets, without the search (no play is needed).
+    await AppBots.load();
+    final loaded = AppBots.current;
+    AppBots.current = loaded.withEndgameSearch(null);
+    addTearDown(() {
+      AppBots.current = loaded;
+      AppBots.schupf = BotSchupf.learned;
+    });
+    AppBots.schupf = BotSchupf.learned;
+    final engine = _PhoenixEngine();
+    final runtime = AppBots.matchRuntime(engine: engine);
+    await runtime.setAutomatedActionDelay(Duration.zero);
+    final id = await runtime.createGame([
+      for (var seat = 0; seat < 4; seat++)
+        GamePlayer(
+          id: 'p$seat',
+          name: '$seat',
+          seat: seat,
+          type: seat == 0 ? PlayerType.human : PlayerType.automated,
+        ),
+    ]);
+
+    /// The card the bot at seat 2 passes its human partner.
+    Future<CardFace> partnerCard() async {
+      await runtime.submitAction(
+        id,
+        const GrandTichuDecisionAction(playerId: 'p0', call: false),
+      );
+      return engine.state.schupfSelections['p2']!.toPartner.face;
+    }
+
+    await runtime.startGame(id);
+    for (final rule in [BotSchupf.bestToPartner, BotSchupf.twoHighCardsOdd]) {
+      await partnerCard();
+      // Mid-round: the pass of this round is made, the next one follows.
+      AppBots.schupf = rule;
+      await runtime.startNewRound(id);
+      expect(await partnerCard(), CardFace.phoenix, reason: rule.name);
+      await runtime.startNewRound(id);
+    }
+    expect(engine.record!.botDescription, contains('from round'));
+    await runtime.disposeGame(id);
+  });
+}
+
+/// Deals seat 2 the hand of a real game: the Phoenix its only high card,
+/// next to two Kings.
+class _PhoenixEngine extends RecordingGameEngine {
+  _PhoenixEngine()
+    : super(
+        GameEngineImpl(random: Random(1)),
+        botDescription: AppBots.describe,
+      );
+
+  late GameEngineState state;
+  GameRecord? get record => recordFor(state.gameId);
+
+  @override
+  void startGame(GameEngineState state) {
+    super.startGame(state);
+    _deal(this.state = state);
+  }
+
+  @override
+  void startNewRound(GameEngineState state) {
+    super.startNewRound(state);
+    _deal(state);
+  }
+
+  void _deal(GameEngineState state) {
+    Card c(CardFace face, CardColor color) => Card(face, color);
+    final hand = [
+      Card(CardFace.phoenix, CardColor.special),
+      Card(CardFace.mahJong, CardColor.special),
+      c(CardFace.king, CardColor.black),
+      c(CardFace.king, CardColor.green),
+      c(CardFace.six, CardColor.blue),
+      c(CardFace.two, CardColor.blue),
+      c(CardFace.jack, CardColor.green),
+      c(CardFace.seven, CardColor.red),
+      c(CardFace.three, CardColor.blue),
+      c(CardFace.five, CardColor.red),
+      c(CardFace.ten, CardColor.blue),
+      c(CardFace.three, CardColor.black),
+      c(CardFace.queen, CardColor.blue),
+      c(CardFace.nine, CardColor.blue),
+    ];
+    bool held(Card a) =>
+        hand.any((b) => a.face == b.face && a.color == b.color);
+    final rest = [
+      for (final cards in [
+        ...state.hands.values,
+        ...state.reservedHands.values,
+      ])
+        for (final card in cards)
+          if (!held(card)) card,
+    ];
+    for (final p in state.players) {
+      final cards = p.seat == 2 ? hand : rest.take(14).toList();
+      if (p.seat != 2) rest.removeRange(0, 14);
+      state.hands[p.id] = cards.sublist(0, 8);
+      state.reservedHands[p.id] = cards.sublist(8);
+    }
+  }
 }

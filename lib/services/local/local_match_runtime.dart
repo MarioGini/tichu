@@ -26,8 +26,8 @@ class LocalMatchRuntime {
   final AiTurnRunner _aiRunner;
   final Map<String, LocalGameState> _games = {};
 
-  /// Bots come from [agentFactory] (the app plays with its loaded bots:
-  /// `AppBots.matchRuntime`). [belief], [value] and [searchWorkers] serve
+  /// Bots come from [agentFactory], anew every round (the app plays with
+  /// its loaded bots: `AppBots.matchRuntime`). [belief], [value] and [searchWorkers] serve
   /// their endgame search.
   LocalMatchRuntime({
     GameEngine? engine,
@@ -93,6 +93,7 @@ class LocalMatchRuntime {
   Future<void> startNewRound(String gameId) async {
     final state = _requireGame(gameId);
     _engine.startNewRound(state.engineState);
+    _aiRunner.renewAgents(state.engineState.players);
     _clearPendingOpponentTurn(state);
     _emitSnapshot(state);
     await _runAi(state);
@@ -101,6 +102,7 @@ class LocalMatchRuntime {
   Future<void> startGame(String gameId) async {
     final state = _requireGame(gameId);
     _engine.startGame(state.engineState);
+    _aiRunner.renewAgents(state.engineState.players);
     _clearPendingOpponentTurn(state);
     _emitSnapshot(state);
     await _runAi(state);

@@ -48,7 +48,7 @@ class ObserveController extends ChangeNotifier {
   late final RecordingGameEngine _engine = RecordingGameEngine(
     GameEngineImpl(),
     store: store,
-    botDescription: AppBots.describe(),
+    botDescription: AppBots.describe,
     onSaved: (_, _) => _notify(),
   );
   late final LocalMatchRuntime _runtime = AppBots.matchRuntime(

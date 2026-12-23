@@ -35,7 +35,7 @@ class OptionsDialog extends StatefulWidget {
   final AutoPassMode autoPassMode;
   final bool soundEnabled;
 
-  /// How the bots pass at the schupf; a change applies from the next game.
+  /// How the bots pass at the schupf; a change applies from the next round.
   final BotSchupf botSchupf;
   final ValueChanged<bool> onAiSuggestionChanged;
   final ValueChanged<double> onOpponentDelayChanged;
@@ -152,7 +152,7 @@ class _OptionsDialogState extends State<OptionsDialog> {
                     ),
                     _description(_autoPassMode.description),
                     const SizedBox(height: _sectionGap),
-                    _header('Bot schupf', trailing: 'from the next game'),
+                    _header('Bot schupf', trailing: 'from the next round'),
                     const SizedBox(height: 8),
                     ChoiceTiles<BotSchupf>(
                       height: _tileHeight,

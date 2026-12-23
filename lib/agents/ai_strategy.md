@@ -60,7 +60,7 @@ policy chooses only among what is left, and a search only among
 
 ### R2 — Schupf
 `RuleSchupfStrategy`: tichuengine.com's 2+HC Odd to the
-partner, Fuegi's order to the opponents; the team's search reads the
+partner (bot or human), Fuegi's order to the opponents; the team's search reads the
 partner's promise ([partner_convention.dart](partner_convention.dart)).
 
 `DefaultSchupfStrategy`:

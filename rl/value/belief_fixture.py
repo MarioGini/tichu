@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from rl.value.belief_transformer import HOLDERS, BeliefTransformer, export_belief, load_belief
+from rl.value.belief_transformer import HOLDERS, BeliefTransformer, export_belief, known_holders, load_belief
 from rl.value.hand_head import HandHead, add_hands
 from rl.value.value_transformer import CARDS
 
@@ -55,7 +55,7 @@ def main() -> None:
     with torch.no_grad():
         y = net.tokens(s.float(), t, q)
         out = net.logits(y)
-        nats = head(y, out[:, : CARDS * HOLDERS].view(-1, CARDS, HOLDERS), h).sum(1)
+        nats = head(y, out[:, : CARDS * HOLDERS].view(-1, CARDS, HOLDERS), h, known_holders(t)).sum(1)
     cases = [
         {
             "s": s[i].float().tolist(),

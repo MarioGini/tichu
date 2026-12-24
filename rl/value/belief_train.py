@@ -55,6 +55,12 @@ def baseline_logp(s: torch.Tensor) -> torch.Tensor:
     return torch.log(p.clamp_min(1e-6))[:, None, :].expand(-1, 56, -1)
 
 
+def unknown(rows: Rows, index: torch.Tensor | slice = slice(None)) -> torch.Tensor:
+    """Return the true holders of the rows' unseen cards but the ones the decider passed (-1), which it knows."""
+    h = rows["h"][index]
+    return h.masked_fill(rows["t"][index] < -1, -1) if "t" in rows else h
+
+
 def nll(logits: torch.Tensor, h: torch.Tensor) -> tuple[torch.Tensor, int]:
     """Return the summed NLL of the unseen cards' true holders, and their count (the first 168 outputs)."""
     mask = h >= 0
@@ -195,17 +201,17 @@ def main() -> None:
     # s stays float16 until each batch: 10 M rows are 7.5 GB.
     nfiles, tr, va = load_rows(args.data, "shtq" if args.arch == "transformer" else "sh", args.val_files, device)
     print(f"{nfiles} files: {len(tr['h'])} train / {len(va['h'])} held-out positions", flush=True)
-    base = held_out_nll(baseline_logp(va["s"].float()).flatten(1), va["h"])
+    base = held_out_nll(baseline_logp(va["s"].float()).flatten(1), unknown(va))
     print(f"uniform re-deal: {base:.4f} nats per unseen card (3-way uniform {math.log(3):.4f})", flush=True)
     if args.compare:
-        v = held_out_nll(outputs(load_belief(Path(args.compare)).to(device), va), va["h"])
+        v = held_out_nll(outputs(load_belief(Path(args.compare)).to(device), va), unknown(va))
         print(f"{args.compare}: {v:.4f} nats per unseen card ({100 * (1 - v / base):.1f} % below the uniform re-deal)")
     model = starting_net(args).to(device)
     weight = float(args.structure)
 
     def loss(idx: torch.Tensor) -> torch.Tensor:
         out = predict(model, tr, idx)
-        total, n = nll(out, tr["h"][idx])
+        total, n = nll(out, unknown(tr, idx))
         if weight <= 0:
             return total / max(1, n)
         bce, ce, _ = structure_loss(out, tr["h"][idx])
@@ -215,7 +221,7 @@ def main() -> None:
 
     def evaluate(net: nn.Module, epoch: int) -> float:
         out = outputs(net, va)
-        v = held_out_nll(out, va["h"])
+        v = held_out_nll(out, unknown(va))
         print(
             f"  epoch {epoch + 1}: held-out {v:.4f} nats per unseen card ({100 * (1 - v / base):.1f} % below "
             f"the uniform re-deal) [{time.time() - t0:.0f}s]",

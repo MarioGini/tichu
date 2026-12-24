@@ -44,7 +44,8 @@
 //    partner, right), each their own state features' unseen, history,
 //    received and passed blocks (185),
 //   "t" (with --moves): 56 int8, per card slot the move that played it
-//    (index into "q"), -1 none,
+//    (index into "q"), -1 none, below -1 who holds it if the player passed
+//    it to them (`MoveSequence.playedAt`),
 //   "q" (with --moves): int8 x (moveLimit x moveFieldCount), the round's
 //    moves (`encodeMoves`), -1 after the last,
 //   "a" (with --playouts): float64, the mean call-free difference (ours

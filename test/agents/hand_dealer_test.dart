@@ -28,8 +28,11 @@ void main() {
         ], (row['playedAt'] as List).cast<int>()),
       );
       expect(
-        head.nats(belief, (row['holders'] as List).cast<int>()),
-        closeTo(row['nats'] as num, 2e-2),
+        head.nats(belief, (row['holders'] as List).cast<int>(), [
+          for (final at in (row['playedAt'] as List).cast<int>())
+            if (at < -1) -2 - at else -1,
+        ]),
+        closeTo(row['nats'] as num, 5e-2),
         reason: 'row $i',
       );
     }

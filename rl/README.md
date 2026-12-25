@@ -78,7 +78,7 @@ v12 (`--ai=v12`), one definition for the app and the headless runner
 | Play | `tichu_q_ppo3` |
 | Schupf | `tichu_schupf_net` (any card to anyone) |
 | Tichu / Grand Tichu | `tichu_call_v12`, `tichu_grand_v12` |
-| Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds dealt as whole hands from `tichu_belief_v6`, rollouts cut after 8 actions and finished by `tichu_value_v1` |
+| Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds dealt as whole hands from `tichu_belief_v6`, rollouts cut after 8 actions and finished by `tichu_value_v1`; a rollout counts by the chance of winning the match (`MatchChance`, table from `rl/value/match_chance.py`) |
 
 Only nets of the current feature layout load (`rl.schema.upgrade_net` widens
 v9 nets); older nets and bots (v11 and before) are in git history. `BotAgent`

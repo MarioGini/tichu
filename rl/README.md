@@ -78,7 +78,7 @@ v12 (`--ai=v12`), one definition for the app and the headless runner
 | Play | `tichu_q_ppo3` |
 | Schupf | `tichu_schupf_net` (any card to anyone) |
 | Tichu / Grand Tichu | `tichu_call_v12`, `tichu_grand_v12` |
-| Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds dealt as whole hands from `tichu_belief_v6`, rollouts cut after 8 actions and finished by `tichu_value_v1` |
+| Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds dealt as whole hands from `tichu_belief_v6`, rollouts cut after 8 actions and finished by `tichu_value_v2` |
 
 Only nets of the current feature layout load (`rl.schema.upgrade_net` widens
 v9 nets); older nets and bots (v11 and before) are in git history. `BotAgent`
@@ -225,10 +225,10 @@ rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12:cards=0,net=rl/outputs/ppo/act
 
 ## Value net
 
-`tichu_value_v1` is the rank-token transformer `rk_td` (dim 128, 4 layers,
+`tichu_value_v2` is a rank-token transformer (dim 128, 4 layers,
 0.57 M parameters). It sees all four hands and predicts the round's outcome.
 It was trained on rollout results (held-out RMSE 76.2 points), then refined
-for one epoch on TD(0.8) targets that it recomputes itself (76.1):
+for one epoch on TD(0.8) targets that it recomputes itself (76.1): v1,
 
 ```bash
 rl/.venv/bin/python -m rl.value.value_train --data='rl/outputs/value_all/*.npz' \
@@ -237,8 +237,14 @@ rl/.venv/bin/python -m rl.value.value_train --data='rl/outputs/value_all/*.npz' 
     --epochs=1 --lr=0.0002 --batch=1024 --val-files=20 \
     --init=rl/outputs/value_td_nets/rk_all.pt --td-lambda=0.8 --relabels=1
 rl/.venv/bin/python -m rl.value.value_export --net=rl/outputs/value_td_nets/rk_td.pt \
-    --output=assets/bots/tichu_value_v1.safetensors
+    --output=rl/outputs/value/value_v1.safetensors
 ```
+
+v2 goes on from it (`--init`, `--td-lambda=0.8`): 3 passes over 4.6 M positions
+of current games without search, one over 16.7 M new ones (lr 2e-4), then 3 over
+1.6 M positions of v12 playing itself with its search (made as for the belief
+net; lr 1e-4 down to 5e-6). Its error on held-out games with search fell from
+62.5 to 62.0 points in the last two steps.
 
 On the web its encoder and the belief net's run as wasm SIMD (`kernels/build_web.sh`).
 

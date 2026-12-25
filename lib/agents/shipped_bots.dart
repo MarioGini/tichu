@@ -56,9 +56,9 @@ abstract final class ShippedBots {
   /// net and the one-on-one solver). Flip to switch it off.
   static const useEndgameSearch = true;
 
-  /// The value net that finishes the search's rollouts: the rank-token
-  /// transformer `rk_td` (rl/README.md, "Value net").
-  static const valueAsset = 'assets/bots/tichu_value_v1.safetensors';
+  /// The value net that finishes the search's rollouts: a rank-token
+  /// transformer (rl/README.md, "Value net").
+  static const valueAsset = 'assets/bots/tichu_value_v2.safetensors';
 
   /// The search, over the whole round, its rollouts cut after 8 actions.
   /// The prior is standardised: a PPO net's scores are not points. Twice

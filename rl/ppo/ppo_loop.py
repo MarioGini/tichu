@@ -64,7 +64,7 @@ def _parse_args() -> argparse.Namespace:
     a = p.add_argument
     a("--out-dir", required=True)
     a("--init-actor", default="assets/bots/tichu_q_ppo3.safetensors", help="play net to start from")
-    a("--critic", default="assets/bots/tichu_value_v1.safetensors", help="value transformer to start from")
+    a("--critic", default="assets/bots/tichu_value_v2.safetensors", help="value transformer to start from")
     a("--chunks", type=int, default=10, help="chunks to run in this call")
     a("--chunk-matches", type=int, default=1000, help="self-play matches per chunk (~10 rounds each)")
     a("--target-score", type=int, default=1000)

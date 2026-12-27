@@ -1,4 +1,4 @@
-"""The PPO critic: the rank-token value transformer (``tichu_value_v1``), which sees every hand.
+"""The PPO critic: the rank-token value transformer, which sees every hand.
 
 The net predicts how the round ends (outcome class: double victories, who goes out first and last) and the
 card-point difference per class, calls left out. The value of a decision adds the calls' bonuses from who goes

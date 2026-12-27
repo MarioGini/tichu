@@ -33,7 +33,7 @@ from torch import nn
 from torch.nn import functional
 
 from rl.common.training import Objective, Schedule, fit
-from rl.value.belief_transformer import HANDS, HOLDERS, BeliefTransformer, load_belief
+from rl.value.belief_transformer import HANDS, HOLDERS, BeliefTransformer, known_holders, load_belief
 from rl.value.value_transformer import CARDS, RANKS, SPECIALS, SUITS
 
 SUITED = SUITS * RANKS
@@ -77,6 +77,11 @@ def near(hot: torch.Tensor) -> torch.Tensor:
     return torch.cat([around, functional.one_hot((high.cumsum(1) - high).long(), GROUPS[-1])], -1).float()
 
 
+def to_come(x: torch.Tensor) -> torch.Tensor:
+    """Return for each card of the deal the sum of ``x`` (N, 56, 3) over it and the cards after it."""
+    return x.flip(1).cumsum(1).flip(1)
+
+
 class HandHead(nn.Module):
     """The odds of each card's holder, given the cards dealt before it."""
 
@@ -101,17 +106,18 @@ class HandHead(nn.Module):
         nn.init.zeros_(self.out.weight)
 
     @override
-    def forward(self, y: torch.Tensor, m: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
-        """Return the nats of each card's true holder (N, cards of ORDER), 0 where it is not hidden.
+    def forward(self, y: torch.Tensor, m: torch.Tensor, h: torch.Tensor, known: torch.Tensor) -> torch.Tensor:
+        """Return the nats of each card's true holder (N, cards of ORDER), 0 where it is not hidden or known.
 
-        ``y`` (N, 15, dim) and ``m`` (N, 56, 3) are the belief net's tokens and holder logits, ``h`` the holders.
+        ``y`` (N, 15, dim) and ``m`` (N, 56, 3) are the belief net's tokens and holder logits, ``h`` the holders,
+        ``known`` those of the cards I passed (-1: not one).
         """
         n = len(y)
-        holder, x = h[:, ORDER].long(), m[:, ORDER]
+        holder, x, sure = h[:, ORDER].long(), m[:, ORDER], known[:, ORDER, None] >= 0
         hidden = holder >= 0
         hot = functional.one_hot(holder.clamp_min(0), HOLDERS).float() * hidden[..., None]
-        left = hot.sum(1, keepdim=True) - (hot.cumsum(1) - hot)
-        due = (x.softmax(-1) * hidden[..., None]).flip(1).cumsum(1).flip(1)
+        left = to_come(hot)
+        due = to_come(torch.where(sure, hot, x.softmax(-1) * hidden[..., None]))
         x += self.room * (left.clamp_min(0.5).log() - due.clamp_min(1e-3).log())
 
         added = (self.dealt[ORDER] * hot[..., None]).sum(2)
@@ -123,8 +129,7 @@ class HandHead(nn.Module):
         x += ((self.read[ORDER] + read) * state[:, :, None]).sum(-1)
 
         around = near(hot)
-        weigh = self.token_near(y[:, 1:]).view(n, RANKS + 1, HOLDERS, NEAR).flip(1).repeat_interleave(SUITS, 1)
-        x += (around * (self.near_read[ORDER] + weigh)).sum(-1)
+        x += (around * (self.near_read[ORDER] + self.near_weights(y))).sum(-1)
 
         # This layer counts the special cards in the order of the deal.
         card = self.card_mix(y[:, 1:]).view(n, RANKS + 1, SUITS, CARD_MIX).flip(1).flatten(1, 2)
@@ -132,8 +137,13 @@ class HandHead(nn.Module):
         mixed = self.mix(torch.cat([card, self.state_mix(state).view(n, CARDS, HOLDERS, STATE_MIX), around], -1))
         x += self.out(mixed.relu())[..., 0]
 
-        logp = x.masked_fill(left <= 0, -1e9).log_softmax(-1)
-        return torch.where(hidden, -logp.gather(-1, holder.clamp_min(0)[..., None])[..., 0], 0.0)
+        logp = x.masked_fill(left <= to_come(hot * sure), -1e9).log_softmax(-1)
+        return torch.where(hidden & ~sure[..., 0], -logp.gather(-1, holder.clamp_min(0)[..., None])[..., 0], 0.0)
+
+    def near_weights(self, y: torch.Tensor) -> torch.Tensor:
+        """Return what each card's token adds to ``near_read``, in the order of the deal."""
+        weigh = cast("torch.Tensor", self.token_near(y[:, 1:]))
+        return weigh.view(len(y), RANKS + 1, HOLDERS, NEAR).flip(1).repeat_interleave(SUITS, 1)
 
     def tensors(self) -> dict[str, torch.Tensor]:
         """Return what Dart ``HandHead`` reads: the products of weights that no decision changes, multiplied out."""
@@ -173,7 +183,7 @@ def add_hands(belief: Path, head: HandHead, output: Path) -> None:
 
 
 def token_rows(path: Path, net: BeliefTransformer, cache: Path) -> Path:
-    """Return the file in ``cache`` with the tokens ``y``, logits ``m`` and holders ``h`` of the rows in ``path``."""
+    """Return the file in ``cache`` for the rows in ``path``: tokens ``y``, logits ``m``, holders ``h``, known ``k``."""
     out = cache / path.name
     if out.exists():
         return out
@@ -187,23 +197,35 @@ def token_rows(path: Path, net: BeliefTransformer, cache: Path) -> Path:
             ms.append(net.logits(y)[:, : CARDS * HOLDERS].view(-1, CARDS, HOLDERS).half())
     cache.mkdir(parents=True, exist_ok=True)
     part = out.with_suffix(".part.npz")
-    np.savez(part, y=torch.cat(ys).numpy(), m=torch.cat(ms).numpy(), h=data["h"])
+    known = known_holders(torch.from_numpy(data["t"]))
+    np.savez(
+        part,
+        y=torch.cat(ys).numpy(),
+        m=torch.cat(ms).numpy(),
+        h=data["h"],
+        k=known,
+    )
     return part.rename(out)
 
 
 def load_tokens(files: list[Path]) -> Rows:
     """Load the files of :func:`token_rows`."""
-    return {k: torch.cat([torch.from_numpy(np.load(f)[k]) for f in files]) for k in "ymh"}
+    return {k: torch.cat([torch.from_numpy(np.load(f)[k]) for f in files]) for k in "ymhk"}
+
+
+def hidden_cards(h: torch.Tensor, known: torch.Tensor) -> torch.Tensor:
+    """Return how many cards the head deals: hidden and not known."""
+    return ((h >= 0) & (known < 0)).sum()
 
 
 def held_out(head: HandHead, rows: Rows) -> float:
     """Return the nats per hidden card of ``rows``."""
     with torch.inference_mode():
         parts = [
-            head(rows["y"][i].float(), rows["m"][i].float(), rows["h"][i]).sum()
+            head(rows["y"][i].float(), rows["m"][i].float(), rows["h"][i], rows["k"][i]).sum()
             for i in torch.arange(len(rows["h"])).split(EVAL_CHUNK)
         ]
-    return float(torch.stack(parts).sum() / (rows["h"] >= 0).sum())
+    return float(torch.stack(parts).sum() / hidden_cards(rows["h"], rows["k"]))
 
 
 def main() -> None:
@@ -228,8 +250,8 @@ def main() -> None:
     start = time.time()
 
     def loss(i: torch.Tensor) -> torch.Tensor:
-        h = tr["h"][i]
-        return cast("torch.Tensor", head(tr["y"][i].float(), tr["m"][i].float(), h)).sum() / (h >= 0).sum()
+        h, k = tr["h"][i], tr["k"][i]
+        return cast("torch.Tensor", head(tr["y"][i].float(), tr["m"][i].float(), h, k)).sum() / hidden_cards(h, k)
 
     def evaluate(model: HandHead, epoch: int) -> float:
         nats = held_out(model, va)

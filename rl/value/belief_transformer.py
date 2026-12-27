@@ -3,8 +3,9 @@
 Tokens, each a ``dim``-vector:
 
 - 1 state token and 14 card tokens (one per rank, one for the 4 special cards), each its own reading of a
-  ``SUMMARY``-wide linear summary of the state features. A card token adds the features about its own cards
-  (:func:`card_features`) by weights that all ranks share.
+  ``SUMMARY``-wide linear summary of the state features (:data:`SUMMARY_INPUTS`: those that help). A card token
+  adds what is known about its own cards (:func:`card_features` and who holds the cards I passed) by weights that
+  all ranks share.
 - a token per move of the round (Dart ``encodeMoves``: columns ``q`` and ``t``): the sum of a learned vector for
   each of its fields, each card it played and how many moves ago it was.
 
@@ -23,7 +24,6 @@ from torch import nn
 from torch.nn import functional
 
 from rl.common.qnet import QNetwork, export_safetensors, load_mlp
-from rl.schema import STATE_FEATURE_COUNT
 from rl.value import value_inputs as vi
 from rl.value.value_transformer import CARDS, RANKS, SPECIALS, SUITS, encode
 
@@ -33,10 +33,14 @@ if TYPE_CHECKING:
 HOLDERS = 3
 STATE_TOKENS = 1 + RANKS + 1
 SUMMARY = 64
-# State features given once per rank (13, then the 4 specials): unseen; per other player played, received, passed.
-BY_RANK = (112, 201, 223, 245, 271, 288, 305, 322, 339, 356)
-RANK_FEATURES = 2 * SUITS + len(BY_RANK)
-CARD_FEATURES = RANK_FEATURES + SPECIALS * (2 + len(BY_RANK))
+# State features the net reads: cards, unseen; seats, scores; history; received, passed. Left out: the trick (the
+# moves tell it), the shape of my hand, the claim analysis, the partner's signal and whose turn it is.
+SUMMARY_INPUTS = [*range(129), *range(149, 191), *range(201, 267), *range(271, 373)]
+# State features given once per rank (13, then the 4 specials): unseen; per other player played, received.
+BY_RANK = (112, 201, 223, 245, 271, 288, 305)
+KNOWN = SUITS * HOLDERS  # per card of a token who holds it, if I passed it (:func:`known_holders`)
+RANK_FEATURES = 2 * SUITS + len(BY_RANK) + KNOWN
+CARD_FEATURES = RANK_FEATURES + SPECIALS * (2 + len(BY_RANK)) + KNOWN
 FIELD_SIZES = (4, 10, 27, 15, 5, 15, 15)  # Dart moveFieldSizes
 MOVES = 128  # Dart moveLimit
 MOVE_INPUTS = sum(FIELD_SIZES) + CARDS + MOVES  # rows of the move table: fields, cards, moves ago
@@ -47,15 +51,21 @@ PARTS = 8
 def card_features() -> torch.Tensor:
     """Return the state feature behind each input of the 14 card tokens (14, CARD_FEATURES); -1: none.
 
-    A rank fills the first RANK_FEATURES inputs (its 4 cards in my hand, played, then BY_RANK), the specials the rest.
+    A rank fills the first RANK_FEATURES inputs (its 4 cards in my hand, played, then BY_RANK, then KNOWN), the
+    specials the rest.
     """
     rows = torch.full((RANKS + 1, CARD_FEATURES), -1)
     for r in range(RANKS):
         cards = [start + suit * RANKS + r for start in (vi.HAND.start, vi.PLAYED.start) for suit in range(SUITS)]
-        rows[r, :RANK_FEATURES] = torch.tensor(cards + [start + r for start in BY_RANK])
+        rows[r, : RANK_FEATURES - KNOWN] = torch.tensor(cards + [start + r for start in BY_RANK])
     first = [vi.HAND.start + SUITS * RANKS, vi.PLAYED.start + SUITS * RANKS, *(start + RANKS for start in BY_RANK)]
-    rows[RANKS, RANK_FEATURES:] = torch.tensor([start + card for start in first for card in range(SPECIALS)])
+    rows[RANKS, RANK_FEATURES:-KNOWN] = torch.tensor([start + card for start in first for card in range(SPECIALS)])
     return rows
+
+
+def known_holders(t: torch.Tensor) -> torch.Tensor:
+    """Return who holds each card I passed that is still held (N, 56; -1: not such a card), from ``t`` below -1."""
+    return torch.where(t < -1, -2 - t, -1)
 
 
 class BeliefTransformer(nn.Module):
@@ -64,7 +74,7 @@ class BeliefTransformer(nn.Module):
     def __init__(self, structure: int, dim: int = 128, layers: int = 4, heads: int = 4) -> None:
         """Build the embeddings, the encoder and the heads (``structure`` outputs after the marginals)."""
         super().__init__()
-        self.summary = nn.Linear(STATE_FEATURE_COUNT, SUMMARY, bias=False)
+        self.summary = nn.Linear(len(SUMMARY_INPUTS), SUMMARY, bias=False)
         self.state = nn.Linear(SUMMARY, STATE_TOKENS * dim)
         self.cards = nn.Linear(CARD_FEATURES, dim, bias=False)
         self.register_buffer("features", card_features(), persistent=False)
@@ -76,15 +86,20 @@ class BeliefTransformer(nn.Module):
         self.holders = nn.Linear(dim, SUITS * HOLDERS)
         self.structure = nn.Linear(dim, structure)
 
-    def state_tokens(self, s: torch.Tensor) -> torch.Tensor:
-        """Return the (N, STATE_TOKENS, dim) state and card tokens of state features ``s``."""
-        tokens = self.state(self.summary(s)).view(len(s), STATE_TOKENS, -1)
+    def state_tokens(self, s: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+        """Return the (N, STATE_TOKENS, dim) state and card tokens of state features ``s`` and cards ``t``."""
+        tokens = self.state(self.summary(s[:, SUMMARY_INPUTS])).view(len(s), STATE_TOKENS, -1)
         features = self.get_buffer("features")
-        own = self.cards(s[:, features.clamp_min(0)] * (features >= 0))
-        return torch.cat([tokens[:, :1], tokens[:, 1:] + own], 1)
+        own = s[:, features.clamp_min(0)] * (features >= 0)
+        holder = known_holders(t.long())
+        known = functional.one_hot(holder.clamp_min(0), HOLDERS) * (holder >= 0)[..., None]
+        suited = known[:, : SUITS * RANKS].view(-1, SUITS, RANKS, HOLDERS).transpose(1, 2).flatten(2)
+        own[:, :RANKS, RANK_FEATURES - KNOWN : RANK_FEATURES] = suited.to(own.dtype)
+        own[:, RANKS, -KNOWN:] = known[:, SUITS * RANKS :].flatten(1).to(own.dtype)
+        return torch.cat([tokens[:, :1], tokens[:, 1:] + self.cards(own)], 1)
 
     def move_tokens(self, t: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
-        """Return the (N, L, dim) tokens of moves ``q`` (N, L, fields), whose cards ``t`` (N, 56) names."""
+        """Return the (N, L, dim) tokens of moves ``q`` (N, L, fields), whose cards ``t`` (N, 56) names (from 0)."""
         held = q[:, :, 0] >= 0
         length = held.sum(1, keepdim=True)
         index = [q[:, :, i].long().clamp_min(0) + sum(FIELD_SIZES[:i]) for i in range(len(FIELD_SIZES))]
@@ -109,7 +124,7 @@ class BeliefTransformer(nn.Module):
         return torch.cat(parts)[torch.argsort(order)]
 
     def _part(self, s: torch.Tensor, t: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
-        x = torch.cat([self.state_tokens(s), self.move_tokens(t, q)], 1)
+        x = torch.cat([self.state_tokens(s, t), self.move_tokens(t, q)], 1)
         pad = torch.cat([torch.zeros(len(s), STATE_TOKENS, dtype=torch.bool, device=s.device), q[:, :, 0] < 0], 1)
         return cast("torch.Tensor", self.norm(encode(self.encoder, x, pad, STATE_TOKENS)))[:, :STATE_TOKENS]
 

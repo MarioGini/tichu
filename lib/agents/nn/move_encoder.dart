@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/game/game_snapshot.dart';
+import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// The latest moves of a round the belief transformer reads (a round has
@@ -19,14 +20,19 @@ const int moveLimit = 128;
 const int moveFieldCount = 7;
 const List<int> moveFieldSizes = [4, 10, 27, 15, 5, 15, 15];
 
-/// A round's plays and passes in order, as one player saw them.
+/// A round's plays and passes in order, as one player saw them, and the cards
+/// that player knows to be in another hand.
 class MoveSequence {
   /// Per move its [moveFieldCount] fields.
   final List<List<int>> moves;
 
-  /// Per card slot the index in [moves] of the move that played it (-1:
-  /// none of them).
+  /// Per card slot the index in [moves] of the move that played it, -1 for
+  /// none of them; [heldBy] of the player who holds it if the decider passed
+  /// it to them in the schupf.
   final List<int> playedAt;
+
+  /// The [playedAt] of a card passed to [holder] (0 left, 1 partner, 2 right).
+  static int heldBy(int holder) => -2 - holder;
 
   const MoveSequence(this.moves, this.playedAt);
 }
@@ -60,6 +66,19 @@ MoveSequence encodeMoves(GameSnapshot snapshot, String playerId) {
       ]);
     }
     if (!e.isPass) trickCards = e.cards.length;
+  }
+  final pass = snapshot.schupfSelections[playerId];
+  if (snapshot.phase == GamePhase.play && pass != null) {
+    final known = CardKnowledge.of(snapshot, playerId);
+    for (final (k, card) in [
+      pass.toLeft,
+      pass.toPartner,
+      pass.toRight,
+    ].indexed) {
+      if (known.isUnseen(card)) {
+        playedAt[cardSlot(card)] = MoveSequence.heldBy(k);
+      }
+    }
   }
   return MoveSequence(moves, playedAt);
 }

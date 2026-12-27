@@ -50,7 +50,7 @@ abstract final class ShippedBots {
   /// rl/README.md): the search re-deals its worlds with it instead of
   /// uniformly. It reads the passes: retrain it when the schupf changes
   /// (that was worth +130 points per match).
-  static const beliefAsset = 'assets/bots/tichu_belief_v6.safetensors';
+  static const beliefAsset = 'assets/bots/tichu_belief_v7.safetensors';
 
   /// The app bots search at decision time ([valueSearch], with the value
   /// net and the one-on-one solver). Flip to switch it off.

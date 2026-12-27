@@ -4,20 +4,33 @@ part of 'feature_encoder.dart';
 /// structure, history, turn, claim, received, passed, partner signal); layout in
 /// `rl/schema/feature_spec.json`.
 extension _StateEncoding on FeatureEncoder {
-  Float64List _encodeState() {
-    final f = Float64List(stateFeatureCount);
+  Float64List _encodeValueState(Float64List f) {
+    _encodeHand(f);
+    _encodeTrick(f);
+    _encodeSeats(f);
+    _encodeSelf(f);
+    return f;
+  }
 
-    // hand / played bitmaps.
-    for (final slot in _handSlots) {
-      f[handOffset + slot] = 1.0;
+  void _encodeHand(Float64List f) {
+    for (var i = 0; i < _hand.length; i++) {
+      final slot = cardSlot(_hand[i]);
+      if (slot >= 0) f[handOffset + slot] = 1.0;
     }
+  }
+
+  /// All state features in [f] (zeros before).
+  Float64List _encodeState(Float64List f) {
+    // hand / played bitmaps.
+    _encodeHand(f);
     for (var slot = 0; slot < CardKnowledge.slotCount; slot++) {
       if (_k.isSlotPlayed(slot)) f[playedOffset + slot] = 1.0;
     }
 
     // unseen per rank.
-    for (var i = 0; i < CardFace.ranks.length; i++) {
-      f[unseenOffset + i] = _k.unseenCount(CardFace.ranks[i]) / 4.0;
+    final unseen = _k.unseenRankCounts;
+    for (var i = 0; i < 13; i++) {
+      f[unseenOffset + i] = unseen[2 + i] / 4.0;
     }
     f[unseenOffset + 13] = _k.unseenCount(CardFace.mahJong).toDouble();
     f[unseenOffset + 14] = _k.dogUnseen ? 1.0 : 0.0;
@@ -131,42 +144,26 @@ extension _StateEncoding on FeatureEncoder {
   void _encodeHistory(Float64List f) {
     final log = snapshot.roundLog;
     if (log.isEmpty) return;
-    final teamOf = <String, int>{
-      for (final p in snapshot.players) p.id: p.seat % 2,
-    };
-    // The other three seats (index rel - 1), read in one pass over the log;
-    // each seat's sums still accumulate in log order.
-    final ids = List<String?>.filled(3, null);
-    final teams = List<int>.filled(3, 0);
-    for (var rel = 1; rel <= 3; rel++) {
-      final player = _playerAtSeat((_mySeat + rel) % 4);
-      if (player == null) continue;
-      ids[rel - 1] = player.id;
-      teams[rel - 1] = player.seat % 2;
-    }
-    final minSingle = List<double>.filled(3, double.infinity);
-    final minPair = List<double>.filled(3, double.infinity);
-    final passes = List<int>.filled(3, 0);
-    for (final e in log) {
-      final id = e.playerId;
-      final i = id == ids[0]
-          ? 0
-          : id == ids[1]
-          ? 1
-          : id == ids[2]
-          ? 2
-          : -1;
+    final minSingle = _minSingle..fillRange(0, 3, double.infinity);
+    final minPair = _minPair..fillRange(0, 3, double.infinity);
+    final passes = _passes..fillRange(0, 3, 0);
+    for (var n = 0; n < log.length; n++) {
+      final e = log[n];
+      // The other three seats, 0..2; each seat's sums run in log order.
+      final i = _relativeSeat(e.playerId) - 1;
       if (i < 0) continue;
-      if (!e.isPass) {
+      final cards = e.cards;
+      if (cards.isNotEmpty) {
         final o = historyOffset + i * 22;
-        for (final card in e.cards) {
-          final h = _histIndex(card);
+        for (var c = 0; c < cards.length; c++) {
+          final h = _histIndex(cards[c]);
           if (h >= 0) f[o + h] += h < 13 ? 0.25 : 1.0;
         }
         continue;
       }
-      final winnerTeam = teamOf[e.trickWinner];
-      if (winnerTeam == null || winnerTeam == teams[i]) continue;
+      if (e.trickWinner.isEmpty) continue;
+      final winner = _relativeSeat(e.trickWinner);
+      if (winner < 0 || winner.isEven == (i + 1).isEven) continue;
       passes[i]++;
       if (e.trickType == TurnType.single && e.trickValue < minSingle[i]) {
         minSingle[i] = e.trickValue;
@@ -175,7 +172,6 @@ extension _StateEncoding on FeatureEncoder {
       }
     }
     for (var i = 0; i < 3; i++) {
-      if (ids[i] == null) continue;
       final o = historyOffset + i * 22;
       if (minSingle[i].isFinite) {
         f[o + 17] = 1.0;
@@ -314,3 +310,8 @@ extension _StateEncoding on FeatureEncoder {
     f[o + 14] = _k.unseenBombPossible ? 1.0 : 0.0;
   }
 }
+
+/// Scratch of `_encodeHistory`, by relative seat.
+final Float64List _minSingle = Float64List(3);
+final Float64List _minPair = Float64List(3);
+final Int32List _passes = Int32List(3);

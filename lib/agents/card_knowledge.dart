@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -12,7 +14,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// other phases nothing is tracked and every query answers conservatively.
 ///
 /// Shared by the hand-written strategies and the NN feature encoder. Use
-/// [CardKnowledge.of] to get a per-snapshot cached instance.
+/// [CardKnowledge.of], which keeps the last instance.
 class CardKnowledge {
   final String playerId;
 
@@ -21,10 +23,10 @@ class CardKnowledge {
   final bool isTracking;
 
   /// Per slot (see [cardSlot]): 1 = my hand, 2 = unseen, 0 = played.
-  final List<int> _owner;
+  final Uint8List _owner;
 
   /// Unseen copies per rank, index = [faceRank] (1 = mahjong, 2..14).
-  final List<int> _unseenRank;
+  final Uint8List _unseenRank;
 
   static const int slotCount = 56;
   static const int mahJongSlot = 52;
@@ -32,40 +34,44 @@ class CardKnowledge {
   static const int phoenixSlot = 54;
   static const int dragonSlot = 55;
 
-  static final Expando<Map<String, CardKnowledge>> _cache = Expando();
+  /// The last instance built and its snapshot ([CardKnowledge.of]).
+  static GameSnapshot? _lastSnapshot;
+  static CardKnowledge? _last;
 
-  /// Cached instance for ([snapshot], [playerId]). Snapshots are immutable
-  /// views, so the analysis is done at most once per snapshot and player.
+  /// The knowledge of [playerId] in [snapshot]. The last one is kept: a
+  /// decision asks several times in a row (features, wish, call).
+  /// Snapshots do not change while they are read, so the analysis holds.
   factory CardKnowledge.of(GameSnapshot snapshot, String playerId) {
-    final byPlayer = _cache[snapshot] ??= <String, CardKnowledge>{};
-    return byPlayer[playerId] ??= CardKnowledge.fromSnapshot(
-      snapshot,
-      playerId,
-    );
+    final last = _last;
+    if (last != null &&
+        identical(_lastSnapshot, snapshot) &&
+        last.playerId == playerId) {
+      return last;
+    }
+    _lastSnapshot = snapshot;
+    return _last = CardKnowledge.fromSnapshot(snapshot, playerId);
   }
 
   CardKnowledge.fromSnapshot(GameSnapshot snapshot, this.playerId)
     : isTracking = snapshot.phase == GamePhase.play,
-      _owner = List<int>.filled(slotCount, 0),
-      _unseenRank = List<int>.filled(15, 0) {
+      _owner = Uint8List(slotCount),
+      _unseenRank = Uint8List(15) {
     final own = snapshot.hands[playerId] ?? const <Card>[];
     for (var i = 0; i < own.length; i++) {
       final slot = cardSlot(own[i]);
       if (slot >= 0) _owner[slot] = 1;
     }
     if (!isTracking) return;
-    for (final entry in snapshot.hands.entries) {
-      if (entry.key == playerId) continue;
-      final cards = entry.value;
+    for (final id in snapshot.hands.keys) {
+      if (id == playerId) continue;
+      final cards = snapshot.hands[id]!;
       for (var i = 0; i < cards.length; i++) {
         final slot = cardSlot(cards[i]);
-        if (slot >= 0 && _owner[slot] == 0) _owner[slot] = 2;
+        if (slot < 0 || _owner[slot] != 0) continue;
+        _owner[slot] = 2;
+        if (slot <= mahJongSlot) _unseenRank[cards[i].face.index]++;
       }
     }
-    for (var slot = 0; slot < 52; slot++) {
-      if (_owner[slot] == 2) _unseenRank[2 + slot % 13]++;
-    }
-    if (_owner[mahJongSlot] == 2) _unseenRank[1] = 1;
   }
 
   // ── Basic queries ────────────────────────────────────────────────────────
@@ -90,7 +96,7 @@ class CardKnowledge {
   /// Unseen copies per rank, index = [faceRank] (1 = Mah Jong, 2..14);
   /// all zero when not tracking. A view of the internal counts: do not
   /// modify.
-  List<int> get unseenRankCounts => _unseenRank;
+  Uint8List get unseenRankCounts => _unseenRank;
 
   bool get phoenixUnseen => unseenCount(CardFace.phoenix) == 1;
   bool get dragonUnseen => unseenCount(CardFace.dragon) == 1;
@@ -244,25 +250,27 @@ class CardKnowledge {
 /// (black, green, red, blue; ranks 2..A), then 52 mahjong, 53 dog,
 /// 54 phoenix, 55 dragon. -1 for an invalid card.
 int cardSlot(Card card) {
-  switch (card.face) {
-    case CardFace.mahJong:
-      return CardKnowledge.mahJongSlot;
-    case CardFace.dog:
-      return CardKnowledge.dogSlot;
-    case CardFace.phoenix:
-      return CardKnowledge.phoenixSlot;
-    case CardFace.dragon:
-      return CardKnowledge.dragonSlot;
-    case CardFace.none:
-      return -1;
-    case _:
-      if (card.color == CardColor.special) return -1;
-      return card.color.index * 13 + faceRank(card.face) - 2;
+  final face = card.face.index;
+  if (face > _two - 1 && face <= _ace) {
+    if (card.color == CardColor.special) return -1;
+    return card.color.index * 13 + face - _two;
   }
+  return _specialSlots[face];
 }
 
+/// Indices of [CardFace.two] and [CardFace.ace]: a rank's index is its value.
+const int _two = 2;
+const int _ace = 14;
+
+/// [cardSlot] of the faces without a colour, by index (-1: none).
+const List<int> _specialSlots = [
+  -1, // none
+  CardKnowledge.mahJongSlot,
+  -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, // the ranks
+  CardKnowledge.dragonSlot,
+  CardKnowledge.phoenixSlot,
+  CardKnowledge.dogSlot,
+];
+
 /// Natural rank: 2..14 for normal cards, 1 for mahjong, 0 otherwise.
-int faceRank(CardFace face) => switch (face) {
-  CardFace.dragon || CardFace.phoenix || CardFace.dog || CardFace.none => 0,
-  _ => Card.getValue(face).toInt(),
-};
+int faceRank(CardFace face) => face.index <= _ace ? face.index : 0;

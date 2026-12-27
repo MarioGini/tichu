@@ -146,7 +146,7 @@ class _NativeEncoder implements TokenEncoder {
         throw ArgumentError('positions of ${x.length} and $tokens tokens');
       }
       for (final token in x) {
-        _view.setAll(at, token);
+        _view.setRange(at, at + _dim, token);
         at += _dim;
       }
     }
@@ -159,10 +159,11 @@ class _NativeEncoder implements TokenEncoder {
     );
     at = 0;
     for (final x in positions) {
-      for (final token in x) {
-        token.setAll(0, Float64List.sublistView(_view, at, at + _dim));
-        at += _dim;
+      final read = allTokens ? tokens : 1;
+      for (var t = 0; t < read; t++) {
+        x[t].setRange(0, _dim, _view, at + t * _dim);
       }
+      at += tokens * _dim;
     }
   }
 }

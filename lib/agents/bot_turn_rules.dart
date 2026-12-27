@@ -76,16 +76,16 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// [playerId]'s partner has called (Grand) Tichu, has cards left and
 /// nobody is out yet: the bot must not go out first.
 bool holdBackForPartnerTichu(GameSnapshot snapshot, String playerId) {
-  final partnerId = TableRelationships(snapshot, playerId).partnerId;
-  if (partnerId == null) return false;
-  if (!partnerCalledTichu(snapshot, playerId)) return false;
   if (snapshot.scoreState.finishOrder.isNotEmpty) return false;
+  if (!partnerCalledTichu(snapshot, playerId)) return false;
+  final partnerId = TableRelationships(snapshot, playerId).partnerId;
   return (snapshot.hands[partnerId] ?? const <Card>[]).isNotEmpty;
 }
 
 /// [playerId]'s partner has called Tichu or Grand Tichu (then the bot
 /// calls neither).
 bool partnerCalledTichu(GameSnapshot snapshot, String playerId) {
+  if (snapshot.scoreState.tichuCalls.isEmpty) return false;
   final partnerId = TableRelationships(snapshot, playerId).partnerId;
   if (partnerId == null) return false;
   return (snapshot.scoreState.tichuCalls[partnerId] ?? TichuCall.none) !=

@@ -46,7 +46,10 @@ void main() {
     for (final (i, row) in rows(
       'test/fixtures/value_transformer_test_net.json',
     ).indexed) {
-      final out = net.outputs(floats(row['s']), (row['h'] as List).cast<int>());
+      final out = net.outputs(
+        floats(row['s']),
+        Int32List.fromList((row['h'] as List).cast<int>()),
+      );
       final want = floats(row['outputs']);
       for (var k = 0; k < want.length; k++) {
         expect(out[k], closeTo(want[k], 1e-4), reason: 'row $i output $k');
@@ -71,7 +74,7 @@ void main() {
       ).indexed) {
         final out = net.outputs(
           floats(row['s']),
-          (row['h'] as List).cast<int>(),
+          Int32List.fromList((row['h'] as List).cast<int>()),
         );
         final want = floats(row['outputs']);
         for (var k = 0; k < want.length; k++) {
@@ -116,7 +119,7 @@ void main() {
     );
     final inputs = [
       for (final row in rows('test/fixtures/value_transformer_test_net.json'))
-        (floats(row['s']).toList(), (row['h'] as List).cast<int>()),
+        (floats(row['s']), Int32List.fromList((row['h'] as List).cast<int>())),
     ];
     final batch = net.outputsAll(inputs);
     for (final (i, (s, h)) in inputs.indexed) {

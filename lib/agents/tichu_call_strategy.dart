@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:tichu/agents/hand_shape.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
@@ -5,7 +7,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 
 abstract interface class TichuCallStrategy {
   Future<bool> shouldCallGrandTichu(GameSnapshot snapshot, String playerId);
-  Future<bool> shouldCallTichu(GameSnapshot snapshot, String playerId);
+  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot, String playerId);
 
   /// Tichu call before passing cards (14 cards seen, nothing exchanged yet).
   /// Calling early tells the partner to support, e.g. with a strong pass.
@@ -84,7 +86,7 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
   }
 
   @override
-  Future<bool> shouldCallTichu(GameSnapshot snapshot, String playerId) async =>
+  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot, String playerId) =>
       !partnerCalledGrand(snapshot, playerId) &&
       tichuMargin(snapshot, playerId) >= 0;
 

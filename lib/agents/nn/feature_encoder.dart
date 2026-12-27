@@ -92,7 +92,7 @@ const int stateFeatureCount = actionOffset;
 const int totalFeatureCount = stateFeatureCount + actionFeatureCount; // 434
 
 /// Encode the state prefix for [playerId].
-List<double> encodeStateFeatures({
+Float64List encodeStateFeatures({
   required GameSnapshot snapshot,
   required String playerId,
 }) => FeatureEncoder(snapshot: snapshot, playerId: playerId).stateFeatures;
@@ -106,30 +106,48 @@ class FeatureEncoder {
   final int _mySeat;
   final List<Card> _hand;
 
-  /// Slots (0..55) of the cards in my hand.
-  final List<int> _handSlots;
+  /// The cards in my hand.
+  final CardMasks _handCards;
 
   /// Shared, cached card knowledge (played / unseen cards).
   final CardKnowledge _k;
 
-  late final HandShape _handShape = HandShape.fromSlots(_handSlots);
+  late final HandShape _handShape = HandShape.fromMasks(_handCards);
 
   late final ClaimSolver _claimSolver = ClaimSolver.of(_k);
 
   /// Claim analysis of my current hand (its score is also the after-pass
   /// value), see [ClaimResult.writeScore].
-  late final ClaimHand _claimHand = _claimSolver.hand(_handSlots);
+  late final ClaimHand _claimHand = _claimSolver.handOf(_handCards);
   int get _handClaim => _claimHand.score;
 
-  FeatureEncoder({required this.snapshot, required this.playerId})
-    : _mySeat = _seatOf(snapshot, playerId),
-      _hand = snapshot.hands[playerId] ?? const <Card>[],
-      _handSlots = _slotsOf(snapshot.hands[playerId] ?? const <Card>[]),
-      _k = CardKnowledge.of(snapshot, playerId);
+  /// Where [stateFeatures] are written (null: a new list): a caller that
+  /// reads them before its next decision reuses one buffer.
+  final Float64List? _stateBuffer;
+
+  FeatureEncoder({
+    required this.snapshot,
+    required this.playerId,
+    this._stateBuffer,
+  }) : _mySeat = _seatOf(snapshot, playerId),
+       _hand = snapshot.hands[playerId] ?? const <Card>[],
+       _handCards = _masksOf(snapshot.hands[playerId] ?? const <Card>[]),
+       _k = CardKnowledge.of(snapshot, playerId);
 
   // ── State ────────────────────────────────────────────────────────────────
 
-  late final Float64List stateFeatures = _encodeState();
+  late final Float64List stateFeatures = _encodeState(_emptyState());
+
+  /// The groups of [stateFeatures] the value transformer reads (hand, trick,
+  /// seats, self), the others zero: a search ends every rollout with them.
+  Float64List valueStateFeatures() => _encodeValueState(_emptyState());
+
+  Float64List _emptyState() {
+    final buffer = _stateBuffer;
+    return buffer == null
+        ? Float64List(stateFeatureCount)
+        : (buffer..fillRange(0, stateFeatureCount, 0));
+  }
 
   // ── Action ───────────────────────────────────────────────────────────────
 
@@ -193,18 +211,15 @@ class FeatureEncoder {
 
     var maxRank = 0.0;
     var minRank = double.infinity;
-    // Bit masks over card slots 0..31 / 32..55: two masks because ints are
-    // 32-bit for bitwise operations on the web (dart2js).
-    var playedLo = 0;
-    var playedHi = 0;
+    final remaining = _remaining..copy(_handCards);
+    var left = _hand.length;
     final cards = play.cards;
     for (var i = 0; i < cards.length; i++) {
       final card = cards[i];
       final slot = cardSlot(card);
-      if (slot >= 32) {
-        playedHi |= 1 << (slot - 32);
-      } else if (slot >= 0) {
-        playedLo |= 1 << slot;
+      if (slot >= 0 && remaining.has(slot)) {
+        remaining.toggle(slot);
+        left--;
       }
       final hist = _histIndex(card);
       if (hist >= 0) {
@@ -241,25 +256,17 @@ class FeatureEncoder {
       }
     }
 
-    final remaining = <int>[
-      for (final slot in _handSlots)
-        if ((slot >= 32
-                ? playedHi & (1 << (slot - 32))
-                : playedLo & (1 << slot)) ==
-            0)
-          slot,
-    ];
-    out[offset + 20] = remaining.isEmpty ? 1.0 : 0.0;
+    out[offset + 20] = left == 0 ? 1.0 : 0.0;
 
     // Bombs are ignored on purpose: the bomb threat always exists and is
     // rare, so "unbeatable" means no non-bomb play can beat it.
     out[offset + 21] = _k.isUnbeatable(play) ? 1.0 : 0.0;
 
-    final after = HandShape.fromSlots(remaining);
+    final after = HandShape.fromMasks(remaining);
     if (play.type != TurnType.bomb && after.bombs < _handShape.bombs) {
       out[offset + 22] = 1.0;
     }
-    out[offset + 40] = remaining.length / 14.0;
+    out[offset + 40] = left / 14.0;
     after.writeTo(out, offset + 41);
     ClaimResult.writeScore(
       _claimSolver.after(_claimHand, play.cards, remaining),
@@ -295,8 +302,18 @@ class FeatureEncoder {
     return p == null ? 0 : (snapshot.hands[p.id]?.length ?? 0);
   }
 
+  /// The seat of [otherId] seen from mine (0 me, 1 left, 2 partner, 3
+  /// right), -1 for nobody's id.
   int _relativeSeat(String otherId) {
-    for (final p in snapshot.players) {
+    final players = snapshot.players;
+    // Nearly always the very string of the player list: no comparison of
+    // characters then.
+    for (var i = 0; i < players.length; i++) {
+      final p = players[i];
+      if (identical(p.id, otherId)) return (p.seat - _mySeat + 4) % 4;
+    }
+    for (var i = 0; i < players.length; i++) {
+      final p = players[i];
       if (p.id == otherId) return (p.seat - _mySeat + 4) % 4;
     }
     return -1;
@@ -326,14 +343,17 @@ int _seatOf(GameSnapshot snapshot, String playerId) {
   return 0;
 }
 
-List<int> _slotsOf(List<Card> cards) {
-  final slots = <int>[];
+CardMasks _masksOf(List<Card> cards) {
+  final masks = CardMasks();
   for (var i = 0; i < cards.length; i++) {
     final slot = cardSlot(cards[i]);
-    if (slot >= 0) slots.add(slot);
+    if (slot >= 0) masks.toggle(slot);
   }
-  return slots;
+  return masks;
 }
+
+/// The hand after a play (scratch of [FeatureEncoder.writeActionFeatures]).
+final CardMasks _remaining = CardMasks();
 
 /// Rank used for highest/lowest-rank features. A played phoenix takes its
 /// assigned value; dragon = 15, mahjong = 1, dog = 0.
@@ -346,11 +366,10 @@ double _effectiveRank(Card card) => switch (card.face) {
 
 /// Index into the 17-wide rank histogram (r2..rA, mahjong, dog, phoenix,
 /// dragon) or -1.
-int _histIndex(Card card) => switch (card.face) {
-  CardFace.mahJong => 13,
-  CardFace.dog => 14,
-  CardFace.phoenix => 15,
-  CardFace.dragon => 16,
-  CardFace.none => -1,
-  _ => faceRank(card.face) - 2,
-};
+int _histIndex(Card card) => _histByFace[card.face.index];
+
+/// [_histIndex] by [CardFace] index: none, Mah Jong, two .. ace, Dragon,
+/// Phoenix, Dog.
+const List<int> _histByFace = [
+  -1, 13, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 15, 14, //
+];

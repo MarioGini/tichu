@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -124,7 +126,19 @@ abstract final class AgentDecisions {
   /// Returns null only for a [PreSchupfTichuRequest] answered with "no".
   ///
   /// May throw [StateError] when the agent has no legal turn.
-  static Future<GameAction?> resolve(
+  ///
+  /// A turn is answered at once when the agent does (bots): the playouts of
+  /// a search then run without a future per move.
+  static FutureOr<GameAction?> resolve(
+    DecisionRequest request,
+    PlayerAgent agent,
+    GameSnapshot snapshot,
+    GameEngineState state,
+  ) => request is TurnRequest
+      ? agent.selectAction(snapshot)
+      : _resolveOther(request, agent, snapshot, state);
+
+  static Future<GameAction?> _resolveOther(
     DecisionRequest request,
     PlayerAgent agent,
     GameSnapshot snapshot,

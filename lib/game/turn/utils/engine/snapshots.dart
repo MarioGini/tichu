@@ -30,11 +30,7 @@ GameSnapshot buildGameSnapshot(
           ),
           state.deck.wish,
         )
-        // The engine never sets deck.currentWinner itself; the player who
-        // played the current top combination is the trick's winner so far.
-        ..currentWinner = state.deck.currentWinner.isNotEmpty
-            ? state.deck.currentWinner
-            : (_trickActive(state.deck) ? state.lastPlayedBy ?? '' : '')
+        ..currentWinner = _trickWinner(state)
         ..cardStack = List<Card>.from(state.deck.cardStack);
 
   return GameSnapshot(
@@ -75,6 +71,66 @@ GameSnapshot buildGameSnapshot(
     roundLog: _frozen(state.roundLog, _frozenLogs),
   );
 }
+
+/// [buildGameSnapshot] of [state] without copies: it shares the state's
+/// collections, so it holds only until the next action is applied. For the
+/// playouts of a simulation, whose agents read it for one decision (they
+/// copy what they change); a snapshot that outlives the decision, or that a
+/// client sees, is [buildGameSnapshot]'s.
+GameSnapshot viewGameSnapshot(GameEngineState state) => GameSnapshot(
+  gameId: state.gameId,
+  players: state.players,
+  hands: state.hands,
+  deck: DeckState(state.deck.turn, state.deck.wish)
+    ..currentWinner = _trickWinner(state)
+    ..cardStack = state.deck.cardStack,
+  trickPoints: pointsForCards(state.currentTrickCards),
+  activeWish: state.deck.wish,
+  currentPlayerId: state.players[state.currentPlayerIndex].id,
+  consecutivePasses: state.consecutivePasses,
+  lastPlayedBy: state.lastPlayedBy,
+  lastPlayedTurn: state.lastPlayedTurn,
+  lastDragonGiveBy: state.lastDragonGiveBy,
+  lastDragonGiveTo: state.lastDragonGiveTo,
+  pendingDragonGiveBy: state.pendingDragonGiveBy,
+  pendingDragonGiveTargets: state.pendingDragonGiveTargets,
+  pendingOpponentPlayerId: null,
+  pendingOpponentCards: const [],
+  pendingOpponentPass: false,
+  scoreState: state.scoreTracker.state,
+  opponentAwaitingConfirmation: false,
+  phase: state.phase,
+  canCallTichuByPlayer: _callers(state),
+  grandTichuDecisions: state.grandTichuDecisions,
+  schupfCompletedPlayers: state.schupfSelections.isEmpty
+      ? const []
+      : state.schupfSelections.keys.toList(),
+  schupfSelections: state.schupfSelections.isNotEmpty
+      ? state.schupfSelections
+      : state.completedSchupfSelections,
+  schupfReceipts: state.schupfReceipts,
+  roundLog: state.roundLog,
+);
+
+/// The players who may still call Tichu (a missing player may not); no map
+/// once nobody may, which is most of a round.
+Map<String, bool> _callers(GameEngineState state) {
+  Map<String, bool>? callers;
+  for (final player in state.players) {
+    if (canPlayerCallTichu(state, player.id)) {
+      (callers ??= {})[player.id] = true;
+    }
+  }
+  return callers ?? const {};
+}
+
+/// The player winning the current trick, '' without one. The engine never
+/// sets `deck.currentWinner` itself; the player who played the current top
+/// combination is the trick's winner so far.
+String _trickWinner(GameEngineState state) =>
+    state.deck.currentWinner.isNotEmpty
+    ? state.deck.currentWinner
+    : (_trickActive(state.deck) ? state.lastPlayedBy ?? '' : '');
 
 /// Unmodifiable copies of the state's player list and round log, kept per
 /// list: snapshots share one until the list changes (the log grows by a

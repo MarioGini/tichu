@@ -6,7 +6,6 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/linear.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/simd_encoder.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -130,104 +129,152 @@ class ValueTransformer {
 
   /// [estimate] of every (snapshot, player) of [positions], with the
   /// encoder run on them as one batch.
-  List<RoundOutcome> estimateAll(List<(GameSnapshot, String)> positions) => [
-    for (final out in outputsAll([
-      for (final (snapshot, id) in positions)
-        encodeTransformerInputs(snapshot, id),
-    ]))
-      outcome(out),
-  ];
+  List<RoundOutcome> estimateAll(List<(GameSnapshot, String)> positions) {
+    final n = positions.length;
+    _growPool(n);
+    for (var i = 0; i < n; i++) {
+      final (snapshot, id) = positions[i];
+      final s = FeatureEncoder(
+        snapshot: snapshot,
+        playerId: id,
+        stateBuffer: _leafState,
+      ).valueStateFeatures();
+      _writeTokens(s, _holdersOf(snapshot, id, _leafHolders), _pool[i]);
+    }
+    return [for (final out in _run(n)) outcome(out)];
+  }
 
   /// The head's raw outputs for state features [s] and holders [h].
-  Float64List outputs(List<double> s, List<int> h) =>
+  Float64List outputs(Float64List s, Int32List h) =>
       outputsAll([(s, h)]).single;
 
   /// [outputs] of every (s, h) of [inputs], the encoder run as one batch.
-  List<Float64List> outputsAll(List<(List<double>, List<int>)> inputs) {
-    final tokens = [for (final (s, h) in inputs) _valueTokens(s, h)];
-    _encoder.encodeAll(tokens, allTokens: false);
-    return headAll([for (final x in tokens) _norm.applied(x[0], dim)]);
-  }
-
-  /// The embedded tokens of state features [s] and holders [h].
-  List<Float64List> _valueTokens(List<double> s, List<int> h) {
-    final hands = transformerHands(s, h);
-    final where = Float64List(_cards * _locations);
-    for (var c = 0; c < _cards; c++) {
-      var loc = _locations - 1;
-      for (var k = 0; k < 4; k++) {
-        if (hands[k][c] > 0) loc = k;
-      }
-      where[c * _locations + loc] = 1;
+  List<Float64List> outputsAll(List<(Float64List, Int32List)> inputs) {
+    _growPool(inputs.length);
+    for (final (i, (s, h)) in inputs.indexed) {
+      _writeTokens(s, h, _pool[i]);
     }
-    return _embed(publicInputs(s, hands), [
-      for (final hand in hands) handStructure(hand),
-    ], where);
+    return _run(inputs.length);
   }
 
-  /// The public token's inputs: trick, seats, self, the settlement of
-  /// [hands] (mine, left, partner, right; probabilities give its
-  /// expectation, as the settlement is linear in them) and the endgame
-  /// context.
-  List<double> publicInputs(List<double> s, List<Float64List> hands) => [
-    ...s.sublist(_trick, _trick + 20),
-    ...s.sublist(_seats, _seats + 27),
-    ...s.sublist(_self, _self + 15),
-    ...settlement(s, hands),
-    if (context) ...endgameContext(s),
+  /// The embedded tokens of a batch, kept between calls: a search asks for
+  /// the values of thousands of leaves, and each batch writes them anew.
+  final List<List<Float64List>> _pool = [];
+  final List<List<Float64List>> _batch = [];
+  final List<Float64List> _normed = [];
+  final Float64List _leafState = Float64List(stateFeatureCount);
+  final Int32List _leafHolders = Int32List(_cards);
+
+  // Scratch of [_writeTokens].
+  final List<Float64List> _hands = [
+    for (var k = 0; k < 4; k++) Float64List(_cards),
   ];
+  final Int32List _where = Int32List(_cards);
+  final Int32List _held = Int32List(_suits);
+  final Float64List _structureInputs = Float64List(handStructureCount);
+  late final Float64List _publicInputs = Float64List(_public.inputs);
 
-  /// The tokens before the encoder: [publicInputs], the seats' hand
-  /// [structures] (me, left, partner, right) and [where] each card slot is
-  /// (slot * 5 + location: mine, left, partner, right, played; one-hot).
-  List<Float64List> _embed(
-    List<double> publicInputs,
-    List<List<double>> structures,
-    Float64List where,
-  ) {
-    final x = List<Float64List>.generate(_tokens, (_) => Float64List(dim));
-    _public.apply(publicInputs, x[0]);
+  void _growPool(int n) {
+    while (_pool.length < n) {
+      _pool.add([for (var t = 0; t < _tokens; t++) Float64List(dim)]);
+      _normed.add(Float64List(dim));
+    }
+  }
+
+  /// The head's outputs for the first [n] positions of [_pool].
+  List<Float64List> _run(int n) {
+    _batch
+      ..clear()
+      ..addAll(_pool.take(n));
+    _encoder.encodeAll(_batch, allTokens: false);
+    for (var i = 0; i < n; i++) {
+      _norm.apply(_pool[i][0], _normed[i]);
+    }
+    return headAll(_normed, n);
+  }
+
+  /// Writes the tokens before the encoder of state features [s] and holders
+  /// [h] into [x]: the public token (trick, seats, self, the settlement of
+  /// the hands and the endgame context), the seats' hand structures (me,
+  /// left, partner, right) and where each card is.
+  void _writeTokens(Float64List s, Int32List h, List<Float64List> x) {
+    final hands = _hands;
+    final where = _where;
+    for (var k = 1; k < 4; k++) {
+      hands[k].fillRange(0, _cards, 0);
+    }
+    for (var c = 0; c < _cards; c++) {
+      hands[0][c] = s[c];
+      final holder = h[c];
+      if (holder >= 0) hands[1 + holder][c] = 1;
+      where[c] = holder >= 0
+          ? 1 + holder
+          : s[c] > 0
+          ? 0
+          : _locations - 1;
+    }
+
+    final inputs = _publicInputs;
+    var at = 0;
+    for (var i = 0; i < 20; i++) {
+      inputs[at++] = s[_trick + i];
+    }
+    for (var i = 0; i < 27; i++) {
+      inputs[at++] = s[_seats + i];
+    }
+    for (var i = 0; i < 15; i++) {
+      inputs[at++] = s[_self + i];
+    }
+    _writeSettlement(s, hands, inputs, at);
+    at += settlementCount;
+    if (context) _writeEndgameContext(s, inputs, at);
+    _public.apply(inputs, x[0]);
+
     for (var k = 0; k < 4; k++) {
-      _structure.apply(structures[k], x[1 + k]);
+      _writeHandStructure(hands[k], _structureInputs);
+      final token = x[1 + k];
+      _structure.apply(_structureInputs, token);
+      final row = k * dim;
       for (var d = 0; d < dim; d++) {
-        x[1 + k][d] += _seat[k * dim + d];
+        token[d] += _seat[row + d];
       }
     }
-    final holders = Float64List(_suits * _locations);
+    // A card token's inputs are one-hot per card: suit * 5 + location (mine,
+    // left, partner, right, played).
+    final held = _held;
     for (var r = 0; r <= _ranks; r++) {
       for (var suit = 0; suit < _suits; suit++) {
         final slot = r < _ranks ? suit * _ranks + r : _specials + suit;
-        for (var l = 0; l < _locations; l++) {
-          holders[suit * _locations + l] = where[slot * _locations + l];
-        }
+        held[suit] = suit * _locations + where[slot];
       }
       final token = x[5 + r];
-      _holders.apply(holders, token);
+      _holders.applyOnes(held, token);
+      final row = r * dim;
       for (var d = 0; d < dim; d++) {
-        token[d] += _rank[r * dim + d];
+        token[d] += _rank[row + d];
       }
     }
-    return x;
   }
 
-  /// The value head's raw outputs for the public token's state [y0].
-  Float64List head(Float64List y0) => headAll([y0]).single;
-
-  /// [head] of every state of [ys], as one batch ([Linear.applyAll]: bit
-  /// for bit the same).
-  List<Float64List> headAll(List<Float64List> ys) {
-    final n = ys.length;
-    final hidden = [for (var t = 0; t < n; t++) Float64List(dim)];
-    _head0.applyAll(ys, hidden, n);
-    for (final h in hidden) {
+  /// The value head's raw outputs for the first [n] public tokens' states
+  /// [ys], as one batch ([Linear.applyAll]).
+  List<Float64List> headAll(List<Float64List> ys, int n) {
+    while (_hidden.length < n) {
+      _hidden.add(Float64List(dim));
+    }
+    _head0.applyAll(ys, _hidden, n);
+    for (var t = 0; t < n; t++) {
+      final h = _hidden[t];
       for (var d = 0; d < dim; d++) {
-        h[d] = max(0, h[d]);
+        if (h[d] < 0) h[d] = 0;
       }
     }
     final out = [for (var t = 0; t < n; t++) Float64List(_head2.outputs)];
-    _head2.applyAll(hidden, out, n);
+    _head2.applyAll(_hidden, out, n);
     return out;
   }
+
+  final List<Float64List> _hidden = [];
 
   /// The outcome of [outputs]: class probabilities and the expected
   /// difference per class (points, the player's team minus the other).
@@ -336,8 +383,8 @@ const int _self = 176;
 const int _publicCount = 20 + 27 + 15 + settlementCount;
 const int _straight = 5;
 
-/// Features per hand of [handStructure], of [settlement] and of
-/// [endgameContext].
+/// Features per hand of its structure, of the settlement and of the endgame
+/// context.
 const int handStructureCount = 28;
 const int settlementCount = 19;
 const int endgameContextCount = 10;
@@ -345,40 +392,33 @@ const int endgameContextCount = 10;
 /// The transformer's inputs for [playerId] in [snapshot]: the state
 /// features and who holds each card slot (-1 the player or nobody, 0 left
 /// opponent, 1 partner, 2 right opponent).
-(List<double>, List<int>) encodeTransformerInputs(
+(Float64List, Int32List) encodeTransformerInputs(
   GameSnapshot snapshot,
   String playerId,
 ) {
-  final table = TableRelationships(snapshot, playerId);
-  final holders = [
-    table.playerBySeat(table.leftSeat()).id,
-    table.partnerId!,
-    table.playerBySeat(table.rightSeat()).id,
-  ];
-  final h = List<int>.filled(CardKnowledge.slotCount, -1);
-  for (var k = 0; k < 3; k++) {
-    for (final card in snapshot.hands[holders[k]] ?? const <Card>[]) {
-      final slot = cardSlot(card);
-      if (slot >= 0) h[slot] = k;
-    }
-  }
+  final h = _holdersOf(snapshot, playerId, Int32List(CardKnowledge.slotCount));
   return (encodeStateFeatures(snapshot: snapshot, playerId: playerId), h);
 }
 
-/// The 4 hands (self, left, partner, right) as 56-slot bitmaps.
-List<Float64List> transformerHands(List<double> s, List<int> h) {
-  final hands = [
-    Float64List.fromList(s.sublist(0, _cards)),
-    for (var k = 0; k < 3; k++) Float64List(_cards),
-  ];
-  for (var c = 0; c < _cards; c++) {
-    if (h[c] >= 0) hands[1 + h[c]][c] = 1;
+/// Who holds each card slot, into [h] ([encodeTransformerInputs]).
+Int32List _holdersOf(GameSnapshot snapshot, String playerId, Int32List h) {
+  h.fillRange(0, h.length, -1);
+  final players = snapshot.players;
+  final mySeat = players.firstWhere((p) => p.id == playerId).seat;
+  for (final player in players) {
+    if (player.seat == mySeat) continue;
+    final cards = snapshot.hands[player.id] ?? const <Card>[];
+    final k = (player.seat - mySeat + 4) % 4 - 1;
+    for (var i = 0; i < cards.length; i++) {
+      final slot = cardSlot(cards[i]);
+      if (slot >= 0) h[slot] = k;
+    }
   }
-  return hands;
+  return h;
 }
 
-/// `value_inputs.hand_structure` of one hand (56-slot bitmap).
-List<double> handStructure(List<double> hand) {
+/// `value_inputs.hand_structure` of one hand (56-slot bitmap) into [out].
+void _writeHandStructure(Float64List hand, Float64List out) {
   final counts = _structureCounts..fillRange(0, _ranks, 0);
   for (var suit = 0; suit < _suits; suit++) {
     for (var r = 0; r < _ranks; r++) {
@@ -417,7 +457,6 @@ List<double> handStructure(List<double> hand) {
   for (var c = 0; c < _cards; c++) {
     cards += hand[c];
   }
-  final out = Float64List(handStructureCount);
   var at = 0;
   for (var r = 0; r < _ranks; r++) {
     out[at++] = counts[r] / 4;
@@ -436,10 +475,9 @@ List<double> handStructure(List<double> hand) {
   out[at++] = singles / 14;
   out[at++] = (counts[12] + phoenix + hand[_dragon]) / 6;
   out[at++] = top / 14;
-  return out;
 }
 
-/// [handStructure]'s scratch: rank counts, ranks present (index 0 = the
+/// [_writeHandStructure]'s scratch: rank counts, ranks present (index 0 = the
 /// Mah Jong), pairs present, and the runs through each rank.
 final Float64List _structureCounts = Float64List(_ranks);
 final Float64List _structureRanks = Float64List(_ranks + 1);
@@ -450,7 +488,7 @@ final Float64List _structureThrough = Float64List(_ranks + 1);
 double _flag(bool b) => b ? 1 : 0;
 
 /// The longest run of [present] in `from..to - 1`.
-double _longestRun(List<double> present, int from, int to) {
+double _longestRun(Float64List present, int from, int to) {
   var run = 0.0;
   var best = 0.0;
   for (var i = from; i < to; i++) {
@@ -478,7 +516,7 @@ Float64List _runsThrough(Float64List present) {
   return through;
 }
 
-double _longestRunWithWild(List<double> present, double wild) {
+double _longestRunWithWild(Float64List present, double wild) {
   var plain = 0.0;
   var filled = 0.0;
   var best = 0.0;
@@ -490,88 +528,121 @@ double _longestRunWithWild(List<double> present, double wild) {
   return best;
 }
 
-double _cardPoints(int slot) {
-  if (slot == _dragon) return 25;
-  if (slot == _phoenix) return -25;
-  if (slot >= _specials) return 0;
-  return switch (slot % _ranks + 2) {
-    5 => 5,
-    10 || 13 => 10,
-    _ => 0,
-  };
+/// The card points of every slot.
+final Float64List _cardPoints = Float64List.fromList([
+  for (var suit = 0; suit < _suits; suit++)
+    for (var rank = 2; rank < 2 + _ranks; rank++)
+      switch (rank) {
+        5 => 5,
+        10 || 13 => 10,
+        _ => 0,
+      },
+  0, // Mah Jong
+  0, // Dog
+  -25, // Phoenix
+  25, // Dragon
+]);
+
+/// Scratch of [_writeSettlement] and [_writeEndgameContext], by relative seat.
+final Float64List _won = Float64List(4);
+final Float64List _out = Float64List(4);
+final Float64List _first = Float64List(4);
+final Float64List _inHand = Float64List(4);
+final Float64List _active = Float64List(4);
+
+/// The players who are out in [s], into [_out].
+void _readOut(Float64List s) {
+  _out[0] = 0;
+  for (var k = 0; k < 3; k++) {
+    _out[1 + k] = s[_seats + 9 * k + 3];
+  }
 }
 
-/// `value_inputs.settlement`: the round's scoring applied to what is known.
-List<double> settlement(List<double> s, List<Float64List> hands) {
-  const us = [1.0, -1.0, 1.0, -1.0];
-  final won = [s[_self + 4], for (var k = 0; k < 3; k++) s[_seats + 9 * k + 7]];
-  final out = [0.0, for (var k = 0; k < 3; k++) s[_seats + 9 * k + 3]];
-  final first = [0.0, for (var k = 0; k < 3; k++) s[_seats + 9 * k + 4]];
-  final inHand = [
-    for (final hand in hands)
-      [for (var c = 0; c < _cards; c++) hand[c] * _cardPoints(c)]
-              .reduce((a, b) => a + b) /
-          100,
-  ];
+/// `value_inputs.settlement`: the round's scoring applied to what is known,
+/// into [to] from [at].
+void _writeSettlement(
+  Float64List s,
+  List<Float64List> hands,
+  Float64List to,
+  int at,
+) {
+  _readOut(s);
+  _won[0] = s[_self + 4];
+  _first[0] = 0;
+  for (var k = 0; k < 3; k++) {
+    _won[1 + k] = s[_seats + 9 * k + 7];
+    _first[1 + k] = s[_seats + 9 * k + 4];
+  }
+  for (var i = 0; i < 4; i++) {
+    final hand = hands[i];
+    var points = 0.0;
+    for (var c = 0; c < _cards; c++) {
+      points += hand[c] * _cardPoints[c];
+    }
+    _inHand[i] = points / 100;
+  }
   var firstKnown = 0.0;
   var firstTeam = 0.0;
   var total = 0.0;
   var wonUs = 0.0;
   var wonThem = 0.0;
   for (var i = 0; i < 4; i++) {
-    firstKnown += first[i];
-    firstTeam += first[i] * us[i];
-    total += won[i] * us[i];
-    if (us[i] > 0) {
-      wonUs += won[i];
+    final us = i.isEven ? 1.0 : -1.0;
+    firstKnown += _first[i];
+    firstTeam += _first[i] * us;
+    total += _won[i] * us;
+    if (us > 0) {
+      wonUs += _won[i];
     } else {
-      wonThem += won[i];
+      wonThem += _won[i];
     }
   }
-  final applies = [for (var i = 0; i < 4; i++) firstKnown * (1 - out[i])];
-  return [
-    wonUs,
-    wonThem,
-    s[_trick + 10] * 50 / 100,
-    s[_trick + 11] + s[_trick + 13],
-    ...inHand,
-    _flag(firstTeam > 0),
-    _flag(firstTeam < 0),
-    out.reduce((a, b) => a + b) / 4,
-    for (var i = 0; i < 4; i++)
-      (total - won[i] * us[i] + won[i] * firstTeam - inHand[i] * us[i]) *
-          applies[i],
-    ...applies,
-  ];
+  to[at] = wonUs;
+  to[at + 1] = wonThem;
+  to[at + 2] = s[_trick + 10] * 50 / 100;
+  to[at + 3] = s[_trick + 11] + s[_trick + 13];
+  for (var i = 0; i < 4; i++) {
+    to[at + 4 + i] = _inHand[i];
+  }
+  to[at + 8] = _flag(firstTeam > 0);
+  to[at + 9] = _flag(firstTeam < 0);
+  to[at + 10] = (_out[0] + _out[1] + _out[2] + _out[3]) / 4;
+  for (var i = 0; i < 4; i++) {
+    final us = i.isEven ? 1.0 : -1.0;
+    final applies = firstKnown * (1 - _out[i]);
+    to[at + 11 + i] =
+        (total - _won[i] * us + _won[i] * firstTeam - _inHand[i] * us) *
+        applies;
+    to[at + 15 + i] = applies;
+  }
 }
 
-/// `value_inputs.endgame_context`: who is still in and how the trick closes.
-List<double> endgameContext(List<double> s) {
-  final out = [0.0, for (var k = 0; k < 3; k++) s[_seats + 9 * k + 3]];
-  final active = [for (final o in out) 1 - o];
-  final next = List<double>.filled(3, 0);
+/// `value_inputs.endgame_context`: who is still in and how the trick closes,
+/// into [to] from [at].
+void _writeEndgameContext(Float64List s, Float64List to, int at) {
+  _readOut(s);
+  for (var i = 0; i < 4; i++) {
+    _active[i] = 1 - _out[i];
+    to[at + i] = _active[i];
+  }
+  final activeCount = _active[0] + _active[1] + _active[2] + _active[3];
+  to[at + 4] = activeCount / 4;
   var free = 1.0;
   for (var k = 0; k < 3; k++) {
-    next[k] = active[k + 1] * free;
-    free *= 1 - active[k + 1];
+    to[at + 5 + k] = _active[k + 1] * free;
+    free *= 1 - _active[k + 1];
   }
   var winnerOut = 0.0;
   var winnerActive = 0.0;
   for (var i = 0; i < 4; i++) {
-    winnerOut += s[_trick + 11 + i] * out[i];
-    winnerActive += s[_trick + 11 + i] * active[i];
+    winnerOut += s[_trick + 11 + i] * _out[i];
+    winnerActive += s[_trick + 11 + i] * _active[i];
   }
   final passes = s[_trick + 15] * 3;
   final lead = s[_trick];
-  final activeCount = active.reduce((a, b) => a + b);
   final others = activeCount - winnerActive;
-  return [
-    ...active,
-    activeCount / 4,
-    ...next,
-    winnerOut,
-    max(0, others - passes) * (1 - lead) / 3,
-  ];
+  to[at + 8] = winnerOut;
+  to[at + 9] = max(0, others - passes) * (1 - lead) / 3;
 }
 
 /// A linear layer (`out = weight * x + bias`) stored transposed, so
@@ -619,8 +690,55 @@ class SparseLinear {
 
   SparseLinear._(this.bias, this.inputs, this._columns, this._lanes, this._sum);
 
-  void apply(List<double> x, Float64List out) {
+  /// [apply] of the inputs that are 1 at [ones] (ascending) and 0 elsewhere.
+  @pragma('vm:unsafe:no-bounds-checks')
+  void applyOnes(Int32List ones, Float64List out) {
+    final bias = this.bias;
     final outputs = bias.length;
+    final n = ones.length;
+    _checkOutput(out);
+    for (var k = 0; k < n; k++) {
+      RangeError.checkValidIndex(ones[k], this, 'ones', inputs);
+    }
+    if (_sum.isEmpty) {
+      for (var o = 0; o < outputs; o++) {
+        var v = bias[o];
+        for (var k = 0; k < n; k++) {
+          v += _columns[ones[k] * outputs + o];
+        }
+        out[o] = v;
+      }
+      return;
+    }
+    final lanes = _sum.length;
+    final columns = _lanes;
+    for (var j = 0; j < lanes; j++) {
+      var v = Float32x4.zero();
+      for (var k = 0; k < n; k++) {
+        v += columns[ones[k] * lanes + j];
+      }
+      out[4 * j] = bias[4 * j] + v.x;
+      out[4 * j + 1] = bias[4 * j + 1] + v.y;
+      out[4 * j + 2] = bias[4 * j + 2] + v.z;
+      out[4 * j + 3] = bias[4 * j + 3] + v.w;
+    }
+  }
+
+  /// The loops below skip bounds checks.
+  void _checkOutput(Float64List out) {
+    if (out.length < bias.length) {
+      throw RangeError.range(out.length, bias.length, null, 'out.length');
+    }
+  }
+
+  @pragma('vm:unsafe:no-bounds-checks')
+  void apply(Float64List x, Float64List out) {
+    final bias = this.bias;
+    final outputs = bias.length;
+    _checkOutput(out);
+    if (x.length < inputs) {
+      throw RangeError.range(x.length, inputs, null, 'x.length');
+    }
     if (_sum.isEmpty) {
       final columns = _columns;
       for (var o = 0; o < outputs; o++) {
@@ -697,8 +815,8 @@ class LayerNorm {
 /// Runs a transformer's encoder layers on the tokens of one position (the
 /// Dart layers, or the headless runner's native kernel).
 abstract interface class TokenEncoder {
-  /// Updates the tokens [x] in place; unless [allTokens], the last layer
-  /// updates token 0 only (all the value head reads).
+  /// Updates the tokens [x] in place; unless [allTokens], only token 0 (all
+  /// the value head reads): the others then hold nothing of use.
   void encode(List<Float64List> x, {required bool allTokens});
 
   /// [encode] of every position of [positions] (each its tokens), as one

@@ -9,11 +9,16 @@ bool _sameCard(Card card, Card candidate) => card.face == CardFace.phoenix
 
 /// Whether [hand] holds every card of [cards] (each once).
 bool handContainsAll(List<Card> hand, List<Card> cards) {
-  final temp = List<Card>.from(hand);
-  for (final card in cards) {
-    final index = temp.indexWhere((candidate) => _sameCard(card, candidate));
-    if (index == -1) return false;
-    temp.removeAt(index);
+  // The cards of [hand] already matched, as bits (a hand has at most 14).
+  var used = 0;
+  for (var c = 0; c < cards.length; c++) {
+    var i = 0;
+    while (i < hand.length &&
+        (used & (1 << i) != 0 || !_sameCard(cards[c], hand[i]))) {
+      i++;
+    }
+    if (i == hand.length) return false;
+    used |= 1 << i;
   }
   return true;
 }

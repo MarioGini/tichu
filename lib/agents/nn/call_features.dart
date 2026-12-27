@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -11,15 +13,6 @@ const int receivedFeatureCount = 3 * 56;
 
 /// Per-decision call features: state features + received cards.
 const int callFeatureCount = stateFeatureCount + receivedFeatureCount;
-
-/// Received schupf cards of [playerId] as [receivedFeatureCount] values.
-List<double> receivedSchupfFeatures(GameSnapshot snapshot, String playerId) {
-  final out = List<double>.filled(receivedFeatureCount, 0);
-  for (final (block, card) in receivedSchupfCards(snapshot, playerId)) {
-    if (card != null) out[block * 56 + cardSlot(card)] = 1;
-  }
-  return out;
-}
 
 /// `(block, card)` for left opponent (0), partner (1), right opponent (2).
 List<(int, Card?)> receivedSchupfCards(GameSnapshot snapshot, String playerId) {
@@ -38,7 +31,15 @@ List<(int, Card?)> receivedSchupfCards(GameSnapshot snapshot, String playerId) {
 }
 
 /// Call features (state + received cards) of [playerId].
-List<double> callFeatures(GameSnapshot snapshot, String playerId) => [
-  ...encodeStateFeatures(snapshot: snapshot, playerId: playerId),
-  ...receivedSchupfFeatures(snapshot, playerId),
-];
+Float64List callFeatures(GameSnapshot snapshot, String playerId) {
+  final out = Float64List(callFeatureCount)
+    ..setRange(
+      0,
+      stateFeatureCount,
+      encodeStateFeatures(snapshot: snapshot, playerId: playerId),
+    );
+  for (final (block, card) in receivedSchupfCards(snapshot, playerId)) {
+    if (card != null) out[stateFeatureCount + block * 56 + cardSlot(card)] = 1;
+  }
+  return out;
+}

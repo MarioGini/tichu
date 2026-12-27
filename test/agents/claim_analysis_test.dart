@@ -1,8 +1,10 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/claim_analysis.dart';
+import 'package:tichu/agents/hand_shape.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -116,7 +118,7 @@ extension on ClaimSolver {
 }
 
 List<double> features(int score) {
-  final out = List<double>.filled(3, 0);
+  final out = Float64List(3);
   ClaimResult.writeScore(score, out, 0);
   return out;
 }
@@ -337,10 +339,11 @@ void main() {
           : const <TichuTurn>[];
       for (final turn in turns) {
         final played = turn.cards.map(cardSlot).toSet();
-        final remaining = [
-          for (final x in slots)
-            if (!played.contains(x)) x,
-        ];
+        final remaining = CardMasks()
+          ..addSlots([
+            for (final x in slots)
+              if (!played.contains(x)) x,
+          ]);
         expect(
           features(solver.after(hand, turn.cards, remaining)),
           features(

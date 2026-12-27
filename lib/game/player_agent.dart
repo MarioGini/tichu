@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
@@ -13,7 +15,9 @@ abstract class PlayerAgent {
 
   Future<bool> shouldCallGrandTichu(GameSnapshot snapshot);
 
-  Future<bool> shouldCallTichu(GameSnapshot snapshot);
+  /// This and [selectTurn] / [selectAction] may answer at once: a search
+  /// plays millions of turns with bots that never wait.
+  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot);
 
   /// Whether to call Tichu during the schupf phase, before passing cards.
   /// Defaults to no.
@@ -22,7 +26,7 @@ abstract class PlayerAgent {
 
   Future<SchupfAction> selectSchupfCards(GameSnapshot snapshot);
 
-  Future<GameAction> selectTurn(GameSnapshot snapshot);
+  FutureOr<GameAction> selectTurn(GameSnapshot snapshot);
 
   /// Selects which opponent (seat index) receives the dragon trick.
   int selectDragonGive(GameSnapshot snapshot);
@@ -31,7 +35,7 @@ abstract class PlayerAgent {
   ///
   /// The default implementation evaluates a tichu call before delegating
   /// to [selectTurn].  Override for custom pre-turn logic.
-  Future<GameAction> selectAction(GameSnapshot snapshot) async {
+  FutureOr<GameAction> selectAction(GameSnapshot snapshot) async {
     final canCallTichu = snapshot.canCallTichuByPlayer[playerId] ?? false;
     final tichuCall =
         snapshot.scoreState.tichuCalls[playerId] ?? TichuCall.none;

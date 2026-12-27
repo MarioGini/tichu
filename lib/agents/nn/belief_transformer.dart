@@ -165,14 +165,19 @@ class BeliefTransformer {
 
   /// The logits for state features [s] and the moves [log]: card slot x
   /// holder, then the structure heads.
-  Float64List outputs(List<double> s, MoveSequence log) => run(s, log).logits;
+  Float64List outputs(Float64List s, MoveSequence log) => run(s, log).logits;
 
   /// [outputs] and the tokens they were read from.
-  BeliefTokens run(List<double> s, MoveSequence log) {
+  BeliefTokens run(Float64List s, MoveSequence log) {
     final summary = Float64List(_summaryWidth);
-    _summary.apply([
-      for (final (from, to) in _summaryInputs) ...s.getRange(from, to),
-    ], summary);
+    final read = Float64List(_summary.inputs);
+    var next = 0;
+    for (final (from, to) in _summaryInputs) {
+      for (var i = from; i < to; i++) {
+        read[next++] = s[i];
+      }
+    }
+    _summary.apply(read, summary);
     final fixed = Float64List(_stateTokens * dim);
     _state.apply(summary, fixed);
     final own = Float64List(_cardFeatures);

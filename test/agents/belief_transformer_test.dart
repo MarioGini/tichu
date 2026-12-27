@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/card_knowledge.dart';
@@ -32,7 +33,7 @@ void main() {
         final log = MoveSequence([
           for (final move in row['moves'] as List) (move as List).cast<int>(),
         ], (row['playedAt'] as List).cast<int>());
-        final out = net.outputs(s.toList(), log);
+        final out = net.outputs(Float64List.fromList(s.toList()), log);
         final want = (row['outputs'] as List).cast<num>();
         expect(out, hasLength(want.length));
         for (var k = 0; k < want.length; k++) {

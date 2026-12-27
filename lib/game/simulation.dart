@@ -1,7 +1,9 @@
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
+import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
+import 'package:tichu/game/turn/utils/engine/snapshots.dart';
 
 /// The engine every simulation runs on: searches, solvers, rollouts and
 /// training labels play out forks (`GameEngineState.copy`) of a game here,
@@ -99,13 +101,13 @@ Future<Playout?> playOutToLeaf(
     if (leafAfter != null && steps >= leafAfter && request is TurnRequest) {
       return PlayoutLeaf(request.playerId);
     }
-    final snap = simulationEngine.buildSnapshot(fork);
-    final action = await AgentDecisions.resolve(
+    final answer = AgentDecisions.resolve(
       request,
       agents[request.playerId]!,
-      snap,
+      viewGameSnapshot(fork),
       fork,
     );
+    final action = answer is Future<GameAction?> ? await answer : answer;
     if (action == null) continue;
     simulationEngine.applyAction(fork, action);
   }

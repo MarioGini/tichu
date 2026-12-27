@@ -2,7 +2,9 @@
 // belief_transformer.dart): float32 SIMD natively, float64 on the web.
 import 'dart:typed_data';
 
-/// `out = weight * x + bias`.
+/// `out = weight * x + bias`. The vectors are [Float64List]s by type: through
+/// a `List<double>` every element read or written is a call and a boxed
+/// double.
 ///
 /// Natively in float32 lanes of 4 ([SimdLinear]); where Float32x4 is
 /// emulated (dart2js: an object per operation, ~2x slower than plain
@@ -19,7 +21,7 @@ abstract interface class Linear {
 
   int get outputs;
 
-  void apply(List<double> x, Float64List out);
+  void apply(Float64List x, Float64List out);
 
   /// [apply] of the first [n] of [xs] into [outs], bit for bit the same.
   void applyAll(List<Float64List> xs, List<Float64List> outs, int n);
@@ -76,14 +78,50 @@ class SimdLinear implements Linear {
   int get outputs => bias.length;
 
   @override
-  void apply(List<double> x, Float64List out) {
+  void apply(Float64List x, Float64List out) {
+    final to = _x;
     for (var i = 0; i < inputs; i++) {
-      _x[i] = x[i];
+      to[i] = x[i];
+    }
+    _multiply(out);
+  }
+
+  /// The product of the input in [_x4] into [out].
+  @pragma('vm:unsafe:no-bounds-checks')
+  void _multiply(Float64List out) {
+    final bias = this.bias;
+    // The loops below skip bounds checks.
+    if (out.length < bias.length) {
+      throw RangeError.range(out.length, bias.length, null, 'out.length');
     }
     final x4 = _x4;
     final w = _weight;
     final lanes = _lanes;
-    for (var o = 0; o < bias.length; o++) {
+    // Four outputs side by side: their sums do not wait for each other.
+    // Each runs in the order of the loop below, so the bits are the same.
+    var o = 0;
+    for (; o + 4 <= bias.length; o += 4) {
+      var a0 = Float32x4.zero();
+      var a1 = Float32x4.zero();
+      var a2 = Float32x4.zero();
+      var a3 = Float32x4.zero();
+      final row0 = o * lanes;
+      final row1 = row0 + lanes;
+      final row2 = row1 + lanes;
+      final row3 = row2 + lanes;
+      for (var i = 0; i < lanes; i++) {
+        final xv = x4[i];
+        a0 += w[row0 + i] * xv;
+        a1 += w[row1 + i] * xv;
+        a2 += w[row2 + i] * xv;
+        a3 += w[row3 + i] * xv;
+      }
+      out[o] = bias[o] + a0.x + a0.y + a0.z + a0.w;
+      out[o + 1] = bias[o + 1] + a1.x + a1.y + a1.z + a1.w;
+      out[o + 2] = bias[o + 2] + a2.x + a2.y + a2.z + a2.w;
+      out[o + 3] = bias[o + 3] + a3.x + a3.y + a3.z + a3.w;
+    }
+    for (; o < bias.length; o++) {
       var acc = Float32x4.zero();
       final row = o * lanes;
       for (var i = 0; i < lanes; i++) {
@@ -153,7 +191,7 @@ class Float64Linear implements Linear {
   int get outputs => bias.length;
 
   @override
-  void apply(List<double> x, Float64List out) {
+  void apply(Float64List x, Float64List out) {
     final w = _weight;
     for (var o = 0; o < bias.length; o++) {
       final row = o * inputs;

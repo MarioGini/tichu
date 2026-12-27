@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/hand_shape.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// "Safe finish" analysis: can a hand be played out by a sequence of plays
@@ -133,46 +134,39 @@ class ClaimSolver {
 
   /// The claim score of a hand plus what [after] needs to answer for its
   /// sub-hands from the memo.
-  ClaimHand hand(List<int> slots) {
+  ClaimHand hand(List<int> slots) => handOf(CardMasks()..addSlots(slots));
+
+  /// [hand] of the cards [cards].
+  ClaimHand handOf(CardMasks cards) {
     final counts = _counts;
-    for (var r = 1; r <= 14; r++) {
-      counts[r] = 0;
+    final black = cards.black;
+    final green = cards.green;
+    final red = cards.red;
+    final blue = cards.blue;
+    final special = cards.special;
+    var key = 0;
+    for (var r = 2; r <= 14; r++) {
+      final n =
+          ((black >> r) & 1) +
+          ((green >> r) & 1) +
+          ((red >> r) & 1) +
+          ((blue >> r) & 1);
+      counts[r] = n;
+      key += n * _stride[r];
+    }
+    counts[1] = 0;
+    if (special & CardMasks.mahJong != 0) {
+      counts[1] = 1;
+      key += _stride[1];
     }
     var ph = 0;
-    var extra = 0;
-    var key = 0;
-    // Per colour: bit mask of ranks (bit = rank, 2..14).
-    var black = 0;
-    var green = 0;
-    var red = 0;
-    var blue = 0;
-    for (final slot in slots) {
-      if (slot < 52) {
-        final rank = 2 + slot % 13;
-        counts[rank]++;
-        key += _stride[rank];
-        switch (slot ~/ 13) {
-          case 0:
-            black |= 1 << rank;
-          case 1:
-            green |= 1 << rank;
-          case 2:
-            red |= 1 << rank;
-          default:
-            blue |= 1 << rank;
-        }
-      } else if (slot == CardKnowledge.mahJongSlot) {
-        counts[1]++;
-        key += _stride[1];
-      } else if (slot == CardKnowledge.phoenixSlot) {
-        ph = 1;
-        key += 1;
-      } else if (slot == CardKnowledge.dragonSlot) {
-        extra -= 1; // unbeatable single
-      } else if (slot == CardKnowledge.dogSlot) {
-        extra += 64; // only safe as the last play
-      }
+    if (special & CardMasks.phoenix != 0) {
+      ph = 1;
+      key += 1;
     }
+    var extra = 0;
+    if (special & CardMasks.dragon != 0) extra -= 1; // unbeatable single
+    if (special & CardMasks.dog != 0) extra += 64; // only safe as last play
     if (!_hasRun(black) && !_hasRun(green) && !_hasRun(red) && !_hasRun(blue)) {
       final lower = _unsafeSingletons(counts, ph, _threshold);
       if (lower >= ClaimResult.cap) {
@@ -198,10 +192,10 @@ class ClaimSolver {
     );
   }
 
-  /// Score of [hand] minus the cards [played] ([remaining] = the slots left):
-  /// a memo lookup by key arithmetic when the position is known, else
-  /// [scoreOfSlots] of [remaining].
-  int after(ClaimHand hand, List<Card> played, List<int> remaining) {
+  /// Score of [hand] minus the cards [played] ([remaining]: the cards left):
+  /// a memo lookup by key arithmetic when the position is known, else the
+  /// score of [remaining].
+  int after(ClaimHand hand, List<Card> played, CardMasks remaining) {
     if (!hand._flush) {
       var key = hand._key;
       var extra = hand._extra;
@@ -224,7 +218,7 @@ class ClaimSolver {
       final known = _memo.lookup(key);
       if (known != null) return known + extra;
     }
-    return scoreOfSlots(remaining);
+    return handOf(remaining).score;
   }
 
   /// Lower bound on the beatable combinations of a hand without straight
@@ -472,7 +466,7 @@ abstract final class ClaimResult {
   /// Write the 3 normalised claim features of [score] at [offset]: min
   /// beatable (capped at [cap]) / 4, unbeatable (capped at 7; 0 when min
   /// beatable reaches the cap) / 7, and 1 when claimable.
-  static void writeScore(int score, List<double> out, int offset) {
+  static void writeScore(int score, Float64List out, int offset) {
     final b = (score + 63) ~/ 64;
     final u = b < cap ? 64 * b - score : 0;
     out[offset] = (b < cap ? b : cap) / 4.0;
@@ -482,15 +476,23 @@ abstract final class ClaimResult {
 }
 
 /// Mixed-radix key weights: phoenix = 1, rank r (1..14) = 2 * 5^(r-1).
-final List<int> _stride = () {
-  final s = List<int>.filled(15, 0);
-  var w = 2;
-  for (var r = 1; r <= 14; r++) {
-    s[r] = w;
-    w *= 5;
-  }
-  return s;
-}();
+const List<int> _stride = [
+  0,
+  2,
+  10,
+  50,
+  250,
+  1250,
+  6250,
+  31250,
+  156250,
+  781250,
+  3906250,
+  19531250,
+  97656250,
+  488281250,
+  2441406250,
+];
 
 /// Memo of the rank solver for one threshold signature: a signature id in
 /// one global open-addressing table (state key + id -> score), shared by all
@@ -607,8 +609,11 @@ class _ClaimMemo {
     _store((_id * _idStride + key).toDouble(), key, score);
   }
 
+  /// Low and high half of the key (17 bits each), spread by odd factors: no
+  /// division, and every product stays below 2^53 (dart2js).
   int _slotOf(int key) =>
-      ((key % 1000003) * 1031 + (key ~/ 1000003) * 7 + _id * 92821) & _mask;
+      ((key & 0x1ffff) * 40503 + (key ~/ 0x20000) * 30011 + _id * 92821) &
+      _mask;
 
   /// Minimum of `64 * beatable - unbeatable` over the partitions of the
   /// rank multiset [c] (index 1..14) plus [ph] Phoenix, with key [key].

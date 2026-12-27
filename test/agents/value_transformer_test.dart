@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/nn/value_model.dart';
@@ -33,8 +34,8 @@ void main() {
     expect(rows, hasLength(24));
     for (final (i, row) in rows.indexed) {
       final s = (row['s'] as List).cast<num>().map((x) => x.toDouble());
-      final h = (row['h'] as List).cast<int>();
-      final out = net.outputs(s.toList(), h);
+      final h = Int32List.fromList((row['h'] as List).cast<int>());
+      final out = net.outputs(Float64List.fromList(s.toList()), h);
       final want = (row['outputs'] as List).cast<num>();
       expect(out, hasLength(want.length));
       for (var k = 0; k < want.length; k++) {
@@ -55,8 +56,8 @@ void main() {
     );
     for (final (i, row) in rows.indexed) {
       final s = (row['s'] as List).cast<num>().map((x) => x.toDouble());
-      final h = (row['h'] as List).cast<int>();
-      final out = web.outputs(s.toList(), h);
+      final h = Int32List.fromList((row['h'] as List).cast<int>());
+      final out = web.outputs(Float64List.fromList(s.toList()), h);
       final want = (row['outputs'] as List).cast<num>();
       for (var k = 0; k < want.length; k++) {
         expect(out[k], closeTo(want[k], 1e-4), reason: 'row $i output $k');
@@ -66,8 +67,10 @@ void main() {
     final inputs = [
       for (final row in rows)
         (
-          (row['s'] as List).cast<num>().map((x) => x.toDouble()).toList(),
-          (row['h'] as List).cast<int>(),
+          Float64List.fromList([
+            for (final x in row['s'] as List) (x as num).toDouble(),
+          ]),
+          Int32List.fromList((row['h'] as List).cast<int>()),
         ),
     ];
     final batch = web.outputsAll(inputs);
@@ -80,8 +83,10 @@ void main() {
     final row = rows.first;
     final outcome = net.outcome(
       net.outputs(
-        (row['s'] as List).cast<num>().map((x) => x.toDouble()).toList(),
-        (row['h'] as List).cast<int>(),
+        Float64List.fromList([
+          for (final x in row['s'] as List) (x as num).toDouble(),
+        ]),
+        Int32List.fromList((row['h'] as List).cast<int>()),
       ),
     );
     expect(outcome.probability.reduce((a, b) => a + b), closeTo(1, 1e-9));

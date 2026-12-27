@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/dragon_give_strategy.dart';
 import 'package:tichu/agents/endgame_search.dart';
@@ -60,9 +62,10 @@ class BotAgent extends PlayerAgent {
       await tichuCallStrategy.shouldCallGrandTichu(snapshot, playerId);
 
   @override
-  Future<bool> shouldCallTichu(GameSnapshot snapshot) async =>
-      !partnerCalledTichu(snapshot, playerId) &&
-      await tichuCallStrategy.shouldCallTichu(snapshot, playerId);
+  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot) =>
+      partnerCalledTichu(snapshot, playerId)
+      ? false
+      : tichuCallStrategy.shouldCallTichu(snapshot, playerId);
 
   @override
   Future<bool> shouldCallTichuBeforeSchupf(GameSnapshot snapshot) async =>
@@ -73,14 +76,15 @@ class BotAgent extends PlayerAgent {
   /// for the turn in which the bot plays its first card (while it passes it
   /// keeps the option and sees more of the round).
   @override
-  Future<GameAction> selectAction(GameSnapshot snapshot) async {
-    if (!canStillCallTichu(snapshot, playerId)) return selectTurn(snapshot);
-    final turn = await selectTurn(snapshot);
-    if (turn is PassAction) return turn;
-    if (await shouldCallTichu(snapshot)) {
-      return CallTichuAction(playerId: playerId);
+  FutureOr<GameAction> selectAction(GameSnapshot snapshot) {
+    final turn = _turn(snapshot);
+    if (turn is PassAction || !canStillCallTichu(snapshot, playerId)) {
+      return turn;
     }
-    return turn;
+    GameAction callOr(bool call) =>
+        call ? CallTichuAction(playerId: playerId) : turn;
+    final call = shouldCallTichu(snapshot);
+    return call is bool ? callOr(call) : call.then(callOr);
   }
 
   // ---------------------------------------------------------------------------
@@ -100,7 +104,9 @@ class BotAgent extends PlayerAgent {
   // ---------------------------------------------------------------------------
 
   @override
-  Future<GameAction> selectTurn(GameSnapshot snapshot) async {
+  FutureOr<GameAction> selectTurn(GameSnapshot snapshot) => _turn(snapshot);
+
+  GameAction _turn(GameSnapshot snapshot) {
     final options = botTurnOptions(snapshot, playerId);
     if (options.pass) return PassAction(playerId: playerId);
     final selected = playPolicy.selectTurnOrPass(

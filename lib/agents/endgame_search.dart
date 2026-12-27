@@ -19,6 +19,7 @@ import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/game/turn/utils/engine/snapshots.dart';
 
 export 'package:tichu/agents/matched_dealer.dart'
     show
@@ -601,7 +602,9 @@ class EndgameSearcher implements DecisionSearch {
   ];
 
   /// Plays each of [actions] (by action index) out in [base] with each of
-  /// [deals] (the other players' hands) with fresh bots from [agentFor]:
+  /// [deals] (the other players' hands) with bots from [agentFor], one per
+  /// player for all the playouts (each starts in this round's play phase, so
+  /// a bot has nothing to carry from one to the next):
   /// `points[world][action]`, the round points (team one, team two), null
   /// where not rolled out or stuck. With [value] they are the match's
   /// instead: ([MatchChance.lead] of team one, 0). With [leafAfter], a
@@ -626,15 +629,13 @@ class EndgameSearcher implements DecisionSearch {
     final chance = value == null
         ? null
         : MatchChance.of(base.scoreTracker.state, 0);
+    final agents = {for (final p in base.players) p.id: agentFor(p.id, p.seat)};
     final leaves = <(int, int, GameEngineState, String)>[];
     for (final (w, deal) in deals.indexed) {
       final world = base.copy();
       deal.forEach((id, hand) => world.hands[id] = hand);
       for (final MapEntry(key: k, value: action) in actions.entries) {
         final fork = world.copy();
-        final agents = {
-          for (final p in fork.players) p.id: agentFor(p.id, p.seat),
-        };
         simulationEngine.applyAction(fork, _copyAction(action));
         final playout = await playOutToLeaf(fork, agents, leafAfter: leafAfter);
         if (yieldBetweenRollouts) await Future<void>.delayed(Duration.zero);
@@ -652,8 +653,7 @@ class EndgameSearcher implements DecisionSearch {
     }
     if (leaves.isNotEmpty) {
       final estimates = value!.leads([
-        for (final (_, _, fork, id) in leaves)
-          (simulationEngine.buildSnapshot(fork), id),
+        for (final (_, _, fork, id) in leaves) (viewGameSnapshot(fork), id),
       ]);
       for (final (i, (w, k, fork, id)) in leaves.indexed) {
         final seat = fork.players.firstWhere((p) => p.id == id).seat;

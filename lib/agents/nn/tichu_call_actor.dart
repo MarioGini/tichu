@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -74,7 +75,10 @@ class PolicyTichuCallStrategy implements TichuCallStrategy {
   });
 
   @override
-  Future<bool> shouldCallGrandTichu(GameSnapshot snapshot, String playerId) {
+  Future<bool> shouldCallGrandTichu(
+    GameSnapshot snapshot,
+    String playerId,
+  ) async {
     final actor = grandActor;
     if (actor == null) {
       return heuristic.shouldCallGrandTichu(snapshot, playerId);
@@ -94,7 +98,7 @@ class PolicyTichuCallStrategy implements TichuCallStrategy {
   ) => heuristic.shouldCallTichuBeforeSchupf(snapshot, playerId);
 
   @override
-  Future<bool> shouldCallTichu(GameSnapshot snapshot, String playerId) {
+  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot, String playerId) {
     final actor = tichuActor;
     if (actor == null) {
       return heuristic.shouldCallTichu(snapshot, playerId);
@@ -107,12 +111,12 @@ class PolicyTichuCallStrategy implements TichuCallStrategy {
     );
   }
 
-  Future<bool> _call(
+  bool _call(
     TichuCallActor actor,
     GameSnapshot snapshot,
     String playerId,
     double margin,
-  ) async {
+  ) {
     if (DefaultTichuCallStrategy.partnerCalledGrand(snapshot, playerId)) {
       return false;
     }

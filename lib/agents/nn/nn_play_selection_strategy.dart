@@ -67,6 +67,8 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   /// the app.
   final PolicySampling? sampling;
 
+  final Float64List _stateBuffer = Float64List(stateFeatureCount);
+
   /// The action features of a decision, back to back, and their scores.
   Float64List _actionBuffer = Float64List(32 * actionFeatureCount);
   Float64List _values = Float64List(32);
@@ -136,7 +138,11 @@ class NnPlaySelectionStrategy implements PlayPolicy {
     List<TichuTurn> plays, {
     required bool canPass,
   }) {
-    final encoder = FeatureEncoder(snapshot: snapshot, playerId: playerId);
+    final encoder = FeatureEncoder(
+      snapshot: snapshot,
+      playerId: playerId,
+      stateBuffer: _stateBuffer,
+    );
     final scorer = _scorer..setPrefix(_prefix(encoder, snapshot));
     final count = plays.length + (canPass ? 1 : 0);
     if (_values.length < count) {
@@ -149,7 +155,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
     }
     if (canPass) {
       encoder.writeActionFeatures(
-        TichuTurn(TurnType.none, const <Card>[]),
+        _pass,
         buffer,
         plays.length * actionFeatureCount,
         isPass: true,
@@ -192,3 +198,5 @@ class NnPlaySelectionStrategy implements PlayPolicy {
     return bestPlay ?? plays.first;
   }
 }
+
+final TichuTurn _pass = TichuTurn.invalid();

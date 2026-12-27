@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/hand_dealer.dart';
@@ -22,7 +23,9 @@ void main() {
         .cast<Map<String, dynamic>>();
     for (final (i, row) in rows.indexed) {
       final belief = net.run(
-        [for (final x in row['s'] as List) (x as num).toDouble()],
+        Float64List.fromList([
+          for (final x in row['s'] as List) (x as num).toDouble(),
+        ]),
         MoveSequence([
           for (final move in row['moves'] as List) (move as List).cast<int>(),
         ], (row['playedAt'] as List).cast<int>()),

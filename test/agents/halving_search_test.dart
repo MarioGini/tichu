@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -14,7 +15,9 @@ import 'package:tichu/agents/nn/value_model.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 
@@ -34,6 +37,47 @@ WorldEvaluator _noisy(List<double> truth, {int seed = 1, double luck = 50}) {
               (Random(w * 97 + a).nextDouble() - 0.5) * 4,
       ],
   ];
+}
+
+/// A bot that reports every turn it is asked for.
+class _Counting implements PlayerAgent {
+  final PlayerAgent _bot;
+  final void Function() _onTurn;
+
+  _Counting(String id, this._onTurn) : _bot = testBots.build(id);
+
+  @override
+  String get playerId => _bot.playerId;
+
+  @override
+  FutureOr<GameAction> selectAction(GameSnapshot snapshot) {
+    _onTurn();
+    return _bot.selectAction(snapshot);
+  }
+
+  @override
+  FutureOr<GameAction> selectTurn(GameSnapshot snapshot) =>
+      _bot.selectTurn(snapshot);
+
+  @override
+  int selectDragonGive(GameSnapshot snapshot) =>
+      _bot.selectDragonGive(snapshot);
+
+  @override
+  Future<bool> shouldCallGrandTichu(GameSnapshot snapshot) =>
+      _bot.shouldCallGrandTichu(snapshot);
+
+  @override
+  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot) =>
+      _bot.shouldCallTichu(snapshot);
+
+  @override
+  Future<bool> shouldCallTichuBeforeSchupf(GameSnapshot snapshot) =>
+      _bot.shouldCallTichuBeforeSchupf(snapshot);
+
+  @override
+  Future<SchupfAction> selectSchupfCards(GameSnapshot snapshot) =>
+      _bot.selectSchupfCards(snapshot);
 }
 
 const _players = [
@@ -300,6 +344,44 @@ void main() {
       expect(searcher.searches, states.length);
       expect(searcher.rollouts, lessThanOrEqualTo(states.length * 24));
     }
+
+    test('sharing answers between playouts does not change them', () async {
+      for (final state in states) {
+        final id = state.players[state.currentPlayerIndex].id;
+        final options = searchableActions(engine.buildSnapshot(state), id)!;
+        final agent = testBots.build(id);
+        final actions = {
+          for (var k = 0; k < min(4, options.turns.length); k++)
+            k: agent.playActionFor(
+              engine.buildSnapshot(state),
+              options.turns[k],
+            ),
+        };
+        final random = Random(5);
+        final deals = [
+          for (var w = 0; w < 6; w++) dealUnseen(state, id, random),
+        ];
+        // The same worlds twice: the second half is all known.
+        deals.addAll([...deals]);
+        var asked = 0;
+        Future<List<List<(double, double)?>>> points({required bool random}) {
+          asked = 0;
+          return EndgameSearcher.rollOutWorlds(
+            state,
+            deals,
+            actions,
+            actions.length,
+            (id, _) => _Counting(id, () => asked++),
+            randomAgents: random,
+          );
+        }
+
+        final fresh = await points(random: true);
+        final freshAsked = asked;
+        expect(await points(random: false), fresh);
+        expect(asked, lessThanOrEqualTo(freshAsked ~/ 2));
+      }
+    });
 
     test('full rollouts: legal, deterministic, within budget', () async {
       await checkLegalAndDeterministic(

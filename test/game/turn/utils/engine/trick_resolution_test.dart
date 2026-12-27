@@ -96,6 +96,24 @@ void main() {
       );
     });
 
+    test('takes cards in any order and leaves the list alone', () {
+      final low = Card(CardFace.six, CardColor.red);
+      final high = Card(CardFace.six, CardColor.blue);
+      final state = _buildState(hand: [low, high]);
+      final cards = List<Card>.unmodifiable([low, high]);
+
+      applyPlayAction(
+        state,
+        PlayTurnAction(playerId: testHumanId, cards: cards),
+        TurnHandler(),
+      );
+
+      expect(cards, [low, high]);
+      expect(state.deck.turn.type, TurnType.pair);
+      expect(state.deck.turn.cards, [high, low]);
+      expect(state.roundLog.single.cards, [high, low]);
+    });
+
     test('dog play passes lead to partner and clears trick', () {
       final dog = _card(CardFace.dog, CardColor.special);
       final state = _buildState(

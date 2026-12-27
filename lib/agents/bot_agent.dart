@@ -132,8 +132,7 @@ class BotAgent extends PlayerAgent {
     _syncRound(snapshot);
     return PlayTurnAction(
       playerId: playerId,
-      // A mutable copy: the engine sorts the cards it parses.
-      cards: List<Card>.from(turn.cards),
+      cards: turn.cards,
       inputWish: holdsFace(turn.cards, CardFace.mahJong)
           ? wishStrategy.selectWish(
               snapshot,

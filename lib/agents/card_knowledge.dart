@@ -28,6 +28,9 @@ class CardKnowledge {
   /// Unseen copies per rank, index = [faceRank] (1 = mahjong, 2..14).
   final Uint8List _unseenRank;
 
+  /// Unseen cards per colour, bit = rank (2..14).
+  final Int32List _unseenSuit;
+
   static const int slotCount = 56;
   static const int mahJongSlot = 52;
   static const int dogSlot = 53;
@@ -55,7 +58,8 @@ class CardKnowledge {
   CardKnowledge.fromSnapshot(GameSnapshot snapshot, this.playerId)
     : isTracking = snapshot.phase == GamePhase.play,
       _owner = Uint8List(slotCount),
-      _unseenRank = Uint8List(15) {
+      _unseenRank = Uint8List(15),
+      _unseenSuit = Int32List(4) {
     final own = snapshot.hands[playerId] ?? const <Card>[];
     for (var i = 0; i < own.length; i++) {
       final slot = cardSlot(own[i]);
@@ -71,7 +75,11 @@ class CardKnowledge {
         final slot = cardSlot(cards[i]);
         if (slot < 0 || _owner[slot] != 0) continue;
         _owner[slot] = 2;
-        if (slot <= mahJongSlot) _unseenRank[cards[i].face.index]++;
+        final card = cards[i];
+        if (slot <= mahJongSlot) _unseenRank[card.face.index]++;
+        if (slot < mahJongSlot) {
+          _unseenSuit[card.color.index] |= 1 << card.face.index;
+        }
       }
     }
   }
@@ -231,9 +239,11 @@ class CardKnowledge {
       if (_unseenRank[r] == 4) best = TichuTurn.bombValue(4, r.toDouble());
     }
     for (var color = 0; color < 4; color++) {
+      final m = _unseenSuit[color];
+      if (m & (m >> 1) & (m >> 2) & (m >> 3) & (m >> 4) == 0) continue;
       var run = 0;
       for (var r = 2; r <= 14; r++) {
-        run = _owner[color * 13 + r - 2] == 2 ? run + 1 : 0;
+        run = m & (1 << r) != 0 ? run + 1 : 0;
         if (run < 5) continue;
         final value = TichuTurn.bombValue(run, r.toDouble());
         if (value > best) best = value;

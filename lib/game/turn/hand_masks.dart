@@ -38,14 +38,30 @@ final TichuTurn _phoenixLead = TichuTurn(TurnType.single, const [
 TichuTurn _singleOf(int v, Card card) => _singles[v * 8 + card.color.index] ??=
     TichuTurn(TurnType.single, List.unmodifiable([card]));
 
-TichuTurn _pairOf(int v, int first, int second) =>
-    _pairs[(v * 4 + first) * 8 + second] ??= TichuTurn(
-      TurnType.pair,
-      List.unmodifiable([
-        _card(v, first),
-        if (second == _suits) _phoenixAs[v] else _card(v, second),
-      ]),
-    );
+/// The pair of value [v] in the colours [a] and [b] ([_suits]: the
+/// Phoenix), the higher colour first ([compareCards]).
+TichuTurn _pairOf(int v, int a, int b) {
+  final high = a > b ? a : b;
+  final low = a > b ? b : a;
+  return _pairs[(v * 4 + low) * 8 + high] ??= TichuTurn(
+    TurnType.pair,
+    List.unmodifiable([
+      if (high == _suits) _phoenixAs[v] else _card(v, high),
+      _card(v, low),
+    ]),
+  );
+}
+
+/// The triplet of value [v] in the colours [a], [b] and [c] ([_suits]: the
+/// Phoenix), the highest colour first ([compareCards]).
+TichuTurn _tripletOf(int v, int a, int b, int c) {
+  final colors = 1 << a | 1 << b | 1 << c;
+  return TichuTurn(TurnType.triplet, [
+    for (var color = _suits; color >= 0; color--)
+      if (colors & (1 << color) != 0)
+        if (color == _suits) _phoenixAs[v] else _card(v, color),
+  ]);
+}
 
 final Card _dogCard = Card(CardFace.dog, CardColor.special);
 
@@ -400,11 +416,12 @@ class HandMasks {
         for (var j = i + 1; j < n - 1; j++) {
           for (var k = j + 1; k < n; k++) {
             out.add(
-              TichuTurn(TurnType.triplet, [
-                _inHand(v, _pick[i]),
-                _inHand(v, _pick[j]),
-                _inHand(v, _pick[k]),
-              ]),
+              _tripletOf(
+                v,
+                _colorAt(v, _pick[i]),
+                _colorAt(v, _pick[j]),
+                _colorAt(v, _pick[k]),
+              ),
             );
           }
         }
@@ -414,11 +431,7 @@ class HandMasks {
       for (var i = 0; i < m - 1; i++) {
         for (var j = i + 1; j < m; j++) {
           out.add(
-            TichuTurn(TurnType.triplet, [
-              _inHand(v, _pick[i]),
-              _inHand(v, _pick[j]),
-              _phoenixAs[v],
-            ]),
+            _tripletOf(v, _colorAt(v, _pick[i]), _colorAt(v, _pick[j]), _suits),
           );
         }
       }
@@ -749,16 +762,17 @@ class HandMasks {
     return best;
   }
 
-  /// Bombs above [above]: four of a kind in the order of the hand (its
-  /// cards in the order of the hand), then per colour each maximal run of
-  /// at least five, highest first.
+  /// Bombs above [above]: four of a kind in the order of the hand, then per
+  /// colour each maximal run of at least five, highest first.
   void bombs(List<TichuTurn> out, double above) {
     if (_four == 0 && !_suitRun) return;
     for (var g = 0; g < _faces; g++) {
       final v = _faceOrder[g];
       if (_four & (1 << v) == 0 || v <= above) continue;
       out.add(
-        TichuTurn(TurnType.bomb, [for (var k = 0; k < 4; k++) _inHand(v, k)]),
+        TichuTurn(TurnType.bomb, [
+          for (var color = _suits - 1; color >= 0; color--) _card(v, color),
+        ]),
       );
     }
     if (!_suitRun) return;

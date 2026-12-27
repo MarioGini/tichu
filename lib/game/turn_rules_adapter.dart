@@ -10,19 +10,14 @@ class TurnRulesAdapter {
   TurnRulesAdapter({TurnHandler? turnHandler})
     : _turnHandler = turnHandler ?? TurnHandler();
 
-  TichuTurn detectTurn(List<Card> cards) => getTurn(List<Card>.from(cards));
+  TichuTurn detectTurn(List<Card> cards) => getTurn(cards);
 
   DeckState tryApplyTurn(
     DeckState deck,
     List<Card> cards,
     CardFace inputWish, {
     List<Card>? hand,
-  }) => _turnHandler.handleTurn(
-    deck,
-    List<Card>.from(cards),
-    inputWish,
-    hand: hand,
-  );
+  }) => _turnHandler.handleTurn(deck, cards, inputWish, hand: hand);
 
   List<TichuTurn> legalTurns(DeckState deck, List<Card> hand) =>
       generateLegalTurns(deck, List<Card>.from(hand), everySuit: true);

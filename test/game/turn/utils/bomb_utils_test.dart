@@ -224,7 +224,8 @@ List<TichuTurn> _referenceBombs(List<Card> cards) {
     bombTurns.add(
       TichuTurn(
         TurnType.bomb,
-        cards.where((card) => card.face == bombFace).toList(),
+        cards.where((card) => card.face == bombFace).toList()
+          ..sort(compareCards),
       ),
     );
   }

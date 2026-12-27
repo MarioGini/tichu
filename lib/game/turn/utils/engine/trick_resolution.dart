@@ -31,7 +31,11 @@ void applyPlayAction(
     throw const IllegalActionException('Invalid turn.');
   }
 
-  _logAction(state, action.playerId, List<Card>.unmodifiable(action.cards));
+  _logAction(
+    state,
+    action.playerId,
+    List<Card>.unmodifiable(inOrder(action.cards)),
+  );
   removeCardsFromHand(hand, action.cards);
   state.playersWhoPlayedCardsThisRound.add(action.playerId);
   state.deck = updatedDeck;

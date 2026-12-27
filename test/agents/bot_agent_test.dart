@@ -221,13 +221,6 @@ void main() {
       expect(policy.offered, isNotEmpty);
       expect(policy.offered!.every((t) => t.cards.length < 3), isTrue);
     });
-
-    test('hands the engine a mutable copy of the cards', () async {
-      final action = await agent.selectTurn(
-        aiSnapshot(myHand: [Card(CardFace.two, CardColor.red)]),
-      ) as PlayTurnAction;
-      expect(() => action.cards.sort((a, b) => 0), returnsNormally);
-    });
   });
 
   test('wishes for the card it schupfed to the next player', () async {

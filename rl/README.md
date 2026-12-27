@@ -78,7 +78,7 @@ v12 (`--ai=v12`), one definition for the app and the headless runner
 | Play | `tichu_q_ppo3` |
 | Schupf | `tichu_schupf_net` (any card to anyone) |
 | Tichu / Grand Tichu | `tichu_call_v12`, `tichu_grand_v12` |
-| Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds dealt as whole hands from `tichu_belief_v6`, rollouts cut after 8 actions and finished by `tichu_value_v1`; a rollout counts by the chance of winning the match (`MatchChance`, table from `rl/value/match_chance.py`) |
+| Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds dealt as whole hands from `tichu_belief_v7`, rollouts cut after 8 actions and finished by `tichu_value_v2`; a rollout counts by the chance of winning the match (`MatchChance`, table from `rl/value/match_chance.py`) |
 
 Only nets of the current feature layout load (`rl.schema.upgrade_net` widens
 v9 nets); older nets and bots (v11 and before) are in git history. `BotAgent`
@@ -225,10 +225,10 @@ rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12:cards=0,net=rl/outputs/ppo/act
 
 ## Value net
 
-`tichu_value_v1` is the rank-token transformer `rk_td` (dim 128, 4 layers,
+`tichu_value_v2` is a rank-token transformer (dim 128, 4 layers,
 0.57 M parameters). It sees all four hands and predicts the round's outcome.
 It was trained on rollout results (held-out RMSE 76.2 points), then refined
-for one epoch on TD(0.8) targets that it recomputes itself (76.1):
+for one epoch on TD(0.8) targets that it recomputes itself (76.1): v1,
 
 ```bash
 rl/.venv/bin/python -m rl.value.value_train --data='rl/outputs/value_all/*.npz' \
@@ -237,8 +237,14 @@ rl/.venv/bin/python -m rl.value.value_train --data='rl/outputs/value_all/*.npz' 
     --epochs=1 --lr=0.0002 --batch=1024 --val-files=20 \
     --init=rl/outputs/value_td_nets/rk_all.pt --td-lambda=0.8 --relabels=1
 rl/.venv/bin/python -m rl.value.value_export --net=rl/outputs/value_td_nets/rk_td.pt \
-    --output=assets/bots/tichu_value_v1.safetensors
+    --output=rl/outputs/value/value_v1.safetensors
 ```
+
+v2 goes on from it (`--init`, `--td-lambda=0.8`): 3 passes over 4.6 M positions
+of current games without search, one over 16.7 M new ones (lr 2e-4), then 3 over
+1.6 M positions of v12 playing itself with its search (made as for the belief
+net; lr 1e-4 down to 5e-6). Its error on held-out games with search fell from
+62.5 to 62.0 points in the last two steps.
 
 On the web its encoder and the belief net's run as wasm SIMD (`kernels/build_web.sh`).
 
@@ -252,12 +258,13 @@ call actors learned to decide as TichuBot `ppo_r4_2800` (BSD-2-Clause) does, on
 
 ## Belief net
 
-`tichu_belief_v6`, a transformer that also reads the round's moves in order
+`tichu_belief_v7`, a transformer that also reads the round's moves in order
 (`rl/value/belief_transformer.py`), predicts who holds each unseen card, and (`--structure`)
 each player's bombs and number of high cards. Its hand head
 (`rl/value/hand_head.py`) deals the search's worlds as whole hands
 (`WorldSampler.hands`): card by card, each given the ones dealt before it.
-The net reads the passes, so it learns from games with the schupf the app plays:
+The net reads the passes (the exact cards I gave, and to whom), so it learns from games with the schupf
+the app plays, and last from games of the app's bot with its search:
 
 ```bash
 # the script runs build/bin/headless_run, a copy of headless that a rebuild does not touch
@@ -270,12 +277,16 @@ rl/.venv/bin/python -m rl.value.value_data --out-dir=rl/outputs/belief/rows \
 # 6 to 10 epochs, one per call, each from the last (--init), lr 7e-4 down to 7e-5
 rl/.venv/bin/python -m rl.value.belief_train --data='rl/outputs/belief/rows/*.npz' \
     --output=rl/outputs/belief/belief.safetensors --arch=transformer --epochs=1 --lr=1e-3 --structure=0.5
+# games with the search (5 x slower without the two --native flags), their rows at --rate=0.5,
+# 2 more epochs on them with --init, lr 1e-4
+build/bin/headless --ai=v12 --opponent-ai=v12 --seed=1 --episodes=20 --target-score=1000 --format=records \
+    --native-kernel=build/bin/libmlp_kernel.so --native-bf16 --output=rl/outputs/belief/search/c00001.games.jsonl
 # then the hand head, into a copy of the net's file
 rl/.venv/bin/python -m rl.value.hand_head --data='rl/outputs/belief/rows/*.npz' --tokens=rl/outputs/belief/tokens \
     --belief=rl/outputs/belief/belief.safetensors --output=rl/outputs/belief/belief_hands.safetensors
 ```
 
-Held out, in nats per unseen card: uniform 0.946, v5 (the net of v6) 0.772, the MLP v4 0.817. The former v2,
+Held out on games with the search, in nats per unseen card I did not pass: v7 0.783, v6 0.816. The former v2,
 trained on games with the 2+HC Odd rule, was worse than uniform there (1.054):
 `belief_train --compare=OLD` shows in a minute whether a retrain is due.
 

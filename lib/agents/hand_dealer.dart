@@ -103,8 +103,9 @@ class HandHead {
   }
 
   /// Minus the log of the chance of the deal [holders] (card slot -> 0..2,
-  /// -1 not hidden): how the head is scored in training.
-  double nats(BeliefTokens belief, List<int> holders) {
+  /// -1 not hidden), but for the [known] cards (-1: not known): how the head
+  /// is scored in training.
+  double nats(BeliefTokens belief, List<int> holders, List<int> known) {
     final room = Int32List(3);
     for (final holder in holders) {
       if (holder >= 0) room[holder]++;
@@ -117,8 +118,7 @@ class HandHead {
         for (final slot in _order)
           if (holders[slot] >= 0) slot,
       ],
-      Int8List(CardKnowledge.slotCount)
-        ..fillRange(0, CardKnowledge.slotCount, -1),
+      Int8List.fromList(known),
       room,
       const [],
       const [],
@@ -235,7 +235,9 @@ class HandDealer implements WorldDealer {
       }
       for (var k = 0; k < 3; k++) {
         final logit = belief.logits[slot * 3 + k];
-        due[k] += exp(logit - top) / total;
+        due[k] += _pinned[slot] < 0
+            ? exp(logit - top) / total
+            : (_pinned[slot] == k ? 1 : 0);
         _base[i * 3 + k] = logit - _head._room[k] * log(max(due[k], 1e-3));
         for (var d = 0; d < h; d++) {
           _read[(i * 3 + k) * h + d] =

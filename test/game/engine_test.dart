@@ -57,6 +57,19 @@ void main() {
       );
     });
 
+    test('refuses a Grand Tichu call during play', () {
+      final state = fxState(phase: GamePhase.play);
+
+      expect(
+        () => GameEngine().applyAction(
+          state,
+          const GrandTichuDecisionAction(playerId: testHumanId, call: true),
+        ),
+        throwsA(isA<IllegalActionException>()),
+      );
+      expect(state.score.tichuCalls[0], TichuCall.none);
+    });
+
     test('allows calling tichu during grand tichu phase', () {
       final engine = GameEngine();
       final state = fxState(phase: GamePhase.grandTichu);

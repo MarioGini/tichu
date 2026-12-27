@@ -71,7 +71,7 @@ class PlayoutEnd extends Playout {
 
 /// Stopped at a turn of [playerId] (the fork holds the position), for a
 /// value net to estimate; a search gathers these and scores them in one
-/// batch (`LeafEvaluator.roundPointsAll`).
+/// batch (`LeafEvaluator.leads`).
 class PlayoutLeaf extends Playout {
   final String playerId;
 

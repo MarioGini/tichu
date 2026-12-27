@@ -6,6 +6,7 @@ import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/endgame_table.dart';
 import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
+import 'package:tichu/agents/match_chance.dart';
 import 'package:tichu/agents/matched_dealer.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/partner_convention.dart';
@@ -602,9 +603,10 @@ class EndgameSearcher implements DecisionSearch {
   /// Plays each of [actions] (by action index) out in [base] with each of
   /// [deals] (the other players' hands) with fresh bots from [agentFor]:
   /// `points[world][action]`, the round points (team one, team two), null
-  /// where not rolled out or stuck. With [leafAfter], a rollout stops at
-  /// the first turn after that many actions and [value] estimates the
-  /// round from there (all leaves in one batch).
+  /// where not rolled out or stuck. With [value] they are the match's
+  /// instead: ([MatchChance.lead] of team one, 0). With [leafAfter], a
+  /// rollout stops at the first turn after that many actions and [value]
+  /// estimates the round from there (all leaves in one batch).
   static Future<List<List<(double, double)?>>> rollOutWorlds(
     GameEngineState base,
     List<Deal> deals,
@@ -621,6 +623,9 @@ class EndgameSearcher implements DecisionSearch {
     final points = [
       for (final _ in deals) List<(double, double)?>.filled(count, null),
     ];
+    final chance = value == null
+        ? null
+        : MatchChance.of(base.scoreTracker.state, 0);
     final leaves = <(int, int, GameEngineState, String)>[];
     for (final (w, deal) in deals.indexed) {
       final world = base.copy();
@@ -637,21 +642,22 @@ class EndgameSearcher implements DecisionSearch {
           case null:
             break;
           case PlayoutEnd(:final teamOne, :final teamTwo):
-            points[w][k] = (teamOne, teamTwo);
+            points[w][k] = chance == null
+                ? (teamOne, teamTwo)
+                : (chance.lead(teamOne, teamTwo), 0);
           case PlayoutLeaf(:final playerId):
             leaves.add((w, k, fork, playerId));
         }
       }
     }
     if (leaves.isNotEmpty) {
-      final estimates = value!.roundPointsAll([
+      final estimates = value!.leads([
         for (final (_, _, fork, id) in leaves)
           (simulationEngine.buildSnapshot(fork), id),
       ]);
       for (final (i, (w, k, fork, id)) in leaves.indexed) {
-        final (us, them) = estimates[i];
         final seat = fork.players.firstWhere((p) => p.id == id).seat;
-        points[w][k] = seat.isEven ? (us, them) : (them, us);
+        points[w][k] = (seat.isEven ? estimates[i] : -estimates[i], 0);
       }
     }
     return points;

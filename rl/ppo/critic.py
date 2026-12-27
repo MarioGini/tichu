@@ -2,7 +2,7 @@
 
 The net predicts how the round ends (outcome class: double victories, who goes out first and last) and the
 card-point difference per class, calls left out. The value of a decision adds the calls' bonuses from who goes
-out first, as Dart's ``roundPointsOf`` (``lib/agents/leaf_evaluator.dart``) does for the search's leaves.
+out first, as Dart's ``MatchChance.expectedLead`` (``lib/agents/match_chance.dart``) does for the search's leaves.
 """
 
 from __future__ import annotations

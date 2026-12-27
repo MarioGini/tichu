@@ -1,5 +1,6 @@
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/refill.dart';
 import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -51,46 +52,48 @@ class GameEngineState {
 
   /// Independent deep copy of the whole state (cards are immutable values
   /// and shared; every collection is copied).
-  GameEngineState copy() {
-    final c =
-        GameEngineState(
-            gameId: gameId,
-            players: List.of(players),
-            hands: {
-              for (final e in hands.entries) e.key: List<Card>.from(e.value),
-            },
-            deck: DeckState(deck.turn, deck.wish)
-              ..currentWinner = deck.currentWinner
-              ..cardStack = List<Card>.from(deck.cardStack),
-            currentPlayerIndex: currentPlayerIndex,
-            scoreTracker: scoreTracker.copy(),
-            reservedHands: {
-              for (final e in reservedHands.entries)
-                e.key: List<Card>.from(e.value),
-            },
-            phase: phase,
-          )
-          ..consecutivePasses = consecutivePasses
-          ..lastPlayedBy = lastPlayedBy
-          ..lastPlayedTurn = lastPlayedTurn
-          ..lastDragonGiveBy = lastDragonGiveBy
-          ..lastDragonGiveTo = lastDragonGiveTo
-          ..pendingDragonGiveBy = pendingDragonGiveBy;
-    c.pendingDragonGiveTargets.addAll(pendingDragonGiveTargets);
-    c.pendingDragonTrickCards.addAll(pendingDragonTrickCards);
-    c.currentTrickCards.addAll(currentTrickCards);
-    c.finishedPlayers.addAll(finishedPlayers);
-    c.playersWhoPlayedCardsThisRound.addAll(playersWhoPlayedCardsThisRound);
-    c.roundLog.addAll(roundLog);
-    c.grandTichuDecisions.addAll(grandTichuDecisions);
-    c.schupfSelections.addAll(schupfSelections);
-    c.completedSchupfSelections.addAll(completedSchupfSelections);
-    for (final e in schupfReceipts.entries) {
-      c.schupfReceipts[e.key] = List<SchupfReceipt>.from(e.value);
-    }
-    for (final e in schupfPendingAdditions.entries) {
-      c.schupfPendingAdditions[e.key] = List<Card>.from(e.value);
-    }
-    return c;
+  GameEngineState copy() => GameEngineState(
+    gameId: gameId,
+    players: List.of(players),
+    hands: {},
+    deck: deck,
+    currentPlayerIndex: currentPlayerIndex,
+    scoreTracker: LocalScoreTracker(),
+    reservedHands: {},
+    phase: phase,
+  )..copyFrom(this);
+
+  /// Makes this state a [copy] of [other], a state of the same game, in the
+  /// collections it already has: a simulation reuses its forks instead of
+  /// allocating new ones for every playout.
+  void copyFrom(GameEngineState other) {
+    refillLists(hands, other.hands);
+    refillLists(reservedHands, other.reservedHands);
+    scoreTracker.copyFrom(other.scoreTracker);
+    deck = DeckState(other.deck.turn, other.deck.wish)
+      ..currentWinner = other.deck.currentWinner
+      ..cardStack = other.deck.cardStack;
+    currentPlayerIndex = other.currentPlayerIndex;
+    consecutivePasses = other.consecutivePasses;
+    lastPlayedBy = other.lastPlayedBy;
+    lastPlayedTurn = other.lastPlayedTurn;
+    lastDragonGiveBy = other.lastDragonGiveBy;
+    lastDragonGiveTo = other.lastDragonGiveTo;
+    pendingDragonGiveBy = other.pendingDragonGiveBy;
+    phase = other.phase;
+    refill(pendingDragonGiveTargets, other.pendingDragonGiveTargets);
+    refill(pendingDragonTrickCards, other.pendingDragonTrickCards);
+    refill(currentTrickCards, other.currentTrickCards);
+    refill(roundLog, other.roundLog);
+    refillSet(finishedPlayers, other.finishedPlayers);
+    refillSet(
+      playersWhoPlayedCardsThisRound,
+      other.playersWhoPlayedCardsThisRound,
+    );
+    refillMap(grandTichuDecisions, other.grandTichuDecisions);
+    refillMap(schupfSelections, other.schupfSelections);
+    refillMap(completedSchupfSelections, other.completedSchupfSelections);
+    refillLists(schupfReceipts, other.schupfReceipts);
+    refillLists(schupfPendingAdditions, other.schupfPendingAdditions);
   }
 }

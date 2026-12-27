@@ -7,29 +7,19 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// (no move generation). Used for the `hand_structure` group and for the
 /// hand remaining after an action.
 class HandShape {
-  final int singles;
-  final int pairs;
-  final int triplets;
-  final int bombs;
-  final int longestRun;
-  final int longestPairRun;
-  final bool hasStraight;
-  final int estPlays;
-  final int controls;
-  final int lowSingles;
+  int singles = 0;
+  int pairs = 0;
+  int triplets = 0;
+  int bombs = 0;
+  int longestRun = 0;
+  int longestPairRun = 0;
+  bool hasStraight = false;
+  int estPlays = 0;
+  int controls = 0;
+  int lowSingles = 0;
 
-  const HandShape({
-    required this.singles,
-    required this.pairs,
-    required this.triplets,
-    required this.bombs,
-    required this.longestRun,
-    required this.longestPairRun,
-    required this.hasStraight,
-    required this.estPlays,
-    required this.controls,
-    required this.lowSingles,
-  });
+  /// The shape of no cards, to [load] a hand into.
+  HandShape();
 
   /// Shape of [cards] (e.g. a hand, or what remains after a play).
   factory HandShape.fromCards(Iterable<Card> cards) => HandShape.fromSlots([
@@ -44,7 +34,10 @@ class HandShape {
   }
 
   /// Shape of the hand [cards]; without any list, for the hot paths.
-  factory HandShape.fromMasks(CardMasks cards) {
+  factory HandShape.fromMasks(CardMasks cards) => HandShape()..load(cards);
+
+  /// Makes this the shape of [cards].
+  void load(CardMasks cards) {
     final black = cards.black;
     final green = cards.green;
     final red = cards.red;
@@ -129,24 +122,22 @@ class HandShape {
 
     final bombs = quads + straightFlushes;
     const ace = 1 << 14;
-    return HandShape(
-      singles: singles,
-      pairs: pairs,
-      triplets: triplets,
-      bombs: bombs,
-      longestRun: longestRun,
-      longestPairRun: longestPairRun,
-      hasStraight: hasStraight,
-      estPlays: est,
-      controls:
-          (black & ace != 0 ? 1 : 0) +
-          (green & ace != 0 ? 1 : 0) +
-          (red & ace != 0 ? 1 : 0) +
-          (blue & ace != 0 ? 1 : 0) +
-          (dragon ? 1 : 0) +
-          bombs,
-      lowSingles: lowSingles,
-    );
+    this.singles = singles;
+    this.pairs = pairs;
+    this.triplets = triplets;
+    this.bombs = bombs;
+    this.longestRun = longestRun;
+    this.longestPairRun = longestPairRun;
+    this.hasStraight = hasStraight;
+    estPlays = est;
+    controls =
+        (black & ace != 0 ? 1 : 0) +
+        (green & ace != 0 ? 1 : 0) +
+        (red & ace != 0 ? 1 : 0) +
+        (blue & ace != 0 ? 1 : 0) +
+        (dragon ? 1 : 0) +
+        bombs;
+    this.lowSingles = lowSingles;
   }
 
   /// The ranks 2 to 10.

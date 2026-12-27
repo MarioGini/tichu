@@ -237,8 +237,9 @@ class DeckState {
   final TichuTurn turn;
   final CardFace wish;
   String currentWinner = '';
-  List<Card> cardStack =
-      []; // Contains all cards played before the current turn.
+
+  /// All cards played before the current turn (replaced, never changed).
+  List<Card> cardStack = const [];
 
   DeckState(this.turn, this.wish);
 

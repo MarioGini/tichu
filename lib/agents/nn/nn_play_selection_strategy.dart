@@ -67,11 +67,14 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   /// the app.
   final PolicySampling? sampling;
 
-  final Float64List _stateBuffer = Float64List(stateFeatureCount);
+  /// One set of buffers per isolate for all players' strategies: [_scores]
+  /// uses them within one synchronous call, and searches build new bots for
+  /// every decision.
+  static final Float64List _stateBuffer = Float64List(stateFeatureCount);
 
   /// The action features of a decision, back to back, and their scores.
-  Float64List _actionBuffer = Float64List(32 * actionFeatureCount);
-  Float64List _values = Float64List(32);
+  static Float64List _actionBuffer = Float64List(32 * actionFeatureCount);
+  static Float64List _values = Float64List(32);
 
   NnPlaySelectionStrategy({
     required this.playerId,
@@ -132,7 +135,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
 
   /// Net output of each of [plays] and, with [canPass], of the pass
   /// (last), scored in one [PrefixScorer.scoreAll]. The view is valid
-  /// until the next call.
+  /// until the next call (of any strategy).
   Float64List _scores(
     GameSnapshot snapshot,
     List<TichuTurn> plays, {

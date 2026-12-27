@@ -7,6 +7,7 @@ void advanceToNextPlayer(GameEngineState state) {
 int nextActiveIndex(GameEngineState state, int startIndex) {
   final total = state.players.length;
   var next = (startIndex + 1) % total;
+  if (state.finishedPlayers.isEmpty) return next;
   while (state.finishedPlayers.contains(state.players[next].id)) {
     next = (next + 1) % total;
     if (next == startIndex) {
@@ -18,8 +19,13 @@ int nextActiveIndex(GameEngineState state, int startIndex) {
 
 int partnerIndex(int index) => (index + 2) % 4;
 
-int playerIndexById(GameEngineState state, String playerId) =>
-    state.players.indexWhere((player) => player.id == playerId);
+int playerIndexById(GameEngineState state, String playerId) {
+  final players = state.players;
+  for (var i = 0; i < players.length; i++) {
+    if (players[i].id == playerId) return i;
+  }
+  return -1;
+}
 
 List<String> opponentIdsForPlayer(GameEngineState state, String playerId) {
   final player = state.players.firstWhere((p) => p.id == playerId);

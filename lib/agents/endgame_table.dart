@@ -43,7 +43,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// engine minimax of the tests tries both targets).
 ///
 /// **The moves.** Every subset of a hand is classified by the rules
-/// ([_readings]): every combination it makes, the Phoenix standing for
+/// ([_plays]): every combination it makes, the Phoenix standing for
 /// every rank 2..A it can take (both readings of two pairs and a Phoenix),
 /// straight flushes as bombs. A player beats the trick with the same kind
 /// and length but higher, or a bomb (a higher bomb on a bomb), or passes;
@@ -351,6 +351,10 @@ final class _Play {
     this.mahJong = false,
   });
 
+  /// The trick it leaves to answer (not for the Phoenix alone, whose value
+  /// follows the trick).
+  late final _Top asTop = _Top(kind, length, value);
+
   bool get isBomb => kind == TurnType.bomb;
 
   /// Whether it plays a natural card of rank [wish] (not none).
@@ -434,45 +438,48 @@ int _cardPoints(Card card) => switch (card.face) {
   _ => 0,
 };
 
+/// Natural cards per rank (1..14) of the subset [_plays] looks at; scratch
+/// space, used within one call.
+final Int32List _counts = Int32List(15);
+
 /// Every combination of [hand] (each subset with each reading).
 List<_Play> _plays(List<Card> hand) {
   final out = <_Play>[];
   final n = hand.length;
-  final ranks = <int>[];
-  final suits = <int>[];
+  final counts = _counts;
   for (var mask = 1; mask < (1 << n); mask++) {
-    ranks.clear();
-    suits.clear();
+    counts.fillRange(0, 15, 0);
     var phoenix = false;
     var special = false;
     var mahJong = false;
     var rankBits = 0;
+    var suitBits = 0;
     var count = 0;
     var points = 0;
-    Card? first;
+    var first = -1;
     for (var i = 0; i < n; i++) {
       if (mask & (1 << i) == 0) continue;
       final card = hand[i];
       count++;
-      first ??= card;
+      if (first < 0) first = i;
       points += _cardPoints(card);
       if (card.face == CardFace.phoenix) {
         phoenix = true;
       } else if (card.face.isRank) {
-        ranks.add(card.value.toInt());
-        suits.add(card.color.index);
-        rankBits |= 1 << card.value.toInt();
+        final rank = card.face.index;
+        counts[rank]++;
+        suitBits |= 1 << card.color.index;
+        rankBits |= 1 << rank;
       } else if (card.face == CardFace.mahJong) {
         // Rank 1 in a straight, in no suit (never a straight flush).
         mahJong = true;
-        ranks.add(1);
-        suits.add(-2);
+        counts[1]++;
       } else {
         special = true;
       }
     }
     if (count == 1) {
-      final card = first!;
+      final card = hand[first];
       out.add(switch (card.face) {
         CardFace.dog => _Play(mask, TurnType.dog, 1, 2, points),
         CardFace.dragon => _Play(
@@ -503,92 +510,86 @@ List<_Play> _plays(List<Card> hand) {
       continue;
     }
     if (special) continue; // The Dragon and the Dog play alone.
-    for (final r in _readings(ranks, suits, phoenix: phoenix)) {
-      out.add(
-        _Play(
-          mask,
-          r.kind,
-          count,
-          r.value,
-          points,
-          phoenixRank: r.phoenixRank,
-          ranks: rankBits,
-          mahJong: mahJong,
-        ),
-      );
+    void add(int reading, int phoenixRank) => out.add(
+      _Play(
+        mask,
+        TurnType.values[reading ~/ _kindUnit],
+        count,
+        reading % _kindUnit,
+        points,
+        phoenixRank: phoenixRank,
+        ranks: rankBits,
+        mahJong: mahJong,
+      ),
+    );
+    final held = rankBits | (mahJong ? 1 << 1 : 0);
+    if (!phoenix) {
+      final oneSuit = !mahJong && suitBits & (suitBits - 1) == 0;
+      final reading = _natural(counts, held, count, oneSuit: oneSuit);
+      if (reading >= 0) add(reading, 0);
+      continue;
+    }
+    // The Phoenix for each rank 2..A: what the cards make with a natural
+    // card of that rank in no suit (a Phoenix combination is never a bomb).
+    // Readings with the same kind and value appear once.
+    final start = out.length;
+    for (var v = 2; v <= 14; v++) {
+      counts[v]++;
+      final reading = _natural(counts, held | 1 << v, count, oneSuit: false);
+      counts[v]--;
+      if (reading < 0) continue;
+      final kind = TurnType.values[reading ~/ _kindUnit];
+      if (kind == TurnType.bomb) continue;
+      var known = false;
+      for (var i = start; i < out.length && !known; i++) {
+        known = out[i].kind == kind && out[i].value == reading % _kindUnit;
+      }
+      if (!known) add(reading, v);
     }
   }
   return out;
 }
 
-typedef _Reading = ({TurnType kind, int value, int phoenixRank});
+/// A reading of [_natural]: the kind's index times this plus twice the value
+/// (at most 428).
+const int _kindUnit = 1024;
 
-/// The combinations of natural cards ([ranks] with [suits], the Mah Jong
-/// rank 1 in suit -2) and, when
-/// [phoenix], the Phoenix: for each rank 2..A it can stand for, what the
-/// cards make with a natural card of that rank in no suit (a Phoenix
-/// combination is never a bomb). Readings with the same kind and value
-/// appear once.
-List<_Reading> _readings(
-  List<int> ranks,
-  List<int> suits, {
-  required bool phoenix,
-}) {
-  if (!phoenix) {
-    final r = _natural(ranks, suits);
-    return r == null ? const [] : [(kind: r.$1, value: r.$2, phoenixRank: 0)];
-  }
-  final out = <_Reading>[];
-  final withPhoenix = [...ranks, 0];
-  final noSuit = [...suits, -1];
-  for (var v = 2; v <= 14; v++) {
-    withPhoenix[withPhoenix.length - 1] = v;
-    final r = _natural(withPhoenix, noSuit);
-    if (r == null || r.$1 == TurnType.bomb) continue;
-    if (out.any((o) => o.kind == r.$1 && o.value == r.$2)) continue;
-    out.add((kind: r.$1, value: r.$2, phoenixRank: v));
-  }
-  return out;
-}
-
-/// The combination of two or more cards of [ranks] (1..14) in [suits] (-1:
-/// the Phoenix, -2: the Mah Jong), with twice its value, or null.
-(TurnType, int)? _natural(List<int> ranks, List<int> suits) {
-  final n = ranks.length;
-  final sorted = [...ranks]..sort();
-  final counts = <int, int>{};
-  for (final r in sorted) {
-    counts[r] = (counts[r] ?? 0) + 1;
-  }
-  final top = sorted.last;
-  if (counts.length == 1) {
+/// The combination of [n] >= 2 cards, [counts] per rank 1..14 ([held]: the
+/// ranks as bits), as [_kindUnit] packs it, or -1. [oneSuit]: all are
+/// natural rank cards of one suit.
+int _natural(Int32List counts, int held, int n, {required bool oneSuit}) {
+  final top = held.bitLength - 1;
+  if (held & (held - 1) == 0) {
     return switch (n) {
-      2 => (TurnType.pair, 2 * top),
-      3 => (TurnType.triplet, 2 * top),
-      4 => (TurnType.bomb, 2 * top),
-      _ => null,
+      2 => TurnType.pair.index * _kindUnit + 2 * top,
+      3 => TurnType.triplet.index * _kindUnit + 2 * top,
+      4 => TurnType.bomb.index * _kindUnit + 2 * top,
+      _ => -1,
     };
   }
-  if (n == 5 && counts.length == 2) {
-    for (final MapEntry(:key, :value) in counts.entries) {
-      if (value == 3) return (TurnType.fullHouse, 2 * key);
-    }
-    return null;
+  var ranks = 0;
+  var low = 0;
+  var triple = 0;
+  var pairs = true;
+  for (var r = top; r >= 1; r--) {
+    final c = counts[r];
+    if (c == 0) continue;
+    ranks++;
+    low = r;
+    if (c == 3) triple = r;
+    if (c != 2) pairs = false;
   }
-  final consecutive = counts.keys.toList()..sort();
-  for (var i = 1; i < consecutive.length; i++) {
-    if (consecutive[i] != consecutive[i - 1] + 1) return null;
+  if (n == 5 && ranks == 2) {
+    return triple > 0 ? TurnType.fullHouse.index * _kindUnit + 2 * triple : -1;
   }
-  if (n >= 5 && counts.length == n) {
-    final flush = suits.every((s) => s >= 0 && s == suits.first);
-    return flush
-        ? (TurnType.bomb, 2 * (20 * (n - 4) + top))
-        : (TurnType.straight, 2 * top);
+  if (top - low + 1 != ranks) return -1;
+  if (n >= 5 && ranks == n) {
+    return oneSuit
+        ? TurnType.bomb.index * _kindUnit + 2 * (20 * (n - 4) + top)
+        : TurnType.straight.index * _kindUnit + 2 * top;
   }
-  if (n >= 4 && n.isEven && counts.values.every((c) => c == 2)) {
-    return (TurnType.pairStraight, 2 * top);
-  }
-  return null;
+  if (n >= 4 && pairs) return TurnType.pairStraight.index * _kindUnit + 2 * top;
+  return -1;
 }
 
 // ---------------------------------------------------------------------------
@@ -1034,7 +1035,9 @@ final class _Game {
       return _lead(nt, nc, moverT ? dogToT : dogToC, bC, wish, alpha, beta);
     }
     final p = pts + play.points;
-    final next = _Top(play.kind, play.length, top.valueOf(play));
+    final next = play.phoenixSingle
+        ? _Top(play.kind, play.length, top.valueOf(play))
+        : play.asTop;
     if (out) {
       // T out first: T's trick, C's tricks and hand are F's team's. C out
       // first: nothing more, but a Dragon trick C must give away.
@@ -1064,33 +1067,83 @@ final class _Game {
   }
 }
 
-/// Open-addressing table of lead positions: keys (integers below 2^53,
-/// stored as doubles so the web build keeps them exact) and the bounds
-/// proved on their values, about 12 bytes a position.
+/// The buffers of a [_Memo] of one capacity.
+typedef _Table = ({
+  Int32List low,
+  Int32List high,
+  Int16List lower,
+  Int16List upper,
+});
+
+/// Open-addressing table of lead positions: keys (integers below 2^53, kept
+/// as their low 26 and high 27 bits: exact on the web, and natively without
+/// `int.toDouble`, which allocates its result) and the bounds proved on
+/// their values, 12 bytes a position.
 final class _Memo {
-  Float64List _keys = Float64List(1 << 12)..fillRange(0, 1 << 12, -1);
-  Int16List _lower = Int16List(1 << 12);
-  Int16List _upper = Int16List(1 << 12);
+  /// The tables by capacity (`1 << (12 + level)`), kept between decisions:
+  /// a solver runs to its end before the next one starts, so one set per
+  /// isolate does, and a decision only clears the smallest. Larger levels
+  /// than [_kept] (tens of MB) are not kept.
+  static final List<_Table> _tables = [];
+  static const int _kept = 8;
+
+  static const int _half = 67108864; // 2^26
+
+  late Int32List _low;
+
+  /// -1: an empty slot.
+  late Int32List _high;
+  late Int16List _lower;
+  late Int16List _upper;
+  int _level = 0;
   int size = 0;
+
+  _Memo() {
+    _use(0);
+  }
+
+  /// Switches to an empty table of [level].
+  void _use(int level) {
+    _level = level;
+    final _Table table;
+    if (level < _tables.length) {
+      table = _tables[level];
+    } else {
+      final n = 1 << (12 + level);
+      table = (
+        low: Int32List(n),
+        high: Int32List(n),
+        lower: Int16List(n),
+        upper: Int16List(n),
+      );
+      if (level < _kept) _tables.add(table);
+    }
+    _low = table.low;
+    _high = table.high..fillRange(0, table.high.length, -1);
+    _lower = table.lower;
+    _upper = table.upper;
+  }
 
   /// Unbounded, as stored (the values themselves stay far inside).
   static const int _none = 32767;
 
-  int _slot(Float64List keys, int key) {
-    final mask = keys.length - 1;
-    var i = _hash(key) & mask;
-    while (keys[i] != -1 && keys[i] != key) {
+  /// The slot of the key in halves [low] and [high], or the empty one it
+  /// goes to.
+  int _slot(int low, int high) {
+    final lows = _low;
+    final highs = _high;
+    final mask = highs.length - 1;
+    var i = _hash(low, high) & mask;
+    while (highs[i] != -1 && (highs[i] != high || lows[i] != low)) {
       i = (i + 1) & mask;
     }
     return i;
   }
 
-  /// A 32-bit mix of [key] (below 2^53): every product stays below 2^53
-  /// and every bit operation within 32 bits, so the web build computes it
+  /// A 32-bit mix of a key's halves: every product stays below 2^53 and
+  /// every bit operation within 32 bits, so the web build computes it
   /// exactly too.
-  static int _hash(int key) {
-    final low = key % 67108864;
-    final high = key ~/ 67108864;
+  static int _hash(int low, int high) {
     var h = (low * 0x9E3779 + high * 0x85EBCA) % 4294967296;
     h ^= h ~/ 32768;
     h = ((h % 2097152) * 0x2C1B3 + (h ~/ 2097152) * 0x165667) % 4294967296;
@@ -1099,8 +1152,8 @@ final class _Memo {
 
   /// The slot of [key], or -1 when it has none.
   int find(int key) {
-    final i = _slot(_keys, key);
-    return _keys[i] == -1 ? -1 : i;
+    final i = _slot(key % _half, key ~/ _half);
+    return _high[i] == -1 ? -1 : i;
   }
 
   int lower(int slot) {
@@ -1114,29 +1167,30 @@ final class _Memo {
   }
 
   void put(int key, int lower, int upper) {
-    if (2 * (size + 1) > _keys.length) _grow();
-    final i = _slot(_keys, key);
-    if (_keys[i] == -1) size++;
-    _keys[i] = key.toDouble();
+    if (2 * (size + 1) > _high.length) _grow();
+    final low = key % _half;
+    final high = key ~/ _half;
+    final i = _slot(low, high);
+    if (_high[i] == -1) size++;
+    _low[i] = low;
+    _high[i] = high;
     _lower[i] = lower == _minusInfinity ? -_none : lower;
     _upper[i] = upper == _plusInfinity ? _none : upper;
   }
 
   void _grow() {
-    final n = 2 * _keys.length;
-    final keys = Float64List(n)..fillRange(0, n, -1);
-    final lowers = Int16List(n);
-    final uppers = Int16List(n);
-    for (var i = 0; i < _keys.length; i++) {
-      final k = _keys[i];
-      if (k == -1) continue;
-      final j = _slot(keys, k.toInt());
-      keys[j] = k;
-      lowers[j] = _lower[i];
-      uppers[j] = _upper[i];
+    final low = _low;
+    final high = _high;
+    final lower = _lower;
+    final upper = _upper;
+    _use(_level + 1);
+    for (var i = 0; i < high.length; i++) {
+      if (high[i] == -1) continue;
+      final j = _slot(low[i], high[i]);
+      _low[j] = low[i];
+      _high[j] = high[i];
+      _lower[j] = lower[i];
+      _upper[j] = upper[i];
     }
-    _keys = keys;
-    _lower = lowers;
-    _upper = uppers;
   }
 }

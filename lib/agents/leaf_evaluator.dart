@@ -48,11 +48,12 @@ class TransformerLeafEvaluator implements LeafEvaluator {
 
   @override
   List<double> leads(List<(GameSnapshot, String)> leaves) {
-    final outcomes = net.estimateAll(leaves);
-    return [
-      for (final (i, (snapshot, id)) in leaves.indexed)
-        _lead(outcomes[i], snapshot, id),
-    ];
+    final leads = Float64List(leaves.length);
+    net.readEstimates(leaves, (i, outcome) {
+      final (snapshot, id) = leaves[i];
+      leads[i] = _lead(outcome, snapshot, id);
+    });
+    return leads;
   }
 
   static double _lead(
@@ -60,35 +61,36 @@ class TransformerLeafEvaluator implements LeafEvaluator {
     GameSnapshot snapshot,
     String playerId,
   ) {
-    final table = TableRelationships(snapshot, playerId);
-    final seats = [
-      playerId,
-      table.playerBySeat(table.leftSeat()).id,
-      table.partnerId!,
-      table.playerBySeat(table.rightSeat()).id,
-    ];
+    final mySeat = TableRelationships(snapshot, playerId).mySeat;
     final score = snapshot.scoreState;
-    return _chance(snapshot, playerId).expectedLead(
-      outcome,
-      bonus: [
-        for (final id in seats)
-          switch (score.tichuCalls[id] ?? TichuCall.none) {
-            TichuCall.none => 0,
-            TichuCall.tichu => 100,
-            TichuCall.grandTichu => 200,
-          },
-      ],
-      firstOut: switch (score.finishOrder) {
-        [final first, ...] => seats.indexOf(first),
-        _ => null,
-      },
-    );
+    final finishOrder = score.finishOrder;
+    final bonus = _bonus..fillRange(0, 4, 0);
+    int? firstOut;
+    for (var i = 0; i < snapshot.players.length; i++) {
+      final player = snapshot.players[i];
+      final seat = (player.seat - mySeat + 4) % 4;
+      bonus[seat] = switch (score.tichuCalls[player.id] ?? TichuCall.none) {
+        TichuCall.none => 0,
+        TichuCall.tichu => 100,
+        TichuCall.grandTichu => 200,
+      };
+      if (finishOrder.isNotEmpty && finishOrder.first == player.id) {
+        firstOut = seat;
+      }
+    }
+    return _chance(
+      snapshot,
+      playerId,
+    ).expectedLead(outcome, bonus: bonus, firstOut: firstOut);
   }
+
+  /// Scratch of [_lead]: the call points of each relative seat.
+  static final Int32List _bonus = Int32List(4);
 }
 
 MatchChance _chance(GameSnapshot snapshot, String playerId) => MatchChance.of(
   snapshot.scoreState,
-  snapshot.players.firstWhere((p) => p.id == playerId).seat % 2,
+  TableRelationships(snapshot, playerId).mySeat % 2,
 );
 
 /// The leaf evaluator in a safetensors file: a value transformer

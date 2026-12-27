@@ -62,9 +62,11 @@ class CardKnowledge {
       if (slot >= 0) _owner[slot] = 1;
     }
     if (!isTracking) return;
-    for (final id in snapshot.hands.keys) {
+    final players = snapshot.players;
+    for (var p = 0; p < players.length; p++) {
+      final id = players[p].id;
       if (id == playerId) continue;
-      final cards = snapshot.hands[id]!;
+      final cards = snapshot.hands[id] ?? const <Card>[];
       for (var i = 0; i < cards.length; i++) {
         final slot = cardSlot(cards[i]);
         if (slot < 0 || _owner[slot] != 0) continue;

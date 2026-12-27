@@ -16,6 +16,7 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
+import 'package:tichu/game/refill.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -632,20 +633,19 @@ class EndgameSearcher implements DecisionSearch {
     final agents = {for (final p in base.players) p.id: agentFor(p.id, p.seat)};
     final leaves = <(int, int, GameEngineState, String)>[];
     for (final (w, deal) in deals.indexed) {
-      final world = base.copy();
-      deal.forEach((id, hand) => world.hands[id] = hand);
       for (final MapEntry(key: k, value: action) in actions.entries) {
-        final fork = world.copy();
+        final fork = _fork(base, deal);
         simulationEngine.applyAction(fork, _copyAction(action));
         final playout = await playOutToLeaf(fork, agents, leafAfter: leafAfter);
         if (yieldBetweenRollouts) await Future<void>.delayed(Duration.zero);
         switch (playout) {
           case null:
-            break;
+            _forks.add(fork);
           case PlayoutEnd(:final teamOne, :final teamTwo):
             points[w][k] = chance == null
                 ? (teamOne, teamTwo)
                 : (chance.lead(teamOne, teamTwo), 0);
+            _forks.add(fork);
           case PlayoutLeaf(:final playerId):
             leaves.add((w, k, fork, playerId));
         }
@@ -658,9 +658,38 @@ class EndgameSearcher implements DecisionSearch {
       for (final (i, (w, k, fork, id)) in leaves.indexed) {
         final seat = fork.players.firstWhere((p) => p.id == id).seat;
         points[w][k] = (seat.isEven ? estimates[i] : -estimates[i], 0);
+        _forks.add(fork);
       }
     }
     return points;
+  }
+
+  /// States of finished playouts, for the next ones to reuse. A playout
+  /// takes its state out, so searches that take turns on an isolate never
+  /// share one.
+  static final List<GameEngineState> _forks = [];
+
+  /// A copy of [base] with the hands of [deal].
+  static GameEngineState _fork(GameEngineState base, Deal deal) {
+    if (_forks.isNotEmpty && !_sameGame(_forks.last, base)) _forks.clear();
+    final fork = _forks.isEmpty ? base.copy() : _forks.removeLast()
+      ..copyFrom(base);
+    deal.forEach((id, hand) {
+      refill(fork.hands[id]!, hand);
+    });
+    return fork;
+  }
+
+  /// Whether a state of [a]'s game may become a copy of [b]
+  /// ([GameEngineState.copyFrom] leaves the game and its players alone).
+  static bool _sameGame(GameEngineState a, GameEngineState b) {
+    if (a.gameId != b.gameId || a.players.length != b.players.length) {
+      return false;
+    }
+    for (var i = 0; i < a.players.length; i++) {
+      if (!identical(a.players[i], b.players[i])) return false;
+    }
+    return true;
   }
 
   /// How a decision deals its worlds: the belief's holder probabilities

@@ -138,6 +138,17 @@ class ClaimSolver {
 
   /// [hand] of the cards [cards].
   ClaimHand handOf(CardMasks cards) {
+    final score = scoreOf(cards);
+    return ClaimHand._(score, _key, _extra, _flush);
+  }
+
+  /// What [scoreOf] read off its hand besides the score, for [handOf].
+  static int _key = 0;
+  static int _extra = 0;
+  static bool _flush = false;
+
+  /// The claim score of [cards] ([hand]) without a new object.
+  int scoreOf(CardMasks cards) {
     final counts = _counts;
     final black = cards.black;
     final green = cards.green;
@@ -167,29 +178,23 @@ class ClaimSolver {
     var extra = 0;
     if (special & CardMasks.dragon != 0) extra -= 1; // unbeatable single
     if (special & CardMasks.dog != 0) extra += 64; // only safe as last play
+    _key = key;
+    _extra = extra;
+    _flush = false;
     if (!_hasRun(black) && !_hasRun(green) && !_hasRun(red) && !_hasRun(blue)) {
       final lower = _unsafeSingletons(counts, ph, _threshold);
       if (lower >= ClaimResult.cap) {
         _memo.remember(key, _ClaimMemo._capScore);
-        return ClaimHand._(64 * ClaimResult.cap, key, extra, false);
+        return 64 * ClaimResult.cap;
       }
       if (lower + (extra >= 63 ? 1 : 0) >= ClaimResult.cap) {
-        return ClaimHand._(64 * ClaimResult.cap, key, extra, false);
+        return 64 * ClaimResult.cap;
       }
-      return ClaimHand._(
-        _memo.score(key, counts, ph, _threshold) + extra,
-        key,
-        extra,
-        false,
-      );
+      return _memo.score(key, counts, ph, _threshold) + extra;
     }
+    _flush = true;
     final flushes = _straightFlushes([black, green, red, blue]);
-    return ClaimHand._(
-      _bestWithFlushes(_memo, flushes, 0, key, counts, ph) + extra,
-      key,
-      extra,
-      true,
-    );
+    return _bestWithFlushes(_memo, flushes, 0, key, counts, ph) + extra;
   }
 
   /// Score of [hand] minus the cards [played] ([remaining]: the cards left):
@@ -218,7 +223,7 @@ class ClaimSolver {
       final known = _memo.lookup(key);
       if (known != null) return known + extra;
     }
-    return handOf(remaining).score;
+    return scoreOf(remaining);
   }
 
   /// Lower bound on the beatable combinations of a hand without straight
@@ -267,10 +272,8 @@ class ClaimSolver {
     // Ranks not held, with the sentinels 0 and 15.
     final free = 0xffff ^ held;
     var n = 0;
-    while (candidates != 0) {
-      final low = candidates & -candidates;
-      candidates ^= low;
-      final r = low.bitLength - 1;
+    for (var r = 1; r <= 14; r++) {
+      if (candidates & (1 << r) == 0) continue;
       final below = _freeAtOrBelow(free, r); // missing rank under the run
       final above = _freeAtOrAbove(free, r); // missing rank over the run
       final len = above - below - 1;
@@ -288,13 +291,22 @@ class ClaimSolver {
   }
 
   /// Highest set bit of [free] at or below [r] (bit 0 is always set).
-  static int _freeAtOrBelow(int free, int r) =>
-      (free & ((2 << r) - 1)).bitLength - 1;
+  /// Bit by bit: runs are short, and natively `int.bitLength` is a call.
+  static int _freeAtOrBelow(int free, int r) {
+    var at = r;
+    while (free & (1 << at) == 0) {
+      at--;
+    }
+    return at;
+  }
 
   /// Lowest set bit of [free] at or above [r] (bit 15 is always set).
   static int _freeAtOrAbove(int free, int r) {
-    final m = free & ~((1 << r) - 1);
-    return (m & -m).bitLength - 1;
+    var at = r;
+    while (free & (1 << at) == 0) {
+      at++;
+    }
+    return at;
   }
 
   static int _bitCount(int m) {
@@ -522,10 +534,13 @@ class _ClaimMemo {
   static const int _mask = _size - 1;
   static const int _maxIds = 1 << 12;
 
-  /// State-key stride per signature id (state keys are < 2 * 5^14 < 2^34).
-  static const int _idStride = 17179869184; // 2^34
-
-  static Float64List? _keys;
+  /// A slot's key in two integers: the low 17 bits of the state key with the
+  /// signature id above them, and the state key's other bits (state keys are
+  /// < 2 * 5^14 < 2^34, ids < 2^12). An id is at least 1, so a low half of 0
+  /// is an empty slot. Not one double: natively `int.toDouble` is a call that
+  /// allocates its result.
+  static Int32List? _low;
+  static Int32List? _high;
   static Int16List? _values;
   static int _count = 0;
   static int _nextId = 1;
@@ -555,13 +570,14 @@ class _ClaimMemo {
   /// a clear never happens in the middle of a search.
   void _ensure() {
     if (_count >= _size >> 1 || _nextId >= _maxIds) {
-      _keys!.fillRange(0, _size, 0);
+      _low!.fillRange(0, _size, 0);
       _count = 0;
       _nextId = 1;
       _currentGeneration++;
     }
     if (_generation != _currentGeneration) {
-      _keys ??= Float64List(_size);
+      _low ??= Int32List(_size);
+      _high ??= Int32List(_size);
       _values ??= Int16List(_size);
       _id = _nextId++;
       _generation = _currentGeneration;
@@ -571,7 +587,7 @@ class _ClaimMemo {
   /// Score of the hand (state [key], rank counts [c], [ph] Phoenix) under
   /// thresholds [t]; see [solve].
   int score(int key, Int32List c, int ph, Int32List t) {
-    if (_keys == null ||
+    if (_low == null ||
         _generation != _currentGeneration ||
         _count >= _size >> 1) {
       _ensure();
@@ -582,53 +598,51 @@ class _ClaimMemo {
   /// The memoised score of state [key], or null.
   int? lookup(int key) {
     if (key == 0) return 0;
-    if (_keys == null ||
+    if (_low == null ||
         _generation != _currentGeneration ||
         _count >= _size >> 1) {
       _ensure();
     }
-    final keys = _keys!;
-    final full = (_id * _idStride + key).toDouble();
-    var slot = _slotOf(key);
-    while (true) {
-      final k = keys[slot];
-      if (k == full) return _values![slot];
-      if (k == 0) return null;
-      slot = (slot + 1) & _mask;
-    }
+    final slot = _find(key);
+    return _low![slot] == 0 ? null : _values![slot];
   }
 
   /// Store a score found without the search (the lower bound).
   void remember(int key, int score) {
     if (key == 0) return;
-    if (_keys == null ||
+    if (_low == null ||
         _generation != _currentGeneration ||
         _count >= _size >> 1) {
       _ensure();
     }
-    _store((_id * _idStride + key).toDouble(), key, score);
+    _store(key, score);
   }
 
-  /// Low and high half of the key (17 bits each), spread by odd factors: no
-  /// division, and every product stays below 2^53 (dart2js).
-  int _slotOf(int key) =>
-      ((key & 0x1ffff) * 40503 + (key ~/ 0x20000) * 30011 + _id * 92821) &
-      _mask;
+  /// The slot of state [key], or the empty one it goes to. The hash spreads
+  /// the halves by odd factors: no division, and every product stays below
+  /// 2^53 (dart2js).
+  @pragma('vm:unsafe:no-bounds-checks')
+  int _find(int key) {
+    final lows = _low!;
+    final highs = _high!;
+    final bits = key & 0x1ffff;
+    final low = bits | _id << 17;
+    final high = key ~/ 0x20000;
+    var slot = (bits * 40503 + high * 30011 + _id * 92821) & _mask;
+    while (true) {
+      final k = lows[slot];
+      if (k == 0 || (k == low && highs[slot] == high)) return slot;
+      slot = (slot + 1) & _mask;
+    }
+  }
 
   /// Minimum of `64 * beatable - unbeatable` over the partitions of the
   /// rank multiset [c] (index 1..14) plus [ph] Phoenix, with key [key].
   /// [c] is modified during the search and restored.
   int solve(int key, Int32List c, int ph, Int32List t) {
     if (key == 0) return 0;
-    final keys = _keys!;
-    final full = (_id * _idStride + key).toDouble();
-    var slot = _slotOf(key);
-    while (true) {
-      final k = keys[slot];
-      if (k == full) return _values![slot];
-      if (k == 0) break;
-      slot = (slot + 1) & _mask;
-    }
+    final slot = _find(key);
+    if (_low![slot] != 0) return _values![slot];
 
     var a = 1;
     while (a <= 14 && c[a] == 0) {
@@ -638,12 +652,12 @@ class _ClaimMemo {
     if (a > 14) {
       // Only the Phoenix is left: a single of value 1.5.
       best = t[ClaimSolver._kSingle] <= 1 ? -1 : 64;
-      _store(full, key, best);
+      _store(key, best);
       return best;
     }
 
     if (ClaimSolver._unsafeSingletons(c, ph, t) >= ClaimResult.cap) {
-      _store(full, key, _capScore);
+      _store(key, _capScore);
       return _capScore;
     }
 
@@ -770,7 +784,7 @@ class _ClaimMemo {
     }
 
     if (best > _capScore - 64) best = _capScore;
-    _store(full, key, best);
+    _store(key, best);
     return best;
   }
 
@@ -782,14 +796,11 @@ class _ClaimMemo {
   }
 
   /// Insert (the search may have filled slots since the lookup).
-  void _store(double full, int key, int score) {
-    final keys = _keys!;
-    var slot = _slotOf(key);
-    while (keys[slot] != 0) {
-      if (keys[slot] == full) return;
-      slot = (slot + 1) & _mask;
-    }
-    keys[slot] = full;
+  void _store(int key, int score) {
+    final slot = _find(key);
+    if (_low![slot] != 0) return;
+    _low![slot] = (key & 0x1ffff) | _id << 17;
+    _high![slot] = key ~/ 0x20000;
     _values![slot] = score;
     _count++;
   }

@@ -11,7 +11,7 @@ CardFace computeNextWish(
   if (inputWish != CardFace.none) {
     return inputWish;
   }
-  if (currentTurn.cards.any((element) => element.face == previousWish)) {
+  if (holdsFace(currentTurn.cards, previousWish)) {
     return CardFace.none;
   } else {
     return previousWish;
@@ -23,14 +23,15 @@ CardFace computeNextWish(
 bool mahJong(DeckState deck, TichuTurn turn, List<Card> cards) {
   final wish = deck.wish;
   return wish != CardFace.none &&
-      _holdsFace(cards, wish) &&
-      !_holdsFace(turn.cards, wish) &&
+      holdsFace(cards, wish) &&
+      !holdsFace(turn.cards, wish) &&
       canPlayWish(deck, cards);
 }
 
-bool _holdsFace(List<Card> cards, CardFace face) {
-  for (final card in cards) {
-    if (card.face == face) return true;
+/// Whether [cards] hold a card of [face].
+bool holdsFace(List<Card> cards, CardFace face) {
+  for (var i = 0; i < cards.length; i++) {
+    if (cards[i].face == face) return true;
   }
   return false;
 }

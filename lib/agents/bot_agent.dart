@@ -11,6 +11,7 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/game/turn/wish_logic.dart';
 
 /// A bot: each decision comes from its own component, so any of them can
 /// be a learned one.
@@ -81,11 +82,15 @@ class BotAgent extends PlayerAgent {
     if (turn is PassAction || !canStillCallTichu(snapshot, playerId)) {
       return turn;
     }
-    GameAction callOr(bool call) =>
-        call ? CallTichuAction(playerId: playerId) : turn;
     final call = shouldCallTichu(snapshot);
-    return call is bool ? callOr(call) : call.then(callOr);
+    return call is bool ? _callOr(call, turn) : _callOrLater(call, turn);
   }
+
+  GameAction _callOr(bool call, GameAction turn) =>
+      call ? CallTichuAction(playerId: playerId) : turn;
+
+  Future<GameAction> _callOrLater(Future<bool> call, GameAction turn) async =>
+      _callOr(await call, turn);
 
   // ---------------------------------------------------------------------------
   // Schupfen
@@ -113,7 +118,7 @@ class BotAgent extends PlayerAgent {
       snapshot,
       options.turns,
       snapshot.deck,
-      List<Card>.from(snapshot.hands[playerId] ?? const <Card>[]),
+      snapshot.hands[playerId] ?? const <Card>[],
       canPass: options.canPass,
     );
     if (selected == null) return PassAction(playerId: playerId);
@@ -129,7 +134,7 @@ class BotAgent extends PlayerAgent {
       playerId: playerId,
       // A mutable copy: the engine sorts the cards it parses.
       cards: List<Card>.from(turn.cards),
-      inputWish: turn.cards.any((c) => c.face == CardFace.mahJong)
+      inputWish: holdsFace(turn.cards, CardFace.mahJong)
           ? wishStrategy.selectWish(
               snapshot,
               playerId,

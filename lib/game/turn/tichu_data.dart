@@ -113,6 +113,17 @@ int compareCards(Card a, Card b) {
   return b.face.index.compareTo(a.face.index);
 }
 
+/// [cards] in the order of [compareCards]: the list itself when it already
+/// is, as nearly every generated turn's, else a sorted copy.
+List<Card> inOrder(List<Card> cards) {
+  for (var i = 1; i < cards.length; i++) {
+    if (compareCards(cards[i - 1], cards[i]) > 0) {
+      return [...cards]..sort(compareCards);
+    }
+  }
+  return cards;
+}
+
 /// Display rank for hand ordering — specials get fixed positions so the
 /// player sees them in a consistent, intuitive spot (dragon/phoenix high,
 /// mahjong low, dog lowest).
@@ -213,8 +224,8 @@ class TichuTurn {
       return false;
     }
 
-    final sortedCards = [...cards]..sort(compareCards);
-    final sortedOtherCards = [...other.cards]..sort(compareCards);
+    final sortedCards = inOrder(cards);
+    final sortedOtherCards = inOrder(other.cards);
 
     return _listEquals(sortedCards, sortedOtherCards);
   }

@@ -211,8 +211,7 @@ class GameEngineImpl implements GameEngine {
     final currentPlayer = state.players[state.currentPlayerIndex];
     if (action.playerId != currentPlayer.id) {
       if (action is PlayTurnAction) {
-        final actionTurn =
-            action.turn ?? getTurn(List<Card>.from(action.cards));
+        final actionTurn = getTurn(action.cards);
         final deckType = state.deck.turn.type;
         final canInterrupt =
             actionTurn.type == TurnType.bomb &&

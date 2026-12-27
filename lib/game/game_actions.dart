@@ -10,15 +10,9 @@ class PlayTurnAction extends GameAction {
   final List<Card> cards;
   final CardFace inputWish;
 
-  /// The turn [cards] make, from a bot that chose it among the generated
-  /// turns; null for cards from outside (a person, a client), which come in
-  /// any order: the engine then reads the turn off them.
-  final TichuTurn? turn;
-
   const PlayTurnAction({
     required super.playerId,
     required this.cards,
-    this.turn,
     this.inputWish = CardFace.none,
   });
 }

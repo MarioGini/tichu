@@ -47,7 +47,7 @@ class LegalPlayGuard {
 
     late final TichuTurn normalized;
     try {
-      normalized = getTurn(List<Card>.from(turn.cards));
+      normalized = getTurn(turn.cards);
     } on Exception {
       return false;
     }

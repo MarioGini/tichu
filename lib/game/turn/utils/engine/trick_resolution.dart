@@ -17,27 +17,26 @@ void applyPlayAction(
   TurnHandler turnHandler,
 ) {
   final hand = state.hands[action.playerId] ?? [];
-  // A copy where the turn is still to be read: that sorts the cards.
-  final cards = action.turn == null
-      ? List<Card>.of(action.cards)
-      : action.cards;
-  if (!handContainsAll(hand, cards)) {
+  if (!handContainsAll(hand, action.cards)) {
     throw const IllegalActionException('Played cards are not in hand.');
   }
 
   final updatedDeck = turnHandler.handleTurn(
     state.deck,
-    cards,
+    action.cards,
     action.inputWish,
     hand: hand,
-    turn: action.turn,
   );
   if (updatedDeck.turn.isInvalid) {
     throw const IllegalActionException('Invalid turn.');
   }
 
-  _logAction(state, action.playerId, List<Card>.unmodifiable(cards));
-  removeCardsFromHand(hand, cards);
+  _logAction(
+    state,
+    action.playerId,
+    List<Card>.unmodifiable(inOrder(action.cards)),
+  );
+  removeCardsFromHand(hand, action.cards);
   state.playersWhoPlayedCardsThisRound.add(action.playerId);
   state.deck = updatedDeck;
   state.consecutivePasses = 0;
@@ -71,7 +70,7 @@ void applyPlayAction(
       );
     }
   } else {
-    state.currentTrickCards.addAll(cards);
+    state.currentTrickCards.addAll(action.cards);
     state.lastPlayedBy = action.playerId;
     advanceToNextPlayer(state);
   }

@@ -221,21 +221,6 @@ void main() {
       expect(policy.offered, isNotEmpty);
       expect(policy.offered!.every((t) => t.cards.length < 3), isTrue);
     });
-
-    test('hands the engine the turn it chose', () async {
-      final action = await agent.selectTurn(
-        aiSnapshot(myHand: [Card(CardFace.two, CardColor.red)]),
-      ) as PlayTurnAction;
-      expect(action.turn?.type, TurnType.single);
-      expect(action.turn?.cards, action.cards);
-    });
-
-    test('leaves the Dog for the engine to read', () async {
-      final action = await agent.selectTurn(
-        aiSnapshot(myHand: [Card(CardFace.dog, CardColor.special)]),
-      ) as PlayTurnAction;
-      expect(action.turn, isNull);
-    });
   });
 
   test('wishes for the card it schupfed to the next player', () async {

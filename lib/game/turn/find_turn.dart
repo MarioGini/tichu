@@ -10,6 +10,8 @@ import 'package:tichu/game/turn/utils/straight_utils.dart';
 // 2..A, or not its partners' rank in a pair or triplet) is ignored: the
 // cards are read as if the Phoenix had no value. Values come from clients
 // (`CardDto`), so a pair 7 + Phoenix(9) must not be a pair of nines.
+//
+// The cards may be in any order; the list is not changed.
 TichuTurn getTurn(List<Card> cards) {
   final turn = _detectTurn(cards);
   if (_phoenixFits(turn)) return turn;
@@ -51,17 +53,17 @@ bool _othersWorth(List<Card> cards, double value) {
   return true;
 }
 
-TichuTurn _detectTurn(List<Card> cards) {
+TichuTurn _detectTurn(List<Card> selected) {
   TichuTurn detectedTurn;
 
-  if (_hasUnassignedPhoenix(cards)) {
-    detectedTurn = _resolvePhoenixTurn(cards);
+  if (_hasUnassignedPhoenix(selected)) {
+    detectedTurn = _resolvePhoenixTurn(selected);
     if (!detectedTurn.isInvalid) {
       return detectedTurn;
     }
   }
 
-  if (cards.length > 1) cards.sort(compareCards);
+  final cards = inOrder(selected);
 
   if (cards.length == 1) {
     // Single card is of type single, dragon or dog.

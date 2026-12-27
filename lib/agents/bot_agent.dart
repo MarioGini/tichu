@@ -125,20 +125,6 @@ class BotAgent extends PlayerAgent {
     return playActionFor(snapshot, selected);
   }
 
-  /// The cards of [turn] in the order the engine logs them
-  /// ([compareCards]), which only a full house (its triplet first) is not
-  /// generated in.
-  static List<Card> loggedCards(TichuTurn turn) =>
-      turn.type == TurnType.fullHouse
-      ? ([...turn.cards]..sort(compareCards))
-      : turn.cards;
-
-  /// [turn] when it is what the engine would read off its cards
-  /// ([PlayTurnAction.turn]); null for the Dog, which the generator has as a
-  /// single.
-  static TichuTurn? engineTurn(TichuTurn turn) =>
-      turn.cards.first.face == CardFace.dog ? null : turn;
-
   /// The action this agent submits for playing [turn]: with the wish when
   /// it plays the Mah Jong. Searches and training rollouts use it to try
   /// every legal turn.
@@ -146,8 +132,7 @@ class BotAgent extends PlayerAgent {
     _syncRound(snapshot);
     return PlayTurnAction(
       playerId: playerId,
-      cards: loggedCards(turn),
-      turn: engineTurn(turn),
+      cards: turn.cards,
       inputWish: holdsFace(turn.cards, CardFace.mahJong)
           ? wishStrategy.selectWish(
               snapshot,

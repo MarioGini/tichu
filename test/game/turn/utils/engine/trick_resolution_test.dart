@@ -23,7 +23,6 @@ class _FakeTurnHandler extends TurnHandler {
     List<Card> selectedCards,
     CardFace inputWish, {
     List<Card>? hand,
-    TichuTurn? turn,
   }) => builder(currentDeck, selectedCards, inputWish);
 }
 
@@ -97,7 +96,7 @@ void main() {
       );
     });
 
-    test('reads the turn of cards in any order and leaves them alone', () {
+    test('takes cards in any order and leaves the list alone', () {
       final low = Card(CardFace.six, CardColor.red);
       final high = Card(CardFace.six, CardColor.blue);
       final state = _buildState(hand: [low, high]);
@@ -112,6 +111,7 @@ void main() {
       expect(cards, [low, high]);
       expect(state.deck.turn.type, TurnType.pair);
       expect(state.deck.turn.cards, [high, low]);
+      expect(state.roundLog.single.cards, [high, low]);
     });
 
     test('dog play passes lead to partner and clears trick', () {

@@ -762,8 +762,8 @@ class HandMasks {
     return best;
   }
 
-  /// Bombs above [above]: four of a kind in the order of the hand, then per colour each maximal run of
-  /// at least five, highest first.
+  /// Bombs above [above]: four of a kind in the order of the hand, then per
+  /// colour each maximal run of at least five, highest first.
   void bombs(List<TichuTurn> out, double above) {
     if (_four == 0 && !_suitRun) return;
     for (var g = 0; g < _faces; g++) {

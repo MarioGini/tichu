@@ -30,14 +30,18 @@ List<(int, Card?)> receivedSchupfCards(GameSnapshot snapshot, String playerId) {
   ];
 }
 
-/// Call features (state + received cards) of [playerId].
-Float64List callFeatures(GameSnapshot snapshot, String playerId) {
-  final out = Float64List(callFeatureCount)
-    ..setRange(
-      0,
-      stateFeatureCount,
-      encodeStateFeatures(snapshot: snapshot, playerId: playerId),
-    );
+/// Call features (state + received cards) of [playerId], in [into] (of
+/// [callFeatureCount]) or a new list.
+Float64List callFeatures(
+  GameSnapshot snapshot,
+  String playerId, {
+  Float64List? into,
+}) {
+  final out = FeatureEncoder(
+    snapshot: snapshot,
+    playerId: playerId,
+    stateBuffer: into ?? Float64List(callFeatureCount),
+  ).stateFeatures..fillRange(stateFeatureCount, callFeatureCount, 0);
   for (final (block, card) in receivedSchupfCards(snapshot, playerId)) {
     if (card != null) out[stateFeatureCount + block * 56 + cardSlot(card)] = 1;
   }

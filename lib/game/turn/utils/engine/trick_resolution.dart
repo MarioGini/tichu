@@ -8,6 +8,9 @@ import 'package:tichu/game/turn/utils/engine/hand_utils.dart';
 import 'package:tichu/game/turn/utils/engine/turn_order.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 
+final TichuTurn _noTurn = TichuTurn.invalid();
+final TichuTurn _emptyTurn = TichuTurn(TurnType.empty, const []);
+
 void applyPlayAction(
   GameEngineState state,
   PlayTurnAction action,
@@ -52,10 +55,7 @@ void applyPlayAction(
   if (state.deck.turn.type == TurnType.dog) {
     state.currentTrickCards.clear();
     state.lastPlayedBy = null;
-    state.deck = DeckState(
-      TichuTurn(TurnType.empty, const []),
-      state.deck.wish,
-    );
+    state.deck = DeckState(_emptyTurn, state.deck.wish);
     state.currentPlayerIndex = partnerIndex(state.currentPlayerIndex);
     if (state.finishedPlayers.contains(
       state.players[state.currentPlayerIndex].id,
@@ -84,7 +84,7 @@ void applyPassAction(GameEngineState state, PassAction action) {
     throw const IllegalActionException('Cannot pass on an empty trick.');
   }
 
-  if (mahJong(state.deck, TichuTurn(TurnType.none, const []), hand)) {
+  if (mahJong(state.deck, _noTurn, hand)) {
     throw const IllegalActionException('Wish must be fulfilled when possible.');
   }
 
@@ -104,7 +104,7 @@ void applyPassAction(GameEngineState state, PassAction action) {
 
   final trickCards = List<Card>.from(state.currentTrickCards);
   state.currentTrickCards.clear();
-  state.deck = DeckState(TichuTurn(TurnType.empty, const []), state.deck.wish);
+  state.deck = DeckState(_emptyTurn, state.deck.wish);
   maybeAwardTrick(state, winnerId, trickCards);
   state.consecutivePasses = 0;
 }
@@ -217,7 +217,7 @@ bool dragonWonTrick(GameEngineState state) {
   final lastTurn = state.lastPlayedTurn;
   if (lastTurn == null) return false;
   if (lastTurn.type != TurnType.single) return false;
-  return lastTurn.cards.any((card) => card.face == CardFace.dragon);
+  return holdsFace(lastTurn.cards, CardFace.dragon);
 }
 
 /// Records a play or pass with the trick it answered (see [RoundLogEntry]).

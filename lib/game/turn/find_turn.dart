@@ -36,11 +36,19 @@ bool _phoenixFits(TichuTurn turn) {
     return false;
   }
   return switch (turn.type) {
-    TurnType.pair || TurnType.triplet => turn.cards.every(
-      (c) => c.face == CardFace.phoenix || c.value == value,
-    ),
+    TurnType.pair || TurnType.triplet => _othersWorth(turn.cards, value),
     _ => true,
   };
+}
+
+/// Whether every card of [cards] but the Phoenix has [value].
+bool _othersWorth(List<Card> cards, double value) {
+  for (var i = 0; i < cards.length; i++) {
+    if (cards[i].face != CardFace.phoenix && cards[i].value != value) {
+      return false;
+    }
+  }
+  return true;
 }
 
 TichuTurn _detectTurn(List<Card> cards) {
@@ -53,7 +61,7 @@ TichuTurn _detectTurn(List<Card> cards) {
     }
   }
 
-  cards.sort(compareCards);
+  if (cards.length > 1) cards.sort(compareCards);
 
   if (cards.length == 1) {
     // Single card is of type single, dragon or dog.
@@ -80,14 +88,15 @@ TichuTurn _detectTurn(List<Card> cards) {
 
 /// The first Phoenix of [cards], or null.
 Card? _phoenixIn(List<Card> cards) {
-  for (final card in cards) {
-    if (card.face == CardFace.phoenix) return card;
+  for (var i = 0; i < cards.length; i++) {
+    if (cards[i].face == CardFace.phoenix) return cards[i];
   }
   return null;
 }
 
 bool _hasUnassignedPhoenix(List<Card> cards) {
-  for (final card in cards) {
+  for (var i = 0; i < cards.length; i++) {
+    final card = cards[i];
     if (card.face == CardFace.phoenix &&
         card.value == Card.getValue(CardFace.phoenix)) {
       return true;
@@ -166,12 +175,23 @@ TichuTurn? _bestTurn(List<TichuTurn> turns) {
   return best;
 }
 
+/// The turns of [checkSingle] by face and colour, each made once (the
+/// Phoenix's value varies).
+final List<TichuTurn?> _singles = List.filled(
+  CardFace.values.length * CardColor.values.length,
+  null,
+);
+
 // A single card can be either of turn type dog, dragon or single.
 TichuTurn checkSingle(Card card) {
-  if (card.face == CardFace.dog) {
-    return TichuTurn(TurnType.dog, [card]);
+  if (card.face == CardFace.phoenix || card.face == CardFace.none) {
+    return TichuTurn(TurnType.single, [card]);
   }
-  return TichuTurn(TurnType.single, [card]);
+  return _singles[card.face.index * CardColor.values.length +
+      card.color.index] ??= TichuTurn(
+    card.face == CardFace.dog ? TurnType.dog : TurnType.single,
+    List.unmodifiable([card]),
+  );
 }
 
 TichuTurn checkForPair(List<Card> cards) {

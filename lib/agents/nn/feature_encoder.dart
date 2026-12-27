@@ -9,6 +9,7 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/game/turn/wish_logic.dart';
 
 export 'package:tichu/agents/card_knowledge.dart' show cardSlot, faceRank;
 export 'package:tichu/agents/hand_shape.dart';
@@ -248,8 +249,8 @@ class FeatureEncoder {
     }
     final wish = snapshot.activeWish;
     if (wish != CardFace.none) {
-      for (final c in play.cards) {
-        if (c.face == wish) {
+      for (var i = 0; i < cards.length; i++) {
+        if (cards[i].face == wish) {
           out[offset + 19] = 1.0;
           break;
         }
@@ -262,7 +263,7 @@ class FeatureEncoder {
     // rare, so "unbeatable" means no non-bomb play can beat it.
     out[offset + 21] = _k.isUnbeatable(play) ? 1.0 : 0.0;
 
-    final after = HandShape.fromMasks(remaining);
+    final after = _after..load(remaining);
     if (play.type != TurnType.bomb && after.bombs < _handShape.bombs) {
       out[offset + 22] = 1.0;
     }
@@ -320,14 +321,15 @@ class FeatureEncoder {
   }
 
   GamePlayer? _playerAtSeat(int seat) {
-    for (final p in snapshot.players) {
-      if (p.seat == seat) return p;
+    final players = snapshot.players;
+    for (var i = 0; i < players.length; i++) {
+      if (players[i].seat == seat) return players[i];
     }
     return null;
   }
 }
 
-/// [x] clamped to 0..1 / -1..1 (as `clamp`, without the call).
+/// [x] clamped to 0..1 / -1..1 (as `clamp`, which boxes its result).
 double _unit(double x) => x < 0.0 ? 0.0 : (x > 1.0 ? 1.0 : x);
 double _signedUnit(double x) => x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x);
 
@@ -337,8 +339,9 @@ bool _isLead(DeckState deck) =>
     deck.turn.type == TurnType.dog;
 
 int _seatOf(GameSnapshot snapshot, String playerId) {
-  for (final p in snapshot.players) {
-    if (p.id == playerId) return p.seat;
+  final players = snapshot.players;
+  for (var i = 0; i < players.length; i++) {
+    if (players[i].id == playerId) return players[i].seat;
   }
   return 0;
 }
@@ -354,13 +357,19 @@ CardMasks _masksOf(List<Card> cards) {
 
 /// The hand after a play (scratch of [FeatureEncoder.writeActionFeatures]).
 final CardMasks _remaining = CardMasks();
+final HandShape _after = HandShape();
 
 /// Rank used for highest/lowest-rank features. A played phoenix takes its
 /// assigned value; dragon = 15, mahjong = 1, dog = 0.
 double _effectiveRank(Card card) => switch (card.face) {
   CardFace.dragon => 15,
   CardFace.dog || CardFace.none => 0,
-  CardFace.phoenix => card.value.clamp(0.0, 15.0),
+  CardFace.phoenix =>
+    card.value < 0.0
+        ? 0.0
+        : card.value > 15.0
+        ? 15.0
+        : card.value,
   _ => faceRank(card.face).toDouble(),
 };
 

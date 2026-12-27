@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:tichu/agents/hand_shape.dart';
+import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -60,12 +61,9 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
   /// Whether [playerId]'s partner called Grand Tichu: then the team plays
   /// for that call and the player never calls.
   static bool partnerCalledGrand(GameSnapshot snapshot, String playerId) {
-    final mySeat = snapshot.players.firstWhere((p) => p.id == playerId).seat;
-    return snapshot.players.any(
-      (p) =>
-          p.seat == (mySeat + 2) % 4 &&
-          snapshot.scoreState.tichuCalls[p.id] == TichuCall.grandTichu,
-    );
+    final partner = TableRelationships(snapshot, playerId).partnerId;
+    return partner != null &&
+        snapshot.scoreState.tichuCalls[partner] == TichuCall.grandTichu;
   }
 
   /// Call Grand Tichu at this [grandStrength]: Dragon + Phoenix, either of

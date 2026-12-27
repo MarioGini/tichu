@@ -20,17 +20,14 @@ class LegalPlayGuard {
     // mahJong() returns false when there's no active wish, regardless of the
     // turn — so when the deck has no wish we can skip the per-turn check.
     final wish = deck.wish;
-    if (wish == CardFace.none || !hand.any((c) => c.face == wish)) {
+    if (wish == CardFace.none || !holdsFace(hand, wish)) {
       return moveGeneratorTurns;
     }
-    // [mahJong] per turn, with its turn-independent part (whether the hand
-    // can play the wish at all) computed once.
-    bool? canPlay;
+    // [mahJong] per turn: when the hand can play the wish, only turns with it.
+    if (!canPlayWish(deck, hand)) return moveGeneratorTurns;
     return [
       for (final turn in moveGeneratorTurns)
-        if (turn.cards.any((c) => c.face == wish) ||
-            !(canPlay ??= canPlayWish(deck, hand)))
-          turn,
+        if (holdsFace(turn.cards, wish)) turn,
     ];
   }
 
@@ -69,6 +66,8 @@ class LegalPlayGuard {
     if (deck.turn.type == TurnType.empty || deck.turn.type == TurnType.none) {
       return false;
     }
-    return !mahJong(deck, TichuTurn(TurnType.none, const []), hand);
+    return !mahJong(deck, _noTurn, hand);
   }
 }
+
+final TichuTurn _noTurn = TichuTurn.invalid();

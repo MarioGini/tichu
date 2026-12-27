@@ -42,13 +42,13 @@ void applyAcknowledgeSchupf(
 }
 
 bool hasPendingSchupfReceiptsForPlayer(GameEngineState state, String playerId) {
-  final player = state.players.firstWhere(
-    (p) => p.id == playerId,
-    orElse: () => state.players.first,
-  );
-  if (player.type != PlayerType.human) return false;
   final receipts = state.schupfReceipts[playerId];
-  return receipts != null && receipts.isNotEmpty;
+  if (receipts == null || receipts.isEmpty) return false;
+  // No closure: one would be allocated on entry, for every move of a playout.
+  for (final player in state.players) {
+    if (player.id == playerId) return player.type == PlayerType.human;
+  }
+  return state.players.first.type == PlayerType.human;
 }
 
 bool hasPendingHumanSchupfReceipts(GameEngineState state) {

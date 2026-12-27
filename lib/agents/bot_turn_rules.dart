@@ -27,7 +27,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
   var turns = LegalPlayGuard.filterMoveGeneratorTurns(
     deck: deck,
     hand: hand,
-    moveGeneratorTurns: generateLegalTurns(deck, List<Card>.from(hand)),
+    moveGeneratorTurns: generateLegalTurns(deck, hand),
   );
   if (turns.isEmpty) {
     // A lead always has a legal turn: the move generator is complete.
@@ -36,15 +36,16 @@ import 'package:tichu/game/turn/tichu_data.dart';
     return (turns: const [], canPass: true, pass: true);
   }
 
-  final finishing = [
-    for (final turn in turns)
-      if (turn.cards.length == hand.length) turn,
-  ];
+  var finishing = 0;
+  for (var i = 0; i < turns.length; i++) {
+    if (turns[i].cards.length == hand.length) finishing++;
+  }
+  if (finishing == 0) return (turns: turns, canPass: canPass, pass: false);
   if (holdBackForPartnerTichu(snapshot, playerId)) {
     // Never go out ahead of a partner who called Tichu (a quarter of the
     // former heuristic's failed Tichus were the caller's own partner
     // finishing first). When leading, play anything but the last cards.
-    if (finishing.length == turns.length) {
+    if (finishing == turns.length) {
       if (canPass) return (turns: const [], canPass: true, pass: true);
     } else {
       turns = [
@@ -52,8 +53,15 @@ import 'package:tichu/game/turn/tichu_data.dart';
           if (turn.cards.length != hand.length) turn,
       ];
     }
-  } else if (finishing.isNotEmpty) {
-    return (turns: finishing, canPass: false, pass: false);
+  } else {
+    return (
+      turns: [
+        for (final turn in turns)
+          if (turn.cards.length == hand.length) turn,
+      ],
+      canPass: false,
+      pass: false,
+    );
   }
   return (turns: turns, canPass: canPass, pass: false);
 }

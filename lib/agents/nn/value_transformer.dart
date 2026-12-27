@@ -6,6 +6,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/linear.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/simd_encoder.dart';
+import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -130,6 +131,29 @@ class ValueTransformer {
   /// [estimate] of every (snapshot, player) of [positions], with the
   /// encoder run on them as one batch.
   List<RoundOutcome> estimateAll(List<(GameSnapshot, String)> positions) {
+    _encodePositions(positions);
+    return [for (var i = 0; i < positions.length; i++) outcome(_heads[i])];
+  }
+
+  /// [estimateAll] without new lists: [read] gets each position's index and
+  /// outcome, which is valid only within that call.
+  void readEstimates(
+    List<(GameSnapshot, String)> positions,
+    void Function(int i, RoundOutcome outcome) read,
+  ) {
+    _encodePositions(positions);
+    for (var i = 0; i < positions.length; i++) {
+      read(i, factored ? _fill(_heads[i], _outcome) : outcome(_heads[i]));
+    }
+  }
+
+  final RoundOutcome _outcome = RoundOutcome(
+    Float64List(outcomeClasses),
+    Float64List(outcomeClasses),
+  );
+
+  /// The head's outputs for [positions] in [_heads].
+  void _encodePositions(List<(GameSnapshot, String)> positions) {
     final n = positions.length;
     _growPool(n);
     for (var i = 0; i < n; i++) {
@@ -141,7 +165,7 @@ class ValueTransformer {
       ).valueStateFeatures();
       _writeTokens(s, _holdersOf(snapshot, id, _leafHolders), _pool[i]);
     }
-    return [for (final out in _run(n)) outcome(out)];
+    _run(n);
   }
 
   /// The head's raw outputs for state features [s] and holders [h].
@@ -154,7 +178,10 @@ class ValueTransformer {
     for (final (i, (s, h)) in inputs.indexed) {
       _writeTokens(s, h, _pool[i]);
     }
-    return _run(inputs.length);
+    _run(inputs.length);
+    return [
+      for (var i = 0; i < inputs.length; i++) Float64List.fromList(_heads[i]),
+    ];
   }
 
   /// The embedded tokens of a batch, kept between calls: a search asks for
@@ -162,6 +189,8 @@ class ValueTransformer {
   final List<List<Float64List>> _pool = [];
   final List<List<Float64List>> _batch = [];
   final List<Float64List> _normed = [];
+  final List<Float64List> _hidden = [];
+  final List<Float64List> _heads = [];
   final Float64List _leafState = Float64List(stateFeatureCount);
   final Int32List _leafHolders = Int32List(_cards);
 
@@ -178,11 +207,13 @@ class ValueTransformer {
     while (_pool.length < n) {
       _pool.add([for (var t = 0; t < _tokens; t++) Float64List(dim)]);
       _normed.add(Float64List(dim));
+      _hidden.add(Float64List(dim));
+      _heads.add(Float64List(_head2.outputs));
     }
   }
 
-  /// The head's outputs for the first [n] positions of [_pool].
-  List<Float64List> _run(int n) {
+  /// The head's outputs for the first [n] positions of [_pool], in [_heads].
+  void _run(int n) {
     _batch
       ..clear()
       ..addAll(_pool.take(n));
@@ -190,7 +221,11 @@ class ValueTransformer {
     for (var i = 0; i < n; i++) {
       _norm.apply(_pool[i][0], _normed[i]);
     }
-    return headAll(_normed, n);
+    _head0.applyAll(_normed, _hidden, n);
+    for (var t = 0; t < n; t++) {
+      _relu(_hidden[t]);
+    }
+    _head2.applyAll(_hidden, _heads, n);
   }
 
   /// Writes the tokens before the encoder of state features [s] and holders
@@ -234,10 +269,7 @@ class ValueTransformer {
       _writeHandStructure(hands[k], _structureInputs);
       final token = x[1 + k];
       _structure.apply(_structureInputs, token);
-      final row = k * dim;
-      for (var d = 0; d < dim; d++) {
-        token[d] += _seat[row + d];
-      }
+      _addRow(token, _seat, k);
     }
     // A card token's inputs are one-hot per card: suit * 5 + location (mine,
     // left, partner, right, played).
@@ -249,32 +281,30 @@ class ValueTransformer {
       }
       final token = x[5 + r];
       _holders.applyOnes(held, token);
-      final row = r * dim;
-      for (var d = 0; d < dim; d++) {
-        token[d] += _rank[row + d];
-      }
+      _addRow(token, _rank, r);
     }
   }
 
-  /// The value head's raw outputs for the first [n] public tokens' states
-  /// [ys], as one batch ([Linear.applyAll]).
-  List<Float64List> headAll(List<Float64List> ys, int n) {
-    while (_hidden.length < n) {
-      _hidden.add(Float64List(dim));
+  /// Adds row [row] of [rows] to [token]. Never inlined: the
+  /// callers take the token out of a list of lists, and on such a local the
+  /// native compiler boxes every number read or written.
+  @pragma('vm:never-inline')
+  static void _addRow(Float64List token, Float64List rows, int row) {
+    final n = token.length;
+    final at = row * n;
+    for (var d = 0; d < n; d++) {
+      token[d] += rows[at + d];
     }
-    _head0.applyAll(ys, _hidden, n);
-    for (var t = 0; t < n; t++) {
-      final h = _hidden[t];
-      for (var d = 0; d < dim; d++) {
-        if (h[d] < 0) h[d] = 0;
-      }
-    }
-    final out = [for (var t = 0; t < n; t++) Float64List(_head2.outputs)];
-    _head2.applyAll(_hidden, out, n);
-    return out;
   }
 
-  final List<Float64List> _hidden = [];
+  /// Sets the negative numbers of [h] to 0; never inlined for the reason of
+  /// [_addRow].
+  @pragma('vm:never-inline')
+  static void _relu(Float64List h) {
+    for (var d = 0; d < h.length; d++) {
+      if (h[d] < 0) h[d] = 0;
+    }
+  }
 
   /// The outcome of [outputs]: class probabilities and the expected
   /// difference per class (points, the player's team minus the other).
@@ -282,23 +312,31 @@ class ValueTransformer {
     if (!factored) {
       return RoundOutcome.scalar(outputs[0] * scale);
     }
+    return _fill(
+      outputs,
+      RoundOutcome(Float64List(outcomeClasses), Float64List(outcomeClasses)),
+    );
+  }
+
+  /// [outcome] of the factored head's [outputs], written into [to].
+  RoundOutcome _fill(Float64List outputs, RoundOutcome to) {
     var top = outputs[0];
     for (var c = 1; c < outcomeClasses; c++) {
-      top = max(top, outputs[c]);
+      if (outputs[c] > top) top = outputs[c];
     }
-    final p = Float64List(outcomeClasses);
+    final p = to.probability;
     var z = 0.0;
     for (var c = 0; c < outcomeClasses; c++) {
       z += p[c] = exp(outputs[c] - top);
     }
-    final diff = Float64List(outcomeClasses);
+    final diff = to.difference;
     for (var c = 0; c < outcomeClasses; c++) {
       p[c] /= z;
       diff[c] = outputs[outcomeClasses + c] * scale;
     }
     diff[0] = doubleVictoryPoints;
     diff[1] = -doubleVictoryPoints;
-    return RoundOutcome(p, diff);
+    return to;
   }
 }
 
@@ -349,21 +387,24 @@ class RoundOutcome {
   /// (evenly when those are zero): the stronger hand, a caller's above all,
   /// usually leads the double victory, and an even split underrates a
   /// caller's chance (held out: 0.56 against 0.67 actual, 0.65 split so).
-  List<double> get firstOut {
-    final p = List<double>.filled(4, 0);
+  Float64List get firstOut => writeFirstOut(Float64List(4));
+
+  /// [firstOut] into [p].
+  Float64List writeFirstOut(Float64List p) {
+    p.fillRange(0, 4, 0);
     for (var c = 2; c < outcomeClasses; c++) {
       p[(c - 2) ~/ 4] += probability[c];
     }
-    void split(double doubleVictory, int a, int b) {
-      final sum = p[a] + p[b];
-      final share = sum > 0 ? p[a] / sum : 0.5;
-      p[a] += doubleVictory * share;
-      p[b] += doubleVictory * (1 - share);
-    }
-
-    split(probability[0], 0, 2);
-    split(probability[1], 1, 3);
+    _split(p, probability[0], 0, 2);
+    _split(p, probability[1], 1, 3);
     return p;
+  }
+
+  static void _split(Float64List p, double doubleVictory, int a, int b) {
+    final sum = p[a] + p[b];
+    final share = sum > 0 ? p[a] / sum : 0.5;
+    p[a] += doubleVictory * share;
+    p[b] += doubleVictory * (1 - share);
   }
 }
 
@@ -404,8 +445,9 @@ const int endgameContextCount = 10;
 Int32List _holdersOf(GameSnapshot snapshot, String playerId, Int32List h) {
   h.fillRange(0, h.length, -1);
   final players = snapshot.players;
-  final mySeat = players.firstWhere((p) => p.id == playerId).seat;
-  for (final player in players) {
+  final mySeat = TableRelationships(snapshot, playerId).mySeat;
+  for (var p = 0; p < players.length; p++) {
+    final player = players[p];
     if (player.seat == mySeat) continue;
     final cards = snapshot.hands[player.id] ?? const <Card>[];
     final k = (player.seat - mySeat + 4) % 4 - 1;
@@ -435,7 +477,8 @@ void _writeHandStructure(Float64List hand, Float64List out) {
   final through = _runsThrough(ranks);
   var flush = 0.0;
   for (var suit = 0; suit < _suits; suit++) {
-    flush = max(flush, _longestRun(hand, suit * _ranks, (suit + 1) * _ranks));
+    final run = _longestRun(hand, suit * _ranks, (suit + 1) * _ranks);
+    if (run > flush) flush = run;
   }
   final pairs = _structurePairs;
   var pairCount = 0.0;
@@ -493,7 +536,7 @@ double _longestRun(Float64List present, int from, int to) {
   var best = 0.0;
   for (var i = from; i < to; i++) {
     run = (run + 1) * present[i];
-    best = max(best, run);
+    if (run > best) best = run;
   }
   return best;
 }
@@ -511,7 +554,8 @@ Float64List _runsThrough(Float64List present) {
   run = 0;
   for (var i = n - 1; i >= 0; i--) {
     final bwd = run = (run + 1) * present[i];
-    through[i] = max(0, fwd[i] + bwd - 1) * present[i];
+    final length = fwd[i] + bwd - 1;
+    through[i] = (length > 0 ? length : 0.0) * present[i];
   }
   return through;
 }
@@ -520,10 +564,12 @@ double _longestRunWithWild(Float64List present, double wild) {
   var plain = 0.0;
   var filled = 0.0;
   var best = 0.0;
-  for (final p in present) {
+  for (var i = 0; i < present.length; i++) {
+    final p = present[i];
     filled = p > 0 ? filled + 1 : (plain + 1) * wild;
     plain = (plain + 1) * p;
-    best = max(best, max(plain, filled));
+    if (plain > best) best = plain;
+    if (filled > best) best = filled;
   }
   return best;
 }
@@ -642,7 +688,8 @@ void _writeEndgameContext(Float64List s, Float64List to, int at) {
   final lead = s[_trick];
   final others = activeCount - winnerActive;
   to[at + 8] = winnerOut;
-  to[at + 9] = max(0, others - passes) * (1 - lead) / 3;
+  final waiting = others - passes;
+  to[at + 9] = (waiting > 0 ? waiting : 0.0) * (1 - lead) / 3;
 }
 
 /// A linear layer (`out = weight * x + bias`) stored transposed, so

@@ -253,26 +253,39 @@ class HandDealer implements WorldDealer {
     }
   }
 
+  // Scratch of [_walk], a dealer deals dozens of worlds.
+  late final Float64List _state = Float64List(_head._hidden);
+  late final Float64List _open = Float64List(_head._hidden);
+  final Float64List _mixState = Float64List(3 * HandHead._mixed);
+  final Float64List _odds = Float64List(3);
+  final Int32List _left = Int32List(3);
+  final Int32List _kept = Int32List(3);
+  final Int32List _ranks = Int32List(3);
+  final Int32List _suits = Int32List(12);
+  final Int32List _high = Int32List(3);
+  final Int32List _same = Int32List(3);
+  late final Int8List _holders = Int8List(_pinned.length);
+
   /// Goes through the deal: [choose] gives each free card's holder from its
   /// odds (they add up to 1; 0 without room).
   void _walk(int Function(int slot, Float64List odds) choose) {
     final h = _head._hidden;
     const mixed = HandHead._mixed;
-    final state = Float64List.fromList(_start);
-    final open = Float64List(h);
-    final mixState = Float64List(3 * mixed);
-    final odds = Float64List(3);
-    final left = Int32List.fromList(_room);
+    final state = _state..setAll(0, _start);
+    final open = _open;
+    final mixState = _mixState;
+    final odds = _odds;
+    final left = _left..setAll(0, _room);
     // Room kept for the pinned cards still to come.
-    final kept = Int32List(3);
+    final kept = _kept..fillRange(0, 3, 0);
     for (final slot in _slots) {
       if (_pinned[slot] >= 0) kept[_pinned[slot]]++;
     }
     // Each hand's ranks and, per suit, ranks as bits; its high cards.
-    final ranks = Int32List(3);
-    final suits = Int32List(12);
-    final high = Int32List(3);
-    final same = Int32List(3);
+    final ranks = _ranks..fillRange(0, 3, 0);
+    final suits = _suits..fillRange(0, 12, 0);
+    final high = _high..fillRange(0, 3, 0);
+    final same = _same;
     var rankNow = -1;
     for (var i = 0; i < _slots.length; i++) {
       final slot = _slots[i];
@@ -366,7 +379,7 @@ class HandDealer implements WorldDealer {
 
   @override
   Deal deal(Random random) {
-    final holders = Int8List.fromList(_pinned);
+    final holders = _holders..setAll(0, _pinned);
     _walk((slot, odds) {
       var x = random.nextDouble();
       var holder = -1;

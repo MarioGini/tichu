@@ -1,4 +1,5 @@
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/refill.dart';
 import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -19,18 +20,16 @@ class LocalScoreTracker {
 
   /// Independent deep copy (for forking a round, e.g. counterfactual
   /// training labels).
-  LocalScoreTracker copy() {
-    final c = LocalScoreTracker().._state = _state;
-    for (final e in _capturedCards.entries) {
-      c._capturedCards[e.key] = List<Card>.from(e.value);
-    }
-    for (final e in _remainingHands.entries) {
-      c._remainingHands[e.key] = List<Card>.from(e.value);
-    }
-    c._finishOrder.addAll(_finishOrder);
-    c._tichuCalls.addAll(_tichuCalls);
-    c._playerSeats.addAll(_playerSeats);
-    return c;
+  LocalScoreTracker copy() => LocalScoreTracker()..copyFrom(this);
+
+  /// Makes this a [copy] of [other] in the collections it already has.
+  void copyFrom(LocalScoreTracker other) {
+    _state = other._state;
+    refillLists(_capturedCards, other._capturedCards);
+    refillLists(_remainingHands, other._remainingHands);
+    refill(_finishOrder, other._finishOrder);
+    refillMap(_tichuCalls, other._tichuCalls);
+    refillMap(_playerSeats, other._playerSeats);
   }
 
   ScoreState get state => _state;

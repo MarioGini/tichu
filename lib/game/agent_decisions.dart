@@ -6,6 +6,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/turn/utils/engine/turn_order.dart';
 
 /// A decision the engine is waiting for from one player.
 ///
@@ -70,12 +71,16 @@ abstract final class AgentDecisions {
     bool Function(GamePlayer player)? include,
     Set<String>? preSchupfDecided,
   }) {
-    bool accepts(GamePlayer p) => include == null || include(p);
-
-    for (final player in state.players) {
-      final receipts = state.schupfReceipts[player.id];
-      if (receipts != null && receipts.isNotEmpty && accepts(player)) {
-        return SchupfReceiptRequest(player.id);
+    final players = state.players;
+    if (state.schupfReceipts.isNotEmpty) {
+      for (var i = 0; i < players.length; i++) {
+        final player = players[i];
+        final receipts = state.schupfReceipts[player.id];
+        if (receipts != null &&
+            receipts.isNotEmpty &&
+            _accepts(include, player)) {
+          return SchupfReceiptRequest(player.id);
+        }
       }
     }
 
@@ -83,7 +88,9 @@ abstract final class AgentDecisions {
       for (var i = 0; i < state.players.length; i++) {
         final current = state.players[state.currentPlayerIndex];
         if (!state.grandTichuDecisions.containsKey(current.id)) {
-          return accepts(current) ? GrandTichuRequest(current.id) : null;
+          return _accepts(include, current)
+              ? GrandTichuRequest(current.id)
+              : null;
         }
         state.currentPlayerIndex =
             (state.currentPlayerIndex + 1) % state.players.length;
@@ -94,7 +101,7 @@ abstract final class AgentDecisions {
       if (preSchupfDecided != null) {
         final calls = state.scoreTracker.state.tichuCalls;
         for (final player in state.players) {
-          if (accepts(player) &&
+          if (_accepts(include, player) &&
               !preSchupfDecided.contains(player.id) &&
               !state.schupfSelections.containsKey(player.id) &&
               (calls[player.id] ?? TichuCall.none) == TichuCall.none) {
@@ -103,7 +110,8 @@ abstract final class AgentDecisions {
         }
       }
       for (final player in state.players) {
-        if (!state.schupfSelections.containsKey(player.id) && accepts(player)) {
+        if (!state.schupfSelections.containsKey(player.id) &&
+            _accepts(include, player)) {
           return SchupfRequest(player.id);
         }
       }
@@ -112,15 +120,20 @@ abstract final class AgentDecisions {
 
     final dragonBy = state.pendingDragonGiveBy;
     if (dragonBy != null) {
-      final player = state.players.firstWhere((p) => p.id == dragonBy);
-      if (!accepts(player)) return null;
+      final player = players[playerIndexById(state, dragonBy)];
+      if (!_accepts(include, player)) return null;
       return DragonGiveRequest(dragonBy, engine.opponentIds(state, dragonBy));
     }
 
     if (state.phase != GamePhase.play) return null;
     final current = state.players[state.currentPlayerIndex];
-    return accepts(current) ? TurnRequest(current.id) : null;
+    return _accepts(include, current) ? TurnRequest(current.id) : null;
   }
+
+  static bool _accepts(
+    bool Function(GamePlayer player)? include,
+    GamePlayer player,
+  ) => include == null || include(player);
 
   /// Ask [agent] for its answer to [request] and return it as an action.
   /// Returns null only for a [PreSchupfTichuRequest] answered with "no".

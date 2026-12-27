@@ -24,9 +24,13 @@ bool handContainsAll(List<Card> hand, List<Card> cards) {
 }
 
 void removeCardsFromHand(List<Card> hand, List<Card> cards) {
-  for (final card in cards) {
-    final index = hand.indexWhere((candidate) => _sameCard(card, candidate));
-    if (index != -1) hand.removeAt(index);
+  for (var c = 0; c < cards.length; c++) {
+    for (var i = 0; i < hand.length; i++) {
+      if (_sameCard(cards[c], hand[i])) {
+        hand.removeAt(i);
+        break;
+      }
+    }
   }
 }
 

@@ -53,7 +53,9 @@ class TichuCallActor {
   /// heuristic [margin] there.
   double logit(GameSnapshot snapshot, String playerId, double margin) =>
       marginWeight * margin +
-      residual.predict(callFeatures(snapshot, playerId));
+      residual.predict(callFeatures(snapshot, playerId, into: _input));
+
+  static final Float64List _input = Float64List(callFeatureCount);
 }
 
 /// Calls from [TichuCallActor]s: Tichu from [tichuActor], Grand Tichu from

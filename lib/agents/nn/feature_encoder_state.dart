@@ -123,10 +123,15 @@ extension _StateEncoding on FeatureEncoder {
       return;
     }
     f[partnerSignalOffset + 1] = 1.0;
-    var played = PartnerConvention.highCards([
-      for (final e in snapshot.roundLog)
-        if (e.playerId == partner.id) ...e.cards,
-    ]);
+    var played = 0;
+    final log = snapshot.roundLog;
+    for (var i = 0; i < log.length; i++) {
+      final e = log[i];
+      if (e.playerId != partner.id) continue;
+      for (var c = 0; c < e.cards.length; c++) {
+        if (PartnerConvention.isHighCard(e.cards[c])) played++;
+      }
+    }
     final gift = snapshot.schupfSelections[playerId]?.toPartner;
     if (gift != null &&
         PartnerConvention.isHighCard(gift) &&
@@ -175,13 +180,13 @@ extension _StateEncoding on FeatureEncoder {
       final o = historyOffset + i * 22;
       if (minSingle[i].isFinite) {
         f[o + 17] = 1.0;
-        f[o + 18] = (minSingle[i] / 15.0).clamp(0.0, 1.0);
+        f[o + 18] = _unit(minSingle[i] / 15.0);
       }
       if (minPair[i].isFinite) {
         f[o + 19] = 1.0;
-        f[o + 20] = (minPair[i] / 15.0).clamp(0.0, 1.0);
+        f[o + 20] = _unit(minPair[i] / 15.0);
       }
-      f[o + 21] = (passes[i] / 5.0).clamp(0.0, 1.0);
+      f[o + 21] = _unit(passes[i] / 5.0);
     }
   }
 
@@ -210,28 +215,27 @@ extension _StateEncoding on FeatureEncoder {
         case TurnType.none || TurnType.empty || TurnType.dog:
           break;
       }
-      f[o + 8] = (turn.value / 25.0).clamp(-1.0, 1.0);
+      f[o + 8] = _signedUnit(turn.value / 25.0);
       f[o + 9] = turn.cards.length / 14.0;
       f[o + 19] =
-          turn.type == TurnType.single &&
-              turn.cards.any((c) => c.face == CardFace.dragon)
+          turn.type == TurnType.single && holdsFace(turn.cards, CardFace.dragon)
           ? 1.0
           : 0.0;
     }
-    f[o + 10] = (snapshot.trickPoints / 50.0).clamp(-1.0, 1.0);
+    f[o + 10] = _signedUnit(snapshot.trickPoints / 50.0);
 
     final winner = deck.currentWinner;
     if (winner.isNotEmpty) {
       final rel = _relativeSeat(winner);
       if (rel >= 0) f[o + 11 + rel] = 1.0;
     }
-    f[o + 15] = (snapshot.consecutivePasses / 3.0).clamp(0.0, 1.0);
+    f[o + 15] = _unit(snapshot.consecutivePasses / 3.0);
 
     final wish = snapshot.activeWish;
     if (wish != CardFace.none) {
       f[o + 16] = 1.0;
       f[o + 17] = faceRank(wish) / 14.0;
-      f[o + 18] = _hand.any((c) => c.face == wish) ? 1.0 : 0.0;
+      f[o + 18] = holdsFace(_hand, wish) ? 1.0 : 0.0;
     }
   }
 
@@ -252,7 +256,7 @@ extension _StateEncoding on FeatureEncoder {
       final call = score.tichuCalls[id] ?? TichuCall.none;
       f[o + 5] = call == TichuCall.tichu ? 1.0 : 0.0;
       f[o + 6] = call == TichuCall.grandTichu ? 1.0 : 0.0;
-      f[o + 7] = ((score.playerRoundPoints[id] ?? 0) / 100.0).clamp(-1.0, 1.0);
+      f[o + 7] = _signedUnit((score.playerRoundPoints[id] ?? 0) / 100.0);
       f[o + 8] = _knownPassedHeld(id) / 3.0;
     }
   }
@@ -278,10 +282,7 @@ extension _StateEncoding on FeatureEncoder {
     f[o + 1] = myCall == TichuCall.tichu ? 1.0 : 0.0;
     f[o + 2] = myCall == TichuCall.grandTichu ? 1.0 : 0.0;
     f[o + 3] = (snapshot.canCallTichuByPlayer[playerId] ?? false) ? 1.0 : 0.0;
-    f[o + 4] = ((score.playerRoundPoints[playerId] ?? 0) / 100.0).clamp(
-      -1.0,
-      1.0,
-    );
+    f[o + 4] = _signedUnit((score.playerRoundPoints[playerId] ?? 0) / 100.0);
     f[o + 5] = score.finishOrder.length / 4.0;
     if (score.finishOrder.isNotEmpty) {
       final first = _relativeSeat(score.finishOrder.first);
@@ -298,15 +299,14 @@ extension _StateEncoding on FeatureEncoder {
     final oppRound = myTeam == 0 ? score.teamTwoRound : score.teamOneRound;
     final ownTotal = myTeam == 0 ? score.teamOneTotal : score.teamTwoTotal;
     final oppTotal = myTeam == 0 ? score.teamTwoTotal : score.teamOneTotal;
-    f[o + 9] = (ownRound / 100.0).clamp(-1.0, 1.0);
-    f[o + 10] = (oppRound / 100.0).clamp(-1.0, 1.0);
-    f[o + 11] = ((ownTotal + ownRound - oppTotal - oppRound) / 500.0).clamp(
-      -1.0,
-      1.0,
+    f[o + 9] = _signedUnit(ownRound / 100.0);
+    f[o + 10] = _signedUnit(oppRound / 100.0);
+    f[o + 11] = _signedUnit(
+      (ownTotal + ownRound - oppTotal - oppRound) / 500.0,
     );
     final target = score.targetScore > 0 ? score.targetScore : 1000;
-    f[o + 12] = ((target - ownTotal) / target).clamp(0.0, 1.0);
-    f[o + 13] = ((target - oppTotal) / target).clamp(0.0, 1.0);
+    f[o + 12] = _unit((target - ownTotal) / target);
+    f[o + 13] = _unit((target - oppTotal) / target);
     f[o + 14] = _k.unseenBombPossible ? 1.0 : 0.0;
   }
 }

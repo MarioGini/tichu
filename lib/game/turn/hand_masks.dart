@@ -23,6 +23,30 @@ Card _card(int v, int color) => _rankCards[(v - _two) * _suits + color];
 
 final Card _mahJongCard = Card(CardFace.mahJong, CardColor.special);
 final Card _dragonCard = Card(CardFace.dragon, CardColor.special);
+
+/// The singles by face and colour and the pairs by rank and colours
+/// (the second [_suits]: the Phoenix), each made once: most turns of a
+/// playout are one of them. Their lists cannot be changed.
+final List<TichuTurn?> _singles = List.filled(20 * 8, null);
+final List<TichuTurn?> _pairs = List.filled((_ace + 1) * 32, null);
+final TichuTurn _phoenixLead = TichuTurn(TurnType.single, const [
+  Card.phoenix(1.5),
+]);
+
+/// The turn of the single [card] of face index [v] (not the Phoenix, whose
+/// value varies).
+TichuTurn _singleOf(int v, Card card) => _singles[v * 8 + card.color.index] ??=
+    TichuTurn(TurnType.single, List.unmodifiable([card]));
+
+TichuTurn _pairOf(int v, int first, int second) =>
+    _pairs[(v * 4 + first) * 8 + second] ??= TichuTurn(
+      TurnType.pair,
+      List.unmodifiable([
+        _card(v, first),
+        if (second == _suits) _phoenixAs[v] else _card(v, second),
+      ]),
+    );
+
 final Card _dogCard = Card(CardFace.dog, CardColor.special);
 
 /// Face indices of the Dragon and the Dog ([CardFace] after the ace: the
@@ -333,12 +357,12 @@ class HandMasks {
       final n = _choose(v, 1, everySuit: everySuit);
       for (var i = 0; i < n; i++) {
         final card = _faceCard(v, _pick[i]);
-        if (card.value > above) out.add(TichuTurn(TurnType.single, [card]));
+        if (card.value > above) out.add(_singleOf(v, card));
       }
     }
     if (!_phoenix) return;
     if (table == null) {
-      out.add(TichuTurn(TurnType.single, const [Card.phoenix(1.5)]));
+      out.add(_phoenixLead);
     } else if (table.cards.isNotEmpty &&
         table.cards.first.face != CardFace.dragon) {
       out.add(TichuTurn(TurnType.single, [Card.phoenix(table.value + 0.5)]));
@@ -354,20 +378,13 @@ class HandMasks {
       final n = _choose(v, 2, everySuit: everySuit);
       for (var i = 0; i < n - 1; i++) {
         for (var j = i + 1; j < n; j++) {
-          out.add(
-            TichuTurn(TurnType.pair, [
-              _inHand(v, _pick[i]),
-              _inHand(v, _pick[j]),
-            ]),
-          );
+          out.add(_pairOf(v, _colorAt(v, _pick[i]), _colorAt(v, _pick[j])));
         }
       }
       if (!_phoenix) continue;
       final m = _choose(v, 1, everySuit: everySuit);
       for (var i = 0; i < m; i++) {
-        out.add(
-          TichuTurn(TurnType.pair, [_inHand(v, _pick[i]), _phoenixAs[v]]),
-        );
+        out.add(_pairOf(v, _colorAt(v, _pick[i]), _suits));
       }
     }
   }

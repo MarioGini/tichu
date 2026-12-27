@@ -143,11 +143,15 @@ class FeatureEncoder {
   /// seats, self), the others zero: a search ends every rollout with them.
   Float64List valueStateFeatures() => _encodeValueState(_emptyState());
 
+  /// Copied over a buffer to clear it: natively `fillRange` of a typed list
+  /// writes each number through a call.
+  static final Float64List _zeros = Float64List(stateFeatureCount);
+
   Float64List _emptyState() {
     final buffer = _stateBuffer;
     return buffer == null
         ? Float64List(stateFeatureCount)
-        : (buffer..fillRange(0, stateFeatureCount, 0));
+        : (buffer..setRange(0, stateFeatureCount, _zeros));
   }
 
   // ── Action ───────────────────────────────────────────────────────────────

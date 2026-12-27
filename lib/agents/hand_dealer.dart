@@ -253,6 +253,11 @@ class HandDealer implements WorldDealer {
     }
   }
 
+  /// The logarithms of the room a hand can have.
+  static final Float64List _logs = Float64List.fromList([
+    for (var n = 0; n <= 14; n++) log(n),
+  ]);
+
   // Scratch of [_walk], a dealer deals dozens of worlds.
   late final Float64List _state = Float64List(_head._hidden);
   late final Float64List _open = Float64List(_head._hidden);
@@ -271,6 +276,15 @@ class HandDealer implements WorldDealer {
   void _walk(int Function(int slot, Float64List odds) choose) {
     final h = _head._hidden;
     const mixed = HandHead._mixed;
+    // Read once: the loops below run for every card, holder and number.
+    final roomWeight = _head._room;
+    final dealtAdds = _head._dealt;
+    final mixNear = _head._mixNear;
+    final out = _head._out;
+    final base = _base;
+    final reads = _read;
+    final nears = _near;
+    final mix = _mix;
     final state = _state..setAll(0, _start);
     final open = _open;
     final mixState = _mixState;
@@ -305,15 +319,15 @@ class HandDealer implements WorldDealer {
         var top = double.negativeInfinity;
         for (var k = 0; k < 3; k++) {
           if (left[k] <= kept[k]) continue;
-          var x = _base[i * 3 + k] + _head._room[k] * log(left[k]);
+          var x = base[i * 3 + k] + roomWeight[k] * _logs[left[k]];
           final read = (i * 3 + k) * h;
           for (var d = 0; d < h; d++) {
-            x += open[d] * _read[read + d];
+            x += open[d] * reads[read + d];
           }
           // The one feature of each group; a special card has only the last.
           final f3 = 14 + high[k];
           final near = (i * 3 + k) * HandHead._near;
-          x += _near[near + f3];
+          x += nears[near + f3];
           var f0 = f3;
           var f1 = f3;
           var f2 = f3;
@@ -321,12 +335,11 @@ class HandDealer implements WorldDealer {
             f0 = same[k];
             f1 = 4 + _run(ranks[k], rank);
             f2 = 9 + _run(suits[k * 4 + suit], rank);
-            x += _near[near + f0] + _near[near + f1] + _near[near + f2];
+            x += nears[near + f0] + nears[near + f1] + nears[near + f2];
           }
-          final mixNear = _head._mixNear;
           for (var d = 0; d < mixed; d++) {
             var y =
-                _mix[i * mixed + d] +
+                mix[i * mixed + d] +
                 mixState[k * mixed + d] +
                 mixNear[f3 * mixed + d];
             if (!special) {
@@ -335,7 +348,7 @@ class HandDealer implements WorldDealer {
                   mixNear[f1 * mixed + d] +
                   mixNear[f2 * mixed + d];
             }
-            if (y > 0) x += y * _head._out[d];
+            if (y > 0) x += y * out[d];
           }
           odds[k] = x;
           if (x > top) top = x;
@@ -355,7 +368,7 @@ class HandDealer implements WorldDealer {
       left[holder]--;
       final dealt = (slot * 3 + holder) * h;
       for (var d = 0; d < h; d++) {
-        state[d] += _head._dealt[dealt + d];
+        state[d] += dealtAdds[dealt + d];
       }
       if (special) {
         if (slot >= 54) high[holder]++;

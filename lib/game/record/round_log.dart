@@ -104,8 +104,7 @@ class RoundLog {
     for (final c in cards) {
       _moves.write(cardChar(c, inCombination: combination));
     }
-    final w = _rankChars[wish];
-    if (w != null) _moves.write('=$w');
+    if (wish.isRank) _moves.write('=${_rankChar(wish)}');
     _lastWasPlay = true;
     actionSeats.add(seat);
   }
@@ -160,10 +159,13 @@ const List<CardColor> _colors = [
 ];
 
 /// One-character ranks of the log: `2`..`9`, `T`, `J`, `Q`, `K`, `A`.
-final Map<CardFace, String> _rankChars = {
-  for (final face in CardFace.ranks)
-    face: face == CardFace.ten ? 'T' : rankLabel(face),
-};
+String _rankChar(CardFace face) => face == CardFace.ten ? 'T' : rankLabel(face);
+
+/// The rank written [char]; [what] names it in the error when none is.
+CardFace _rankOf(String char, String what) => CardFace.ranks.firstWhere(
+  (face) => _rankChar(face) == char,
+  orElse: () => throw FormatException('bad $what "$char"'),
+);
 
 const int _mahJong = 52;
 const int _dog = 53;
@@ -186,7 +188,7 @@ String cardChar(Card card, {bool inCombination = false}) {
   if (card.face == CardFace.phoenix && inCombination) {
     final v = card.value;
     if (v == v.roundToDouble() && v >= 2 && v <= 14) {
-      return '~${_rankChars[CardFace.ranks[v.toInt() - 2]]}';
+      return '~${_rankChar(CardFace.values[v.toInt()])}';
     }
   }
   return _cardAlphabet[cardIndex(card)];
@@ -402,12 +404,7 @@ List<RoundLogStep> replayRoundLog(String log, List<String> names) {
       if (!r.done && r.peek == '=') {
         r.next();
         final rank = r.next();
-        wish = _rankChars.entries
-            .firstWhere(
-              (e) => e.value == rank,
-              orElse: () => throw FormatException('bad wish "$rank"'),
-            )
-            .key;
+        wish = _rankOf(rank, 'wish');
         wishText = ', wishes $rank';
       }
       take(seat, cards);
@@ -464,13 +461,7 @@ class _Reader {
   int card() {
     final c = next();
     if (c == '~') {
-      final rank = next();
-      phoenixAs = _rankChars.entries
-          .firstWhere(
-            (e) => e.value == rank,
-            orElse: () => throw FormatException('bad Phoenix rank "$rank"'),
-          )
-          .key;
+      phoenixAs = _rankOf(next(), 'Phoenix rank');
       return _phoenix;
     }
     final index = _cardAlphabet.indexOf(c);

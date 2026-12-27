@@ -17,7 +17,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// second. F's partner T and S's partner C play on. The round ends when T
 /// or C plays their last card; that player takes the trick on the table,
 /// the other one (last) gives their hand to the opponents and their tricks
-/// to F (`ScoreTracker._computeNormalCardPoints`). Every Tichu call is
+/// to F (`ScoreState.withRoundEnd`). Every Tichu call is
 /// decided (F's), double victories are impossible, so the card points (100
 /// in all) are the only thing left to play for, and maximising them is the
 /// same as maximising the chance to win the match (a deterministic game

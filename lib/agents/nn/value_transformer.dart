@@ -198,6 +198,9 @@ class ValueTransformer {
   final List<Float64List> _hands = [
     for (var k = 0; k < 4; k++) Float64List(_cards),
   ];
+
+  /// Copied over a hand to clear it (`fillRange` is slow natively).
+  final Float64List _noCards = Float64List(_cards);
   final Int32List _where = Int32List(_cards);
   final Int32List _held = Int32List(_suits);
   final Float64List _structureInputs = Float64List(handStructureCount);
@@ -236,7 +239,7 @@ class ValueTransformer {
     final hands = _hands;
     final where = _where;
     for (var k = 1; k < 4; k++) {
-      hands[k].fillRange(0, _cards, 0);
+      hands[k].setRange(0, _cards, _noCards);
     }
     for (var c = 0; c < _cards; c++) {
       hands[0][c] = s[c];
@@ -289,9 +292,12 @@ class ValueTransformer {
   /// callers take the token out of a list of lists, and on such a local the
   /// native compiler boxes every number read or written.
   @pragma('vm:never-inline')
+  @pragma('vm:unsafe:no-bounds-checks')
   static void _addRow(Float64List token, Float64List rows, int row) {
     final n = token.length;
     final at = row * n;
+    // The loop skips bounds checks.
+    RangeError.checkValidRange(at, at + n, rows.length);
     for (var d = 0; d < n; d++) {
       token[d] += rows[at + d];
     }

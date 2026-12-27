@@ -84,72 +84,78 @@ class Mlp {
   /// indexing for the first layer (subsequent layers already use the
   /// pre-allocated typed buffers). Callers that already have a typed input
   /// avoid an allocation/copy.
-  @pragma('vm:unsafe:no-bounds-checks')
   Float64List _forwardTyped(Float64List input) {
-    var inBuf = input;
-    var inLen = input.length;
-    final active = _active;
-
+    var x = input;
     for (var l = 0; l < numLayers; l++) {
-      final w = _weights[l];
-      final b = _biases[l];
-      final outLen = b.length;
       final out = _buffers[l];
-      final isHidden = l < numLayers - 1;
-      // The loops below skip bounds checks.
-      if (inLen > inBuf.length ||
-          inLen > active.length ||
-          out.length != outLen ||
-          w.length != outLen * inLen) {
-        throw StateError('Mlp: layer $l buffers do not match');
-      }
+      _layer(_weights[l], _biases[l], x, out, _active, l < numLayers - 1);
+      x = out;
+    }
+    return x;
+  }
 
-      // Only the nonzero inputs (sparse features, ReLU zeros): a zero adds
-      // nothing, so the sums are bit for bit those over every input, in
-      // the same order.
-      var count = 0;
-      for (var i = 0; i < inLen; i++) {
-        if (inBuf[i] != 0) active[count++] = i;
-      }
-      // Four outputs at a time share the loads of the inputs.
-      var j = 0;
-      for (; j + 4 <= outLen; j += 4) {
-        final base0 = j * inLen;
-        final base1 = base0 + inLen;
-        final base2 = base1 + inLen;
-        final base3 = base2 + inLen;
-        var sum0 = b[j];
-        var sum1 = b[j + 1];
-        var sum2 = b[j + 2];
-        var sum3 = b[j + 3];
-        for (var k = 0; k < count; k++) {
-          final i = active[k];
-          final x = inBuf[i];
-          sum0 += w[base0 + i] * x;
-          sum1 += w[base1 + i] * x;
-          sum2 += w[base2 + i] * x;
-          sum3 += w[base3 + i] * x;
-        }
-        out[j] = isHidden && sum0 < 0 ? 0.0 : sum0;
-        out[j + 1] = isHidden && sum1 < 0 ? 0.0 : sum1;
-        out[j + 2] = isHidden && sum2 < 0 ? 0.0 : sum2;
-        out[j + 3] = isHidden && sum3 < 0 ? 0.0 : sum3;
-      }
-      for (; j < outLen; j++) {
-        var sum = b[j];
-        final base = j * inLen;
-        for (var k = 0; k < count; k++) {
-          final i = active[k];
-          sum += w[base + i] * inBuf[i];
-        }
-        out[j] = isHidden && sum < 0 ? 0.0 : sum;
-      }
-
-      inBuf = out;
-      inLen = outLen;
+  /// One layer: `w · x + b` into [out], with a ReLU when [hidden]. Never
+  /// inlined: the caller takes the buffers out of lists of lists, and on
+  /// such a local the native compiler boxes every number written.
+  @pragma('vm:never-inline')
+  @pragma('vm:unsafe:no-bounds-checks')
+  static void _layer(
+    Float64List w,
+    Float64List b,
+    Float64List x,
+    Float64List out,
+    Int32List active,
+    bool hidden,
+  ) {
+    final inLen = x.length;
+    final outLen = b.length;
+    // The loops below skip bounds checks.
+    if (inLen > active.length ||
+        out.length != outLen ||
+        w.length != outLen * inLen) {
+      throw StateError('Mlp: the buffers of a layer do not match');
     }
 
-    return _buffers.last;
+    // Only the nonzero inputs (sparse features, ReLU zeros): a zero adds
+    // nothing, so the sums are bit for bit those over every input, in
+    // the same order.
+    var count = 0;
+    for (var i = 0; i < inLen; i++) {
+      if (x[i] != 0) active[count++] = i;
+    }
+    // Four outputs at a time share the loads of the inputs.
+    var j = 0;
+    for (; j + 4 <= outLen; j += 4) {
+      final base0 = j * inLen;
+      final base1 = base0 + inLen;
+      final base2 = base1 + inLen;
+      final base3 = base2 + inLen;
+      var sum0 = b[j];
+      var sum1 = b[j + 1];
+      var sum2 = b[j + 2];
+      var sum3 = b[j + 3];
+      for (var k = 0; k < count; k++) {
+        final i = active[k];
+        final v = x[i];
+        sum0 += w[base0 + i] * v;
+        sum1 += w[base1 + i] * v;
+        sum2 += w[base2 + i] * v;
+        sum3 += w[base3 + i] * v;
+      }
+      out[j] = hidden && sum0 < 0 ? 0.0 : sum0;
+      out[j + 1] = hidden && sum1 < 0 ? 0.0 : sum1;
+      out[j + 2] = hidden && sum2 < 0 ? 0.0 : sum2;
+      out[j + 3] = hidden && sum3 < 0 ? 0.0 : sum3;
+    }
+    for (; j < outLen; j++) {
+      var sum = b[j];
+      final base = j * inLen;
+      for (var k = 0; k < count; k++) {
+        final i = active[k];
+        sum += w[base + i] * x[i];
+      }
+      out[j] = hidden && sum < 0 ? 0.0 : sum;
+    }
   }
 
   /// Compute Q-value for a single state-action pair (output size == 1).

@@ -236,6 +236,7 @@ class ClaimSolver {
   /// Callers only compare the bound with [ClaimResult.cap] - 1 and above, so
   /// below that it may return any value under cap - 1: when fewer ranks
   /// are held once under the single threshold, it returns their count.
+  @pragma('vm:unsafe:no-bounds-checks')
   static int _unsafeSingletons(Int32List c, int ph, Int32List t) {
     // Rank bit masks (bit r = rank r, 1..14): held, held once, held >= 2.
     var held = 0;
@@ -527,21 +528,24 @@ class _ClaimMemo {
 
   static final Map<int, _ClaimMemo> _bySignature = <int, _ClaimMemo>{};
 
-  // The table: 2^19 slots (~5 MB), cleared between top-level queries once
+  // The table: 2^19 slots (4 MB), cleared between top-level queries once
   // half full, or when the signature ids run out.
   static const int _bits = 19;
   static const int _size = 1 << _bits;
   static const int _mask = _size - 1;
   static const int _maxIds = 1 << 12;
 
-  /// A slot's key in two integers: the low 17 bits of the state key with the
-  /// signature id above them, and the state key's other bits (state keys are
-  /// < 2 * 5^14 < 2^34, ids < 2^12). An id is at least 1, so a low half of 0
-  /// is an empty slot. Not one double: natively `int.toDouble` is a call that
-  /// allocates its result.
-  static Int32List? _low;
-  static Int32List? _high;
-  static Int16List? _values;
+  /// The slots, two integers each and side by side, so that a probe reads
+  /// one cache line. The first holds the low 17 bits of the state key with
+  /// the signature id above them; an id is at least 1, so 0 is an empty
+  /// slot. The second holds the state key's other bits (state keys are
+  /// < 2 * 5^14 < 2^34, ids < 2^12) above the score plus [_scoreBase] in
+  /// [_scoreBits] bits. Not one double: natively `int.toDouble` is a call
+  /// that allocates its result.
+  static Int32List? _table;
+  static const int _scoreBits = 14;
+  static const int _scoreMask = (1 << _scoreBits) - 1;
+  static const int _scoreBase = 64;
   static int _count = 0;
   static int _nextId = 1;
   static int _currentGeneration = 0;
@@ -570,15 +574,13 @@ class _ClaimMemo {
   /// a clear never happens in the middle of a search.
   void _ensure() {
     if (_count >= _size >> 1 || _nextId >= _maxIds) {
-      _low!.fillRange(0, _size, 0);
+      _table!.fillRange(0, 2 * _size, 0);
       _count = 0;
       _nextId = 1;
       _currentGeneration++;
     }
     if (_generation != _currentGeneration) {
-      _low ??= Int32List(_size);
-      _high ??= Int32List(_size);
-      _values ??= Int16List(_size);
+      _table ??= Int32List(2 * _size);
       _id = _nextId++;
       _generation = _currentGeneration;
     }
@@ -587,7 +589,7 @@ class _ClaimMemo {
   /// Score of the hand (state [key], rank counts [c], [ph] Phoenix) under
   /// thresholds [t]; see [solve].
   int score(int key, Int32List c, int ph, Int32List t) {
-    if (_low == null ||
+    if (_table == null ||
         _generation != _currentGeneration ||
         _count >= _size >> 1) {
       _ensure();
@@ -598,51 +600,57 @@ class _ClaimMemo {
   /// The memoised score of state [key], or null.
   int? lookup(int key) {
     if (key == 0) return 0;
-    if (_low == null ||
+    if (_table == null ||
         _generation != _currentGeneration ||
         _count >= _size >> 1) {
       _ensure();
     }
     final slot = _find(key);
-    return _low![slot] == 0 ? null : _values![slot];
+    return _table![slot] == 0 ? null : _scoreAt(slot);
   }
 
   /// Store a score found without the search (the lower bound).
   void remember(int key, int score) {
     if (key == 0) return;
-    if (_low == null ||
+    if (_table == null ||
         _generation != _currentGeneration ||
         _count >= _size >> 1) {
       _ensure();
     }
-    _store(key, score);
+    final slot = _find(key);
+    if (_table![slot] == 0) _store(slot, key, score);
   }
 
-  /// The slot of state [key], or the empty one it goes to. The hash spreads
-  /// the halves by odd factors: no division, and every product stays below
-  /// 2^53 (dart2js).
+  /// Index in [_table] of state [key], or of the empty slot it goes to.
+  /// The hash spreads the halves by odd factors: no division, and every
+  /// product stays below 2^53 (dart2js).
   @pragma('vm:unsafe:no-bounds-checks')
   int _find(int key) {
-    final lows = _low!;
-    final highs = _high!;
+    final table = _table!;
     final bits = key & 0x1ffff;
     final low = bits | _id << 17;
     final high = key ~/ 0x20000;
-    var slot = (bits * 40503 + high * 30011 + _id * 92821) & _mask;
+    var at = 2 * ((bits * 40503 + high * 30011 + _id * 92821) & _mask);
     while (true) {
-      final k = lows[slot];
-      if (k == 0 || (k == low && highs[slot] == high)) return slot;
-      slot = (slot + 1) & _mask;
+      final k = table[at];
+      if (k == 0 || (k == low && table[at + 1] >> _scoreBits == high)) {
+        return at;
+      }
+      at = (at + 2) & (2 * _size - 1);
     }
   }
+
+  /// The score in the slot at [at].
+  static int _scoreAt(int at) => (_table![at + 1] & _scoreMask) - _scoreBase;
 
   /// Minimum of `64 * beatable - unbeatable` over the partitions of the
   /// rank multiset [c] (index 1..14) plus [ph] Phoenix, with key [key].
   /// [c] is modified during the search and restored.
+  @pragma('vm:unsafe:no-bounds-checks')
   int solve(int key, Int32List c, int ph, Int32List t) {
     if (key == 0) return 0;
     final slot = _find(key);
-    if (_low![slot] != 0) return _values![slot];
+    if (_table![slot] != 0) return _scoreAt(slot);
 
     var a = 1;
     while (a <= 14 && c[a] == 0) {
@@ -652,12 +660,12 @@ class _ClaimMemo {
     if (a > 14) {
       // Only the Phoenix is left: a single of value 1.5.
       best = t[ClaimSolver._kSingle] <= 1 ? -1 : 64;
-      _store(key, best);
+      _store(slot, key, best);
       return best;
     }
 
     if (ClaimSolver._unsafeSingletons(c, ph, t) >= ClaimResult.cap) {
-      _store(key, _capScore);
+      _store(slot, key, _capScore);
       return _capScore;
     }
 
@@ -784,7 +792,7 @@ class _ClaimMemo {
     }
 
     if (best > _capScore - 64) best = _capScore;
-    _store(key, best);
+    _store(slot, key, best);
     return best;
   }
 
@@ -795,13 +803,17 @@ class _ClaimMemo {
     return true;
   }
 
-  /// Insert (the search may have filled slots since the lookup).
-  void _store(int key, int score) {
-    final slot = _find(key);
-    if (_low![slot] != 0) return;
-    _low![slot] = (key & 0x1ffff) | _id << 17;
-    _high![slot] = key ~/ 0x20000;
-    _values![slot] = score;
+  /// Stores state [key], which has no slot yet; [from] is where [_find]
+  /// ended for it (the search may have filled that slot since).
+  @pragma('vm:unsafe:no-bounds-checks')
+  void _store(int from, int key, int score) {
+    final table = _table!;
+    var at = from;
+    while (table[at] != 0) {
+      at = (at + 2) & (2 * _size - 1);
+    }
+    table[at] = (key & 0x1ffff) | _id << 17;
+    table[at + 1] = (key ~/ 0x20000) << _scoreBits | (score + _scoreBase);
     _count++;
   }
 

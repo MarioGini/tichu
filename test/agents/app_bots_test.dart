@@ -8,7 +8,6 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/game_record.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/test_bots.dart';
@@ -36,7 +35,7 @@ void main() {
       Card(CardFace.five, CardColor.blue),
       Card(CardFace.king, CardColor.green),
     ];
-    final agent = AppBots.current.build(aiTestSelfId);
+    final agent = AppBots.current.build(aiSelf);
     final action = await agent.selectTurn(aiSnapshot(myHand: hand));
     expect(action, isA<PlayTurnAction>());
     final played = (action as PlayTurnAction).cards.single;
@@ -72,7 +71,7 @@ void main() {
         id,
         const GrandTichuDecisionAction(playerId: 'p0', call: false),
       );
-      return engine.state.schupfSelections['p2']!.toPartner.face;
+      return engine.state.schupf[2]!.toPartner.face;
     }
 
     await runtime.startGame(id);
@@ -92,19 +91,24 @@ void main() {
 /// Deals seat 2 the hand of a real game: the Phoenix its only high card,
 /// next to two Kings.
 class _PhoenixEngine extends RecordingGameEngine {
-  _PhoenixEngine()
-    : super(
-        GameEngineImpl(random: Random(1)),
-        botDescription: AppBots.describe,
-      );
+  _PhoenixEngine() : super(random: Random(1), botDescription: AppBots.describe);
 
   late GameEngineState state;
   GameRecord? get record => recordFor(state.gameId);
 
   @override
-  void startGame(GameEngineState state) {
-    super.startGame(state);
-    _deal(this.state = state);
+  GameEngineState createGame({
+    required String gameId,
+    required List<GamePlayer> players,
+    int targetScore = 1000,
+  }) {
+    state = super.createGame(
+      gameId: gameId,
+      players: players,
+      targetScore: targetScore,
+    );
+    _deal(state);
+    return state;
   }
 
   @override
@@ -134,18 +138,15 @@ class _PhoenixEngine extends RecordingGameEngine {
     bool held(Card a) =>
         hand.any((b) => a.face == b.face && a.color == b.color);
     final rest = [
-      for (final cards in [
-        ...state.hands.values,
-        ...state.reservedHands.values,
-      ])
+      for (final cards in [...state.hands, ...state.reserved])
         for (final card in cards)
           if (!held(card)) card,
     ];
-    for (final p in state.players) {
-      final cards = p.seat == 2 ? hand : rest.take(14).toList();
-      if (p.seat != 2) rest.removeRange(0, 14);
-      state.hands[p.id] = cards.sublist(0, 8);
-      state.reservedHands[p.id] = cards.sublist(8);
+    for (var seat = 0; seat < 4; seat++) {
+      final cards = seat == 2 ? hand : rest.take(14).toList();
+      if (seat != 2) rest.removeRange(0, 14);
+      state.hands[seat] = cards.sublist(0, 8);
+      state.reserved[seat] = cards.sublist(8);
     }
   }
 }

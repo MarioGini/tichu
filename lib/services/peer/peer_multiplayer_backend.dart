@@ -6,7 +6,6 @@ import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/peer/joined_games_store.dart';
@@ -15,8 +14,7 @@ import 'package:tichu/services/peer/peer_host.dart';
 import 'package:tichu/services/peer/peer_network.dart';
 import 'package:tichu/services/records/default_game_record_store.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
-import 'package:tichu/services/transport/dto/match_dto.dart' as match_dto;
-import 'package:tichu/services/transport/dto/session_dto.dart' as session_dto;
+import 'package:tichu/services/transport/session_json.dart';
 
 /// The network side of a peer-hosted backend, connected on first use.
 class PeerConnection {
@@ -46,7 +44,6 @@ class PeerMultiplayerBackend implements MultiplayerBackend {
                heartbeatConfig: const HeartbeatConfig(enabled: true),
                runtimeFactory: () => AppBots.matchRuntime(
                  engine: RecordingGameEngine(
-                   GameEngineImpl(),
                    store: recordStore ?? createDefaultGameRecordStore(),
                    botDescription: AppBots.describe,
                  ),
@@ -201,19 +198,19 @@ final class _PeerTables
     final Map<String, dynamic> result;
     try {
       result = await online.client.request(host, 'join-lobby', {
-        'request': session_dto.JoinGameLobbyRequestDto.fromDomain(
+        'request': joinRequestToJson(
           JoinGameLobbyRequest(
             joinCode: code,
             displayName: request.displayName,
           ),
-        ).toJson(),
+        ),
       });
     } on RequestRejectedException {
       // E.g. the match started without this seat: nothing to go back to.
       await _forgetJoined(code);
       rethrow;
     }
-    final handle = session_dto.GameSessionHandleDto.fromJson(result).toDomain();
+    final handle = sessionHandleFromJson(result);
     _hostByLobby[handle.lobbyId] = host;
     _codeByLobby[handle.lobbyId] = code;
     final matchId = handle.matchId;
@@ -317,8 +314,7 @@ final class _PeerTables
       action: 'watch-lobby',
       body: {'lobbyId': lobbyId, 'accessToken': accessToken},
     ).map((json) {
-      final snapshot = session_dto.GameLobbySnapshotDto.fromJson(json)
-          .toDomain();
+      final snapshot = lobbyFromJson(json);
       final matchId = snapshot.matchId;
       if (matchId != null) _hostByMatch[matchId] = host;
       final code = _codeByLobby[lobbyId];
@@ -417,7 +413,7 @@ final class _PeerTables
       key: 'match:$matchId:$accessToken',
       action: 'watch-match',
       body: {'matchId': matchId, 'accessToken': accessToken},
-    ).map((json) => match_dto.GameMatchViewDto.fromJson(json).toDomain());
+    ).map(matchViewFromJson);
   }
 
   @override
@@ -451,8 +447,7 @@ final class _PeerTables
     await _remote(host, 'submit-action', {
       'matchId': matchId,
       'accessToken': accessToken,
-      'submission': match_dto.GameActionSubmissionDto.fromDomain(submission)
-          .toJson(),
+      'submission': submissionToJson(submission),
     });
   }
 
@@ -473,9 +468,7 @@ final class _PeerTables
     await _remote(host, 'acknowledge-round-summary', {
       'matchId': matchId,
       'accessToken': accessToken,
-      'acknowledgement': match_dto.RoundSummaryAcknowledgementDto.fromDomain(
-        acknowledgement,
-      ).toJson(),
+      'acknowledgement': acknowledgementToJson(acknowledgement),
     });
   }
 

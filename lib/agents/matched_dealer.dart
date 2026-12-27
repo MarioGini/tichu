@@ -4,11 +4,12 @@ import 'dart:typed_data';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/game/engine.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// The other players' hands in one re-deal of the unseen cards (a world
-/// is the state with these hands).
-typedef Deal = Map<String, List<Card>>;
+/// All hands, by seat, in one re-deal of the unseen cards (a world is the
+/// state with these hands); the actor's own is unchanged.
+typedef Deal = List<List<Card>>;
 
 /// Deals the worlds of one decision.
 abstract interface class WorldDealer {
@@ -38,77 +39,58 @@ enum WorldSampler {
   hands,
 }
 
-/// What an actor cannot see in a state: the other players who hold
-/// cards, the cards known to be in their hands (the actor's schupf passes
-/// the receiver still holds), and the pool of the rest.
+/// What an actor cannot see in a state: the other players who hold cards,
+/// the cards known to be in each hand, and the pool of the rest.
 class UnseenCards {
-  /// Players other than the actor that hold cards, in seat order.
-  final List<String> others;
+  final int seat;
 
-  /// 0 left opponent, 1 partner, 2 right opponent (the belief's columns).
-  final Map<String, int> relative;
+  /// The other seats that hold cards.
+  final List<int> others;
 
-  /// Cards known to be in a hand: the actor passed them in the schupf and
-  /// the receiver has not played them.
-  final Map<String, List<Card>> pinned;
+  /// By seat: the actor's own hand, and of the others the card the actor
+  /// passed them in the schupf if they have not played it.
+  final Deal known;
 
   /// The cards to deal: canonical order (by [cardSlot]) when asked for.
   final List<Card> pool;
 
-  /// Pool cards each player gets: hand size minus pinned cards.
-  final Map<String, int> room;
+  /// Pool cards each seat gets: hand size minus [known] cards.
+  final List<int> room;
 
-  const UnseenCards._(
-    this.others,
-    this.relative,
-    this.pinned,
-    this.pool,
-    this.room,
-  );
+  const UnseenCards._(this.seat, this.others, this.known, this.pool, this.room);
 
-  factory UnseenCards.of(GameEngineState state, String actorId) {
-    final actor = state.players.firstWhere((p) => p.id == actorId);
-    String idAt(int offset) =>
-        state.players.firstWhere((p) => p.seat == (actor.seat + offset) % 4).id;
-    final pass = state.completedSchupfSelections[actorId];
-    final pinned = <String, List<Card>>{};
-    if (pass != null) {
-      for (final (offset, card) in [
-        (1, pass.toLeft),
-        (2, pass.toPartner),
-        (3, pass.toRight),
-      ]) {
-        final id = idAt(offset);
-        final hand = state.hands[id] ?? const <Card>[];
-        final i = hand.indexWhere(
-          (c) => c.face == card.face && c.color == card.color,
-        );
-        if (i >= 0) (pinned[id] ??= []).add(hand[i]);
-      }
-    }
-    final others = [
-      for (final p in state.players)
-        if (p.id != actorId && (state.hands[p.id]?.isNotEmpty ?? false)) p.id,
+  factory UnseenCards.of(GameEngineState state, int seat) {
+    final hands = state.hands;
+    final passed = state.schupf[seat]?.cards;
+    bool isKnown(int holder, Card card) =>
+        holder == seat ||
+        passed != null && sameCard(card, passed[(holder - seat) % 4 - 1]);
+    final known = [
+      for (var s = 0; s < 4; s++)
+        [
+          for (final card in hands[s])
+            if (isKnown(s, card)) card,
+        ],
     ];
-    final pool = <Card>[];
-    for (final id in others) {
-      final keep = pinned[id] ?? const <Card>[];
-      for (final c in state.hands[id]!) {
-        if (!keep.any((k) => identical(k, c))) pool.add(c);
-      }
-    }
-    pool.sort((a, b) => cardSlot(a).compareTo(cardSlot(b)));
     return UnseenCards._(
-      others,
-      {idAt(1): 0, idAt(2): 1, idAt(3): 2},
-      pinned,
-      pool,
-      {
-        for (final id in others)
-          id: state.hands[id]!.length - (pinned[id]?.length ?? 0),
-      },
+      seat,
+      [
+        for (var s = 0; s < 4; s++)
+          if (s != seat && hands[s].isNotEmpty) s,
+      ],
+      known,
+      [
+        for (var s = 0; s < 4; s++)
+          for (final card in hands[s])
+            if (!isKnown(s, card)) card,
+      ]..sort((a, b) => cardSlot(a).compareTo(cardSlot(b))),
+      [for (var s = 0; s < 4; s++) hands[s].length - known[s].length],
     );
   }
+
+  /// [other] in the belief's columns: 0 left opponent, 1 partner, 2 right
+  /// opponent.
+  int relative(int other) => (other - seat) % 4 - 1;
 }
 
 /// Deals the unseen cards so that each card lands with each player as
@@ -131,11 +113,11 @@ class MatchedDealer implements WorldDealer {
   final UnseenCards unseen;
 
   /// The players a pool card can go to (room > 0), at most three.
-  final List<String> _ids;
+  final List<int> _seats;
   final List<int> _room;
 
   /// `target[i][j]`: the fitted probability that pool card i goes to
-  /// `_ids[j]`.
+  /// `_seats[j]`.
   final List<List<double>> target;
 
   /// The weights of the deal distribution: card i to player j at
@@ -152,13 +134,13 @@ class MatchedDealer implements WorldDealer {
 
   MatchedDealer(
     GameEngineState state,
-    String actorId,
+    int seat,
     List<List<double>> holders, {
     int sinkhornIterations = 200,
     int fitIterations = 100,
     double tolerance = 1e-4,
   }) : this._(
-         UnseenCards.of(state, actorId),
+         UnseenCards.of(state, seat),
          holders,
          sinkhornIterations,
          fitIterations,
@@ -171,13 +153,13 @@ class MatchedDealer implements WorldDealer {
     int sinkhornIterations,
     int fitIterations,
     double tolerance,
-  ) : _ids = [
-        for (final id in unseen.others)
-          if (unseen.room[id]! > 0) id,
+  ) : _seats = [
+        for (final seat in unseen.others)
+          if (unseen.room[seat] > 0) seat,
       ],
       _room = [],
       target = [] {
-    _room.addAll([for (final id in _ids) unseen.room[id]!]);
+    _room.addAll([for (final seat in _seats) unseen.room[seat]]);
     while (_room.length < 3) {
       _room.add(0);
     }
@@ -186,8 +168,8 @@ class MatchedDealer implements WorldDealer {
       final slot = cardSlot(card);
       target.add([
         for (var j = 0; j < 3; j++)
-          if (j < _ids.length)
-            (slot >= 0 ? holders[slot][unseen.relative[_ids[j]]!] : 1.0) + 1e-3
+          if (j < _seats.length)
+            (slot >= 0 ? holders[slot][unseen.relative(_seats[j])] : 1.0) + 1e-3
           else
             0.0,
       ]);
@@ -350,17 +332,17 @@ class MatchedDealer implements WorldDealer {
   @override
   Deal deal(Random random) {
     final holders = dealHolders(random);
-    final dealt = <String, List<Card>>{
-      for (final id in unseen.others) id: [...?unseen.pinned[id]],
-    };
+    final dealt = [
+      for (final hand in unseen.known) [...hand],
+    ];
     for (final (i, card) in unseen.pool.indexed) {
-      dealt[_ids[holders[i]]]!.add(card);
+      dealt[_seats[holders[i]]].add(card);
     }
     return dealt;
   }
 
   /// The pool part of a [deal] (the same deal for the same [random]): pool
-  /// card i goes to `_ids[holders[i]]`, as an index into [holderIds].
+  /// card i goes to `_seats[holders[i]]`, as an index into [holderSeats].
   Int32List dealHolders(Random random) {
     final n = unseen.pool.length;
     final states = _states;
@@ -418,7 +400,7 @@ class MatchedDealer implements WorldDealer {
   }
 
   /// The players [dealHolders] deals the pool to.
-  List<String> get holderIds => _ids;
+  List<int> get holderSeats => _seats;
 }
 
 /// The whole-hand features the structure heads predict ([BeliefStructure]),
@@ -455,7 +437,7 @@ const _highSlots = [12, 25, 38, 51, 54, 55];
 /// from bitmasks of the cards (no [Deal] built): the probes of a
 /// [StructureFilter].
 class _Probe {
-  /// Per player (as in `ids`): the pinned cards' masks, one per colour
+  /// Per player (as in `seats`): the pinned cards' masks, one per colour
   /// (bit = rank, 0 = 2 .. 12 = Ace), and their Phoenix and Dragon.
   final Int32List _pinnedColours;
   final Int32List _pinnedHigh;
@@ -466,25 +448,25 @@ class _Probe {
   final Int32List _bit;
   final Int32List _high;
 
-  /// The player (index into `ids`) of each of the dealer's holders.
+  /// The player (index into `seats`) of each of the dealer's holders.
   final Int32List _player;
 
   final Int32List _colours;
   final Int32List _highs;
 
-  _Probe(MatchedDealer dealer, List<String> ids)
-    : _pinnedColours = Int32List(ids.length * 4),
-      _pinnedHigh = Int32List(ids.length),
+  _Probe(MatchedDealer dealer, List<int> seats)
+    : _pinnedColours = Int32List(seats.length * 4),
+      _pinnedHigh = Int32List(seats.length),
       _colour = Int32List(dealer.unseen.pool.length),
       _bit = Int32List(dealer.unseen.pool.length),
       _high = Int32List(dealer.unseen.pool.length),
       _player = Int32List.fromList([
-        for (final id in dealer.holderIds) ids.indexOf(id),
+        for (final seat in dealer.holderSeats) seats.indexOf(seat),
       ]),
-      _colours = Int32List(ids.length * 4),
-      _highs = Int32List(ids.length) {
-    for (var p = 0; p < ids.length; p++) {
-      for (final card in dealer.unseen.pinned[ids[p]] ?? const <Card>[]) {
+      _colours = Int32List(seats.length * 4),
+      _highs = Int32List(seats.length) {
+    for (var p = 0; p < seats.length; p++) {
+      for (final card in dealer.unseen.known[seats[p]]) {
         final slot = cardSlot(card);
         if (slot < 0) continue;
         if (slot < 52) {
@@ -549,8 +531,7 @@ class _Probe {
 /// correction: the per-card marginals move only as far as the features
 /// need.
 class StructureFilter {
-  final Map<String, int> _relative;
-  final List<String> _ids;
+  final List<int> _seats;
 
   /// `_factor[f][v]`, f = 3 * player + (0 four, 1 flush, 2 high).
   final List<List<double>> _factor;
@@ -572,13 +553,12 @@ class StructureFilter {
     Random random, {
     int probes = 256,
     int iterations = 30,
-  }) : _relative = dealer.unseen.relative,
-       _ids = [...dealer.unseen.others],
+  }) : _seats = [...dealer.unseen.others],
        _factor = [],
        _random = Random(random.nextInt(1 << 30)) {
     final targets = <List<double>>[];
-    for (final id in _ids) {
-      final k = _relative[id]!;
+    for (final seat in _seats) {
+      final k = dealer.unseen.relative(seat);
       final four = structure.fourOfAKind[k];
       final flush = structure.straightFlush[k];
       targets
@@ -596,7 +576,7 @@ class StructureFilter {
     final seen = <int, int>{};
     final rows = <List<int>>[];
     final count = <double>[];
-    final probe = _Probe(dealer, _ids);
+    final probe = _Probe(dealer, _seats);
     for (var p = 0; p < probes; p++) {
       final row = probe.levels(dealer.dealHolders(_random));
       final key = row.fold(0, (key, level) => key * base + level);
@@ -649,9 +629,9 @@ class StructureFilter {
   }
 
   List<int> _levels(Deal deal) => [
-    for (final id in _ids)
+    for (final seat in _seats)
       ...() {
-        final (four, flush, high) = handStructure(deal[id] ?? const <Card>[]);
+        final (four, flush, high) = handStructure(deal[seat]);
         return [if (four) 1 else 0, if (flush) 1 else 0, high];
       }(),
   ];

@@ -10,8 +10,8 @@ import 'package:tichu/agents/wish_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/player_agent.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/wish_logic.dart';
 
 /// A bot: each decision comes from its own component, so any of them can
 /// be a learned one.
@@ -27,7 +27,7 @@ import 'package:tichu/game/turn/wish_logic.dart';
 /// Bots are built by `BotConfig.build`.
 class BotAgent extends PlayerAgent {
   @override
-  final String playerId;
+  final int seat;
 
   final PlayPolicy playPolicy;
   final TichuCallStrategy tichuCallStrategy;
@@ -44,7 +44,7 @@ class BotAgent extends PlayerAgent {
   int _lastSchupfRoundNumber = 0;
 
   BotAgent(
-    this.playerId, {
+    this.seat, {
     required this.playPolicy,
     this.endgameSearch,
     this.tichuCallStrategy = const DefaultTichuCallStrategy(),
@@ -59,19 +59,19 @@ class BotAgent extends PlayerAgent {
 
   @override
   Future<bool> shouldCallGrandTichu(GameSnapshot snapshot) async =>
-      !partnerCalledTichu(snapshot, playerId) &&
-      await tichuCallStrategy.shouldCallGrandTichu(snapshot, playerId);
+      !partnerCalledTichu(snapshot, seat) &&
+      await tichuCallStrategy.shouldCallGrandTichu(snapshot, seat);
 
   @override
   FutureOr<bool> shouldCallTichu(GameSnapshot snapshot) =>
-      partnerCalledTichu(snapshot, playerId)
+      partnerCalledTichu(snapshot, seat)
       ? false
-      : tichuCallStrategy.shouldCallTichu(snapshot, playerId);
+      : tichuCallStrategy.shouldCallTichu(snapshot, seat);
 
   @override
   Future<bool> shouldCallTichuBeforeSchupf(GameSnapshot snapshot) async =>
-      !partnerCalledTichu(snapshot, playerId) &&
-      await tichuCallStrategy.shouldCallTichuBeforeSchupf(snapshot, playerId);
+      !partnerCalledTichu(snapshot, seat) &&
+      await tichuCallStrategy.shouldCallTichuBeforeSchupf(snapshot, seat);
 
   /// Tichu may be called until the player's first card. The decision waits
   /// for the turn in which the bot plays its first card (while it passes it
@@ -79,18 +79,23 @@ class BotAgent extends PlayerAgent {
   @override
   FutureOr<GameAction> selectAction(GameSnapshot snapshot) {
     final turn = _turn(snapshot);
-    if (turn is PassAction || !canStillCallTichu(snapshot, playerId)) {
+    if (turn is PassAction || !snapshot.canCallTichu(seat)) {
       return turn;
     }
     final call = shouldCallTichu(snapshot);
-    return call is bool ? _callOr(call, turn) : _callOrLater(call, turn);
+    return call is bool
+        ? _callOr(call, turn, snapshot)
+        : _callOrLater(call, turn, snapshot);
   }
 
-  GameAction _callOr(bool call, GameAction turn) =>
-      call ? CallTichuAction(playerId: playerId) : turn;
+  GameAction _callOr(bool call, GameAction turn, GameSnapshot snapshot) =>
+      call ? CallTichuAction(playerId: snapshot.players[seat].id) : turn;
 
-  Future<GameAction> _callOrLater(Future<bool> call, GameAction turn) async =>
-      _callOr(await call, turn);
+  Future<GameAction> _callOrLater(
+    Future<bool> call,
+    GameAction turn,
+    GameSnapshot snapshot,
+  ) async => _callOr(await call, turn, snapshot);
 
   // ---------------------------------------------------------------------------
   // Schupfen
@@ -99,7 +104,7 @@ class BotAgent extends PlayerAgent {
   @override
   Future<SchupfAction> selectSchupfCards(GameSnapshot snapshot) async {
     _syncRound(snapshot);
-    final action = await schupfStrategy.selectSchupfCards(snapshot, playerId);
+    final action = await schupfStrategy.selectSchupfCards(snapshot, seat);
     _lastSchupf = action;
     return action;
   }
@@ -112,16 +117,18 @@ class BotAgent extends PlayerAgent {
   FutureOr<GameAction> selectTurn(GameSnapshot snapshot) => _turn(snapshot);
 
   GameAction _turn(GameSnapshot snapshot) {
-    final options = botTurnOptions(snapshot, playerId);
-    if (options.pass) return PassAction(playerId: playerId);
+    final options = botTurnOptions(snapshot, seat);
+    if (options.pass) return PassAction(playerId: snapshot.players[seat].id);
     final selected = playPolicy.selectTurnOrPass(
       snapshot,
       options.turns,
       snapshot.deck,
-      snapshot.hands[playerId] ?? const <Card>[],
+      snapshot.hands[seat],
       canPass: options.canPass,
     );
-    if (selected == null) return PassAction(playerId: playerId);
+    if (selected == null) {
+      return PassAction(playerId: snapshot.players[seat].id);
+    }
     return playActionFor(snapshot, selected);
   }
 
@@ -131,13 +138,13 @@ class BotAgent extends PlayerAgent {
   PlayTurnAction playActionFor(GameSnapshot snapshot, TichuTurn turn) {
     _syncRound(snapshot);
     return PlayTurnAction(
-      playerId: playerId,
+      playerId: snapshot.players[seat].id,
       cards: turn.cards,
       inputWish: holdsFace(turn.cards, CardFace.mahJong)
           ? wishStrategy.selectWish(
               snapshot,
-              playerId,
-              List<Card>.from(snapshot.hands[playerId] ?? const <Card>[]),
+              seat,
+              snapshot.hands[seat],
               snapshot.deck,
               passed: _lastSchupf,
             )
@@ -151,7 +158,7 @@ class BotAgent extends PlayerAgent {
 
   @override
   int selectDragonGive(GameSnapshot snapshot) =>
-      dragonGiveStrategy.selectDragonGive(snapshot, playerId);
+      dragonGiveStrategy.selectDragonGive(snapshot, seat);
 
   void _syncRound(GameSnapshot snapshot) {
     if (_lastSchupfRoundNumber != snapshot.scoreState.roundNumber) {

@@ -5,9 +5,7 @@ import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/value_model.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/scoring/score_state.dart';
 
 /// Ends a truncated search playout (`EndgameSearch.leafAfter`): how good
 /// a position is whose hands are all known (a world of the search, never
@@ -20,7 +18,7 @@ abstract interface class LeafEvaluator {
   /// player's team, for every (snapshot, player) of [leaves], in order: one
   /// batch for a net that runs batches faster (a search's rollouts end in
   /// many leaves at once).
-  List<double> leads(List<(GameSnapshot, String)> leaves);
+  List<double> leads(List<(GameSnapshot, int)> leaves);
 }
 
 /// The MLP value net: it predicts both teams' round points directly.
@@ -30,10 +28,10 @@ class MlpLeafEvaluator implements LeafEvaluator {
   const MlpLeafEvaluator(this.model);
 
   @override
-  List<double> leads(List<(GameSnapshot, String)> leaves) => [
-    for (final (snapshot, id) in leaves)
-      switch (model.estimate(snapshot, id)) {
-        final e => _chance(snapshot, id).lead(e.us, e.them),
+  List<double> leads(List<(GameSnapshot, int)> leaves) => [
+    for (final (snapshot, seat) in leaves)
+      switch (model.estimate(snapshot, seat)) {
+        final e => _chance(snapshot, seat).lead(e.us, e.them),
       },
   ];
 }
@@ -47,40 +45,27 @@ class TransformerLeafEvaluator implements LeafEvaluator {
   const TransformerLeafEvaluator(this.net);
 
   @override
-  List<double> leads(List<(GameSnapshot, String)> leaves) {
+  List<double> leads(List<(GameSnapshot, int)> leaves) {
     final leads = Float64List(leaves.length);
     net.readEstimates(leaves, (i, outcome) {
-      final (snapshot, id) = leaves[i];
-      leads[i] = _lead(outcome, snapshot, id);
+      final (snapshot, seat) = leaves[i];
+      leads[i] = _lead(outcome, snapshot, seat);
     });
     return leads;
   }
 
-  static double _lead(
-    RoundOutcome outcome,
-    GameSnapshot snapshot,
-    String playerId,
-  ) {
-    final mySeat = TableRelationships(snapshot, playerId).mySeat;
+  static double _lead(RoundOutcome outcome, GameSnapshot snapshot, int seat) {
     final score = snapshot.scoreState;
-    final finishOrder = score.finishOrder;
-    final bonus = _bonus..fillRange(0, 4, 0);
-    int? firstOut;
-    for (var i = 0; i < snapshot.players.length; i++) {
-      final player = snapshot.players[i];
-      final seat = (player.seat - mySeat + 4) % 4;
-      bonus[seat] = switch (score.tichuCalls[player.id] ?? TichuCall.none) {
-        TichuCall.none => 0,
-        TichuCall.tichu => 100,
-        TichuCall.grandTichu => 200,
-      };
-      if (finishOrder.isNotEmpty && finishOrder.first == player.id) {
-        firstOut = seat;
-      }
+    final bonus = _bonus;
+    for (var rel = 0; rel < 4; rel++) {
+      bonus[rel] = score.tichuCalls[(seat + rel) % 4].index * 100;
     }
+    final firstOut = score.finishOrder.isEmpty
+        ? null
+        : (score.finishOrder.first - seat) % 4;
     return _chance(
       snapshot,
-      playerId,
+      seat,
     ).expectedLead(outcome, bonus: bonus, firstOut: firstOut);
   }
 
@@ -88,10 +73,8 @@ class TransformerLeafEvaluator implements LeafEvaluator {
   static final Int32List _bonus = Int32List(4);
 }
 
-MatchChance _chance(GameSnapshot snapshot, String playerId) => MatchChance.of(
-  snapshot.scoreState,
-  TableRelationships(snapshot, playerId).mySeat % 2,
-);
+MatchChance _chance(GameSnapshot snapshot, int seat) =>
+    MatchChance.of(snapshot.scoreState, seat % 2);
 
 /// The leaf evaluator in a safetensors file: a value transformer
 /// (`rl/value/value_export.py`; its encoder layers on [encoder], default Dart) or

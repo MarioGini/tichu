@@ -1,15 +1,14 @@
 import 'package:tichu/game/agent_decisions.dart';
-import 'package:tichu/game/card_identifiers.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/round_log.dart';
+import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-final Map<int, Card> _cardsByIndex = {
-  for (final c in cardIdentifiers.values) cardIndex(c): c,
-};
+final List<Card> _cardsByIndex = [...fullDeck]
+  ..sort((a, b) => cardIndex(a) - cardIndex(b));
 
 /// Replays a stored game (format 3: one [RoundLog] string per round in
 /// [rounds]) in [engine] and returns the engine state.
@@ -37,22 +36,20 @@ GameEngineState replayGameRecord({
   int targetScore = 1000,
   int? before,
 }) {
-  final bySeat = [...players]..sort((a, b) => a.seat.compareTo(b.seat));
-  final names = [for (final p in bySeat) p.name];
   final state = engine.createGame(
     gameId: gameId,
-    players: bySeat,
+    players: players,
     targetScore: targetScore,
   );
-  engine.startGame(state);
+  final names = [for (final p in state.players) p.name];
   var seq = 0;
   for (var r = 0; r < rounds.length; r++) {
     if (r > 0) engine.startNewRound(state);
     final dealt = dealtHands(rounds[r]);
     for (var seat = 0; seat < 4; seat++) {
-      final cards = [for (final i in dealt[seat]) _cardsByIndex[i]!];
-      state.hands[bySeat[seat].id] = cards.sublist(0, 8);
-      state.reservedHands[bySeat[seat].id] = cards.sublist(8);
+      final cards = [for (final i in dealt[seat]) _cardsByIndex[i]];
+      state.hands[seat] = cards.sublist(0, 8);
+      state.reserved[seat] = cards.sublist(8);
     }
     final steps = replayRoundLog(rounds[r], names);
     if (dealt.first.length < 14) {
@@ -62,13 +59,13 @@ GameEngineState replayGameRecord({
       // Nothing past the Grand Tichu calls was stored.
       for (final step in steps) {
         if (++seq == before) return state;
-        _callGrandTichu(engine, state, bySeat[step.seat].id, step.text);
+        _callGrandTichu(engine, state, step.seat, step.text);
       }
       break;
     }
     final grand = {
       for (final s in steps)
-        if (s.kind == RoundLogKind.grandTichu) bySeat[s.seat].id,
+        if (s.kind == RoundLogKind.grandTichu) s.seat,
     };
     for (final step in steps) {
       seq++;
@@ -79,7 +76,7 @@ GameEngineState replayGameRecord({
       }
       _answerUnlogged(engine, state, grand);
       if (seq == before) return state;
-      engine.applyAction(state, _action(step, bySeat));
+      engine.applyAction(state, _action(step, state.players));
     }
     _answerUnlogged(engine, state, grand);
   }
@@ -95,46 +92,44 @@ GameEngineState replayGameRecord({
 void _callGrandTichu(
   GameEngine engine,
   GameEngineState state,
-  String caller,
+  int caller,
   String text,
 ) {
   while (true) {
-    final request = AgentDecisions.next(engine, state);
-    if (request is! GrandTichuRequest) {
+    final request = AgentDecisions.next(state);
+    if (request?.decision != Decision.grandTichu) {
       throw FormatException('no Grand Tichu decision left for: $text');
     }
-    if (request.playerId == caller) break;
+    final id = state.players[request!.seat].id;
+    final call = request.seat == caller;
     engine.applyAction(
       state,
-      GrandTichuDecisionAction(playerId: request.playerId, call: false),
+      GrandTichuDecisionAction(playerId: id, call: call),
     );
+    if (call) return;
   }
-  engine.applyAction(
-    state,
-    GrandTichuDecisionAction(playerId: caller, call: true),
-  );
 }
 
 /// Answers the pending decisions the log does not hold: Grand Tichu
 /// decisions (a call for the players in [grand]) and schupf receipts.
-void _answerUnlogged(
-  GameEngine engine,
-  GameEngineState state,
-  Set<String> grand,
-) {
+void _answerUnlogged(GameEngine engine, GameEngineState state, Set<int> grand) {
   while (true) {
-    switch (AgentDecisions.next(engine, state)) {
-      case GrandTichuRequest(:final playerId):
+    final request = AgentDecisions.next(state);
+    if (request == null) return;
+    final (:decision, :seat) = request;
+    final id = state.players[seat].id;
+    switch (decision) {
+      case Decision.grandTichu:
         engine.applyAction(
           state,
-          GrandTichuDecisionAction(
-            playerId: playerId,
-            call: grand.contains(playerId),
-          ),
+          GrandTichuDecisionAction(playerId: id, call: grand.contains(seat)),
         );
-      case SchupfReceiptRequest(:final playerId):
-        engine.applyAction(state, AcknowledgeSchupfAction(playerId: playerId));
-      default:
+      case Decision.schupfReceipt:
+        engine.applyAction(state, AcknowledgeSchupfAction(playerId: id));
+      case Decision.preSchupfTichu ||
+          Decision.schupf ||
+          Decision.dragonGive ||
+          Decision.turn:
         return;
     }
   }
@@ -142,9 +137,12 @@ void _answerUnlogged(
 
 GameAction _action(RoundLogStep step, List<GamePlayer> bySeat) {
   final id = bySeat[step.seat].id;
-  Card card(int i) => _cardsByIndex[i]!;
+  Card card(int i) => _cardsByIndex[i];
   return switch (step.kind) {
-    RoundLogKind.grandTichu => CallGrandTichuAction(playerId: id),
+    RoundLogKind.grandTichu => GrandTichuDecisionAction(
+      playerId: id,
+      call: true,
+    ),
     RoundLogKind.tichu => CallTichuAction(playerId: id),
     RoundLogKind.schupf => SchupfAction(
       playerId: id,

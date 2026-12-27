@@ -16,7 +16,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// Shared by the hand-written strategies and the NN feature encoder. Use
 /// [CardKnowledge.of], which keeps the last instance.
 class CardKnowledge {
-  final String playerId;
+  final int seat;
 
   /// False outside the play phase: then [isSlotPlayed] is always false and
   /// [canBeBeaten] always true.
@@ -41,36 +41,34 @@ class CardKnowledge {
   static GameSnapshot? _lastSnapshot;
   static CardKnowledge? _last;
 
-  /// The knowledge of [playerId] in [snapshot]. The last one is kept: a
+  /// The knowledge of [seat] in [snapshot]. The last one is kept: a
   /// decision asks several times in a row (features, wish, call).
   /// Snapshots do not change while they are read, so the analysis holds.
-  factory CardKnowledge.of(GameSnapshot snapshot, String playerId) {
+  factory CardKnowledge.of(GameSnapshot snapshot, int seat) {
     final last = _last;
     if (last != null &&
         identical(_lastSnapshot, snapshot) &&
-        last.playerId == playerId) {
+        last.seat == seat) {
       return last;
     }
     _lastSnapshot = snapshot;
-    return _last = CardKnowledge.fromSnapshot(snapshot, playerId);
+    return _last = CardKnowledge.fromSnapshot(snapshot, seat);
   }
 
-  CardKnowledge.fromSnapshot(GameSnapshot snapshot, this.playerId)
+  CardKnowledge.fromSnapshot(GameSnapshot snapshot, this.seat)
     : isTracking = snapshot.phase == GamePhase.play,
       _owner = Uint8List(slotCount),
       _unseenRank = Uint8List(15),
       _unseenSuit = Int32List(4) {
-    final own = snapshot.hands[playerId] ?? const <Card>[];
+    final own = snapshot.hands[seat];
     for (var i = 0; i < own.length; i++) {
       final slot = cardSlot(own[i]);
       if (slot >= 0) _owner[slot] = 1;
     }
     if (!isTracking) return;
-    final players = snapshot.players;
-    for (var p = 0; p < players.length; p++) {
-      final id = players[p].id;
-      if (id == playerId) continue;
-      final cards = snapshot.hands[id] ?? const <Card>[];
+    for (var other = 0; other < 4; other++) {
+      if (other == seat) continue;
+      final cards = snapshot.hands[other];
       for (var i = 0; i < cards.length; i++) {
         final slot = cardSlot(cards[i]);
         if (slot < 0 || _owner[slot] != 0) continue;

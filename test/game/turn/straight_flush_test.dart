@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/turn_handler.dart';
 
 void main() {
   DeckState lead() =>
@@ -44,7 +44,7 @@ void main() {
         getTurn([for (final face in faces) Card(face, color)]);
     final tenToAce = run(CardFace.ranks.skip(8), CardColor.green);
     final twoToSeven = run(CardFace.ranks.take(6), CardColor.blue);
-    expect(validTurn(tenToAce, twoToSeven), isTrue);
-    expect(validTurn(twoToSeven, tenToAce), isFalse);
+    expect(beats(twoToSeven, tenToAce), isTrue);
+    expect(beats(tenToAce, twoToSeven), isFalse);
   });
 }

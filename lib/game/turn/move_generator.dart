@@ -1,7 +1,23 @@
 import 'package:tichu/game/turn/hand_masks.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// The legal plays of [hand] on [deck]'s trick, passing aside: every play
+/// The legal plays of [hand] on [deck]'s trick, passing aside: those that
+/// beat it, only those with the wished rank when the wish binds the hand
+/// ([mustPlayWish]).
+List<TichuTurn> generateLegalTurns(
+  DeckState deck,
+  List<Card> hand, {
+  bool everySuit = false,
+}) {
+  final turns = _generate(deck, hand, everySuit: everySuit);
+  if (mustPlayWish(deck, hand)) {
+    turns.removeWhere((turn) => !holdsFace(turn.cards, deck.wish));
+  }
+  return turns;
+}
+
+/// The plays of [hand] that beat [deck]'s trick, the wish aside: every play
 /// once by what it is (type, ranks, Phoenix or not), whatever its suits. Of
 /// the same-rank cards a single, pair or triplet takes those outside a
 /// straight-flush bomb first, so the hand keeps every bomb another choice
@@ -19,10 +35,10 @@ import 'package:tichu/game/turn/tichu_data.dart';
 ///
 /// [hand] holds distinct cards of the deck (as dealt, the Phoenix
 /// unvalued); it is not changed.
-List<TichuTurn> generateLegalTurns(
+List<TichuTurn> _generate(
   DeckState deck,
   List<Card> hand, {
-  bool everySuit = false,
+  required bool everySuit,
 }) {
   final turns = <TichuTurn>[];
   final h = _hand..load(hand);

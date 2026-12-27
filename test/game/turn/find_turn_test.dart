@@ -229,7 +229,7 @@ void main() {
           cards[rng.nextInt(cards.length)],
       ];
       getTurn(List.of(played));
-      generateLegalTurns(DeckState.invalid(), played);
+      generateLegalTurns(DeckState.empty(), played);
     }
   });
 

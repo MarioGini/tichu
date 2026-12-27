@@ -1,15 +1,12 @@
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
 abstract interface class SchupfStrategy {
-  Future<SchupfAction> selectSchupfCards(
-    GameSnapshot snapshot,
-    String playerId,
-  );
+  Future<SchupfAction> selectSchupfCards(GameSnapshot snapshot, int seat);
 }
 
 class DefaultSchupfStrategy implements SchupfStrategy {
@@ -31,21 +28,21 @@ class DefaultSchupfStrategy implements SchupfStrategy {
   @override
   Future<SchupfAction> selectSchupfCards(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
   ) async {
-    final hand = List<Card>.from(snapshot.hands[playerId] ?? const <Card>[]);
+    final hand = List<Card>.from(snapshot.hands[seat]);
     if (hand.length < 3) {
       throw StateError('Not enough cards to schupf.');
     }
 
     final (toLeft, toPartner, toRight) = _selectSchupfCards(
       snapshot,
-      playerId,
+      seat,
       hand,
     );
 
     return SchupfAction(
-      playerId: playerId,
+      playerId: snapshot.players[seat].id,
       toLeft: toLeft,
       toPartner: toPartner,
       toRight: toRight,
@@ -54,22 +51,20 @@ class DefaultSchupfStrategy implements SchupfStrategy {
 
   (Card toLeft, Card toPartner, Card toRight) _selectSchupfCards(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
     List<Card> hand,
   ) {
     final remaining = List<Card>.from(hand)
       ..sort((a, b) => a.value.compareTo(b.value));
 
-    final (leftId, partnerId, rightId) = _seatIds(snapshot, playerId);
-    final tichuCalls = snapshot.scoreState.tichuCalls;
-    bool called(String? id) =>
-        id != null && (tichuCalls[id] ?? TichuCall.none) != TichuCall.none;
+    bool called(int player) =>
+        snapshot.scoreState.tichuCalls[player] != TichuCall.none;
     // "Going out first" intent: an actual (Grand) Tichu call, or — for me —
     // a hand the heuristic would call Tichu with after the exchange.
-    final selfGoing = called(playerId) || calls.isTichuHand(hand);
-    final partnerGrand = called(partnerId);
-    final leftGrand = called(leftId);
-    final rightGrand = called(rightId);
+    final selfGoing = called(seat) || calls.isTichuHand(hand);
+    final partnerGrand = called((seat + 2) % 4);
+    final leftGrand = called((seat + 1) % 4);
+    final rightGrand = called((seat + 3) % 4);
 
     Card? toLeft;
     Card? toRight;
@@ -141,7 +136,7 @@ class DefaultSchupfStrategy implements SchupfStrategy {
         toPartner = remaining.first;
       }
     } else if (bestToPartner) {
-      if (called(playerId)) {
+      if (called(seat)) {
         final normal = _normalCandidates(remaining);
         toPartner = _pickLowest(normal.isNotEmpty ? normal : remaining);
       } else {
@@ -163,26 +158,6 @@ class DefaultSchupfStrategy implements SchupfStrategy {
     }
 
     return (toLeft, toPartner, toRight);
-  }
-
-  (String? leftId, String? partnerId, String? rightId) _seatIds(
-    GameSnapshot snapshot,
-    String playerId,
-  ) {
-    final mySeat = snapshot.players.firstWhere((p) => p.id == playerId).seat;
-    final leftSeat = (mySeat + 1) % 4;
-    final rightSeat = (mySeat + 3) % 4;
-    String? leftId;
-    String? rightId;
-    String? partnerId;
-    for (final player in snapshot.players) {
-      if (player.seat == leftSeat) leftId = player.id;
-      if (player.seat == rightSeat) rightId = player.id;
-      if (player.id != playerId && player.seat % 2 == mySeat % 2) {
-        partnerId = player.id;
-      }
-    }
-    return (leftId, partnerId, rightId);
   }
 
   List<Card> _normalCandidates(List<Card> hand) => hand

@@ -49,11 +49,11 @@ class TichuCallActor {
     return TichuCallActor(Mlp.fromSafetensorsBytes(bytes).$1, weight);
   }
 
-  /// The logit of calling Tichu for [playerId] in [snapshot], given the
+  /// The logit of calling Tichu for [seat] in [snapshot], given the
   /// heuristic [margin] there.
-  double logit(GameSnapshot snapshot, String playerId, double margin) =>
+  double logit(GameSnapshot snapshot, int seat, double margin) =>
       marginWeight * margin +
-      residual.predict(callFeatures(snapshot, playerId, into: _input));
+      residual.predict(callFeatures(snapshot, seat, into: _input));
 
   static final Float64List _input = Float64List(callFeatureCount);
 }
@@ -77,52 +77,37 @@ class PolicyTichuCallStrategy implements TichuCallStrategy {
   });
 
   @override
-  Future<bool> shouldCallGrandTichu(
-    GameSnapshot snapshot,
-    String playerId,
-  ) async {
+  Future<bool> shouldCallGrandTichu(GameSnapshot snapshot, int seat) async {
     final actor = grandActor;
     if (actor == null) {
-      return heuristic.shouldCallGrandTichu(snapshot, playerId);
+      return heuristic.shouldCallGrandTichu(snapshot, seat);
     }
-    return _call(
-      actor,
-      snapshot,
-      playerId,
-      heuristic.grandMargin(snapshot, playerId),
-    );
+    return _call(actor, snapshot, seat, heuristic.grandMargin(snapshot, seat));
   }
 
   @override
-  Future<bool> shouldCallTichuBeforeSchupf(
-    GameSnapshot snapshot,
-    String playerId,
-  ) => heuristic.shouldCallTichuBeforeSchupf(snapshot, playerId);
+  Future<bool> shouldCallTichuBeforeSchupf(GameSnapshot snapshot, int seat) =>
+      heuristic.shouldCallTichuBeforeSchupf(snapshot, seat);
 
   @override
-  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot, String playerId) {
+  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot, int seat) {
     final actor = tichuActor;
     if (actor == null) {
-      return heuristic.shouldCallTichu(snapshot, playerId);
+      return heuristic.shouldCallTichu(snapshot, seat);
     }
-    return _call(
-      actor,
-      snapshot,
-      playerId,
-      heuristic.tichuMargin(snapshot, playerId),
-    );
+    return _call(actor, snapshot, seat, heuristic.tichuMargin(snapshot, seat));
   }
 
   bool _call(
     TichuCallActor actor,
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
     double margin,
   ) {
-    if (DefaultTichuCallStrategy.partnerCalledGrand(snapshot, playerId)) {
+    if (DefaultTichuCallStrategy.partnerCalledGrand(snapshot, seat)) {
       return false;
     }
-    final logit = actor.logit(snapshot, playerId, margin);
+    final logit = actor.logit(snapshot, seat, margin);
     final random = this.random;
     if (random == null) return logit > 0;
     return random.nextDouble() < 1 / (1 + exp(-logit));

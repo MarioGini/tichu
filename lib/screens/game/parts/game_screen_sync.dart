@@ -287,29 +287,12 @@ mixin _GameScreenSync on _GameScreenStateBase {
 
   /// The local player's team (0 = even seats, 1 = odd seats).
   @override
-  int _localTeam(PlayerSnapshot? snapshot) =>
-      (_resolveSelfSeat(snapshot) ?? 0) % 2;
-
-  int? _resolveSelfSeat(PlayerSnapshot? snapshot) {
-    final currentSeat = _selfSeat;
-    if (currentSeat != null) return currentSeat;
-    if (snapshot == null) return null;
-    for (final player in snapshot.players) {
-      if (player.id == _humanId) {
-        return player.seat;
-      }
-    }
-    return null;
-  }
+  int _localTeam(PlayerSnapshot? snapshot) => (_selfSeat ?? 0) % 2;
 
   @override
   GamePlayer? _playerForRelativeSeat(PlayerSnapshot? snapshot, int seatOffset) {
     if (snapshot == null) return null;
-    return playerAtRelativeSeat(
-      snapshot.players,
-      _resolveSelfSeat(snapshot),
-      seatOffset,
-    );
+    return playerAtRelativeSeat(snapshot.players, _selfSeat, seatOffset);
   }
 }
 

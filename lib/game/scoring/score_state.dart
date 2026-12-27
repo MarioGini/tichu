@@ -1,7 +1,12 @@
+import 'package:meta/meta.dart';
+import 'package:tichu/game/scoring/score_data.dart';
+import 'package:tichu/game/turn/tichu_data.dart';
+
 enum TichuCall { none, tichu, grandTichu }
 
 enum RoundEndType { normal, match }
 
+@immutable
 class RoundScore {
   final int roundNumber;
   final int teamOnePoints;
@@ -10,7 +15,9 @@ class RoundScore {
   final int teamTwoCardPoints;
   final int teamOneBonusPoints;
   final int teamTwoBonusPoints;
-  final List<String> finishOrder;
+
+  /// Seats.
+  final List<int> finishOrder;
   final RoundEndType roundEndType;
 
   bool get isMatch => roundEndType == RoundEndType.match;
@@ -28,52 +35,68 @@ class RoundScore {
   });
 }
 
+/// The score of a match and of its current round. Team one sits at the even
+/// seats, team two at the odd ones.
+@immutable
 class ScoreState {
-  static const Object _unset = Object();
+  static const List<int> noPoints = [0, 0, 0, 0];
+  static const List<TichuCall> noCalls = [
+    TichuCall.none,
+    TichuCall.none,
+    TichuCall.none,
+    TichuCall.none,
+  ];
 
   final int roundNumber;
   final int teamOneTotal;
   final int teamTwoTotal;
   final int teamOneRound;
   final int teamTwoRound;
-  final Map<String, int> playerRoundPoints;
+
+  /// The points of the tricks each seat won.
+  final List<int> playerRoundPoints;
   final bool roundComplete;
   final int targetScore;
   final bool gameComplete;
-  final int? winningTeam;
-  final List<String> finishOrder;
+
+  /// The seats that are out, the first first.
+  final List<int> finishOrder;
   final List<RoundScore> rounds;
-  final Map<String, TichuCall> tichuCalls;
+
+  /// By seat.
+  final List<TichuCall> tichuCalls;
 
   const ScoreState({
-    required this.roundNumber,
-    required this.teamOneTotal,
-    required this.teamTwoTotal,
-    required this.teamOneRound,
-    required this.teamTwoRound,
-    required this.playerRoundPoints,
-    required this.roundComplete,
-    required this.targetScore,
-    required this.gameComplete,
-    required this.winningTeam,
-    required this.finishOrder,
-    required this.rounds,
-    required this.tichuCalls,
+    this.roundNumber = 1,
+    this.teamOneTotal = 0,
+    this.teamTwoTotal = 0,
+    this.teamOneRound = 0,
+    this.teamTwoRound = 0,
+    this.playerRoundPoints = noPoints,
+    this.roundComplete = false,
+    this.targetScore = 1000,
+    this.gameComplete = false,
+    this.finishOrder = const [],
+    this.rounds = const [],
+    this.tichuCalls = noCalls,
   });
+
+  /// 0 for team one, 1 for team two, null while the game goes on.
+  int? get winningTeam =>
+      gameComplete ? (teamOneTotal > teamTwoTotal ? 0 : 1) : null;
 
   /// The highest call made between [previous] and this state (another
   /// round's calls do not count), or [TichuCall.none].
   TichuCall newCallSince(ScoreState previous) {
     final before = previous.roundNumber == roundNumber
         ? previous.tichuCalls
-        : const <String, TichuCall>{};
-    final made = {
-      for (final MapEntry(key: id, value: call) in tichuCalls.entries)
-        if (call != (before[id] ?? TichuCall.none)) call,
-    };
-    if (made.contains(TichuCall.grandTichu)) return TichuCall.grandTichu;
-    if (made.contains(TichuCall.tichu)) return TichuCall.tichu;
-    return TichuCall.none;
+        : noCalls;
+    var highest = TichuCall.none;
+    for (var seat = 0; seat < 4; seat++) {
+      final call = tichuCalls[seat];
+      if (call != before[seat] && call.index > highest.index) highest = call;
+    }
+    return highest;
   }
 
   ScoreState copyWith({
@@ -82,14 +105,12 @@ class ScoreState {
     int? teamTwoTotal,
     int? teamOneRound,
     int? teamTwoRound,
-    Map<String, int>? playerRoundPoints,
+    List<int>? playerRoundPoints,
     bool? roundComplete,
-    int? targetScore,
     bool? gameComplete,
-    Object? winningTeam = _unset,
-    List<String>? finishOrder,
+    List<int>? finishOrder,
     List<RoundScore>? rounds,
-    Map<String, TichuCall>? tichuCalls,
+    List<TichuCall>? tichuCalls,
   }) => ScoreState(
     roundNumber: roundNumber ?? this.roundNumber,
     teamOneTotal: teamOneTotal ?? this.teamOneTotal,
@@ -98,29 +119,98 @@ class ScoreState {
     teamTwoRound: teamTwoRound ?? this.teamTwoRound,
     playerRoundPoints: playerRoundPoints ?? this.playerRoundPoints,
     roundComplete: roundComplete ?? this.roundComplete,
-    targetScore: targetScore ?? this.targetScore,
+    targetScore: targetScore,
     gameComplete: gameComplete ?? this.gameComplete,
-    winningTeam: identical(winningTeam, _unset)
-        ? this.winningTeam
-        : winningTeam as int?,
     finishOrder: finishOrder ?? this.finishOrder,
     rounds: rounds ?? this.rounds,
     tichuCalls: tichuCalls ?? this.tichuCalls,
   );
 
-  factory ScoreState.initial({int targetScore = 1000}) => ScoreState(
-    roundNumber: 1,
-    teamOneTotal: 0,
-    teamTwoTotal: 0,
-    teamOneRound: 0,
-    teamTwoRound: 0,
-    playerRoundPoints: const {},
-    roundComplete: false,
+  /// The score at the deal of a new round.
+  ScoreState newRound() => ScoreState(
+    roundNumber: roundComplete ? roundNumber + 1 : roundNumber,
+    teamOneTotal: teamOneTotal,
+    teamTwoTotal: teamTwoTotal,
     targetScore: targetScore,
-    gameComplete: false,
-    winningTeam: null,
-    finishOrder: [],
-    rounds: [],
-    tichuCalls: {},
+    rounds: rounds,
   );
+
+  /// [seat] won a trick worth [points].
+  ScoreState withTrick(int seat, int points) => copyWith(
+    teamOneRound: teamOneRound + (seat.isEven ? points : 0),
+    teamTwoRound: teamTwoRound + (seat.isEven ? 0 : points),
+    playerRoundPoints: [...playerRoundPoints]..[seat] += points,
+  );
+
+  ScoreState withCall(int seat, TichuCall call) =>
+      copyWith(tichuCalls: [...tichuCalls]..[seat] = call);
+
+  /// [seat] played its last card.
+  ScoreState withFinished(int seat) =>
+      copyWith(finishOrder: [...finishOrder, seat]);
+
+  /// The end of the round, with these cards left in the [hands].
+  ///
+  /// The last player gives the tricks they won to the player who went out
+  /// first, and the cards left in their hand to the opposing team. When the
+  /// first two out are partners, their team scores 200 instead.
+  ScoreState withRoundEnd(List<List<Card>> hands) {
+    final order = [
+      ...finishOrder,
+      for (var seat = 0; seat < 4; seat++)
+        if (!finishOrder.contains(seat)) seat,
+    ];
+    final first = order.first;
+    final last = order.last;
+    final isMatch = first.isEven == order[1].isEven;
+
+    // Team one's and team two's points for cards and for calls.
+    final cards = [0, 0];
+    final bonus = [0, 0];
+    if (isMatch) {
+      cards[first % 2] = 200;
+    } else {
+      for (var seat = 0; seat < 4; seat++) {
+        cards[(seat == last ? first : seat) % 2] += playerRoundPoints[seat];
+      }
+      cards[1 - last % 2] += pointsForCards(hands[last]);
+    }
+    for (var seat = 0; seat < 4; seat++) {
+      final stake = tichuCalls[seat].index * 100;
+      bonus[seat % 2] += seat == first ? stake : -stake;
+    }
+
+    final one = cards[0] + bonus[0];
+    final two = cards[1] + bonus[1];
+    final totalOne = teamOneTotal + one;
+    final totalTwo = teamTwoTotal + two;
+    return copyWith(
+      teamOneRound: one,
+      teamTwoRound: two,
+      teamOneTotal: totalOne,
+      teamTwoTotal: totalTwo,
+      rounds: [
+        ...rounds,
+        RoundScore(
+          roundNumber: roundNumber,
+          teamOnePoints: one,
+          teamTwoPoints: two,
+          teamOneCardPoints: isMatch ? 0 : cards[0],
+          teamTwoCardPoints: isMatch ? 0 : cards[1],
+          teamOneBonusPoints: bonus[0],
+          teamTwoBonusPoints: bonus[1],
+          finishOrder: order,
+          roundEndType: isMatch ? RoundEndType.match : RoundEndType.normal,
+        ),
+      ],
+      roundComplete: true,
+      // The match ends when a team reaches the target; if both do in the
+      // same round the higher total wins, and on a tie play goes on until
+      // one team is ahead.
+      gameComplete:
+          (totalOne >= targetScore || totalTwo >= targetScore) &&
+          totalOne != totalTwo,
+      finishOrder: order,
+    );
+  }
 }

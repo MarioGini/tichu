@@ -5,7 +5,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/services/transport/dto/snapshot_dto.dart';
+import 'package:tichu/services/transport/game_json.dart';
 
 import '../utils/test_game_fixtures.dart';
 
@@ -20,17 +20,15 @@ void main() {
       gameId: 'phoenix',
       players: testPlayers,
     );
-    simulationEngine.startGame(state);
     state.phase = GamePhase.play;
-    state.currentPlayerIndex = 0;
     state.hands
-      ..[testHumanId] = [_king, _mahJong, Card(CardFace.two, CardColor.red)]
-      ..[testOpponentLeftId] = [_phoenix, Card(CardFace.three, CardColor.red)]
-      ..[testOpponentPartnerId] = [
+      ..[0] = [_king, _mahJong, Card(CardFace.two, CardColor.red)]
+      ..[1] = [_phoenix, Card(CardFace.three, CardColor.red)]
+      ..[2] = [
         Card(CardFace.ace, CardColor.red),
         Card(CardFace.four, CardColor.red),
       ]
-      ..[testOpponentRightId] = [
+      ..[3] = [
         Card(CardFace.five, CardColor.red),
         Card(CardFace.six, CardColor.red),
       ];
@@ -43,8 +41,8 @@ void main() {
         PlayTurnAction(playerId: playerId, cards: [card]),
       );
 
-  PlayerSnapshot view(GameEngineState state) => simulationEngine
-      .buildPlayerSnapshot(simulationEngine.buildSnapshot(state), testHumanId);
+  PlayerSnapshot view(GameEngineState state) =>
+      GameSnapshot.of(state).viewOf(0);
 
   test('is the single the Phoenix was played on, over the network too', () {
     final state = start();
@@ -53,8 +51,8 @@ void main() {
     play(state, testOpponentLeftId, _phoenix);
     final onKing = view(state);
     expect(onKing.cardUnderPhoenix, _king);
-    final json = PlayerSnapshotDto.fromDomain(onKing).toJson();
-    expect(PlayerSnapshotDto.fromJson(json).toDomain().cardUnderPhoenix, _king);
+    final json = playerSnapshotToJson(onKing);
+    expect(playerSnapshotFromJson(json).cardUnderPhoenix, _king);
 
     play(state, testOpponentPartnerId, Card(CardFace.ace, CardColor.red));
     expect(view(state).cardUnderPhoenix, isNull);
@@ -66,7 +64,7 @@ void main() {
     play(onMahJong, testOpponentLeftId, _phoenix);
     expect(view(onMahJong).cardUnderPhoenix, _mahJong);
 
-    final led = start()..currentPlayerIndex = 1;
+    final led = start()..currentSeat = 1;
     play(led, testOpponentLeftId, _phoenix);
     expect(view(led).cardUnderPhoenix, isNull);
   });

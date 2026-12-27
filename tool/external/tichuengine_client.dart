@@ -21,11 +21,12 @@ import 'dart:math';
 
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/agent_decisions.dart';
-import 'package:tichu/game/engine_state.dart';
+import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/headless/ai_specs.dart';
@@ -36,21 +37,6 @@ const _base = 'https://api.tichuengine.com';
 
 // ── Cards ────────────────────────────────────────────────────────────────
 
-const List<CardFace> _faces = [
-  CardFace.two,
-  CardFace.three,
-  CardFace.four,
-  CardFace.five,
-  CardFace.six,
-  CardFace.seven,
-  CardFace.eight,
-  CardFace.nine,
-  CardFace.ten,
-  CardFace.jack,
-  CardFace.queen,
-  CardFace.king,
-  CardFace.ace,
-];
 const List<CardColor> _colors = [
   CardColor.black,
   CardColor.blue,
@@ -63,7 +49,7 @@ Card cardOf(int id) => switch (id) {
   1 => Card(CardFace.dragon, CardColor.special),
   2 => Card(CardFace.dog, CardColor.special),
   3 => Card(CardFace.mahJong, CardColor.special),
-  _ => Card(_faces[(id - 4) % 13], _colors[(id - 4) ~/ 13]),
+  _ => Card(CardFace.ranks[(id - 4) % 13], _colors[(id - 4) ~/ 13]),
 };
 
 int idOf(Card c) => switch (c.face) {
@@ -71,14 +57,14 @@ int idOf(Card c) => switch (c.face) {
   CardFace.dragon => 1,
   CardFace.dog => 2,
   CardFace.mahJong => 3,
-  _ => 4 + _colors.indexOf(c.color) * 13 + _faces.indexOf(c.face),
+  _ => 4 + _colors.indexOf(c.color) * 13 + CardFace.ranks.indexOf(c.face),
 };
 
 /// Cards as ids, the Phoenix by its face only.
 List<int> idsOf(Iterable<Card> cards) =>
     [for (final c in cards) idOf(c)]..sort();
 
-int _rankOf(CardFace f) => _faces.indexOf(f) + 2;
+int _rankOf(CardFace f) => CardFace.ranks.indexOf(f) + 2;
 
 // Server combination types.
 const _pass = 0;
@@ -248,12 +234,12 @@ class Shadow {
       if (s != _me) s,
   ];
   final Random random;
-  final engine = GameEngineImpl();
+  final engine = GameEngine();
   late GameEngineState state;
 
   /// What [ai] decides in this seat, asked with [request].
   Future<GameAction?> ask(TichuAi ai, DecisionRequest request) =>
-      ai.player(_ids[_me]).decide(request, engine.buildSnapshot(state), state);
+      ai.player(_me).decide(request, GameSnapshot.of(state), state);
 
   /// Rebuilds the hand in our engine up to the seat's next decision.
   void build() {
@@ -340,32 +326,27 @@ class Shadow {
     deal[_me] = mineOrdered;
 
     state = engine.createGame(gameId: 'te', players: _players);
-    engine.startGame(state);
     final (teamOne, teamTwo) = view.totals;
-    state.scoreTracker.resumeAt(teamOneTotal: teamOne, teamTwoTotal: teamTwo);
+    state.score = ScoreState(teamOneTotal: teamOne, teamTwoTotal: teamTwo);
     for (var s = 0; s < 4; s++) {
-      state.hands[_ids[s]] = [for (final c in deal[s].take(8)) cardOf(c)];
-      state.reservedHands[_ids[s]] = [
-        for (final c in deal[s].skip(8)) cardOf(c),
-      ];
+      state.hands[s] = [for (final c in deal[s].take(8)) cardOf(c)];
+      state.reserved[s] = [for (final c in deal[s].skip(8)) cardOf(c)];
     }
 
     // Grand decisions and the exchange.
     while (true) {
-      final req = AgentDecisions.next(engine, state);
+      final req = AgentDecisions.next(state);
       if (req == null) break;
-      final seat = int.parse(req.playerId.substring(1));
-      switch (req) {
-        case GrandTichuRequest():
+      final seat = req.seat;
+      final id = _ids[seat];
+      switch (req.decision) {
+        case Decision.grandTichu:
           if (seat == _me && dealt == null) return;
           engine.applyAction(
             state,
-            GrandTichuDecisionAction(
-              playerId: req.playerId,
-              call: view.grandCall(seat),
-            ),
+            GrandTichuDecisionAction(playerId: id, call: view.grandCall(seat)),
           );
-        case SchupfRequest():
+        case Decision.schupf:
           final to = seat == _me
               ? myGive
               : exchanged
@@ -375,27 +356,24 @@ class Shadow {
                 }
               : null;
           if (seat == _me && to == null) return;
-          final hand = state.hands[req.playerId]!;
+          final hand = state.hands[seat];
           Card pick(int r) => to == null
               ? hand[r % hand.length]
               : hand.firstWhere((c) => idOf(c) == to[r]);
           engine.applyAction(
             state,
             SchupfAction(
-              playerId: req.playerId,
+              playerId: id,
               toLeft: pick((seat + 1) % 4),
               toPartner: pick((seat + 2) % 4),
               toRight: pick((seat + 3) % 4),
             ),
           );
-        case SchupfReceiptRequest():
-          engine.applyAction(
-            state,
-            AcknowledgeSchupfAction(playerId: req.playerId),
-          );
-        case PreSchupfTichuRequest():
+        case Decision.schupfReceipt:
+          engine.applyAction(state, AcknowledgeSchupfAction(playerId: id));
+        case Decision.preSchupfTichu:
           break;
-        case TurnRequest() || DragonGiveRequest():
+        case Decision.turn || Decision.dragonGive:
           // Cards whose holder we know: played later, or passed by us.
           _replayPlay(moves, [
             for (var s = 0; s < 4; s++) {...played[s], ?myGive?[s]},
@@ -438,7 +416,7 @@ class Shadow {
           if (open != null &&
               state.deck.turn.type == TurnType.empty &&
               (state.pendingDragonGiveBy != null ||
-                  state.currentPlayerIndex != bomber)) {
+                  state.currentSeat != bomber)) {
             state = open;
           }
         default:
@@ -449,7 +427,7 @@ class Shadow {
               if (n['position'] == seat &&
                   nc['combination_type'] == _makeWish &&
                   n['wish_rank'] != null) {
-                wish = _faces[(n['wish_rank']! as int) - 2];
+                wish = CardFace.ranks[(n['wish_rank']! as int) - 2];
                 break;
               }
             }
@@ -489,7 +467,7 @@ class Shadow {
         if (c != 0) cardOf(c),
     ];
     if (cards.length > 1 && cards.contains(0)) {
-      for (final face in _faces) {
+      for (final face in CardFace.ranks) {
         final turn = getTurn([...own, Card.phoenix(Card.getValue(face))]);
         if (typeOf(turn) == type && rankOf(turn, null) == rank) return turn;
       }
@@ -513,27 +491,21 @@ class Shadow {
     // No guess explains it: take the move as a fact. The wish stays open
     // unless the move played it.
     final wish = state.deck.wish;
-    state.deck = DeckState(state.deck.turn, CardFace.none)
-      ..currentWinner = state.deck.currentWinner
-      ..cardStack = state.deck.cardStack;
+    state.deck = DeckState(state.deck.turn, CardFace.none);
     engine.applyAction(state, action);
     final met =
         action is PlayTurnAction && action.cards.any((c) => c.face == wish);
-    if (!met) {
-      state.deck = DeckState(state.deck.turn, wish)
-        ..currentWinner = state.deck.currentWinner
-        ..cardStack = state.deck.cardStack;
-    }
+    if (!met) state.deck = DeckState(state.deck.turn, wish);
   }
 
   void _swapWish(int seat, List<Set<int>> known) {
-    final hand = state.hands[_ids[seat]]!;
+    final hand = state.hands[seat];
     final free = hand.where((c) => !known[seat].contains(idOf(c))).toList();
     final wished = free.where((c) => c.face == state.deck.wish).toList();
     final pick = wished.isNotEmpty ? wished : free;
     final others = _others.where((s) => s != seat).toList();
     final y = others[random.nextInt(others.length)];
-    final theirs = state.hands[_ids[y]]!
+    final theirs = state.hands[y]
         .where((c) => !known[y].contains(idOf(c)) && c.face != state.deck.wish)
         .toList();
     if (pick.isEmpty || theirs.isEmpty) return;
@@ -542,7 +514,7 @@ class Shadow {
     hand
       ..remove(c)
       ..add(d);
-    state.hands[_ids[y]]!
+    state.hands[y]
       ..remove(d)
       ..add(c);
   }
@@ -584,7 +556,10 @@ Future<bool> decide(
     final choices = grand['grand_bet_choices'] as List;
     if (choices[view.seat] != null) return false;
     final shadow = Shadow(view, random)..build();
-    final decision = await shadow.ask(ai, GrandTichuRequest(_ids[view.seat]));
+    final decision = await shadow.ask(ai, (
+      decision: Decision.grandTichu,
+      seat: view.seat,
+    ));
     final call = (decision! as GrandTichuDecisionAction).call;
     await api.call('POST', '/api/table/$table/choose_grand_bet', {
       'position': view.seat,
@@ -596,7 +571,8 @@ Future<bool> decide(
     if (view.mySlate() != null) return false;
     final shadow = Shadow(view, random)..build();
     final s =
-        (await shadow.ask(ai, SchupfRequest(_ids[view.seat])))! as SchupfAction;
+        (await shadow.ask(ai, (decision: Decision.schupf, seat: view.seat)))!
+            as SchupfAction;
     await api.call('POST', '/api/table/$table/choose_trade', {
       'position': view.seat,
       'trade_slate': [idOf(s.toLeft), idOf(s.toPartner), idOf(s.toRight)],
@@ -628,12 +604,12 @@ Future<bool> decide(
   }
   final shadow = Shadow(view, random)..build();
   final state = shadow.state;
-  final req = AgentDecisions.next(shadow.engine, state);
+  final req = AgentDecisions.next(state);
   if (ps['give_dragon'] == true) {
-    if (req is! DragonGiveRequest || req.playerId != _ids[view.seat]) {
+    if (req != (decision: Decision.dragonGive, seat: view.seat)) {
       throw StateError('Shadow has no Dragon gift pending: $req');
     }
-    final gift = (await shadow.ask(ai, req))! as GiveDragonAction;
+    final gift = (await shadow.ask(ai, req!))! as GiveDragonAction;
     await act(api, table, view, {
       'combination': {
         'combination_type': _giveDragon,
@@ -644,10 +620,10 @@ Future<bool> decide(
     });
     return true;
   }
-  if (req is! TurnRequest || req.playerId != _ids[view.seat]) {
+  if (req != (decision: Decision.turn, seat: view.seat)) {
     throw StateError('Shadow is not at our turn: $req');
   }
-  final action = await shadow.ask(ai, req);
+  final action = await shadow.ask(ai, req!);
   switch (action) {
     case CallTichuAction():
       await act(api, table, view, {

@@ -19,7 +19,6 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/simulation.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
 
 import '../utils/test_bots.dart';
 
@@ -44,10 +43,10 @@ class _Counting implements PlayerAgent {
   final PlayerAgent _bot;
   final void Function() _onTurn;
 
-  _Counting(String id, this._onTurn) : _bot = testBots.build(id);
+  _Counting(int seat, this._onTurn) : _bot = testBots.build(seat);
 
   @override
-  String get playerId => _bot.playerId;
+  int get seat => _bot.seat;
 
   @override
   FutureOr<GameAction> selectAction(GameSnapshot snapshot) {
@@ -100,17 +99,16 @@ Future<List<GameEngineState>> _states(
     players: _players,
     targetScore: 100000,
   );
-  engine.startGame(state);
-  final agents = {for (final p in _players) p.id: testBots.build(p.id)};
+  final agents = [for (var seat = 0; seat < 4; seat++) testBots.build(seat)];
   for (var steps = 0; out.length < n && steps < 20000; steps++) {
-    if (state.scoreTracker.state.roundComplete) {
+    if (state.score.roundComplete) {
       engine.startNewRound(state);
       continue;
     }
-    final request = AgentDecisions.next(engine, state)!;
-    final snap = engine.buildSnapshot(state);
-    if (request is TurnRequest && steps % 3 == 0) {
-      final options = searchableActions(snap, request.playerId);
+    final request = AgentDecisions.next(state)!;
+    final snap = GameSnapshot.of(state);
+    if (request.decision == Decision.turn && steps % 3 == 0) {
+      final options = searchableActions(snap, request.seat);
       if (options != null &&
           options.turns.length + (options.canPass ? 1 : 0) >= minActions) {
         out.add(state.copy());
@@ -118,9 +116,8 @@ Future<List<GameEngineState>> _states(
     }
     final action = await AgentDecisions.resolve(
       request,
-      agents[request.playerId]!,
+      agents[request.seat],
       snap,
-      state,
     );
     if (action != null) engine.applyAction(state, action);
   }
@@ -278,24 +275,6 @@ void main() {
         }
       },
     );
-
-    test('an action that gets stuck is dropped', () async {
-      final r = await sequentialHalving(
-        count: 3,
-        incumbent: 0,
-        budget: 30,
-        evaluate: (ws, actions) async => [
-          for (final _ in ws)
-            [
-              for (final a in actions)
-                if (a == 2) null else a * 20.0,
-            ],
-        ],
-        margin: 5,
-      );
-      expect(r.pick, 1);
-      expect(r.samples[2], 0);
-    });
   });
 
   group('EndgameSearcher with halving', () {
@@ -303,7 +282,7 @@ void main() {
     late GameEngine engine;
 
     setUpAll(() async {
-      engine = GameEngineImpl(random: Random(11));
+      engine = GameEngine(random: Random(11));
       states = await _states(engine, 6);
       expect(states.length, 6);
     });
@@ -314,14 +293,14 @@ void main() {
       BeliefModel? belief,
     }) async {
       final searcher = EndgameSearcher(
-        rolloutAgent: (id, _) => testBots.build(id),
+        rolloutAgent: testBots.build,
         value: value,
         belief: belief,
       );
       for (final state in states) {
-        final id = state.players[state.currentPlayerIndex].id;
-        final agent = testBots.withEndgameSearch(config).build(id);
-        final snapshot = engine.buildSnapshot(state);
+        final seat = state.currentSeat;
+        final agent = testBots.withEndgameSearch(config).build(seat);
+        final snapshot = GameSnapshot.of(state);
         final chosen = await agent.selectTurn(snapshot);
         final a = await searcher.refine(
           state: state,
@@ -330,12 +309,12 @@ void main() {
         );
         final b =
             await EndgameSearcher(
-              rolloutAgent: (id, _) => testBots.build(id),
+              rolloutAgent: testBots.build,
               value: value,
               belief: belief,
             ).refine(
               state: state.copy(),
-              agent: testBots.withEndgameSearch(config).build(id),
+              agent: testBots.withEndgameSearch(config).build(seat),
               chosen: chosen,
             );
         expect(_key(a), _key(b), reason: 'deterministic');
@@ -347,38 +326,34 @@ void main() {
 
     test('sharing answers between playouts does not change them', () async {
       for (final state in states) {
-        final id = state.players[state.currentPlayerIndex].id;
-        final options = searchableActions(engine.buildSnapshot(state), id)!;
-        final agent = testBots.build(id);
-        final actions = {
-          for (var k = 0; k < min(4, options.turns.length); k++)
-            k: agent.playActionFor(
-              engine.buildSnapshot(state),
-              options.turns[k],
-            ),
-        };
+        final seat = state.currentSeat;
+        final options = searchableActions(GameSnapshot.of(state), seat)!;
+        final agent = testBots.build(seat);
+        final actions = [
+          for (final turn in options.turns.take(4))
+            agent.playActionFor(GameSnapshot.of(state), turn),
+        ];
         final random = Random(5);
         final deals = [
-          for (var w = 0; w < 6; w++) dealUnseen(state, id, random),
+          for (var w = 0; w < 6; w++) dealUnseen(state, seat, random),
         ];
         // The same worlds twice: the second half is all known.
         deals.addAll([...deals]);
         var asked = 0;
-        Future<List<List<(double, double)?>>> points({required bool random}) {
+        Future<List<List<double>>> leads({required bool random}) {
           asked = 0;
           return EndgameSearcher.rollOutWorlds(
             state,
             deals,
             actions,
-            actions.length,
-            (id, _) => _Counting(id, () => asked++),
+            (seat) => _Counting(seat, () => asked++),
             randomAgents: random,
           );
         }
 
-        final fresh = await points(random: true);
+        final fresh = await leads(random: true);
         final freshAsked = asked;
-        expect(await points(random: false), fresh);
+        expect(await leads(random: false), fresh);
         expect(asked, lessThanOrEqualTo(freshAsked ~/ 2));
       }
     });
@@ -459,25 +434,18 @@ void main() {
     });
   });
 
-  test('playOutRoundPoints stops at the leaf', () async {
-    final engine = GameEngineImpl(random: Random(3));
+  test('a playout to a leaf stops at a turn of the running round', () async {
+    final engine = GameEngine(random: Random(3));
     final state = (await _states(engine, 1, minActions: 1)).single;
-    var calls = 0;
-    final points = await playOutRoundPoints(
-      state.copy(),
-      {for (final p in state.players) p.id: testBots.build(p.id)},
-      leafAfter: 2,
-      leaf: (s, id) {
-        calls++;
-        expect(s.hands[id], isNotEmpty);
-        return (7, 3);
-      },
-    );
-    final full = await playOutRoundPoints(state.copy(), {
-      for (final p in state.players) p.id: testBots.build(p.id),
-    });
-    expect(calls, 1);
-    expect(points, (7.0, 3.0));
-    expect(full, isNotNull);
+    final agents = [for (var seat = 0; seat < 4; seat++) testBots.build(seat)];
+    final leaf = state.copy();
+    await playOutToLeaf(leaf, agents, leafAfter: 2);
+    expect(leaf.score.roundComplete, isFalse);
+    expect(leaf.roundLog.length, state.roundLog.length + 2);
+    expect(leaf.hands[leaf.currentSeat], isNotEmpty);
+    final full = state.copy();
+    final lead = await playOutRound(full, agents);
+    expect(full.score.roundComplete, isTrue);
+    expect(lead, full.score.teamOneRound - full.score.teamTwoRound);
   });
 }

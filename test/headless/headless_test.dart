@@ -5,7 +5,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/game/agent_decisions.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
+import 'package:tichu/game/engine.dart';
 import 'package:tichu/headless/headless.dart' as headless;
 import 'package:tichu/headless/recorded_games.dart';
 
@@ -20,7 +20,7 @@ void main() {
     final tempDir = await Directory.systemTemp.createTemp(
       'tichu_headless_help_',
     );
-    final outputFile = File('${tempDir.path}/should_not_exist.csv');
+    final outputFile = File('${tempDir.path}/should_not_exist.jsonl');
 
     try {
       await headless.main(['--help', '--output=${outputFile.path}']);
@@ -30,94 +30,37 @@ void main() {
     }
   });
 
-  test('headless runner writes a playable log', () async {
+  /// The points of both teams in every round of a run with [args].
+  Future<List<(int, int)>> roundsOf(List<String> args) async {
     final tempDir = await Directory.systemTemp.createTemp('tichu_headless_');
-    final outputFile = File('${tempDir.path}/game.csv');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final outputFile = File('${tempDir.path}/games.jsonl');
+    await headless.main([
+      ...args,
+      '--format=records',
+      '--output=${outputFile.path}',
+    ]);
+    final rows = [
+      for (final line in await outputFile.readAsLines())
+        jsonDecode(line) as Map<String, dynamic>,
+    ];
+    return [
+      for (final row in rows)
+        if (row case {'result': [final int one, final int two]}) (one, two),
+    ];
+  }
 
-    try {
-      await headless.main([
-        '--seed=1',
-        '--target-score=50',
-        '--output=${outputFile.path}',
-      ]);
-
-      final lines = await outputFile.readAsLines();
-
-      expect(lines, isNotEmpty);
-      expect(lines.first, startsWith('seq,ts_ms,game_id,round,phase,event,'));
-      expect(lines.length, greaterThan(1));
-
-      final header = lines.first.split(',');
-      final eventIndex = header.indexOf('event');
-      final teamOneRoundIndex = header.indexOf('team_one_round');
-      final teamTwoRoundIndex = header.indexOf('team_two_round');
-
-      expect(eventIndex, isNonNegative);
-      expect(teamOneRoundIndex, isNonNegative);
-      expect(teamTwoRoundIndex, isNonNegative);
-
-      final roundEndRows = lines
-          .skip(1)
-          .map((line) => line.split(','))
-          .where(
-            (columns) =>
-                columns.length > teamTwoRoundIndex &&
-                columns[eventIndex] == 'round_end',
-          )
-          .toList();
-
-      expect(roundEndRows, isNotEmpty);
-
-      for (final row in roundEndRows) {
-        final teamOneRound = int.parse(row[teamOneRoundIndex]);
-        final teamTwoRound = int.parse(row[teamTwoRoundIndex]);
-        final roundTotal = teamOneRound + teamTwoRound;
-        expect(
-          roundTotal % 100,
-          0,
-          reason: 'Round total should be divisible by 100, got $roundTotal',
-        );
-      }
-    } finally {
-      await tempDir.delete(recursive: true);
+  test('headless records whole rounds', () async {
+    final rounds = await roundsOf(['--seed=1', '--target-score=50']);
+    expect(rounds, isNotEmpty);
+    for (final (one, two) in rounds) {
+      expect((one + two) % 100, 0, reason: '$one:$two');
     }
   });
 
-  test('headless runner honors rounds argument', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'tichu_headless_rounds_',
-    );
-    final outputFile = File('${tempDir.path}/game.csv');
-
-    try {
-      await headless.main([
-        '--seed=7',
-        '--target-score=10000',
-        '--rounds=3',
-        '--output=${outputFile.path}',
-      ]);
-
-      final lines = await outputFile.readAsLines();
-      expect(lines, isNotEmpty);
-
-      final header = lines.first.split(',');
-      final eventIndex = header.indexOf('event');
-      expect(eventIndex, isNonNegative);
-
-      final roundEndCount = lines
-          .skip(1)
-          .map((line) => line.split(','))
-          .where(
-            (columns) =>
-                columns.length > eventIndex &&
-                columns[eventIndex] == 'round_end',
-          )
-          .length;
-
-      expect(roundEndCount, 3);
-    } finally {
-      await tempDir.delete(recursive: true);
-    }
+  test('headless honors --rounds', () async {
+    final args = ['--seed=7', '--target-score=10000', '--rounds=3'];
+    expect(await roundsOf(args), hasLength(3));
   });
 
   test('epsilon exploration only selects legal actions', () async {
@@ -239,9 +182,8 @@ void main() {
       );
 
       // The first game replays to its recorded results.
-      final engine = GameEngineImpl(random: Random(0));
+      final engine = GameEngine(random: Random(0));
       final state = engine.createGame(gameId: 'r', players: headlessPlayers);
-      engine.startGame(state);
       final game = [
         for (final l in lines) jsonDecode(l) as Map<String, dynamic>,
       ].where((r) => r['episode'] == 1).toList();
@@ -249,10 +191,10 @@ void main() {
       for (final (i, record) in game.indexed) {
         dealRecordedRound(engine, state, record, i);
         for (final a in record['actions'] as List<dynamic>) {
-          AgentDecisions.next(engine, state);
+          AgentDecisions.next(state);
           engine.applyAction(state, decodeRecordedAction(a as List<dynamic>));
         }
-        final score = state.scoreTracker.state;
+        final score = state.score;
         expect([score.teamOneRound, score.teamTwoRound], record['result']);
       }
     } finally {

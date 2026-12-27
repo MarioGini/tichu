@@ -2,18 +2,19 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/endgame_table.dart';
-import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/scoring/score_data.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/turn_handler.dart';
 
 import '../utils/test_bots.dart';
 
@@ -118,17 +119,14 @@ GameEngineState _synthetic(
     players: _players,
     targetScore: 100000,
   );
-  engine.startGame(state);
   state.phase = GamePhase.play;
-  for (final p in _players) {
-    state.hands[p.id] = [];
+  for (final hand in state.hands) {
+    hand.clear();
   }
-  final fSeat = rng.nextInt(4);
-  final sSeat = (fSeat + 1 + 2 * rng.nextInt(2)) % 4;
-  final f = _players[fSeat].id;
-  final s = _players[sSeat].id;
-  final t = _players[(fSeat + 2) % 4].id;
-  final c = _players[(sSeat + 2) % 4].id;
+  final f = rng.nextInt(4);
+  final s = (f + 1 + 2 * rng.nextInt(2)) % 4;
+  final t = (f + 2) % 4;
+  final c = (s + 2) % 4;
   final fixed = [...?lead, ...?answer];
   final deck = _deck()
     ..removeWhere((x) => x.face == CardFace.mahJong || fixed.contains(x))
@@ -192,18 +190,15 @@ GameEngineState _synthetic(
     deck.add(Card(CardFace.mahJong, CardColor.special));
   }
   for (final card in deck) {
-    state.scoreTracker.recordTrick(_players[rng.nextInt(4)].id, [card]);
+    state.score = state.score.withTrick(rng.nextInt(4), pointsForCards([card]));
   }
   if (tichu) {
-    state.scoreTracker.recordTichuCall(
+    state.score = state.score.withCall(
       [f, s, t, c][rng.nextInt(4)],
-      isGrand: false,
+      TichuCall.tichu,
     );
   }
-  state.scoreTracker
-    ..recordPlayerFinished(f, const [])
-    ..recordPlayerFinished(s, const []);
-  state.finishedPlayers.addAll([f, s]);
+  state.score = state.score.withFinished(f).withFinished(s);
   final ranks = [
     for (final c in [...tHand, ...cHand])
       if (c.face.isRank) c.face,
@@ -212,13 +207,13 @@ GameEngineState _synthetic(
       ? ranks[rng.nextInt(ranks.length)]
       : CardFace.none;
   if (trick.isEmpty) {
-    state.deck = DeckState(TichuTurn(TurnType.empty, const []), wished);
+    state.deck = DeckState.empty(wished);
     final leader = rng.nextBool() ? t : c;
     if (lead != null) {
       state.hands[leader] = List.of(lead);
       state.hands[leader == t ? c : t] = List.of(answer!);
     }
-    state.currentPlayerIndex = _players.indexWhere((p) => p.id == leader);
+    state.currentSeat = leader;
     return state;
   }
   final holder = heldBy == 'f' ? f : s;
@@ -226,13 +221,9 @@ GameEngineState _synthetic(
   state.deck = DeckState(turn, wished);
   state.lastPlayedBy = holder;
   state.lastPlayedTurn = turn;
-  state.currentTrickCards.addAll(trick);
-  // The next player still in the round answers (engine: nextActiveIndex).
-  var next = (_players.indexWhere((p) => p.id == holder) + 1) % 4;
-  while (state.finishedPlayers.contains(_players[next].id)) {
-    next = (next + 1) % 4;
-  }
-  state.currentPlayerIndex = next;
+  state.trickCards.addAll(trick);
+  // The next player still in the round answers.
+  state.currentSeat = state.seatAfter(holder);
   return state;
 }
 
@@ -249,11 +240,10 @@ Future<List<GameEngineState>> _fromGames(
     players: _players,
     targetScore: 100000,
   );
-  engine.startGame(state);
-  final agents = {for (final p in _players) p.id: testBots.build(p.id)};
+  final agents = [for (var seat = 0; seat < 4; seat++) testBots.build(seat)];
   var round = -1;
   for (var steps = 0; out.length < n && steps < 200000; steps++) {
-    final score = state.scoreTracker.state;
+    final score = state.score;
     if (score.roundComplete) {
       if (score.gameComplete) {
         state = engine.createGame(
@@ -261,24 +251,22 @@ Future<List<GameEngineState>> _fromGames(
           players: _players,
           targetScore: 100000,
         );
-        engine.startGame(state);
       } else {
         engine.startNewRound(state);
       }
       continue;
     }
-    final request = AgentDecisions.next(engine, state)!;
-    if (request is TurnRequest &&
+    final request = AgentDecisions.next(state)!;
+    if (request.decision == Decision.turn &&
         score.roundNumber != round &&
-        EndgameTable.applies(state, request.playerId, maxCards: maxCards)) {
+        EndgameTable.applies(state, request.seat, maxCards: maxCards)) {
       round = score.roundNumber;
       out.add(state.copy());
     }
     final action = await AgentDecisions.resolve(
       request,
-      agents[request.playerId]!,
-      engine.buildSnapshot(state),
-      state,
+      agents[request.seat],
+      GameSnapshot.of(state),
     );
     if (action != null) engine.applyAction(state, action);
   }
@@ -290,7 +278,7 @@ Future<List<GameEngineState>> _fromGames(
 /// already solved are looked up by their whole engine state ([_stateKey]),
 /// independent of the table's key.
 int _minimax(GameEngineState s, int team, [Map<String, int>? memo]) {
-  final score = s.scoreTracker.state;
+  final score = s.score;
   if (score.roundComplete) {
     final diff = score.teamOneRound - score.teamTwoRound;
     return team == 0 ? diff : -diff;
@@ -298,17 +286,14 @@ int _minimax(GameEngineState s, int team, [Map<String, int>? memo]) {
   final key = memo == null ? null : _stateKey(s);
   final known = memo?[key];
   if (known != null) return known;
-  final request = AgentDecisions.next(simulationEngine, s)!;
-  final id = request.playerId;
-  final options = switch (request) {
-    DragonGiveRequest(:final opponentIds) => [
-      for (final o in opponentIds)
-        GiveDragonAction(playerId: id, targetPlayerId: o),
-    ],
-    TurnRequest() => EndgameTable.legalActions(s, id),
+  final request = AgentDecisions.next(s)!;
+  final (:decision, :seat) = request;
+  final options = switch (decision) {
+    Decision.dragonGive => _gifts(s, seat),
+    Decision.turn => EndgameTable.legalActions(s, seat),
     _ => throw StateError('unexpected $request'),
   };
-  final maximise = s.players.firstWhere((p) => p.id == id).seat % 2 == team;
+  final maximise = seat % 2 == team;
   int? best;
   for (final a in options) {
     final child = s.copy();
@@ -319,6 +304,15 @@ int _minimax(GameEngineState s, int team, [Map<String, int>? memo]) {
   if (key != null) memo![key] = best!;
   return best!;
 }
+
+/// Both ways [seat] can give away the Dragon trick.
+List<GiveDragonAction> _gifts(GameEngineState s, int seat) => [
+  for (final opponent in [(seat + 1) % 4, (seat + 3) % 4])
+    GiveDragonAction(
+      playerId: s.players[seat].id,
+      targetPlayerId: s.players[opponent].id,
+    ),
+];
 
 /// The distinct [cards] as a bit set.
 int _cardSet(List<Card> cards) {
@@ -334,20 +328,18 @@ int _cardSet(List<Card> cards) {
 
 /// Everything of [s] the rest of the round depends on.
 String _stateKey(GameEngineState s) {
-  final score = s.scoreTracker.state;
+  final score = s.score;
   return [
-    for (final p in s.players) _cardSet(s.hands[p.id]!),
+    for (final hand in s.hands) _cardSet(hand),
     '${s.deck.turn.type.name}:${s.deck.turn.value}',
     _cardSet(s.deck.turn.cards),
     s.deck.wish.index,
-    s.currentPlayerIndex,
+    s.currentSeat,
     s.lastPlayedBy,
-    _cardSet(s.currentTrickCards),
+    _cardSet(s.trickCards),
     s.consecutivePasses,
-    s.finishedPlayers.join(','),
     s.pendingDragonGiveBy,
-    s.pendingDragonGiveTargets.join(','),
-    for (final p in s.players) score.playerRoundPoints[p.id] ?? 0,
+    ...score.playerRoundPoints,
     score.finishOrder.join(','),
   ].join('|');
 }
@@ -364,7 +356,7 @@ String _key(GameAction a) => switch (a) {
 };
 
 void main() {
-  final engine = GameEngineImpl();
+  final engine = GameEngine();
 
   test('the combinations of a hand are exactly the ones of the rules', () {
     final rng = Random(1);
@@ -471,23 +463,23 @@ void main() {
         ),
     ];
     for (final s in states) {
-      final id = s.players[s.currentPlayerIndex].id;
-      final hand = s.hands[id]!;
-      final legal = {for (final a in EndgameTable.legalActions(s, id)) _key(a)};
-      for (final t in LegalPlayGuard.filterMoveGeneratorTurns(
-        deck: s.deck,
-        hand: List<Card>.of(hand),
-        moveGeneratorTurns: generateLegalTurns(s.deck, List<Card>.of(hand)),
-      )) {
+      final seat = s.currentSeat;
+      final hand = s.hands[seat];
+      final legal = {
+        for (final a in EndgameTable.legalActions(s, seat)) _key(a),
+      };
+      for (final t in generateLegalTurns(s.deck, hand)) {
         final key =
             t.cards.length == 1 && t.cards.single.face == CardFace.phoenix
             ? _key(
                 PlayTurnAction(
-                  playerId: id,
+                  playerId: s.players[seat].id,
                   cards: [Card(CardFace.phoenix, CardColor.special)],
                 ),
               )
-            : _key(PlayTurnAction(playerId: id, cards: t.cards));
+            : _key(
+                PlayTurnAction(playerId: s.players[seat].id, cards: t.cards),
+              );
         expect(legal, contains(key), reason: _show(hand));
       }
     }
@@ -551,12 +543,12 @@ void main() {
         mahJong: i % 3 == 1,
         wish: i % 3 == 2,
       );
-      final id = s.players[s.currentPlayerIndex].id;
-      final options = EndgameTable.legalActions(s, id)
+      final seat = s.currentSeat;
+      final options = EndgameTable.legalActions(s, seat)
         ..removeWhere(
           (a) =>
               a is PlayTurnAction &&
-              (a.cards.length == s.hands[id]!.length ||
+              (a.cards.length == s.hands[seat].length ||
                   a.cards.first.face == CardFace.dog),
         );
       if (options.isEmpty) continue;
@@ -566,10 +558,10 @@ void main() {
     final memo = <String, int>{};
     var compared = 0;
     for (final s in states) {
-      final id = s.players[s.currentPlayerIndex].id;
-      if (!EndgameTable.applies(s, id)) continue;
-      final solved = EndgameTable().solve(s, id)!;
-      final team = s.players.firstWhere((p) => p.id == id).seat % 2;
+      final seat = s.currentSeat;
+      if (!EndgameTable.applies(s, seat)) continue;
+      final solved = EndgameTable().solve(s, seat)!;
+      final team = seat % 2;
       memo.clear();
       for (final (:action, :value) in solved) {
         final child = s.copy();
@@ -577,7 +569,7 @@ void main() {
         expect(
           value,
           _minimax(child, team, memo),
-          reason: '${_show(s.hands[id]!)} ${_key(action)}',
+          reason: '${_show(s.hands[seat])} ${_key(action)}',
         );
         compared++;
       }
@@ -623,16 +615,16 @@ void main() {
         ),
     ];
     for (final s in states) {
-      final id = s.players[s.currentPlayerIndex].id;
-      final team = s.players.firstWhere((p) => p.id == id).seat % 2;
+      final seat = s.currentSeat;
+      final team = seat % 2;
       memo.clear();
-      for (final (:action, :value) in EndgameTable().solve(s, id)!) {
+      for (final (:action, :value) in EndgameTable().solve(s, seat)!) {
         final child = s.copy();
         simulationEngine.applyAction(child, action);
         expect(
           value,
           _minimax(child, team, memo),
-          reason: '${_show(s.hands[id]!)} ${_key(action)}',
+          reason: '${_show(s.hands[seat])} ${_key(action)}',
         );
         compared++;
       }
@@ -658,16 +650,16 @@ void main() {
         bombs: i % 3,
         heldBy: i % 5 == 4 ? 'f' : null,
       );
-      final id = s.players[s.currentPlayerIndex].id;
-      final team = s.players.firstWhere((p) => p.id == id).seat % 2;
+      final seat = s.currentSeat;
+      final team = seat % 2;
       memo.clear();
-      for (final (:action, :value) in EndgameTable().solve(s, id)!) {
+      for (final (:action, :value) in EndgameTable().solve(s, seat)!) {
         final child = s.copy();
         simulationEngine.applyAction(child, action);
         expect(
           value,
           _minimax(child, team, memo),
-          reason: '${_show(s.hands[id]!)} ${_key(action)}',
+          reason: '${_show(s.hands[seat])} ${_key(action)}',
         );
         compared++;
       }
@@ -689,18 +681,18 @@ void main() {
         wish: i % 3 == 2,
         heldBy: i % 4 == 3 ? 's' : null,
       );
-      final id = s.players[s.currentPlayerIndex].id;
-      final all = EndgameTable().solve(s, id)!;
+      final seat = s.currentSeat;
+      final all = EndgameTable().solve(s, seat)!;
       final top = all.map((v) => v.value).reduce(max);
       int valueOf(GameAction a) =>
           all.firstWhere((v) => _key(v.action) == _key(a)).value;
-      final plain = EndgameTable().best(s, id)!;
+      final plain = EndgameTable().best(s, seat)!;
       expect(plain.value, top);
       expect(valueOf(plain.action), top);
       final pick = all[rng.nextInt(all.length)].action;
       final preferred = EndgameTable().best(
         s,
-        id,
+        seat,
         prefer: (a) => _key(a) == _key(pick),
       )!;
       expect(preferred.value, top);
@@ -746,10 +738,10 @@ void main() {
           lead: lead,
           answer: answer,
         );
-        final id = s.players[s.currentPlayerIndex].id;
-        final team = s.players.firstWhere((p) => p.id == id).seat % 2;
+        final seat = s.currentSeat;
+        final team = seat % 2;
         final memo = <String, int>{};
-        for (final (:action, :value) in EndgameTable().solve(s, id)!) {
+        for (final (:action, :value) in EndgameTable().solve(s, seat)!) {
           final child = s.copy();
           simulationEngine.applyAction(child, action);
           expect(
@@ -778,8 +770,8 @@ void main() {
       answer: [Card(CardFace.seven, CardColor.red)],
     );
     s.deck = DeckState(s.deck.turn, CardFace.seven);
-    final id = s.players[s.currentPlayerIndex].id;
-    final legal = EndgameTable.legalActions(s, id);
+    final seat = s.currentSeat;
+    final legal = EndgameTable.legalActions(s, seat);
     expect(
       legal.every(
         (a) => (a as PlayTurnAction).cards.any((c) => c.face == CardFace.seven),
@@ -787,7 +779,7 @@ void main() {
       isTrue,
     );
     final straight = PlayTurnAction(
-      playerId: id,
+      playerId: s.players[seat].id,
       cards: [
         for (var r = 3; r <= 6; r++) Card(_faceOf(r), _suits[r % 4]),
         const Card.phoenix(7),
@@ -811,33 +803,31 @@ void main() {
         nT: 1 + rng.nextInt(4),
         nC: 1 + rng.nextInt(4),
       );
-      final id = s.players[s.currentPlayerIndex].id;
-      final dragon = s.hands[id]!.where((c) => c.face == CardFace.dragon);
+      final seat = s.currentSeat;
+      final dragon = s.hands[seat].where((c) => c.face == CardFace.dragon);
       if (dragon.isEmpty) continue;
-      final out = s.hands[id]!.length == 1;
+      final out = s.hands[seat].length == 1;
       if (!out && gifts >= 40) continue;
       simulationEngine.applyAction(
         s,
-        PlayTurnAction(playerId: id, cards: [dragon.single]),
+        PlayTurnAction(playerId: s.players[seat].id, cards: [dragon.single]),
       );
       if (!out) {
-        final other = s.players[s.currentPlayerIndex].id;
-        simulationEngine.applyAction(s, PassAction(playerId: other));
-      }
-      expect(s.pendingDragonGiveBy, id);
-      final team = s.players.firstWhere((p) => p.id == id).seat % 2;
-      final rule = EndgameTable.dragonGift(s, id)!;
-      int valueOf(String target) {
-        final child = s.copy();
         simulationEngine.applyAction(
-          child,
-          GiveDragonAction(playerId: id, targetPlayerId: target),
+          s,
+          PassAction(playerId: s.players[s.currentSeat].id),
         );
+      }
+      expect(s.pendingDragonGiveBy, seat);
+      final team = seat % 2;
+      final rule = EndgameTable.dragonGift(s, seat)!;
+      int valueOf(GiveDragonAction gift) {
+        final child = s.copy();
+        simulationEngine.applyAction(child, gift);
         return _minimax(child, team);
       }
 
-      final best = s.pendingDragonGiveTargets.map(valueOf).reduce(max);
-      expect(valueOf(rule.targetPlayerId), best);
+      expect(valueOf(rule), _gifts(s, seat).map(valueOf).reduce(max));
       if (out) {
         goingOut++;
       } else {
@@ -862,10 +852,12 @@ void main() {
         wish: i % 3 == 2,
         heldBy: i % 4 == 0 ? 's' : null,
       );
-      final id = s.players[s.currentPlayerIndex].id;
-      expect(EndgameTable.applies(s, id), isTrue);
-      final hand = s.hands[id]!;
-      final legal = {for (final a in EndgameTable.legalActions(s, id)) _key(a)};
+      final seat = s.currentSeat;
+      expect(EndgameTable.applies(s, seat), isTrue);
+      final hand = s.hands[seat];
+      final legal = {
+        for (final a in EndgameTable.legalActions(s, seat)) _key(a),
+      };
       if (s.deck.wish != CardFace.none &&
           hand.any((c) => c.face == s.deck.wish)) {
         wishes++;
@@ -873,14 +865,18 @@ void main() {
       // Every combination the hand makes (complete, see above), with every
       // wish when it holds the Mah Jong, and the pass.
       final candidates = <GameAction>[
-        PassAction(playerId: id),
+        PassAction(playerId: s.players[seat].id),
         for (final combo in combinationsOf(hand))
           for (final w in [
             CardFace.none,
             if (combo.cards.any((c) => c.face == CardFace.mahJong))
               ...CardFace.ranks,
           ])
-            PlayTurnAction(playerId: id, cards: combo.cards, inputWish: w),
+            PlayTurnAction(
+              playerId: s.players[seat].id,
+              cards: combo.cards,
+              inputWish: w,
+            ),
       ];
       for (final a in candidates) {
         final child = s.copy();
@@ -911,16 +907,15 @@ void main() {
         nC: 2 + rng.nextInt(5),
         heldBy: i.isEven ? 's' : 'f',
       );
-      final id = s.players[s.currentPlayerIndex].id;
-      if (!s.hands[id]!.any((c) => c.face == CardFace.phoenix)) continue;
-      final solved = [for (final e in EndgameTable().solve(s, id)!) e.action];
-      for (final a in [...EndgameTable.legalActions(s, id), ...solved]) {
+      final seat = s.currentSeat;
+      if (!s.hands[seat].any((c) => c.face == CardFace.phoenix)) continue;
+      final solved = [for (final e in EndgameTable().solve(s, seat)!) e.action];
+      for (final a in [...EndgameTable.legalActions(s, seat), ...solved]) {
         if (a is! PlayTurnAction) continue;
-        // What the headless driver checks: the cards as given beat the
-        // trick.
+        // The cards as given beat the trick.
         expect(
-          validTurn(s.deck.turn, getTurn(List<Card>.of(a.cards))),
-          isTrue,
+          legalTurn(s.deck, a.cards, s.hands[seat]),
+          isNotNull,
           reason: '${_show(a.cards)} on ${_show(s.deck.turn.cards)}',
         );
         if (a.cards.length == 1 &&

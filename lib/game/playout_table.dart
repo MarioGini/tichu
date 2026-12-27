@@ -115,7 +115,7 @@ class PlayoutTable {
   }
 
   /// The node of a whole position: [node] with the cards of every hand.
-  int position(int node, Iterable<List<Card>> hands) {
+  int position(int node, List<List<Card>> hands) {
     var at = node;
     for (final hand in hands) {
       _setKey(at, hand, _hand);

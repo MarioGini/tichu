@@ -12,10 +12,14 @@ import 'package:tichu/screens/game/widgets/tichu_out_overlay.dart';
 import '../../utils/test_game_fixtures.dart';
 import '../../utils/test_game_match_service.dart';
 
+/// [call] by [seat] only.
+List<TichuCall> _calls(int seat, TichuCall call) =>
+    [...ScoreState.noCalls]..[seat] = call;
+
 Future<FakeGameMatchService> _goOut(
   WidgetTester tester, {
-  required String outId,
-  required Map<String, TichuCall> calls,
+  required int out,
+  required List<TichuCall> calls,
 }) async {
   final backend = FakeGameMatchService();
   await tester.pumpWidget(
@@ -28,15 +32,15 @@ Future<FakeGameMatchService> _goOut(
   );
   backend.emit(
     buildPlayerSnapshot(
-      scoreState: ScoreState.initial().copyWith(tichuCalls: calls),
+      scoreState: const ScoreState().copyWith(tichuCalls: calls),
     ),
   );
   await tester.pump();
   backend.emit(
     buildPlayerSnapshot(
-      scoreState: ScoreState.initial().copyWith(
+      scoreState: const ScoreState().copyWith(
         tichuCalls: calls,
-        finishOrder: [outId],
+        finishOrder: [out],
       ),
     ),
     revision: 2,
@@ -48,7 +52,7 @@ Future<FakeGameMatchService> _goOut(
 /// Plays the score states in turn, starting from no one out.
 Future<void> _play(
   WidgetTester tester, {
-  required Map<String, TichuCall> calls,
+  required List<TichuCall> calls,
   required List<ScoreState> states,
 }) async {
   final backend = FakeGameMatchService();
@@ -62,7 +66,7 @@ Future<void> _play(
   );
   backend.emit(
     buildPlayerSnapshot(
-      scoreState: ScoreState.initial().copyWith(tichuCalls: calls),
+      scoreState: const ScoreState().copyWith(tichuCalls: calls),
     ),
   );
   await tester.pump();
@@ -76,7 +80,7 @@ Future<void> _play(
 }
 
 /// We (the local player and the partner) went out first and second.
-const List<String> _ourMatch = [testOpponentPartnerId, testHumanId];
+const List<int> _ourMatch = [2, 0];
 
 /// Lets the overlay's animation run past [duration], frame by frame.
 Future<void> _pumpFor(WidgetTester tester, Duration duration) async {
@@ -90,11 +94,7 @@ void main() {
   testWidgets('partner going out on Tichu celebrates right away', (
     tester,
   ) async {
-    await _goOut(
-      tester,
-      outId: testOpponentPartnerId,
-      calls: {testOpponentPartnerId: TichuCall.tichu},
-    );
+    await _goOut(tester, out: 2, calls: _calls(2, TichuCall.tichu));
     final overlay = tester.widget<TichuOutOverlay>(
       find.byType(TichuOutOverlay),
     );
@@ -108,11 +108,7 @@ void main() {
   testWidgets('opponent going out on Grand Tichu is a notification', (
     tester,
   ) async {
-    await _goOut(
-      tester,
-      outId: testOpponentLeftId,
-      calls: {testOpponentLeftId: TichuCall.grandTichu},
-    );
+    await _goOut(tester, out: 1, calls: _calls(1, TichuCall.grandTichu));
     final overlay = tester.widget<TichuOutOverlay>(
       find.byType(TichuOutOverlay),
     );
@@ -124,11 +120,7 @@ void main() {
   });
 
   testWidgets('going out without a call shows nothing', (tester) async {
-    await _goOut(
-      tester,
-      outId: testOpponentLeftId,
-      calls: {testOpponentPartnerId: TichuCall.tichu},
-    );
+    await _goOut(tester, out: 1, calls: _calls(2, TichuCall.tichu));
     expect(find.byType(TichuOutOverlay), findsNothing);
   });
 
@@ -137,10 +129,10 @@ void main() {
   ) async {
     await _play(
       tester,
-      calls: {testOpponentPartnerId: TichuCall.grandTichu},
+      calls: _calls(2, TichuCall.grandTichu),
       states: [
-        ScoreState.initial().copyWith(finishOrder: [testOpponentPartnerId]),
-        ScoreState.initial().copyWith(finishOrder: _ourMatch),
+        const ScoreState().copyWith(finishOrder: [2]),
+        const ScoreState().copyWith(finishOrder: _ourMatch),
       ],
     );
     final overlay = tester.widget<TichuOutOverlay>(
@@ -156,10 +148,10 @@ void main() {
   testWidgets('a match without a call is a match overlay', (tester) async {
     await _play(
       tester,
-      calls: const {},
+      calls: ScoreState.noCalls,
       states: [
-        ScoreState.initial().copyWith(finishOrder: [testOpponentPartnerId]),
-        ScoreState.initial().copyWith(finishOrder: _ourMatch),
+        const ScoreState().copyWith(finishOrder: [2]),
+        const ScoreState().copyWith(finishOrder: _ourMatch),
       ],
     );
     expect(
@@ -171,14 +163,13 @@ void main() {
   testWidgets('the game end waits for the Tichu match overlay', (tester) async {
     await _play(
       tester,
-      calls: {testOpponentPartnerId: TichuCall.grandTichu},
+      calls: _calls(2, TichuCall.grandTichu),
       states: [
-        ScoreState.initial().copyWith(finishOrder: [testOpponentPartnerId]),
-        ScoreState.initial().copyWith(
-          finishOrder: [..._ourMatch, testOpponentLeftId, testOpponentRightId],
+        const ScoreState().copyWith(finishOrder: [2]),
+        const ScoreState().copyWith(
+          finishOrder: [..._ourMatch, 1, 3],
           roundComplete: true,
           gameComplete: true,
-          winningTeam: 0,
           teamOneTotal: 1000,
         ),
       ],
@@ -218,19 +209,19 @@ void main() {
         ),
       ),
     );
-    const calls = {testOpponentPartnerId: TichuCall.tichu};
+    final calls = _calls(2, TichuCall.tichu);
     backend.emit(
       buildPlayerSnapshot(
-        scoreState: ScoreState.initial().copyWith(tichuCalls: calls),
+        scoreState: const ScoreState().copyWith(tichuCalls: calls),
       ),
     );
     await tester.pump();
     // The partner goes out on Tichu; the left opponent's move is next.
     backend.emit(
       buildPlayerSnapshot(
-        scoreState: ScoreState.initial().copyWith(
+        scoreState: const ScoreState().copyWith(
           tichuCalls: calls,
-          finishOrder: [testOpponentPartnerId],
+          finishOrder: [2],
         ),
         pendingOpponentPlayerId: testOpponentLeftId,
         pendingOpponentCards: [Card(CardFace.five, CardColor.red)],

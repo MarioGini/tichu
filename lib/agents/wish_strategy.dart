@@ -1,16 +1,14 @@
 import 'package:tichu/agents/card_knowledge.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/wish_logic.dart';
 
 abstract interface class WishStrategy {
-  /// The face [playerId] wishes when playing the Mah Jong; [passed] is the
+  /// The face [seat] wishes when playing the Mah Jong; [passed] is the
   /// player's own schupf this round, if known.
   CardFace selectWish(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
     List<Card> hand,
     DeckState deck, {
     SchupfAction? passed,
@@ -58,26 +56,27 @@ class DefaultWishStrategy implements WishStrategy {
   @override
   CardFace selectWish(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
     List<Card> hand,
     DeckState deck, {
     SchupfAction? passed,
   }) {
-    final table = TableRelationships(snapshot, playerId);
-    bool inRound(String id) => (snapshot.hands[id] ?? const []).isNotEmpty;
-    final opponentsIn = table.opponents.where((p) => inRound(p.id)).length;
+    final hands = snapshot.hands;
+    final opponentsIn = [
+      hands[(seat + 1) % 4],
+      hands[(seat + 3) % 4],
+    ].where((hand) => hand.isNotEmpty).length;
     if (opponentsIn == 0) return CardFace.none;
-    final partnerId = table.partnerId;
-    final partnerIn = partnerId != null && inRound(partnerId);
+    final partnerIn = hands[(seat + 2) % 4].isNotEmpty;
 
-    final knowledge = CardKnowledge.of(snapshot, playerId);
+    final knowledge = CardKnowledge.of(snapshot, seat);
     final toPartner = passed?.toPartner;
     final partnerFace = toPartner != null && knowledge.isUnseen(toPartner)
         ? toPartner.face
         : null;
 
     bool bindsOthers(CardFace face) =>
-        isWishableFace(face) &&
+        face.isRank &&
         face != partnerFace &&
         !hand.any((c) => c.face == face) &&
         knowledge.unseenCount(face) > 0;

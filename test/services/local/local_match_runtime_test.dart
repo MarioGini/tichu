@@ -1,20 +1,20 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
+import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
 
 import '../../utils/test_bots.dart';
 import 'local_match_runtime_fakes.dart';
-import 'schupf_flow_engine_fake.dart';
 
 void main() {
   group('LocalMatchRuntime', () {
     test('throws for unknown game id operations', () async {
       final backend = LocalMatchRuntime(
         agentFactory: testBots.build,
-        engine: FakeEngine(),
+        engine: SetUpEngine(playPhase),
       );
 
       expect(
@@ -38,7 +38,7 @@ void main() {
     test('createGame emits snapshots on start and new round', () async {
       final backend = LocalMatchRuntime(
         agentFactory: testBots.build,
-        engine: FakeEngine(),
+        engine: SetUpEngine(playPhase),
       );
       final gameId = await backend.createGame(fxPlayers);
 
@@ -56,7 +56,7 @@ void main() {
     });
 
     test('blocks new action while awaiting opponent confirmation', () async {
-      final engine = FakeEngine()..shouldPause = true;
+      final engine = SetUpEngine(playPhase);
       final backend = LocalMatchRuntime(
         agentFactory: testBots.build,
         engine: engine,
@@ -67,7 +67,7 @@ void main() {
         gameId,
         PlayTurnAction(
           playerId: 'p0',
-          cards: [Card(CardFace.two, CardColor.red)],
+          cards: [fxCard(CardFace.two, CardColor.values.first)],
         ),
       );
 
@@ -79,95 +79,100 @@ void main() {
       await backend.disposeGame(gameId);
     });
 
-    test('confirm applies pending automated opponent action', () async {
-      final engine = FakeEngine();
-      final automatedAgent = FakePlayerAgent(
+    /// The agent of the bot at seat 0 of [automatedLeadPlayers]; [action] is
+    /// its turn.
+    FakePlayerAgent bot(GameAction action) => FakePlayerAgent(
+      seat: 0,
+      action: action,
+      schupfAction: SchupfAction(
         playerId: 'p0',
-        action: const PassAction(playerId: 'p0'),
-        schupfAction: SchupfAction(
-          playerId: 'p0',
-          toLeft: Card(CardFace.two, CardColor.red),
-          toPartner: Card(CardFace.three, CardColor.red),
-          toRight: Card(CardFace.four, CardColor.red),
-        ),
+        toLeft: fxCard(CardFace.two, CardColor.values.first),
+        toPartner: fxCard(CardFace.three, CardColor.values.first),
+        toRight: fxCard(CardFace.four, CardColor.values.first),
+      ),
+      dragonSeat: 1,
+    );
+    const pass = PassAction(playerId: 'p0');
+
+    test('confirm applies the staged turn of a bot', () async {
+      final engine = SetUpEngine(playPhase);
+      final turn = PlayTurnAction(
+        playerId: 'p0',
+        cards: [fxCard(CardFace.two, CardColor.values.first)],
       );
       final backend = LocalMatchRuntime(
-        agentFactory: testBots.build,
+        agentFactory: (_) => bot(turn),
         engine: engine,
-        automatedAgents: {'p0': automatedAgent},
       );
-
       final gameId = await backend.createGame(automatedLeadPlayers);
       await backend.startGame(gameId);
-      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(engine.appliedActions, isEmpty);
+      expect(
+        (await backend.watchGameState(gameId).first).pendingOpponentCards,
+        turn.cards,
+      );
 
       await backend.submitAction(
         gameId,
         const ConfirmOpponentTurnAction(playerId: 'p1'),
       );
-
-      expect(
-        engine.appliedActions.whereType<PassAction>().length,
-        greaterThanOrEqualTo(1),
-      );
+      expect(engine.appliedActions, [turn]);
       await backend.disposeGame(gameId);
     });
 
-    test('auto resolves dragon give for automated winner', () async {
-      final engine = FakeEngine()
-        ..initialPendingDragonBy = 'p0'
-        ..opponentIdsResult = ['p1', 'p3'];
-      final automatedAgent = FakePlayerAgent(
-        playerId: 'p0',
-        action: const PassAction(playerId: 'p0'),
-        schupfAction: SchupfAction(
-          playerId: 'p0',
-          toLeft: Card(CardFace.two, CardColor.red),
-          toPartner: Card(CardFace.three, CardColor.red),
-          toRight: Card(CardFace.four, CardColor.red),
-        ),
-      );
+    test('a bot gives its Dragon trick away', () async {
+      final dragon = fxCard(CardFace.dragon, CardColor.special);
+      final engine = SetUpEngine((state) {
+        playPhase(state);
+        state
+          ..currentSeat = 1
+          ..pendingDragonGiveBy = 0
+          ..trickCards.add(dragon);
+      });
       final backend = LocalMatchRuntime(
-        agentFactory: testBots.build,
+        agentFactory: (_) => bot(pass),
         engine: engine,
-        automatedAgents: {'p0': automatedAgent},
       );
-
       final gameId = await backend.createGame(automatedLeadPlayers);
       await backend.startGame(gameId);
-      await Future<void>.delayed(const Duration(milliseconds: 10));
 
-      expect(engine.appliedActions.whereType<GiveDragonAction>(), hasLength(1));
+      final gift = engine.appliedActions.single as GiveDragonAction;
+      expect(gift.targetPlayerId, 'p1');
       await backend.disposeGame(gameId);
     });
 
-    test('auto acknowledges schupf receipts for automated players', () async {
-      final engine = SchupfFlowEngine();
-      final automatedAgent = FakePlayerAgent(
-        playerId: 'p0',
-        action: const PassAction(playerId: 'p0'),
-        schupfAction: SchupfAction(
-          playerId: 'p0',
-          toLeft: Card(CardFace.two, CardColor.red),
-          toPartner: Card(CardFace.three, CardColor.red),
-          toRight: Card(CardFace.four, CardColor.red),
-        ),
-      );
+    test('a bot passes its cards and accepts those passed to it', () async {
+      final engine = SetUpEngine((state) {
+        playPhase(state);
+        state
+          ..hands[3].add(fxCard(CardFace.mahJong, CardColor.special))
+          ..phase = GamePhase.schupf;
+        // The people chose already.
+        for (var seat = 1; seat < 4; seat++) {
+          final hand = state.hands[seat];
+          state.schupf[seat] = SchupfAction(
+            playerId: 'p$seat',
+            toLeft: hand[0],
+            toPartner: hand[1],
+            toRight: hand[2],
+          );
+        }
+      });
       final backend = LocalMatchRuntime(
-        agentFactory: testBots.build,
+        agentFactory: (_) => bot(pass),
         engine: engine,
-        automatedAgents: {'p0': automatedAgent},
       );
-
       await backend.setAutomatedActionDelay(Duration.zero);
       final gameId = await backend.createGame(automatedLeadPlayers);
       await backend.startGame(gameId);
 
-      expect(engine.appliedActions.whereType<SchupfAction>(), hasLength(1));
-      expect(
-        engine.appliedActions.whereType<AcknowledgeSchupfAction>(),
-        hasLength(1),
-      );
+      expect(engine.appliedActions, [
+        isA<SchupfAction>(),
+        isA<AcknowledgeSchupfAction>(),
+      ]);
+      final snapshot = await backend.watchGameState(gameId).first;
+      expect(snapshot.phase, GamePhase.play);
+      expect(snapshot.schupfUnread, [false, true, true, true]);
       await backend.disposeGame(gameId);
     });
   });

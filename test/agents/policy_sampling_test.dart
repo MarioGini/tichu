@@ -50,12 +50,9 @@ void main() {
       for (final c in hand) TichuTurn(TurnType.single, [c]),
     ];
     final network = Mlp(layerSizes: [totalFeatureCount, 8, 1], seed: 4);
-    final argmax = NnPlaySelectionStrategy(
-      playerId: aiTestSelfId,
-      network: network,
-    );
+    final argmax = NnPlaySelectionStrategy(seat: aiSelf, network: network);
     final sampled = NnPlaySelectionStrategy(
-      playerId: aiTestSelfId,
+      seat: aiSelf,
       network: network,
       sampling: PolicySampling(temperature: 0.5, random: Random(7)),
     );

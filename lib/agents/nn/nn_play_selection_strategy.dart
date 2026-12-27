@@ -18,7 +18,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// It decides the whole turn (including passing), so the action set it
 /// sees at inference matches the one the BC writer records for training.
 class NnPlaySelectionStrategy implements PlayPolicy {
-  final String playerId;
+  final int seat;
   final Mlp network;
 
   /// Scores every legal action of a decision: the state prefix goes through
@@ -49,7 +49,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
     if (belief == null) return encoder.stateFeatures;
     return [
       ...encoder.stateFeatures,
-      for (final p in belief.holderProbabilities(snapshot, playerId)) ...p,
+      for (final p in belief.holderProbabilities(snapshot, seat)) ...p,
     ];
   }
 
@@ -77,7 +77,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   static Float64List _values = Float64List(32);
 
   NnPlaySelectionStrategy({
-    required this.playerId,
+    required this.seat,
     required this.network,
     this.simd = false,
     this.scorerFactory,
@@ -143,7 +143,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   }) {
     final encoder = FeatureEncoder(
       snapshot: snapshot,
-      playerId: playerId,
+      seat: seat,
       stateBuffer: _stateBuffer,
     );
     final scorer = _scorer..setPrefix(_prefix(encoder, snapshot));

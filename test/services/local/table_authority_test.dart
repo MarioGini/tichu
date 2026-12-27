@@ -20,7 +20,6 @@ void main() {
       service = TableAuthority(
         runtimeFactory: () =>
             LocalMatchRuntime(agentFactory: testBots.build, engine: engine),
-        projectionEngine: engine,
       );
     });
 

@@ -1,26 +1,20 @@
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 
 abstract interface class DragonGiveStrategy {
-  int selectDragonGive(GameSnapshot snapshot, String playerId);
+  int selectDragonGive(GameSnapshot snapshot, int seat);
 }
 
 class DefaultDragonGiveStrategy implements DragonGiveStrategy {
   const DefaultDragonGiveStrategy();
 
   @override
-  int selectDragonGive(GameSnapshot snapshot, String playerId) {
-    final table = TableRelationships(snapshot, playerId);
-    final leftSeat = table.leftSeat();
-    final rightSeat = table.rightSeat();
-
-    final leftPlayer = table.playerBySeat(leftSeat);
-    final rightPlayer = table.playerBySeat(rightSeat);
-
+  int selectDragonGive(GameSnapshot snapshot, int seat) {
+    final leftSeat = (seat + 1) % 4;
+    final rightSeat = (seat + 3) % 4;
     final tichuCalls = snapshot.scoreState.tichuCalls;
-    final leftCall = tichuCalls[leftPlayer.id] ?? TichuCall.none;
-    final rightCall = tichuCalls[rightPlayer.id] ?? TichuCall.none;
+    final leftCall = tichuCalls[leftSeat];
+    final rightCall = tichuCalls[rightSeat];
 
     if (leftCall != TichuCall.none && rightCall == TichuCall.none) {
       return rightSeat;
@@ -29,8 +23,8 @@ class DefaultDragonGiveStrategy implements DragonGiveStrategy {
       return leftSeat;
     }
 
-    final leftCards = (snapshot.hands[leftPlayer.id] ?? []).length;
-    final rightCards = (snapshot.hands[rightPlayer.id] ?? []).length;
+    final leftCards = snapshot.hands[leftSeat].length;
+    final rightCards = snapshot.hands[rightSeat].length;
 
     if (leftCards >= rightCards) {
       return leftSeat;

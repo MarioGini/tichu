@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/record/game_record_store.dart';
+import 'package:tichu/game/record/round_log.dart';
 import 'package:tichu/screens/observe/observe_controller.dart';
 
 void main() {
@@ -17,35 +18,22 @@ void main() {
 
     var steps = 0;
     while (controller.step == ObserveStep.move && steps < 1000) {
-      final before = controller.record!.events.length;
+      final before = controller.record!.actionCount;
       await controller.continueGame();
       steps++;
       // Each Continue applies exactly the one pending move.
-      expect(controller.record!.events.length, greaterThan(before));
+      expect(controller.record!.actionCount, greaterThan(before));
     }
     expect(controller.step, ObserveStep.roundOver);
 
     final record = controller.record!;
-    final kinds = record.events.map((e) => e.kind).toSet();
-    expect(
-      kinds,
-      containsAll(<String>[
-        'deal',
-        'grandTichu',
-        'schupf',
-        'hands',
-        'play',
-        'trick',
-        'out',
-        'roundEnd',
-      ]),
-    );
-    final seqs = [for (final e in record.events) e.seq];
-    expect(seqs, List<int>.generate(seqs.length, (i) => i + 1));
-
-    final firstPlay = record.events.firstWhere((e) => e.kind == 'play');
-    expect(firstPlay.data['hand'], hasLength(14));
-    expect(firstPlay.data['lead'], isTrue);
+    final moves = replayRoundLog(record.roundLogs.single.encode(), [
+      for (final player in record.players) player.name,
+    ]);
+    expect(moves, hasLength(record.actionCount));
+    final firstPlay = moves.firstWhere((m) => m.kind == RoundLogKind.play);
+    expect(moves.indexOf(firstPlay), greaterThanOrEqualTo(4));
+    expect(moves.last.hands.where((hand) => hand.isEmpty), isNotEmpty);
 
     await pumpEventQueue();
     final stored = await store.load(record.id);

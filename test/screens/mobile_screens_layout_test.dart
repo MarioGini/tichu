@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
 import 'package:tichu/screens/home/home_screen.dart';
 
@@ -56,13 +56,7 @@ void main() {
               teamOneTotal: 900,
               teamTwoTotal: 700,
               teamOneRound: 100,
-              teamTwoRound: 0,
-              playerRoundPoints: const {},
               roundComplete: true,
-              targetScore: 1000,
-              gameComplete: false,
-              winningTeam: null,
-              finishOrder: const [],
               rounds: [
                 for (var i = 0; i < 12; i++)
                   RoundScore(
@@ -77,7 +71,6 @@ void main() {
                     roundEndType: RoundEndType.normal,
                   ),
               ],
-              tichuCalls: const {},
             ),
             onBackHome: () {},
             onStartNextRound: () async {},
@@ -109,14 +102,9 @@ void main() {
             roundNumber: 5,
             teamOneTotal: 400,
             teamTwoTotal: 1100,
-            teamOneRound: 0,
             teamTwoRound: 200,
-            playerRoundPoints: {},
             roundComplete: true,
-            targetScore: 1000,
             gameComplete: true,
-            winningTeam: 1,
-            finishOrder: [],
             rounds: [
               RoundScore(
                 roundNumber: 1,
@@ -130,7 +118,6 @@ void main() {
                 roundEndType: RoundEndType.normal,
               ),
             ],
-            tichuCalls: {},
           ),
           onBackHome: () {},
         ),

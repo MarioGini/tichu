@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/app_version.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/profile/game_history.dart';
 import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/screens/profile/profile_screen.dart';
@@ -49,7 +49,7 @@ void main() {
       teamTwoCardPoints: 0,
       teamOneBonusPoints: 0,
       teamTwoBonusPoints: 0,
-      finishOrder: ['me', 'p', 'o1', 'o2'],
+      finishOrder: [0, 2, 1, 3],
       roundEndType: RoundEndType.match,
     );
     final store = InMemoryGameHistoryStore();
@@ -57,12 +57,11 @@ void main() {
       GameHistoryEntry.atRoundEnd(
         gameId: 'g',
         players: players,
-        score: ScoreState.initial().copyWith(
+        score: const ScoreState().copyWith(
           roundComplete: true,
           teamOneTotal: 1000,
           rounds: [round],
           gameComplete: true,
-          winningTeam: 0,
         ),
         selfId: 'me',
       )!,
@@ -95,7 +94,7 @@ void main() {
         GameHistoryEntry.atRoundEnd(
           gameId: 'g$i',
           players: players,
-          score: ScoreState.initial().copyWith(
+          score: const ScoreState().copyWith(
             roundComplete: true,
             teamOneTotal: i,
           ),

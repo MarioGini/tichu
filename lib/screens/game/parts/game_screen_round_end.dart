@@ -152,7 +152,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
   /// together are one overlay: "TICHU MATCH".
   @override
   void _maybeShowTichuOut(
-    List<String> previousFinishOrder,
+    List<int> previousFinishOrder,
     PlayerSnapshot snapshot,
   ) {
     final finishOrder = snapshot.scoreState.finishOrder;
@@ -161,11 +161,11 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     final match =
         previousFinishOrder.length < 2 &&
         finishOrder.length >= 2 &&
-        _sameTeam(snapshot, finishOrder[0], finishOrder[1]);
+        finishOrder[0].isEven == finishOrder[1].isEven;
     if (!firstOut && !match) return;
 
-    final outId = finishOrder.first;
-    final call = snapshot.scoreState.tichuCalls[outId] ?? TichuCall.none;
+    final out = finishOrder.first;
+    final call = snapshot.scoreState.tichuCalls[out];
     final celebration = switch ((call, match)) {
       (TichuCall.tichu, false) => Celebration.tichu,
       (TichuCall.grandTichu, false) => Celebration.grandTichu,
@@ -175,7 +175,7 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
       (TichuCall.grandTichu, true) => Celebration.grandTichuMatch,
     };
     if (celebration == null) return;
-    final isPositive = _sameTeam(snapshot, _humanId, outId);
+    final isPositive = snapshot.seatOf(_humanId).isEven == out.isEven;
     setState(() {
       // A running Tichu overlay turns into the Tichu match one.
       if (_tichuOutEvent == null) _tichuOutEventId++;
@@ -195,11 +195,5 @@ mixin _GameScreenRoundEnd on _GameScreenStateBase {
     _lastAutoConfirmKey = null;
     _maybeAutoConfirmOpponentTurn(snapshot);
     _maybeAutoPass(snapshot);
-  }
-
-  bool _sameTeam(PlayerSnapshot snapshot, String a, String b) {
-    int seatOf(String id) =>
-        snapshot.players.firstWhere((player) => player.id == id).seat;
-    return seatOf(a) % 2 == seatOf(b) % 2;
   }
 }

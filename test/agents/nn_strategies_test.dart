@@ -21,14 +21,14 @@ void main() {
     test('a belief-input net needs the belief model, and vice versa', () {
       expect(
         () => NnPlaySelectionStrategy(
-          playerId: aiTestSelfId,
+          seat: aiSelf,
           network: Mlp(layerSizes: [withBelief, 1], seed: 1),
         ),
         throwsArgumentError,
       );
       expect(
         () => NnPlaySelectionStrategy(
-          playerId: aiTestSelfId,
+          seat: aiSelf,
           network: Mlp(layerSizes: [totalFeatureCount, 1], seed: 1),
           belief: belief,
         ),
@@ -43,21 +43,19 @@ void main() {
           Card(CardFace.two, CardColor.red),
           Card(CardFace.king, CardColor.green),
         ],
-        otherHands: const {},
       );
       final plays = [
-        for (final c in snap.hands[aiTestSelfId]!)
-          TichuTurn(TurnType.single, [c]),
+        for (final c in snap.hands[aiSelf]) TichuTurn(TurnType.single, [c]),
       ];
       final strategy = NnPlaySelectionStrategy(
-        playerId: aiTestSelfId,
+        seat: aiSelf,
         network: Mlp(layerSizes: [withBelief, 1], seed: 2),
         belief: belief,
       );
       final q = strategy.pointValues(snap, plays, canPass: false);
       expect(q, hasLength(2));
       expect(q.every((v) => v.isFinite), isTrue);
-      final p = belief.holderProbabilities(snap, aiTestSelfId);
+      final p = belief.holderProbabilities(snap, aiSelf);
       expect(p, hasLength(56));
     });
   });
@@ -69,7 +67,7 @@ void main() {
     final play = LoadedNet.fromBytes(bytes);
     expect(play.network.inputSize, totalFeatureCount + 56 * 3);
     expect(play.belief!.layerSizes, [stateFeatureCount, 4, 56 * 3]);
-    final agent = BotConfig(play: play).build(aiTestSelfId);
+    final agent = BotConfig(play: play).build(aiSelf);
     final strategy = agent.playPolicy as NnPlaySelectionStrategy;
     expect(strategy.belief, isNotNull);
     // A net without belief inputs carries none.
@@ -85,7 +83,7 @@ void main() {
     for (final size in [431, 320]) {
       expect(
         () => NnPlaySelectionStrategy(
-          playerId: aiTestSelfId,
+          seat: aiSelf,
           network: Mlp(layerSizes: [size, 1], seed: 1),
         ),
         throwsArgumentError,
@@ -107,7 +105,7 @@ void main() {
       test('returns a legal play, never pass when pass is illegal '
           '(seed $seed)', () {
         final strategy = NnPlaySelectionStrategy(
-          playerId: aiTestSelfId,
+          seat: aiSelf,
           network: Mlp(layerSizes: [totalFeatureCount, 8, 1], seed: seed),
         );
         final snapshot = aiSnapshot(myHand: hand);
@@ -125,7 +123,7 @@ void main() {
 
     test('passes when no plays are legal and pass is allowed', () {
       final strategy = NnPlaySelectionStrategy(
-        playerId: aiTestSelfId,
+        seat: aiSelf,
         network: Mlp(layerSizes: [totalFeatureCount, 1], seed: 1),
       );
       final snapshot = aiSnapshot(myHand: hand);

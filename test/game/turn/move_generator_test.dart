@@ -1,35 +1,24 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/game/card_identifiers.dart';
+import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/utils/pair_straight_utils.dart';
 import 'package:tichu/game/turn/utils/straight_utils.dart';
 
-DeckState _emptyDeck() =>
-    DeckState(TichuTurn(TurnType.empty, const []), CardFace.none);
+DeckState _singleDeck(CardFace face) => DeckState(
+  TichuTurn(TurnType.single, [Card(face, CardColor.red)]),
+  CardFace.none,
+);
 
-DeckState _singleDeck(CardFace face) {
-  final deck = DeckState(
-    TichuTurn(TurnType.single, [Card(face, CardColor.red)]),
-    CardFace.none,
-  );
-  deck.currentWinner = 'other';
-  return deck;
-}
-
-DeckState _pairDeck(CardFace face) {
-  final deck = DeckState(
-    TichuTurn(TurnType.pair, [
-      Card(face, CardColor.red),
-      Card(face, CardColor.blue),
-    ]),
-    CardFace.none,
-  );
-  deck.currentWinner = 'other';
-  return deck;
-}
+DeckState _pairDeck(CardFace face) => DeckState(
+  TichuTurn(TurnType.pair, [
+    Card(face, CardColor.red),
+    Card(face, CardColor.blue),
+  ]),
+  CardFace.none,
+);
 
 /// What a play is, whatever its suits.
 String _shape(TichuTurn turn) =>
@@ -39,13 +28,13 @@ String _shape(TichuTurn turn) =>
 void main() {
   group('generateLegalTurns on empty deck', () {
     test('empty hand produces no turns', () {
-      final turns = generateLegalTurns(_emptyDeck(), []);
+      final turns = generateLegalTurns(DeckState.empty(), []);
       expect(turns, isEmpty);
     });
 
     test('single card produces one single turn', () {
       final hand = [Card(CardFace.five, CardColor.red)];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
+      final turns = generateLegalTurns(DeckState.empty(), hand);
 
       final singles = turns.where((t) => t.type == TurnType.single).toList();
       expect(singles.length, 1);
@@ -57,7 +46,7 @@ void main() {
         Card(CardFace.eight, CardColor.red),
         Card(CardFace.eight, CardColor.blue),
       ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
+      final turns = generateLegalTurns(DeckState.empty(), hand);
 
       final pairs = turns.where((t) => t.type == TurnType.pair).toList();
       expect(pairs.length, 1);
@@ -70,7 +59,7 @@ void main() {
         Card(CardFace.ten, CardColor.blue),
         Card(CardFace.ten, CardColor.green),
       ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
+      final turns = generateLegalTurns(DeckState.empty(), hand);
 
       final triplets = turns.where((t) => t.type == TurnType.triplet).toList();
       expect(triplets.length, 1);
@@ -84,7 +73,7 @@ void main() {
         Card(CardFace.seven, CardColor.green),
         Card(CardFace.seven, CardColor.black),
       ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
+      final turns = generateLegalTurns(DeckState.empty(), hand);
 
       final bombs = turns.where((t) => t.type == TurnType.bomb).toList();
       expect(bombs, isNotEmpty);
@@ -98,7 +87,7 @@ void main() {
         Card(CardFace.seven, CardColor.black),
         Card(CardFace.eight, CardColor.red),
       ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
+      final turns = generateLegalTurns(DeckState.empty(), hand);
 
       final straights = turns
           .where((t) => t.type == TurnType.straight)
@@ -118,7 +107,7 @@ void main() {
         Card(CardFace.five, CardColor.red),
         Card(CardFace.five, CardColor.blue),
       ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
+      final turns = generateLegalTurns(DeckState.empty(), hand);
 
       final stairs = turns
           .where((t) => t.type == TurnType.pairStraight && t.cards.length == 8)
@@ -134,7 +123,7 @@ void main() {
         Card(CardFace.four, CardColor.green),
         Card(CardFace.phoenix, CardColor.special),
       ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
+      final turns = generateLegalTurns(DeckState.empty(), hand);
 
       final straights = turns
           .where((t) => t.type == TurnType.straight && t.cards.length == 5)
@@ -152,7 +141,7 @@ void main() {
         Card(CardFace.six, CardColor.blue),
         Card(CardFace.phoenix, CardColor.special),
       ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
+      final turns = generateLegalTurns(DeckState.empty(), hand);
 
       final straights = turns
           .where((t) => t.type == TurnType.straight && t.cards.length == 7)
@@ -169,7 +158,7 @@ void main() {
         Card(CardFace.six, CardColor.red),
         Card(CardFace.phoenix, CardColor.special),
       ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
+      final turns = generateLegalTurns(DeckState.empty(), hand);
 
       final straights = turns
           .where((t) => t.type == TurnType.straight && t.cards.length == 6)
@@ -182,7 +171,7 @@ void main() {
         Card(CardFace.phoenix, CardColor.special),
         Card(CardFace.five, CardColor.red),
       ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
+      final turns = generateLegalTurns(DeckState.empty(), hand);
 
       // Should include: single 5, single phoenix, pair (5 + phoenix)
       final singles = turns.where((t) => t.type == TurnType.single).toList();
@@ -251,12 +240,12 @@ void main() {
       );
 
   test('lead straights equal the per-length searches', () {
-    final deck = cardIdentifiers.values.toList();
+    final deck = fullDeck.toList();
     final rng = Random(4);
     for (var i = 0; i < 3000; i++) {
       final hand = (deck.toList()..shuffle(rng)).take(5 + rng.nextInt(10));
       final h = hand.toList();
-      final turns = generateLegalTurns(_emptyDeck(), h);
+      final turns = generateLegalTurns(DeckState.empty(), h);
       String key(TichuTurn t) => '${t.value}:${t.cards.length}';
       expect(
         [
@@ -505,7 +494,7 @@ void main() {
     final spadeFive = straightFlush[2];
 
     List<TichuTurn> fives(TurnType type) => [
-      for (final turn in generateLegalTurns(_emptyDeck(), hand))
+      for (final turn in generateLegalTurns(DeckState.empty(), hand))
         if (turn.type == type && turn.cards.any((c) => c.face == CardFace.five))
           turn,
     ];
@@ -548,19 +537,21 @@ void main() {
         ])
           Card(face, CardColor.black),
       ];
-      final eight = generateLegalTurns(_emptyDeck(), twoFlushes).singleWhere(
-        (t) =>
-            t.type == TurnType.single && t.cards.single.face == CardFace.eight,
-      );
+      final eight = generateLegalTurns(DeckState.empty(), twoFlushes)
+          .singleWhere(
+            (t) =>
+                t.type == TurnType.single &&
+                t.cards.single.face == CardFace.eight,
+          );
       expect(eight.cards.single.color, CardColor.black);
     });
 
     test('every play once by its shape, every shape of everySuit', () {
       final random = Random(7);
       for (var n = 0; n < 300; n++) {
-        final cards = cardIdentifiers.values.toList()..shuffle(random);
+        final cards = fullDeck.toList()..shuffle(random);
         final dealt = cards.sublist(0, 14);
-        for (final deck in [_emptyDeck(), _singleDeck(CardFace.five)]) {
+        for (final deck in [DeckState.empty(), _singleDeck(CardFace.five)]) {
           final turns = generateLegalTurns(deck, dealt);
           final shapes = turns.map(_shape).toList();
           expect(shapes.toSet(), hasLength(shapes.length));

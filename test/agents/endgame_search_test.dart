@@ -11,9 +11,9 @@ import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/local/search_workers_io.dart';
 
@@ -30,11 +30,11 @@ const _players = [
 
 /// Rollout bots of [config]; top level, so the closure captures only the
 /// config (it is sent to isolates).
-PlayerAgent Function(String, int) _rolloutFactory(BotConfig config) =>
-    (id, _) => config.build(id);
+AgentFactory _rolloutFactory(BotConfig config) =>
+    (seat) => config.build(seat);
 
-BotAgent _searchingBot(String id) =>
-    testBots.withEndgameSearch(_search).build(id);
+BotAgent _searchingBot(int seat) =>
+    testBots.withEndgameSearch(_search).build(seat);
 
 /// Plays games of [testBots] and collects on-turn endgame decisions the search
 /// applies to (<= 5 cards, >= 2 actions, no finishing move).
@@ -48,21 +48,20 @@ BotAgent _searchingBot(String id) =>
     players: _players,
     targetScore: 100000,
   );
-  engine.startGame(state);
-  final agents = {for (final p in _players) p.id: testBots.build(p.id)};
+  final agents = [for (var seat = 0; seat < 4; seat++) testBots.build(seat)];
   var steps = 0;
   Future<void> run() async {
     while (out.length < n && steps++ < 20000) {
-      if (state.scoreTracker.state.roundComplete) {
+      if (state.score.roundComplete) {
         engine.startNewRound(state);
         continue;
       }
-      final request = AgentDecisions.next(engine, state);
+      final request = AgentDecisions.next(state);
       if (request == null) fail('no pending decision');
-      final snap = engine.buildSnapshot(state);
-      if (request is TurnRequest) {
-        final hand = state.hands[request.playerId]!;
-        final options = searchableActions(snap, request.playerId);
+      final snap = GameSnapshot.of(state);
+      if (request.decision == Decision.turn) {
+        final hand = state.hands[request.seat];
+        final options = searchableActions(snap, request.seat);
         if (hand.length <= 5 &&
             options != null &&
             options.turns.length + (options.canPass ? 1 : 0) >= 2 &&
@@ -72,9 +71,8 @@ BotAgent _searchingBot(String id) =>
       }
       final action = await AgentDecisions.resolve(
         request,
-        agents[request.playerId]!,
+        agents[request.seat],
         snap,
-        state,
       );
       if (action != null) engine.applyAction(state, action);
     }
@@ -86,17 +84,15 @@ BotAgent _searchingBot(String id) =>
 /// [state] with the other hands dealt by [dealUnseen].
 GameEngineState _redeal(
   GameEngineState state,
-  String id,
+  int seat,
   Random random, {
   List<List<double>>? holders,
 }) {
   final world = state.copy();
-  dealUnseen(
-    state,
-    id,
-    random,
-    holders: holders,
-  ).forEach((other, hand) => world.hands[other] = hand);
+  final deal = dealUnseen(state, seat, random, holders: holders);
+  for (var other = 0; other < 4; other++) {
+    world.hands[other] = deal[other];
+  }
   return world;
 }
 
@@ -106,7 +102,7 @@ void main() {
     late GameEngine engine;
 
     setUpAll(() async {
-      engine = GameEngineImpl(random: Random(7));
+      engine = GameEngine(random: Random(7));
       final (out, run) = _endgameStates(engine, 12);
       await run();
       states = out;
@@ -117,18 +113,18 @@ void main() {
       'returns a legal action, deterministically, without recursion',
       () async {
         var rolloutAgents = 0;
-        PlayerAgent factory(String id, int _) {
+        PlayerAgent factory(int seat) {
           rolloutAgents++;
           // Rollout bots carry a search config too: only the searcher runs a
           // search, and it never calls itself from a rollout.
-          return _searchingBot(id);
+          return _searchingBot(seat);
         }
 
         final searcher = EndgameSearcher(rolloutAgent: factory);
         for (final state in states) {
-          final id = state.players[state.currentPlayerIndex].id;
-          final agent = _searchingBot(id);
-          final snapshot = engine.buildSnapshot(state);
+          final seat = state.currentSeat;
+          final agent = _searchingBot(seat);
+          final snapshot = GameSnapshot.of(state);
           final chosen = await agent.selectTurn(snapshot);
           final before = searcher.searches;
           final a = await searcher.refine(
@@ -139,12 +135,12 @@ void main() {
           expect(searcher.searches, before + 1);
           final b = await EndgameSearcher(rolloutAgent: factory).refine(
             state: state.copy(),
-            agent: _searchingBot(id),
+            agent: _searchingBot(seat),
             chosen: chosen,
           );
           expect(_key(a), _key(b), reason: 'deterministic');
 
-          final options = searchableActions(snapshot, id)!;
+          final options = searchableActions(snapshot, seat)!;
           if (a is PassAction) {
             expect(options.canPass, isTrue);
           } else {
@@ -195,9 +191,9 @@ void main() {
         workers: workers,
       );
       for (final state in states.take(4)) {
-        final id = state.players[state.currentPlayerIndex].id;
-        final agent = searching.build(id);
-        final chosen = await agent.selectTurn(engine.buildSnapshot(state));
+        final seat = state.currentSeat;
+        final agent = searching.build(seat);
+        final chosen = await agent.selectTurn(GameSnapshot.of(state));
         final a = await serial.refine(
           state: state.copy(),
           agent: agent,
@@ -232,37 +228,37 @@ void main() {
 
     test('the seed depends only on what the decider knows', () {
       final state = states.first;
-      final id = state.players[state.currentPlayerIndex].id;
-      final seed = EndgameSearcher.searchSeed(state, id);
-      expect(EndgameSearcher.searchSeed(state.copy(), id), seed);
+      final seat = state.currentSeat;
+      final seed = EndgameSearcher.searchSeed(state, seat);
+      expect(EndgameSearcher.searchSeed(state.copy(), seat), seed);
       // Swapping hidden cards between two other players keeps the seed.
       final swapped = state.copy();
       final others = [
-        for (final p in swapped.players)
-          if (p.id != id && swapped.hands[p.id]!.isNotEmpty) p.id,
+        for (var other = 0; other < 4; other++)
+          if (other != seat && swapped.hands[other].isNotEmpty) other,
       ];
       if (others.length >= 2) {
-        final a = swapped.hands[others[0]]!;
-        final b = swapped.hands[others[1]]!;
+        final a = swapped.hands[others[0]];
+        final b = swapped.hands[others[1]];
         final t = a.first;
         a[0] = b.first;
         b[0] = t;
-        expect(EndgameSearcher.searchSeed(swapped, id), seed);
+        expect(EndgameSearcher.searchSeed(swapped, seat), seed);
       }
     });
 
     test('re-deals keep the decider hand and every hand size', () {
       for (final state in states) {
-        final id = state.players[state.currentPlayerIndex].id;
-        final world = _redeal(state, id, Random(1));
-        expect(world.hands[id], state.hands[id]);
+        final seat = state.currentSeat;
+        final world = _redeal(state, seat, Random(1));
+        expect(world.hands[seat], state.hands[seat]);
         final unseen = <String>[];
         final redealt = <String>[];
-        for (final p in state.players) {
-          expect(world.hands[p.id]!.length, state.hands[p.id]!.length);
-          if (p.id == id) continue;
-          unseen.addAll(state.hands[p.id]!.map(_card));
-          redealt.addAll(world.hands[p.id]!.map(_card));
+        for (var other = 0; other < 4; other++) {
+          expect(world.hands[other].length, state.hands[other].length);
+          if (other == seat) continue;
+          unseen.addAll(state.hands[other].map(_card));
+          redealt.addAll(world.hands[other].map(_card));
         }
         expect(redealt..sort(), unseen..sort());
       }
@@ -273,32 +269,29 @@ void main() {
       var uniform = 0;
       var trials = 0;
       for (final state in states) {
-        final id = state.players[state.currentPlayerIndex].id;
-        final me = state.players.firstWhere((p) => p.id == id);
-        final partner = state.players
-            .firstWhere((p) => p.seat == (me.seat + 2) % 4)
-            .id;
-        if (state.hands[partner]!.isEmpty) continue;
+        final seat = state.currentSeat;
+        final partner = (seat + 2) % 4;
+        if (state.hands[partner].isEmpty) continue;
         // One unseen card the partner does not hold; the belief says he does.
         final others = [
-          for (final p in state.players)
-            if (p.id != id && p.id != partner) ...state.hands[p.id]!,
+          for (final opponent in [(seat + 1) % 4, (seat + 3) % 4])
+            ...state.hands[opponent],
         ];
         if (others.isEmpty) continue;
         final card = others.first;
         final holders = List.generate(56, (_) => [1 / 3, 1 / 3, 1 / 3]);
         holders[cardSlot(card)] = [0.01, 0.98, 0.01];
         for (var k = 0; k < 20; k++) {
-          final world = _redeal(state, id, Random(k), holders: holders);
-          expect(world.hands[id], state.hands[id]);
-          for (final p in state.players) {
-            expect(world.hands[p.id]!.length, state.hands[p.id]!.length);
+          final world = _redeal(state, seat, Random(k), holders: holders);
+          expect(world.hands[seat], state.hands[seat]);
+          for (var other = 0; other < 4; other++) {
+            expect(world.hands[other].length, state.hands[other].length);
           }
-          if (world.hands[partner]!.any((c) => _card(c) == _card(card))) {
+          if (world.hands[partner].any((c) => _card(c) == _card(card))) {
             withBelief++;
           }
-          final flat = _redeal(state, id, Random(k));
-          if (flat.hands[partner]!.any((c) => _card(c) == _card(card))) {
+          final flat = _redeal(state, seat, Random(k));
+          if (flat.hands[partner].any((c) => _card(c) == _card(card))) {
             uniform++;
           }
           trials++;
@@ -310,13 +303,12 @@ void main() {
 
     test('skips decisions outside the endgame', () async {
       final searcher = EndgameSearcher(
-        rolloutAgent: (id, _) {
+        rolloutAgent: (_) {
           fail('no rollout expected');
         },
       );
       final state = engine.createGame(gameId: 'start', players: _players);
-      engine.startGame(state);
-      final agent = _searchingBot('p1');
+      final agent = _searchingBot(0);
       const chosen = PassAction(playerId: 'p1');
       expect(
         await searcher.refine(state: state, agent: agent, chosen: chosen),

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
 
 /// Contract for any player driver — AI or manual.
 ///
@@ -11,7 +10,7 @@ import 'package:tichu/game/scoring/score_tracker.dart';
 /// is available before delegating to [selectTurn].  Subclasses may
 /// override [selectAction] for custom orchestration.
 abstract class PlayerAgent {
-  String get playerId;
+  int get seat;
 
   Future<bool> shouldCallGrandTichu(GameSnapshot snapshot);
 
@@ -36,15 +35,12 @@ abstract class PlayerAgent {
   /// The default implementation evaluates a tichu call before delegating
   /// to [selectTurn].  Override for custom pre-turn logic.
   FutureOr<GameAction> selectAction(GameSnapshot snapshot) async {
-    final canCallTichu = snapshot.canCallTichuByPlayer[playerId] ?? false;
-    final tichuCall =
-        snapshot.scoreState.tichuCalls[playerId] ?? TichuCall.none;
-    if (canCallTichu && tichuCall == TichuCall.none) {
-      final shouldCall = await shouldCallTichu(snapshot);
-      if (shouldCall) {
-        return CallTichuAction(playerId: playerId);
-      }
+    if (snapshot.canCallTichu(seat) && await shouldCallTichu(snapshot)) {
+      return CallTichuAction(playerId: snapshot.players[seat].id);
     }
     return selectTurn(snapshot);
   }
 }
+
+/// Builds the agent of a seat for one game.
+typedef AgentFactory = PlayerAgent Function(int seat);

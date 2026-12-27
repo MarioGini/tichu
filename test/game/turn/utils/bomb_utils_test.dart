@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/game/card_identifiers.dart';
+import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
@@ -160,7 +160,7 @@ void main() {
   // must agree with the full search on every input, including impossible
   // hands (duplicates, special faces in a suit colour).
   test('the bit mask bombs agree with the full search', () {
-    final deck = cardIdentifiers.values.toList();
+    final deck = fullDeck.toList();
     final rng = Random(3);
     const suits = [
       CardColor.black,

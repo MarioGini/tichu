@@ -1,10 +1,9 @@
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
@@ -52,23 +51,16 @@ class RuleSchupfStrategy implements SchupfStrategy {
   @override
   Future<SchupfAction> selectSchupfCards(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
   ) async {
-    final hand = List<Card>.of(snapshot.hands[playerId] ?? const <Card>[]);
+    final hand = List<Card>.of(snapshot.hands[seat]);
     if (hand.length < 3) {
       throw StateError('Not enough cards to schupf.');
     }
-    final table = TableRelationships(snapshot, playerId);
-    final seat = table.mySeat;
-    String idAt(int offset) =>
-        snapshot.players.firstWhere((p) => p.seat == (seat + offset) % 4).id;
-    final leftId = idAt(1);
-    final partner = snapshot.players.firstWhere(
-      (p) => p.seat == (seat + 2) % 4,
-    );
-    final rightId = idAt(3);
-    final tichuCalls = snapshot.scoreState.tichuCalls;
-    TichuCall call(String id) => tichuCalls[id] ?? TichuCall.none;
+    final left = (seat + 1) % 4;
+    final partner = (seat + 2) % 4;
+    final right = (seat + 3) % 4;
+    final calls = snapshot.scoreState.tichuCalls;
 
     final bombCards = <Card>{
       for (final bomb in getBombs(List<Card>.of(hand))) ...bomb.cards,
@@ -77,13 +69,13 @@ class RuleSchupfStrategy implements SchupfStrategy {
 
     // The Dog to an opponent who called, unless the partner called too.
     Card? dogTo;
-    String? dogTarget;
+    int? dogTarget;
     final dog = remaining.where((c) => c.face == CardFace.dog).firstOrNull;
-    if (dog != null && call(partner.id) == TichuCall.none) {
-      for (final id in [leftId, rightId]) {
-        if (call(id) != TichuCall.none) {
+    if (dog != null && calls[partner] == TichuCall.none) {
+      for (final opponent in [left, right]) {
+        if (calls[opponent] != TichuCall.none) {
           dogTo = dog;
-          dogTarget = id;
+          dogTarget = opponent;
           remaining.remove(dog);
           break;
         }
@@ -94,8 +86,8 @@ class RuleSchupfStrategy implements SchupfStrategy {
       hand: hand,
       remaining: remaining,
       bombCards: bombCards,
-      ownCall: call(playerId),
-      partnerCall: call(partner.id),
+      ownCall: calls[seat],
+      partnerCall: calls[partner],
     );
     remaining.remove(toPartner);
 
@@ -103,14 +95,14 @@ class RuleSchupfStrategy implements SchupfStrategy {
     final Card toLeft;
     final Card toRight;
     if (dogTo != null) {
-      (toLeft, toRight) = dogTarget == leftId
+      (toLeft, toRight) = dogTarget == left
           ? (dogTo, junk.single)
           : (junk.single, dogTo);
     } else {
       (toLeft, toRight) = leftRight(junk[0], junk[1]);
     }
     return SchupfAction(
-      playerId: playerId,
+      playerId: snapshot.players[seat].id,
       toLeft: toLeft,
       toPartner: toPartner,
       toRight: toRight,

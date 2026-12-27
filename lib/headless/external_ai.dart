@@ -2,18 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
-import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/wish_logic.dart';
 
 /// A bot from another project (`tool/external/README.md`), played through
 /// a bridge process that keeps a copy of the game in that project's own
@@ -54,7 +50,7 @@ class ExternalAi implements TichuAi, TableObserver {
   final _tichuAsked = <String>{};
 
   @override
-  AiPlayer player(String playerId) => _ExternalPlayer(playerId, this);
+  AiPlayer player(int seat) => _ExternalPlayer(seat, this);
 
   Future<Map<String, Object?>> _call(Map<String, Object?> request) async =>
       (await _bridge).call(request);
@@ -62,17 +58,14 @@ class ExternalAi implements TichuAi, TableObserver {
   @override
   Future<void> roundStarted(GameEngineState state) async {
     _tichuAsked.clear();
-    final score = state.scoreTracker.state;
+    final score = state.score;
     await _call({
       'op': 'round',
       'game': state.gameId,
       'hands': [
-        for (final player in _bySeat(state))
+        for (var seat = 0; seat < 4; seat++)
           [
-            for (final card in [
-              ...state.hands[player.id]!,
-              ...state.reservedHands[player.id]!,
-            ])
+            for (final card in [...state.hands[seat], ...state.reserved[seat]])
               cardIndex(card),
           ],
       ],
@@ -82,16 +75,13 @@ class ExternalAi implements TichuAi, TableObserver {
 
   @override
   Future<void> applied(GameEngineState state, GameAction action) async {
-    int seat(String playerId) =>
-        state.players.firstWhere((p) => p.id == playerId).seat;
-    final s = seat(action.playerId);
+    final s = state.seatOf(action.playerId);
     final event = switch (action) {
       GrandTichuDecisionAction(:final call) => {
         'op': 'grand',
         'seat': s,
         'call': call,
       },
-      CallGrandTichuAction() => {'op': 'grand', 'seat': s, 'call': true},
       CallTichuAction() => {'op': 'tichu', 'seat': s},
       SchupfAction(:final toLeft, :final toPartner, :final toRight) => {
         'op': 'schupf',
@@ -112,19 +102,15 @@ class ExternalAi implements TichuAi, TableObserver {
       GiveDragonAction(:final targetPlayerId) => {
         'op': 'dragon',
         'seat': s,
-        'to': seat(targetPlayerId),
+        'to': state.seatOf(targetPlayerId),
       },
       AcknowledgeSchupfAction() || ConfirmOpponentTurnAction() => null,
-      _ => throw StateError('No bridge event for ${action.runtimeType}.'),
     };
     if (event != null) await _call(event);
   }
 
   @override
   Future<void> close() async => (await _started)?.close();
-
-  static List<GamePlayer> _bySeat(GameEngineState state) =>
-      [...state.players]..sort((a, b) => a.seat.compareTo(b.seat));
 }
 
 /// The bridge's answer could not be played: a move our rules forbid, or the
@@ -152,10 +138,10 @@ int cardIndex(Card card) => switch (card.face) {
 
 class _ExternalPlayer implements AiPlayer {
   @override
-  final String playerId;
+  final int seat;
   final ExternalAi ai;
 
-  _ExternalPlayer(this.playerId, this.ai);
+  _ExternalPlayer(this.seat, this.ai);
 
   @override
   Future<GameAction?> decide(
@@ -163,26 +149,26 @@ class _ExternalPlayer implements AiPlayer {
     GameSnapshot snapshot,
     GameEngineState state,
   ) async {
-    final seat = state.players.firstWhere((p) => p.id == playerId).seat;
+    final playerId = snapshot.players[seat].id;
     Future<Map<String, Object?>> ask(
       String kind, [
       Map<String, Object?> view = const {},
     ]) => ai._call({'op': 'decide', 'kind': kind, 'seat': seat, ...view});
-    final hand = snapshot.hands[playerId]!;
+    final hand = snapshot.hands[seat];
 
-    switch (request) {
-      case SchupfReceiptRequest():
+    switch (request.decision) {
+      case Decision.schupfReceipt:
         return AcknowledgeSchupfAction(playerId: playerId);
-      case PreSchupfTichuRequest():
+      case Decision.preSchupfTichu:
         // No bridge's bot calls Tichu before the exchange.
         return null;
-      case GrandTichuRequest():
+      case Decision.grandTichu:
         final answer = await ask('grand');
         return GrandTichuDecisionAction(
           playerId: playerId,
           call: _flag(answer, 'call'),
         );
-      case SchupfRequest():
+      case Decision.schupf:
         final answer = await ask('schupf');
         final picks = [
           for (final key in const ['left', 'partner', 'right'])
@@ -197,24 +183,21 @@ class _ExternalPlayer implements AiPlayer {
           toPartner: picks[1],
           toRight: picks[2],
         );
-      case DragonGiveRequest(:final opponentIds):
+      case Decision.dragonGive:
         final answer = await ask('dragon');
-        final seatTo = _number(answer, 'to');
-        final to = state.players.firstWhere(
-          (p) => p.seat == seatTo,
-          orElse: () => throw ExternalBotException('no seat $seatTo'),
-        );
-        if (!opponentIds.contains(to.id)) {
-          throw ExternalBotException('gave the Dragon to seat ${to.seat}');
+        final to = _number(answer, 'to');
+        if (to != (seat + 1) % 4 && to != (seat + 3) % 4) {
+          throw ExternalBotException('gave the Dragon to seat $to');
         }
-        return GiveDragonAction(playerId: playerId, targetPlayerId: to.id);
-      case TurnRequest():
+        return GiveDragonAction(
+          playerId: playerId,
+          targetPlayerId: snapshot.players[to].id,
+        );
+      case Decision.turn:
         final turnKey =
             '${snapshot.scoreState.roundNumber}:'
             '${state.roundLog.length}:$seat';
-        if ((snapshot.canCallTichuByPlayer[playerId] ?? false) &&
-            (snapshot.scoreState.tichuCalls[playerId] ?? TichuCall.none) ==
-                TichuCall.none &&
+        if (snapshot.canCallTichu(seat) &&
             ai._tichuAsked.add(turnKey) &&
             _flag(await ask('tichu'), 'call')) {
           return CallTichuAction(playerId: playerId);
@@ -228,6 +211,7 @@ class _ExternalPlayer implements AiPlayer {
                 ? null
                 : Card.getValue(deck.wish).toInt(),
           }),
+          playerId,
           deck,
           hand,
         );
@@ -238,11 +222,12 @@ class _ExternalPlayer implements AiPlayer {
   /// turn here, or a pass.
   GameAction _play(
     Map<String, Object?> answer,
+    String playerId,
     DeckState deck,
     List<Card> hand,
   ) {
     if (answer['pass'] == true) {
-      if (!LegalPlayGuard.canPass(deck: deck, hand: hand)) {
+      if (!mayPass(deck, hand)) {
         throw const ExternalBotException('passed where it must play');
       }
       return PassAction(playerId: playerId);
@@ -255,7 +240,7 @@ class _ExternalPlayer implements AiPlayer {
     final turn = _legalTurn(wanted, deck, hand);
     return PlayTurnAction(
       playerId: playerId,
-      cards: List<Card>.from(turn.cards),
+      cards: turn.cards,
       inputWish: _wish(answer['wish'], turn),
     );
   }
@@ -263,13 +248,11 @@ class _ExternalPlayer implements AiPlayer {
   /// The wish of a play: none, or a rank 2..14 named with the Mah Jong.
   CardFace _wish(Object? wish, TichuTurn turn) {
     if (wish == null) return CardFace.none;
-    if (!turn.cards.any((c) => c.face == CardFace.mahJong)) {
+    if (!holdsFace(turn.cards, CardFace.mahJong)) {
       throw ExternalBotException('wished $wish without the Mah Jong');
     }
     final face = wish is int
-        ? CardFace.values.where(
-            (f) => isWishableFace(f) && Card.getValue(f) == wish,
-          )
+        ? CardFace.values.where((f) => f.isRank && Card.getValue(f) == wish)
         : const <CardFace>[];
     if (face.isEmpty) throw ExternalBotException('wished $wish');
     return face.first;
@@ -289,12 +272,7 @@ class _ExternalPlayer implements AiPlayer {
   /// Phoenix its value on the trick), else the same cards in other suits
   /// (the generator lists one choice of suits per shape).
   TichuTurn _legalTurn(List<int> wanted, DeckState deck, List<Card> hand) {
-    final legal = LegalPlayGuard.filterMoveGeneratorTurns(
-      deck: deck,
-      hand: hand,
-      moveGeneratorTurns: generateLegalTurns(deck, List<Card>.from(hand)),
-    );
-    for (final turn in legal) {
+    for (final turn in generateLegalTurns(deck, hand)) {
       final cards = [for (final c in turn.cards) cardIndex(c)]..sort();
       if (cards.length == wanted.length &&
           Iterable<int>.generate(cards.length)
@@ -302,15 +280,9 @@ class _ExternalPlayer implements AiPlayer {
         return turn;
       }
     }
-    final turn = getTurn([for (final i in wanted) _cardFrom(hand, i)]);
-    if (turn.isInvalid) {
-      throw ExternalBotException('played $wanted, no combination');
-    }
-    if (!LegalPlayGuard.isStrictlyLegalTurn(
-      deck: deck,
-      hand: hand,
-      turn: turn,
-    )) {
+    final cards = [for (final i in wanted) _cardFrom(hand, i)];
+    final turn = legalTurn(deck, cards, hand);
+    if (turn == null) {
       throw ExternalBotException(
         'played $wanted, not legal here (trick ${deck.turn.type.name} '
         '${[for (final c in deck.turn.cards) cardIndex(c)]}, wish '

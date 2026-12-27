@@ -7,7 +7,7 @@ import '../utils/test_game_fixtures.dart';
 
 void main() {
   group('GamePlayController', () {
-    final controller = GamePlayController();
+    const controller = GamePlayController();
 
     group('selectionAfterTap', () {
       Card c(CardFace face, CardColor color) => Card(face, color);

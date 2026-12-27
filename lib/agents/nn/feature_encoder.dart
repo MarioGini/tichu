@@ -8,9 +8,9 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_data.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/wish_logic.dart';
 
 export 'package:tichu/agents/card_knowledge.dart' show cardSlot, faceRank;
 export 'package:tichu/agents/hand_shape.dart';
@@ -93,19 +93,18 @@ const int actionBeatOffset = actionClaimOffset + 3; // 54
 const int stateFeatureCount = actionOffset;
 const int totalFeatureCount = stateFeatureCount + actionFeatureCount; // 434
 
-/// Encode the state prefix for [playerId].
+/// Encode the state prefix for [seat].
 Float64List encodeStateFeatures({
   required GameSnapshot snapshot,
-  required String playerId,
-}) => FeatureEncoder(snapshot: snapshot, playerId: playerId).stateFeatures;
+  required int seat,
+}) => FeatureEncoder(snapshot: snapshot, seat: seat).stateFeatures;
 
 /// Per-decision feature encoder. Analyses the snapshot once; state features
 /// are computed lazily and cached, action features are computed per call.
 class FeatureEncoder {
   final GameSnapshot snapshot;
-  final String playerId;
+  final int seat;
 
-  final int _mySeat;
   final List<Card> _hand;
 
   /// The cards in my hand.
@@ -129,12 +128,11 @@ class FeatureEncoder {
 
   FeatureEncoder({
     required this.snapshot,
-    required this.playerId,
+    required this.seat,
     this._stateBuffer,
-  }) : _mySeat = _seatOf(snapshot, playerId),
-       _hand = snapshot.hands[playerId] ?? const <Card>[],
-       _handCards = _masksOf(snapshot.hands[playerId] ?? const <Card>[]),
-       _k = CardKnowledge.of(snapshot, playerId);
+  }) : _hand = snapshot.hands[seat],
+       _handCards = _masksOf(snapshot.hands[seat]),
+       _k = CardKnowledge.of(snapshot, seat);
 
   // ── State ────────────────────────────────────────────────────────────────
 
@@ -185,7 +183,7 @@ class FeatureEncoder {
     }
 
     final deck = snapshot.deck;
-    final lead = _isLead(deck);
+    final lead = deck.isLead;
     final isDog =
         play.cards.length == 1 && play.cards.first.face == CardFace.dog;
     switch (play.type) {
@@ -249,10 +247,8 @@ class FeatureEncoder {
     out[offset + 16] = (minRank.isFinite ? minRank : 0.0) / 15.0;
     out[offset + 17] = _signedUnit(pointsForCards(play.cards) / 25.0);
 
-    if (!lead && deck.currentWinner.isNotEmpty) {
-      out[offset + 18] = _relativeSeat(deck.currentWinner) == 2 ? 1.0 : 0.0;
-    }
-    final wish = snapshot.activeWish;
+    if (snapshot.trickWinner == (seat + 2) % 4) out[offset + 18] = 1.0;
+    final wish = deck.wish;
     if (wish != CardFace.none) {
       for (var i = 0; i < cards.length; i++) {
         if (cards[i].face == wish) {
@@ -299,57 +295,17 @@ class FeatureEncoder {
 
   // ── Helpers ──────────────────────────────────────────────────────────────
 
-  /// Cards held by the opponent to the left / right (0 if no such seat).
-  late final int _leftCount = _handCountAtSeat((_mySeat + 1) % 4);
-  late final int _rightCount = _handCountAtSeat((_mySeat + 3) % 4);
+  /// Cards held by the opponent to the left / right .
+  late final int _leftCount = snapshot.hands[(seat + 1) % 4].length;
+  late final int _rightCount = snapshot.hands[(seat + 3) % 4].length;
 
-  int _handCountAtSeat(int seat) {
-    final p = _playerAtSeat(seat);
-    return p == null ? 0 : (snapshot.hands[p.id]?.length ?? 0);
-  }
-
-  /// The seat of [otherId] seen from mine (0 me, 1 left, 2 partner, 3
-  /// right), -1 for nobody's id.
-  int _relativeSeat(String otherId) {
-    final players = snapshot.players;
-    // Nearly always the very string of the player list: no comparison of
-    // characters then.
-    for (var i = 0; i < players.length; i++) {
-      final p = players[i];
-      if (identical(p.id, otherId)) return (p.seat - _mySeat + 4) % 4;
-    }
-    for (var i = 0; i < players.length; i++) {
-      final p = players[i];
-      if (p.id == otherId) return (p.seat - _mySeat + 4) % 4;
-    }
-    return -1;
-  }
-
-  GamePlayer? _playerAtSeat(int seat) {
-    final players = snapshot.players;
-    for (var i = 0; i < players.length; i++) {
-      if (players[i].seat == seat) return players[i];
-    }
-    return null;
-  }
+  /// [other] seen from my seat: 0 me, 1 left, 2 partner, 3 right.
+  int _relativeSeat(int other) => (other - seat) % 4;
 }
 
 /// [x] clamped to 0..1 / -1..1 (as `clamp`, which boxes its result).
 double _unit(double x) => x < 0.0 ? 0.0 : (x > 1.0 ? 1.0 : x);
 double _signedUnit(double x) => x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x);
-
-bool _isLead(DeckState deck) =>
-    deck.turn.type == TurnType.empty ||
-    deck.turn.type == TurnType.none ||
-    deck.turn.type == TurnType.dog;
-
-int _seatOf(GameSnapshot snapshot, String playerId) {
-  final players = snapshot.players;
-  for (var i = 0; i < players.length; i++) {
-    if (players[i].id == playerId) return players[i].seat;
-  }
-  return 0;
-}
 
 CardMasks _masksOf(List<Card> cards) {
   final masks = CardMasks();

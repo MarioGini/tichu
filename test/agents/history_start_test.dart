@@ -3,9 +3,10 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/game/engine.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/round_log.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
 
 import '../utils/test_bots.dart';
 
@@ -17,7 +18,7 @@ const _players = [
 ];
 
 RoundLogEntry _clone(RoundLogEntry e) => RoundLogEntry(
-  playerId: e.playerId,
+  seat: e.seat,
   cards: e.cards,
   trickType: e.trickType,
   trickValue: e.trickValue,
@@ -29,27 +30,24 @@ void main() {
   test(
     'features that continue a kept log equal those from its start',
     () async {
-      final engine = GameEngineImpl(random: Random(8));
+      final engine = GameEngine(random: Random(8));
       final state = engine.createGame(
         gameId: 'history_start',
         players: _players,
         targetScore: 100000,
       );
-      engine.startGame(state);
-      final agents = {for (final p in _players) p.id: testBots.build(p.id)};
+      final agents = [for (final p in _players) testBots.build(p.seat)];
       var long = 0;
       for (var n = 0; n < 1200; n++) {
-        final request = AgentDecisions.next(engine, state);
-        if (request == null || state.scoreTracker.state.roundComplete) {
+        final request = AgentDecisions.next(state);
+        if (request == null || state.score.roundComplete) {
           engine.startNewRound(state);
           continue;
         }
-        if (request is TurnRequest) {
-          final id = request.playerId;
-          List<double> features() => encodeStateFeatures(
-            snapshot: engine.buildSnapshot(state),
-            playerId: id,
-          );
+        if (request.decision == Decision.turn) {
+          final seat = request.seat;
+          List<double> features() =>
+              encodeStateFeatures(snapshot: GameSnapshot.of(state), seat: seat);
           // The first call keeps a start if none fits, the next continues it.
           final first = features();
           final continued = features();
@@ -57,8 +55,8 @@ void main() {
           final log = [...state.roundLog];
           state.roundLog.setAll(0, log.map(_clone));
           final fresh = encodeStateFeatures(
-            snapshot: engine.buildSnapshot(state.copy()),
-            playerId: id,
+            snapshot: GameSnapshot.of(state.copy()),
+            seat: seat,
           );
           state.roundLog.setAll(0, log);
           expect(first, fresh, reason: 'step $n');
@@ -67,9 +65,8 @@ void main() {
         }
         final action = await AgentDecisions.resolve(
           request,
-          agents[request.playerId]!,
-          engine.buildSnapshot(state),
-          state,
+          agents[request.seat],
+          GameSnapshot.of(state),
         );
         if (action != null) engine.applyAction(state, action);
       }

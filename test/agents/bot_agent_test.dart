@@ -5,7 +5,7 @@ import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -43,19 +43,16 @@ class _CallTichu implements TichuCallStrategy {
   final bool calls;
 
   @override
-  Future<bool> shouldCallGrandTichu(
-    GameSnapshot snapshot,
-    String playerId,
-  ) async => calls;
+  Future<bool> shouldCallGrandTichu(GameSnapshot snapshot, int seat) async =>
+      calls;
 
   @override
-  Future<bool> shouldCallTichu(GameSnapshot snapshot, String playerId) async =>
-      calls;
+  Future<bool> shouldCallTichu(GameSnapshot snapshot, int seat) async => calls;
 
   @override
   Future<bool> shouldCallTichuBeforeSchupf(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
   ) async => calls;
 }
 
@@ -69,9 +66,9 @@ class _FixedSchupf implements SchupfStrategy {
   @override
   Future<SchupfAction> selectSchupfCards(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
   ) async => SchupfAction(
-    playerId: playerId,
+    playerId: snapshot.players[seat].id,
     toLeft: toLeft,
     toPartner: toPartner,
     toRight: toRight,
@@ -79,8 +76,7 @@ class _FixedSchupf implements SchupfStrategy {
 }
 
 DeckState _single(CardFace face, {CardFace wish = CardFace.none}) =>
-    DeckState(TichuTurn(TurnType.single, [Card(face, CardColor.black)]), wish)
-      ..currentWinner = aiTestLeftId;
+    DeckState(TichuTurn(TurnType.single, [Card(face, CardColor.black)]), wish);
 
 void main() {
   late _FirstTurnPolicy policy;
@@ -88,43 +84,32 @@ void main() {
 
   setUp(() {
     policy = _FirstTurnPolicy();
-    agent = BotAgent(aiTestSelfId, playPolicy: policy);
+    agent = BotAgent(aiSelf, playPolicy: policy);
   });
 
   group('Tichu calls', () {
     BotAgent caller({required bool calls}) => BotAgent(
-      aiTestSelfId,
+      aiSelf,
       playPolicy: policy,
       tichuCallStrategy: _CallTichu(calls),
     );
 
     test('calls with its first card when the strategy wants it', () async {
-      final action = await caller(calls: true).selectAction(
-        aiSnapshot(
-          myHand: aiDefaultHand(),
-          canCallTichuByPlayer: {aiTestSelfId: true},
-        ),
-      );
+      final action = await caller(calls: true)
+          .selectAction(aiSnapshot(myHand: aiDefaultHand()));
       expect(action, isA<CallTichuAction>());
     });
 
     test('plays when the call is no longer open', () async {
-      final action = await caller(calls: true).selectAction(
-        aiSnapshot(
-          myHand: aiDefaultHand(),
-          canCallTichuByPlayer: {aiTestSelfId: false},
-        ),
-      );
+      final action = await caller(
+        calls: true,
+      ).selectAction(aiSnapshot(myHand: aiDefaultHand(), hasPlayed: {aiSelf}));
       expect(action, isA<PlayTurnAction>());
     });
 
     test('plays when the strategy declines', () async {
-      final action = await caller(calls: false).selectAction(
-        aiSnapshot(
-          myHand: aiDefaultHand(),
-          canCallTichuByPlayer: {aiTestSelfId: true},
-        ),
-      );
+      final action = await caller(calls: false)
+          .selectAction(aiSnapshot(myHand: aiDefaultHand()));
       expect(action, isA<PlayTurnAction>());
     });
 
@@ -132,8 +117,7 @@ void main() {
       test('never calls after the partner called ${call.name}', () async {
         final snapshot = aiSnapshot(
           myHand: aiDefaultHand(),
-          canCallTichuByPlayer: {aiTestSelfId: true},
-          tichuCalls: {aiTestPartnerId: call},
+          tichuCalls: {aiPartner: call},
         );
         final bot = caller(calls: true);
         expect(await bot.selectAction(snapshot), isA<PlayTurnAction>());
@@ -193,9 +177,9 @@ void main() {
           myHand: [Card(CardFace.six, CardColor.red)],
           deck: _single(CardFace.five),
           otherHands: {
-            aiTestPartnerId: [Card(CardFace.ace, CardColor.red)],
+            aiPartner: [Card(CardFace.ace, CardColor.red)],
           },
-          tichuCalls: {aiTestPartnerId: TichuCall.tichu},
+          tichuCalls: {aiPartner: TichuCall.tichu},
         ),
       );
       expect(action, isA<PassAction>());
@@ -213,9 +197,9 @@ void main() {
         aiSnapshot(
           myHand: hand,
           otherHands: {
-            aiTestPartnerId: [Card(CardFace.ace, CardColor.red)],
+            aiPartner: [Card(CardFace.ace, CardColor.red)],
           },
-          tichuCalls: {aiTestPartnerId: TichuCall.tichu},
+          tichuCalls: {aiPartner: TichuCall.tichu},
         ),
       );
       expect(policy.offered, isNotEmpty);
@@ -226,7 +210,7 @@ void main() {
   test('wishes for the card it schupfed to the next player', () async {
     final schupfed = Card(CardFace.seven, CardColor.red);
     final bot = BotAgent(
-      aiTestSelfId,
+      aiSelf,
       playPolicy: policy,
       schupfStrategy: _FixedSchupf(
         schupfed,
@@ -251,7 +235,7 @@ void main() {
       aiSnapshot(
         myHand: [Card(CardFace.mahJong, CardColor.special)],
         otherHands: {
-          aiTestLeftId: [schupfed, ...aiDefaultHand()],
+          aiLeft: [schupfed, ...aiDefaultHand()],
         },
       ),
     );

@@ -10,8 +10,8 @@ import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/test_bots.dart';
@@ -25,35 +25,32 @@ const _players = [
 
 /// On-turn states of self-play games, one per actor hand size in [sizes].
 Future<List<GameEngineState>> _states(Set<int> sizes) async {
-  final engine = GameEngineImpl(random: Random(11));
+  final engine = GameEngine(random: Random(11));
   final state = engine.createGame(
     gameId: 'dealer_test',
     players: _players,
     targetScore: 100000,
   );
-  engine.startGame(state);
-  final agents = {for (final p in _players) p.id: testBots.build(p.id)};
+  final agents = [for (var seat = 0; seat < 4; seat++) testBots.build(seat)];
   final out = <GameEngineState>[];
   final todo = {...sizes};
   for (var steps = 0; todo.isNotEmpty && steps < 20000; steps++) {
-    if (state.scoreTracker.state.roundComplete) {
+    if (state.score.roundComplete) {
       engine.startNewRound(state);
       continue;
     }
-    final request = AgentDecisions.next(engine, state)!;
-    final snap = engine.buildSnapshot(state);
-    if (request is TurnRequest) {
-      final size = state.hands[request.playerId]!.length;
-      final others = state.players.where(
-        (p) => p.id != request.playerId && state.hands[p.id]!.isNotEmpty,
-      );
-      if (others.length == 3 && todo.remove(size)) out.add(state.copy());
+    final request = AgentDecisions.next(state)!;
+    final snap = GameSnapshot.of(state);
+    if (request.decision == Decision.turn) {
+      final size = state.hands[request.seat].length;
+      if (state.hands.every((hand) => hand.isNotEmpty) && todo.remove(size)) {
+        out.add(state.copy());
+      }
     }
     final action = await AgentDecisions.resolve(
       request,
-      agents[request.playerId]!,
+      agents[request.seat],
       snap,
-      state,
     );
     if (action != null) engine.applyAction(state, action);
   }
@@ -71,12 +68,13 @@ List<List<double>> _frequencies(
   final counts = [for (final _ in unseen.pool) List<double>.filled(3, 0)];
   final random = Random(5);
   for (var t = 0; t < n; t++) {
-    deal(random).forEach((id, hand) {
-      for (final c in hand) {
+    final dealt = deal(random);
+    for (final seat in unseen.others) {
+      for (final c in dealt[seat]) {
         final i = index[cardSlot(c)];
-        if (i != null) counts[i][unseen.relative[id]!] += 1 / n;
+        if (i != null) counts[i][unseen.relative(seat)] += 1 / n;
       }
-    });
+    }
   }
   return counts;
 }
@@ -88,7 +86,7 @@ List<List<double>> _belief(UnseenCards unseen, List<List<double>> holders) => [
       final row = [
         for (var k = 0; k < 3; k++)
           if (unseen.others.any(
-            (id) => unseen.relative[id] == k && unseen.room[id]! > 0,
+            (seat) => unseen.relative(seat) == k && unseen.room[seat] > 0,
           ))
             holders[cardSlot(c)][k] + 1e-3
           else
@@ -99,18 +97,18 @@ List<List<double>> _belief(UnseenCards unseen, List<List<double>> holders) => [
     }(),
 ];
 
-/// The dealer's target in the belief's columns.
-List<List<double>> _target(MatchedDealer dealer) {
-  final ids = [
-    for (final id in dealer.unseen.others)
-      if (dealer.unseen.room[id]! > 0) id,
+/// [rows] of the dealer in the belief's columns.
+List<List<double>> _columns(MatchedDealer dealer, List<List<double>> rows) {
+  final seats = [
+    for (final seat in dealer.unseen.others)
+      if (dealer.unseen.room[seat] > 0) seat,
   ];
   return [
-    for (final row in dealer.target)
+    for (final row in rows)
       () {
         final out = [0.0, 0.0, 0.0];
-        for (final (j, id) in ids.indexed) {
-          out[dealer.unseen.relative[id]!] = row[j];
+        for (final (j, seat) in seats.indexed) {
+          out[dealer.unseen.relative(seat)] = row[j];
         }
         return out;
       }(),
@@ -146,56 +144,36 @@ void main() {
 
   test('the fit keeps the hand sizes and matches the target exactly', () {
     for (final state in states) {
-      final id = state.players[state.currentPlayerIndex].id;
-      final holders = belief.holderProbabilities(
-        GameEngineImpl().buildSnapshot(state),
-        id,
-      );
-      final dealer = MatchedDealer(state, id, holders);
+      final seat = state.currentSeat;
+      final holders = belief.holderProbabilities(GameSnapshot.of(state), seat);
+      final dealer = MatchedDealer(state, seat, holders);
       expect(dealer.fitError, lessThan(1e-3));
-      final target = _target(dealer);
+      final target = _columns(dealer, dealer.target);
       for (final row in target) {
         expect(row.reduce((a, b) => a + b), closeTo(1, 1e-9));
       }
       for (final other in dealer.unseen.others) {
-        final k = dealer.unseen.relative[other]!;
+        final k = dealer.unseen.relative(other);
         expect(
           target.fold<double>(0, (s, row) => s + row[k]),
-          closeTo(dealer.unseen.room[other]!, 1e-6),
+          closeTo(dealer.unseen.room[other], 1e-6),
         );
       }
-      final (mean, worst) = _error([
-        for (final row in dealer.marginals())
-          () {
-            final out = [0.0, 0.0, 0.0];
-            final ids = [
-              for (final o in dealer.unseen.others)
-                if (dealer.unseen.room[o]! > 0) o,
-            ];
-            for (final (j, o) in ids.indexed) {
-              out[dealer.unseen.relative[o]!] = row[j];
-            }
-            return out;
-          }(),
-      ], target);
+      final marginals = _columns(dealer, dealer.marginals());
+      final (mean, worst) = _error(marginals, target);
       expect(mean, lessThan(1e-4));
       expect(worst, lessThan(1e-3));
       final random = Random(3);
       for (var t = 0; t < 50; t++) {
-        final deal = dealUnseen(state, id, random, dealer: dealer);
+        final deal = dealUnseen(state, seat, random, dealer: dealer);
         final dealt = <String>[];
         final unseen = <String>[];
-        for (final p in state.players) {
-          if (p.id == id) {
-            expect(deal.containsKey(id), isFalse);
-            continue;
-          }
-          expect(
-            deal[p.id] ?? const <Card>[],
-            hasLength(state.hands[p.id]!.length),
-          );
-          dealt.addAll((deal[p.id] ?? const <Card>[]).map(_name));
-          unseen.addAll(state.hands[p.id]!.map(_name));
+        expect(deal[seat], state.hands[seat]);
+        for (var other = 0; other < 4; other++) {
+          if (other == seat) continue;
+          expect(deal[other], hasLength(state.hands[other].length));
+          dealt.addAll(deal[other].map(_name));
+          unseen.addAll(state.hands[other].map(_name));
         }
         expect(dealt..sort(), unseen..sort());
       }
@@ -204,15 +182,12 @@ void main() {
 
   test('the same seed deals the same worlds', () {
     final state = states.first;
-    final id = state.players[state.currentPlayerIndex].id;
-    final holders = belief.holderProbabilities(
-      GameEngineImpl().buildSnapshot(state),
-      id,
-    );
-    final a = MatchedDealer(state, id, holders).deal(Random(9));
-    final b = MatchedDealer(state.copy(), id, holders).deal(Random(9));
-    for (final id in a.keys) {
-      expect(a[id]!.map(_name), b[id]!.map(_name));
+    final seat = state.currentSeat;
+    final holders = belief.holderProbabilities(GameSnapshot.of(state), seat);
+    final a = MatchedDealer(state, seat, holders).deal(Random(9));
+    final b = MatchedDealer(state.copy(), seat, holders).deal(Random(9));
+    for (var other = 0; other < 4; other++) {
+      expect(a[other].map(_name), b[other].map(_name));
     }
   });
 
@@ -227,25 +202,22 @@ void main() {
     var seqTarget = 0.0;
     var matchedTarget = 0.0;
     for (final state in states) {
-      final id = state.players[state.currentPlayerIndex].id;
-      final holders = belief.holderProbabilities(
-        GameEngineImpl().buildSnapshot(state),
-        id,
-      );
-      final dealer = MatchedDealer(state, id, holders);
+      final seat = state.currentSeat;
+      final holders = belief.holderProbabilities(GameSnapshot.of(state), seat);
+      final dealer = MatchedDealer(state, seat, holders);
       final unseen = dealer.unseen;
-      final target = _target(dealer);
+      final target = _columns(dealer, dealer.target);
       final matched = _frequencies(unseen, n, dealer.deal);
       final seq = _frequencies(
         unseen,
         n,
-        (r) => dealUnseen(state, id, r, holders: holders),
+        (r) => dealUnseen(state, seat, r, holders: holders),
       );
       final (st, stw) = _error(seq, target);
       final (mt, mtw) = _error(matched, target);
       final (bt, btw) = _error(_belief(unseen, holders), target);
       rows.add(
-        'hand ${state.hands[id]!.length} pool ${unseen.pool.length}: '
+        'hand ${state.hands[seat].length} pool ${unseen.pool.length}: '
         'sequential ${st.toStringAsFixed(3)}/${stw.toStringAsFixed(3)} '
         'matched ${mt.toStringAsFixed(3)}/${mtw.toStringAsFixed(3)} '
         'belief ${bt.toStringAsFixed(3)}/${btw.toStringAsFixed(3)}',
@@ -299,20 +271,17 @@ void main() {
     // the left), so the features are consistent with each other: the
     // accepted deals follow them.
     final state = states.first;
-    final id = state.players[state.currentPlayerIndex].id;
-    final holders = belief.holderProbabilities(
-      GameEngineImpl().buildSnapshot(state),
-      id,
-    );
-    final dealer = MatchedDealer(state, id, holders);
-    final rel = dealer.unseen.relative;
+    final seat = state.currentSeat;
+    final holders = belief.holderProbabilities(GameSnapshot.of(state), seat);
+    final dealer = MatchedDealer(state, seat, holders);
     double tilt(Deal deal) {
       var w = 1.0;
-      deal.forEach((o, hand) {
-        final (four, _, high) = handStructure(hand);
-        if (rel[o] == 1) w *= pow(3, high);
-        if (rel[o] == 0 && four) w *= 4;
-      });
+      for (final other in dealer.unseen.others) {
+        final (four, _, high) = handStructure(deal[other]);
+        final relative = dealer.unseen.relative(other);
+        if (relative == 1) w *= pow(3, high);
+        if (relative == 0 && four) w *= 4;
+      }
       return w;
     }
 
@@ -336,7 +305,7 @@ void main() {
       n,
       (r) => dealUnseen(
         state,
-        id,
+        seat,
         r,
         dealer: dealer,
         accept: filter.accept,
@@ -362,12 +331,9 @@ void main() {
 
   test('heads equal to the dealer rates leave the deals alone', () {
     final state = states[2];
-    final id = state.players[state.currentPlayerIndex].id;
-    final holders = belief.holderProbabilities(
-      GameEngineImpl().buildSnapshot(state),
-      id,
-    );
-    final dealer = MatchedDealer(state, id, holders);
+    final seat = state.currentSeat;
+    final holders = belief.holderProbabilities(GameSnapshot.of(state), seat);
+    final dealer = MatchedDealer(state, seat, holders);
     final (four, flush, high) = _features(dealer, 4000, dealer.deal, Random(4));
     final filter = StructureFilter(
       dealer,
@@ -383,22 +349,24 @@ void main() {
       File(ShippedBots.beliefAsset).readAsBytesSync(),
     );
     for (final state in states) {
-      final id = state.players[state.currentPlayerIndex].id;
-      final unseen = UnseenCards.of(state, id);
-      final snapshot = GameEngineImpl().buildSnapshot(state);
-      final dealer = belief.handDealer!(snapshot, id, unseen);
+      final seat = state.currentSeat;
+      final unseen = UnseenCards.of(state, seat);
+      final snapshot = GameSnapshot.of(state);
+      final dealer = belief.handDealer!(snapshot, seat, unseen);
       final hidden = {
         ...unseen.pool.map(cardSlot),
-        for (final cards in unseen.pinned.values) ...cards.map(cardSlot),
+        for (final other in unseen.others) ...unseen.known[other].map(cardSlot),
       };
       final random = Random(1);
       for (var i = 0; i < 20; i++) {
         final deal = dealer.deal(random);
-        expect({for (final hand in deal.values) ...hand.map(cardSlot)}, hidden);
-        expect(deal.keys, unorderedEquals(unseen.others));
-        for (final MapEntry(key: other, value: hand) in deal.entries) {
-          expect(hand, hasLength(state.hands[other]!.length));
-          expect(hand, containsAll(unseen.pinned[other] ?? const <Card>[]));
+        expect(deal[seat], state.hands[seat]);
+        expect({
+          for (final other in unseen.others) ...deal[other].map(cardSlot),
+        }, hidden);
+        for (final other in unseen.others) {
+          expect(deal[other], hasLength(state.hands[other].length));
+          expect(deal[other], containsAll(unseen.known[other]));
         }
       }
     }
@@ -406,13 +374,13 @@ void main() {
 
   test('a belief net with structure heads predicts them', () {
     final state = states.first;
-    final id = state.players[state.currentPlayerIndex].id;
-    final snapshot = GameEngineImpl().buildSnapshot(state);
+    final seat = state.currentSeat;
+    final snapshot = GameSnapshot.of(state);
     final plain = BeliefModel(
       Mlp(layerSizes: [stateFeatureCount, 8, 56 * 3], seed: 1),
     );
     expect(plain.hasStructure, isFalse);
-    expect(plain.predict(snapshot, id).$2, isNull);
+    expect(plain.predict(snapshot, seat).$2, isNull);
     final heads = BeliefModel(
       Mlp(
         layerSizes: [
@@ -424,7 +392,7 @@ void main() {
       ),
     );
     expect(heads.hasStructure, isTrue);
-    final (holders, structure) = heads.predict(snapshot, id);
+    final (holders, structure) = heads.predict(snapshot, seat);
     expect(holders, hasLength(56));
     expect(structure, isNotNull);
     for (var k = 0; k < 3; k++) {
@@ -451,13 +419,14 @@ String _name(Card c) => '${c.face.name}-${c.color.name}';
   final flush = [0.0, 0.0, 0.0];
   final high = [for (var k = 0; k < 3; k++) List<double>.filled(7, 0)];
   for (var t = 0; t < n; t++) {
-    deal(random).forEach((id, hand) {
-      final k = dealer.unseen.relative[id]!;
-      final (f, s, h) = handStructure(hand);
+    final dealt = deal(random);
+    for (final seat in dealer.unseen.others) {
+      final k = dealer.unseen.relative(seat);
+      final (f, s, h) = handStructure(dealt[seat]);
       if (f) four[k] += 1 / n;
       if (s) flush[k] += 1 / n;
       high[k][h] += 1 / n;
-    });
+    }
   }
   return (four, flush, high);
 }
@@ -474,13 +443,13 @@ String _name(Card c) => '${c.face.name}-${c.color.name}';
   final high = [for (var k = 0; k < 3; k++) List<double>.filled(7, 0)];
   for (final (i, deal) in deals.indexed) {
     final w = weights[i] / total;
-    deal.forEach((id, hand) {
-      final k = dealer.unseen.relative[id]!;
-      final (f, s, h) = handStructure(hand);
+    for (final seat in dealer.unseen.others) {
+      final k = dealer.unseen.relative(seat);
+      final (f, s, h) = handStructure(deal[seat]);
       if (f) four[k] += w;
       if (s) flush[k] += w;
       high[k][h] += w;
-    });
+    }
   }
   return (four, flush, high);
 }

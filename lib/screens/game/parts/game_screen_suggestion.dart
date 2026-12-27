@@ -26,10 +26,7 @@ mixin _GameScreenSuggestion on _GameScreenStateBase {
       return;
     }
 
-    final isLeading =
-        snapshot.deck.turn.type == TurnType.empty ||
-        snapshot.deck.turn.type == TurnType.none;
-    if (isLeading) {
+    if (snapshot.deck.isLead) {
       _clearAiSuggestionSelection();
       return;
     }
@@ -85,34 +82,25 @@ mixin _GameScreenSuggestion on _GameScreenStateBase {
     _clearSelection();
   }
 
-  GameSnapshot _buildAiSuggestionSnapshot(PlayerSnapshot snapshot) =>
-      GameSnapshot(
-        gameId: snapshot.gameId,
-        players: snapshot.players,
-        hands: handsFromPlayerView(snapshot, _humanId, _hand),
-        deck: snapshot.deck,
-        trickPoints: snapshot.trickPoints,
-        activeWish: snapshot.activeWish,
-        currentPlayerId: snapshot.currentPlayerId,
-        consecutivePasses: snapshot.consecutivePasses,
-        lastPlayedBy: snapshot.lastPlayedBy,
-        lastPlayedTurn: snapshot.lastPlayedTurn,
-        lastDragonGiveBy: snapshot.lastDragonGiveBy,
-        lastDragonGiveTo: snapshot.lastDragonGiveTo,
-        pendingDragonGiveBy: snapshot.pendingDragonGiveBy,
-        pendingDragonGiveTargets: snapshot.pendingDragonGiveTargets,
-        pendingOpponentPlayerId: snapshot.pendingOpponentPlayerId,
-        pendingOpponentCards: snapshot.pendingOpponentCards,
-        pendingOpponentPass: snapshot.pendingOpponentPass,
-        scoreState: snapshot.scoreState,
-        opponentAwaitingConfirmation: snapshot.opponentAwaitingConfirmation,
-        phase: snapshot.phase,
-        canCallTichuByPlayer: {
-          for (final player in snapshot.players)
-            player.id: player.id == _humanId && snapshot.canCallTichu,
-        },
-        grandTichuDecisions: snapshot.grandTichuDecisions,
-        schupfCompletedPlayers: snapshot.schupfCompletedPlayers,
-        schupfReceipts: {_humanId: snapshot.schupfReceipts},
-      );
+  /// The table as the bot at the player's seat sees it (in the play phase,
+  /// at the player's turn).
+  GameSnapshot _buildAiSuggestionSnapshot(PlayerSnapshot snapshot) {
+    final seat = snapshot.seatOf(_humanId);
+    int? seatOf(String? id) => id == null ? null : snapshot.seatOf(id);
+    return GameSnapshot(
+      gameId: snapshot.gameId,
+      players: snapshot.players,
+      hands: handsFromPlayerView(snapshot, seat, _hand),
+      deck: snapshot.deck,
+      trickPoints: snapshot.trickPoints,
+      currentSeat: seat,
+      consecutivePasses: snapshot.consecutivePasses,
+      lastPlayedBy: seatOf(snapshot.lastPlayedBy),
+      lastPlayedTurn: snapshot.lastPlayedTurn,
+      lastDragonGiveBy: seatOf(snapshot.lastDragonGiveBy),
+      lastDragonGiveTo: seatOf(snapshot.lastDragonGiveTo),
+      scoreState: snapshot.scoreState,
+      phase: snapshot.phase,
+    );
+  }
 }

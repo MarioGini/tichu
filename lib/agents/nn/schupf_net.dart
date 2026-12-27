@@ -4,10 +4,9 @@ import 'dart:typed_data';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// The schupf net (rl/README.md): a policy that may pass any card of the
@@ -49,7 +48,7 @@ class SchupfNet implements SchupfStrategy {
   static Float64List features(
     List<Card> hand,
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
   ) {
     final f = Float64List(inputs);
     final counts = List<int>.filled(_ranks, 0);
@@ -58,10 +57,8 @@ class SchupfNet implements SchupfStrategy {
       f[slot] = 1;
       if (slot < _suits * _ranks) counts[slot % _ranks]++;
     }
-    final table = TableRelationships(snapshot, playerId);
     for (var offset = 0; offset < 4; offset++) {
-      final id = table.playerBySeat((table.mySeat + offset) % 4).id;
-      final call = snapshot.scoreState.tichuCalls[id] ?? TichuCall.none;
+      final call = snapshot.scoreState.tichuCalls[(seat + offset) % 4];
       if (call != TichuCall.none) f[_deck + offset] = 1;
     }
     for (var rank = 0; rank < _ranks; rank++) {
@@ -75,13 +72,13 @@ class SchupfNet implements SchupfStrategy {
   @override
   Future<SchupfAction> selectSchupfCards(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
   ) async {
-    final hand = List<Card>.of(snapshot.hands[playerId] ?? const []);
+    final hand = List<Card>.of(snapshot.hands[seat]);
     if (hand.length < _slots) {
       throw StateError('Not enough cards to schupf.');
     }
-    final scores = network.predictAll(features(hand, snapshot, playerId));
+    final scores = network.predictAll(features(hand, snapshot, seat));
     // The best card for left, partner and right in turn, each card once.
     Card take(int slot) {
       final own = [for (final c in hand) scores[slot * _deck + cardSlot(c)]];
@@ -92,7 +89,7 @@ class SchupfNet implements SchupfStrategy {
     final partner = take(1);
     final right = take(2);
     return SchupfAction(
-      playerId: playerId,
+      playerId: snapshot.players[seat].id,
       toLeft: left,
       toPartner: partner,
       toRight: right,

@@ -302,18 +302,14 @@ void main() {
       final mine = deck.sublist(0, n);
       // A random part of the rest is unseen (spread over the others).
       final unseenCount = rng.nextInt(deck.length - n);
-      final others = <String, List<Card>>{
-        aiTestLeftId: [],
-        aiTestPartnerId: [],
-        aiTestRightId: [],
-      };
+      final others = <int, List<Card>>{aiLeft: [], aiPartner: [], aiRight: []};
       final ids = others.keys.toList();
       for (var i = 0; i < unseenCount; i++) {
         others[ids[i % 3]]!.add(deck[n + i]);
       }
       final k = CardKnowledge.fromSnapshot(
-        fxSnapshot(mine: mine, others: others),
-        aiTestSelfId,
+        aiSnapshot(myHand: mine, otherHands: others),
+        aiSelf,
       );
       final solver = ClaimSolver.of(k);
       final slots = mine.map(cardSlot).toList();

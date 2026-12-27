@@ -1,305 +1,162 @@
 part of 'headless.dart';
 
+/// Plays the matches of a run and writes what its format asks for.
 class _HeadlessSimulator {
+  _HeadlessSimulator(
+    this.config, {
+    required this.random,
+    required this.output,
+    required this.ais,
+    required this.isLearnerSeat,
+  });
+
+  final _Config config;
   final Random random;
-  final int targetScore;
-  final int? roundsLimit;
-  final int episodes;
-  final int maxStepsPerEpisode;
-  final _HeadlessOutputFormat outputFormat;
   final IOSink? output;
-  final bool includeTimestamps;
-  final double epsilon;
-  final PlayerAgent Function(String playerId, int seat) agentFactory;
 
-  /// Added to the local episode index, so shards emit globally unique
-  /// episode numbers (episode = episodeOffset + 1 .. episodeOffset + N).
-  final int episodeOffset;
-
-  /// When set, deals come from `Random(dealSeed ^ episode-hash)` instead of
-  /// the shared [random]. Deals then depend only on (dealSeed, episode), not
-  /// on agent decisions, which enables duplicate (team-swapped) evaluation.
-  final int? dealSeed;
-
-  /// Probability of replacing a schupf selection with a random perturbation
-  /// (exploration for training the schupf net). Schupf rows are always
-  /// logged in bc-jsonl output.
-  final double schupfEpsilon;
-
-  /// Whole AIs by seat (`--ai`): they make every decision; [agentFactory]
-  /// is then unused.
-  final AiPlayer Function(String playerId, int seat)? aiPlayer;
-
-  /// The name of each seat's AI (by seat) when [aiPlayer] plays, for the
-  /// game records.
-  final List<String>? seatAis;
-
-  /// Told every deal and every applied action (external bots' bridges).
-  final List<TableObserver> observers;
-
-  /// Share of the learner seats' play decisions that get exact rollout
-  /// values for every legal action (see [_rolloutValues]). When positive,
-  /// only labelled play rows are written.
-  final double rolloutRate;
-  final int rolloutMaxActions;
-
+  /// By seat.
+  final List<TichuAi> ais;
   final bool Function(int seat) isLearnerSeat;
 
-  /// Add a human-readable description of the position to labelled rows.
-  final bool describe;
-
-  /// Share of schupf decisions labelled with exact candidate values.
-  final double schupfRolloutRate;
-  final int schupfCandidates;
-
-  /// Write a compact record of every round (`--record-games`, bc-jsonl).
-  final bool recordGames;
-  _GameRecorder? _recorder;
-
-  /// Schupf labels draw candidates from the extended set.
-  final bool schupfExtended;
-
-  /// Omit play/pass rows from bc-jsonl (schupf / round data only).
-  final bool skipPlayRows;
-
-  /// Set by [_selectAction] when the returned action came from ε-exploration.
-  var _lastActionExplored = false;
+  /// Told every deal and every applied action (external bots' bridges).
+  late final Set<TableObserver> observers = ais
+      .whereType<TableObserver>()
+      .toSet();
 
   _BcTransitionWriter? _bcWriter;
 
-  /// Hand sizes by seat at the moment the first player went out this round.
-  Map<int, int>? _cardsAtFirstOut;
-  final _preSchupfDecided = <String>{};
+  /// The seats asked for a Tichu call before the schupf, in which round.
+  final Set<int> _preSchupfDecided = {};
   var _preSchupfRound = -1;
 
-  _HeadlessSimulator({
-    required this.random,
-    required this.targetScore,
-    required this.roundsLimit,
-    required this.episodes,
-    required this.maxStepsPerEpisode,
-    required this.outputFormat,
-    required this.output,
-    required this.includeTimestamps,
-    required this.epsilon,
-    required this.agentFactory,
-    this.episodeOffset = 0,
-    this.dealSeed,
-    this.schupfEpsilon = 0,
-    this.skipPlayRows = false,
-    this.rolloutRate = 0,
-    this.rolloutMaxActions = 12,
-    this.isLearnerSeat = _everySeat,
-    this.describe = false,
-    this.schupfRolloutRate = 0,
-    this.schupfCandidates = 16,
-    this.recordGames = false,
-    this.schupfExtended = false,
-    this.aiPlayer,
-    this.seatAis,
-    this.observers = const [],
-  });
-
-  static bool _everySeat(int _) => true;
+  /// Whether the last action came from ε-exploration.
+  var _explored = false;
 
   Future<void> run() async {
-    for (var episode = 0; episode < episodes; episode++) {
-      await _runEpisode(episodeOffset + episode + 1);
+    for (var episode = 1; episode <= config.episodes; episode++) {
+      await _runEpisode(config.episodeOffset + episode);
       // The game loop never yields to the event loop, so without this the
       // sink would buffer the whole run in memory.
       await output?.flush();
     }
   }
 
-  /// Rollout labelling is on (only labelled play rows are written).
-  bool get _rolloutLabelling => rolloutRate > 0;
-
-  Future<void> _runEpisode(int episodeNumber) async {
-    const players = headlessPlayers;
-    final aiPlayer = this.aiPlayer;
-    final ais = aiPlayer == null
-        ? null
-        : {for (final p in players) p.id: aiPlayer(p.id, p.seat)};
-    final agents = <String, PlayerAgent>{
-      if (ais == null)
-        for (final player in players)
-          player.id: agentFactory(player.id, player.seat),
-    };
-    final engine = GameEngineImpl(
-      random: dealSeed == null
-          ? random
-          : Random(_mixSeed(dealSeed!, episodeNumber)),
+  Future<void> _runEpisode(int episode) async {
+    final dealSeed = config.dealSeed;
+    final engine = GameEngine(
+      random: dealSeed == null ? random : Random(_mixSeed(dealSeed, episode)),
     );
     final state = engine.createGame(
-      gameId: 'headless_episode_$episodeNumber',
-      players: players,
-      targetScore: targetScore,
+      gameId: 'headless_episode_$episode',
+      players: headlessPlayers,
+      targetScore: config.targetScore,
     );
-    engine.startGame(state);
-    // --format=records writes the game records alone (no training rows).
-    _recorder =
-        (recordGames && outputFormat == _HeadlessOutputFormat.bcJsonl) ||
-            outputFormat == _HeadlessOutputFormat.records
-        ? (_GameRecorder(ais: seatAis)..startRound(state))
+    _bcWriter = config.outputFormat == _OutputFormat.bcJsonl
+        ? _BcTransitionWriter(output: output!, episode: episode)
         : null;
-
-    final csvWriter =
-        outputFormat == _HeadlessOutputFormat.csv && output != null
-        ? _CsvEventWriter(output: output!, includeTimestamps: includeTimestamps)
-        : null;
-    final bcWriter =
-        outputFormat == _HeadlessOutputFormat.bcJsonl && output != null
-        ? _BcTransitionWriter(output: output!, episode: episodeNumber)
-        : null;
-    _bcWriter = bcWriter;
-    final summaryWriter =
-        outputFormat == _HeadlessOutputFormat.summary && output != null
-        ? _SummaryWriter(output: output!, episode: episodeNumber)
-        : null;
-
+    String? abandoned;
     try {
-      await _playEpisode(
-        engine: engine,
-        state: state,
-        agents: agents,
-        ais: ais,
-        episodeNumber: episodeNumber,
-        csvWriter: csvWriter,
-        bcWriter: bcWriter,
-        summaryWriter: summaryWriter,
-      );
+      await _playEpisode(engine, state, episode);
     } on ExternalBotException catch (e) {
       // An external bot's move our rules forbid, or ours its engine
       // refuses: the game cannot go on (rl/eval/duel.py drops the deal).
-      stderr.writeln('warning,episode_abandoned,$episodeNumber,$e');
-      summaryWriter?.emit(engine.buildSnapshot(state), abandoned: e.message);
+      stderr.writeln('warning,episode_abandoned,$episode,$e');
+      abandoned = e.message;
+    }
+    if (config.outputFormat == _OutputFormat.summary) {
+      output!.writeln(
+        jsonEncode(_summaryRow(episode, state, abandoned: abandoned)),
+      );
+    }
+    _bcWriter?.emitEpisodeEnd(state.score);
+  }
+
+  Future<void> _playEpisode(
+    GameEngine engine,
+    GameEngineState state,
+    int episode,
+  ) async {
+    final players = [
+      for (var seat = 0; seat < 4; seat++) ais[seat].player(seat),
+    ];
+    final recorder =
+        config.recordGames || config.outputFormat == _OutputFormat.records
+        // The AI flags name each seat's AI in the records.
+        ? _GameRecorder(
+            ais: config.ai == null && config.opponentAi == null
+                ? null
+                : [for (final ai in ais) ai.name],
+          )
+        : null;
+    var steps = 0;
+    for (var round = 0; round < (config.rounds ?? 1 << 30); round++) {
+      if (state.score.gameComplete) return;
+      if (round > 0) engine.startNewRound(state);
+      recorder?.startRound(state);
+      for (final observer in observers) {
+        await observer.roundStarted(state);
+      }
+      // How many cards everyone had when the first player went out.
+      List<int>? cardsAtFirstOut;
+      while (!state.score.roundComplete) {
+        if (steps++ >= config.maxStepsPerEpisode) {
+          throw StateError(
+            'Episode $episode exceeded max steps '
+            '(${config.maxStepsPerEpisode}).',
+          );
+        }
+        final snapshot = GameSnapshot.of(state);
+        final action = await _decide(state, snapshot, players);
+        await _writePlay(state, snapshot, action, step: recorder?.step);
+        recorder?.add(state, action);
+        // The engine's rules, as in the app: a bot's illegal move is a bug
+        // and stops the run (an external bot's is caught by its bridge).
+        engine.applyAction(state, action);
+        for (final observer in observers) {
+          await observer.applied(state, action);
+        }
+        if (state.score.finishOrder.isNotEmpty) {
+          cardsAtFirstOut ??= [for (final hand in state.hands) hand.length];
+        }
+      }
+      if (recorder != null) {
+        output!.writeln(jsonEncode(recorder.record(episode, state.score)));
+      }
+      _bcWriter?.emitRoundEnd(state, cardsAtFirstOut!);
     }
   }
 
-  Future<void> _playEpisode({
-    required GameEngine engine,
-    required GameEngineState state,
-    required Map<String, PlayerAgent> agents,
-    required Map<String, AiPlayer>? ais,
-    required int episodeNumber,
-    required _CsvEventWriter? csvWriter,
-    required _BcTransitionWriter? bcWriter,
-    required _SummaryWriter? summaryWriter,
+  /// Writes the training row of [action], a play or pass, with its rollout
+  /// labels when they are asked for.
+  Future<void> _writePlay(
+    GameEngineState state,
+    GameSnapshot snapshot,
+    GameAction action, {
+    required int? step,
   }) async {
-    var snapshot = engine.buildSnapshot(state);
-    csvWriter?.processSnapshot(snapshot);
-    var completedRounds = 0;
-    var steps = 0;
-    for (final observer in observers) {
-      await observer.roundStarted(state);
+    final writer = _bcWriter;
+    if (writer == null || action is! PlayTurnAction && action is! PassAction) {
+      return;
     }
-
-    while (true) {
-      if (snapshot.scoreState.gameComplete ||
-          (roundsLimit != null && completedRounds >= roundsLimit!)) {
-        summaryWriter?.emit(snapshot);
-        bcWriter?.emitEpisodeEnd(snapshot);
+    _RolloutValues? rollouts;
+    if (config.rolloutRate > 0) {
+      // Only labelled rows are written.
+      if (!isLearnerSeat(state.currentSeat) ||
+          random.nextDouble() >= config.rolloutRate) {
         return;
       }
-
-      if (snapshot.scoreState.roundComplete) {
-        engine.startNewRound(state);
-        for (final observer in observers) {
-          await observer.roundStarted(state);
-        }
-        _recorder?.startRound(state);
-        snapshot = engine.buildSnapshot(state);
-        csvWriter?.processSnapshot(snapshot);
-        continue;
-      }
-
-      if (steps >= maxStepsPerEpisode) {
-        throw StateError(
-          'Episode $episodeNumber exceeded max steps ($maxStepsPerEpisode).',
-        );
-      }
-
-      final action = await _selectAction(
-        engine: engine,
-        state: state,
-        snapshot: snapshot,
-        agents: agents,
-        ais: ais,
-      );
-
-      if (action == null) {
-        stderr.writeln(
-          'warning,episode_abandoned,$episodeNumber,'
-          'step=$steps,player=${snapshot.currentPlayerId}',
-        );
-        summaryWriter?.emit(snapshot);
-        bcWriter?.emitEpisodeEnd(snapshot);
-        return;
-      }
-
-      final explored = _lastActionExplored;
-      final before = snapshot;
-      ({List<double?> diff, List<double?> own})? rollouts;
-      if (_rolloutLabelling &&
-          bcWriter != null &&
-          (action is PlayTurnAction || action is PassAction) &&
-          isLearnerSeat(
-            state.players.firstWhere((p) => p.id == action.playerId).seat,
-          )) {
-        if (random.nextDouble() < rolloutRate) {
-          rollouts = await _rolloutValues(
-            state: state,
-            snapshot: snapshot,
-            chosen: action,
-          );
-        }
-      }
-      bcWriter?.step = _recorder?.step;
-      // The engine's rules, as in the app: a bot's illegal move is a bug and
-      // stops the run (an external bot's is caught by its bridge).
-      final appliedAction = _copied(action);
-      engine.applyAction(state, appliedAction);
-      steps++;
-      for (final observer in observers) {
-        await observer.applied(state, appliedAction);
-      }
-      _recorder?.add(state, appliedAction);
-
-      if (appliedAction is PlayTurnAction || appliedAction is PassAction) {
-        csvWriter?.emitOpponentAction(snapshot: before, action: appliedAction);
-      }
-
-      snapshot = engine.buildSnapshot(state);
-      csvWriter?.processSnapshot(snapshot);
-      if (!skipPlayRows && (!_rolloutLabelling || rollouts != null)) {
-        bcWriter?.emitTransition(
-          before: before,
-          action: appliedAction,
-          explored: explored,
-          rollouts: rollouts?.diff,
-          rolloutsOwn: rollouts?.own,
-          describe: describe,
-        );
-      }
-
-      if (!before.scoreState.roundComplete &&
-          snapshot.scoreState.roundComplete) {
-        completedRounds++;
-        final recorder = _recorder;
-        if (recorder != null) {
-          output?.writeln(jsonEncode(recorder.record(episodeNumber, snapshot)));
-        }
-        bcWriter?.emitRoundEnd(snapshot, cardsLeftAtFirstOut: _cardsAtFirstOut);
-        _cardsAtFirstOut = null;
-      } else if (_cardsAtFirstOut == null &&
-          snapshot.scoreState.finishOrder.isNotEmpty) {
-        // Remember how close everyone was when the first player went out.
-        _cardsAtFirstOut = {
-          for (final p in snapshot.players)
-            p.seat: (snapshot.hands[p.id] ?? const <Card>[]).length,
-        };
-      }
+      rollouts = await _rolloutValues(state, snapshot, action);
+      if (rollouts == null) return;
     }
+    if (config.skipPlayRows) return;
+    writer.emitPlay(
+      snapshot,
+      action,
+      explored: _explored,
+      step: step,
+      rollouts: rollouts,
+      describe: config.describe,
+    );
   }
 
   /// SplitMix-style mix of (seed, episode) into a 32-bit Random seed.
@@ -309,14 +166,25 @@ class _HeadlessSimulator {
     z = ((z ^ (z >> 15)) * 0x846CA68B) & 0xFFFFFFFF;
     return z ^ (z >> 16);
   }
-
-  /// [action] with its own list of cards: the engine keeps the played
-  /// cards, and a bot may reuse its list.
-  static GameAction _copied(GameAction action) => action is PlayTurnAction
-      ? PlayTurnAction(
-          playerId: action.playerId,
-          cards: List<Card>.from(action.cards),
-          inputWish: action.inputWish,
-        )
-      : action;
 }
+
+/// The row of a match in `--format=summary`, which is what
+/// `rl/eval/duel.py` consumes when it only needs win/loss totals.
+/// [abandoned]: why the game stopped before its end (an external bot could
+/// not go on, see `ExternalBotException`).
+Map<String, Object?> _summaryRow(
+  int episode,
+  GameEngineState state, {
+  String? abandoned,
+}) => {
+  'episode': episode,
+  'team_one_total': state.score.teamOneTotal,
+  'team_two_total': state.score.teamTwoTotal,
+  'winner': state.score.winningTeam,
+  'rounds': state.score.roundNumber,
+  'finish_order': [
+    for (final seat in state.score.finishOrder) state.players[seat].id,
+  ],
+  'done': state.score.gameComplete,
+  'abandoned': ?abandoned,
+};

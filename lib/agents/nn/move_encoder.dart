@@ -37,10 +37,9 @@ class MoveSequence {
   const MoveSequence(this.moves, this.playedAt);
 }
 
-/// The last [moveLimit] moves of [snapshot]'s round as [playerId] saw them.
-MoveSequence encodeMoves(GameSnapshot snapshot, String playerId) {
-  final mySeat = snapshot.players.firstWhere((p) => p.id == playerId).seat;
-  final seats = {for (final p in snapshot.players) p.id: (p.seat - mySeat) % 4};
+/// The last [moveLimit] moves of [snapshot]'s round as [seat] saw them.
+MoveSequence encodeMoves(GameSnapshot snapshot, int seat) {
+  int relative(int other) => (other - seat) % 4;
   final log = snapshot.roundLog;
   final skipped = max(0, log.length - moveLimit);
   final moves = <List<int>>[];
@@ -48,33 +47,29 @@ MoveSequence encodeMoves(GameSnapshot snapshot, String playerId) {
   final left = List<int>.filled(4, 14);
   var trickCards = 0;
   for (final (i, e) in log.indexed) {
-    final seat = seats[e.playerId]!;
-    left[seat] -= e.cards.length;
-    final led = e.trickWinner.isEmpty;
+    final player = relative(e.seat);
+    left[player] -= e.cards.length;
+    final led = e.trickWinner == null;
     if (i >= skipped) {
       for (final card in e.cards) {
         playedAt[cardSlot(card)] = i - skipped;
       }
       moves.add([
-        seat,
+        player,
         if (led) 0 else e.trickType.index,
         if (led) 0 else min(26, e.trickValue.floor()),
         if (led) 0 else trickCards,
-        if (led) 4 else seats[e.trickWinner]!,
+        if (led) 4 else relative(e.trickWinner!),
         faceRank(e.wish),
-        left[seat],
+        left[player],
       ]);
     }
     if (!e.isPass) trickCards = e.cards.length;
   }
-  final pass = snapshot.schupfSelections[playerId];
+  final pass = snapshot.schupf[seat];
   if (snapshot.phase == GamePhase.play && pass != null) {
-    final known = CardKnowledge.of(snapshot, playerId);
-    for (final (k, card) in [
-      pass.toLeft,
-      pass.toPartner,
-      pass.toRight,
-    ].indexed) {
+    final known = CardKnowledge.of(snapshot, seat);
+    for (final (k, card) in pass.cards.indexed) {
       if (known.isUnseen(card)) {
         playedAt[cardSlot(card)] = MoveSequence.heldBy(k);
       }

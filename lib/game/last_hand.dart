@@ -1,7 +1,7 @@
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_view_hands.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// The player left with cards at a round's end, and those cards.
@@ -19,11 +19,12 @@ LastHand? lastHandOf(PlayerSnapshot view, String playerId) {
       view.playedCards == null) {
     return null;
   }
-  final lastId = round.finishOrder.last;
+  final last = round.finishOrder.last;
+  final seat = view.players.indexWhere((player) => player.id == playerId);
   // Only the last player still holds cards, so the unseen ones are theirs.
-  final cards = handsFromPlayerView(view, playerId, view.hand)[lastId]!;
+  final cards = handsFromPlayerView(view, seat, view.hand)[last];
   return (
-    player: view.players.firstWhere((player) => player.id == lastId),
+    player: view.players[last],
     cards: cards..sort(compareCardsForDisplay),
   );
 }

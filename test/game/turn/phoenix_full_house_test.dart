@@ -49,7 +49,7 @@ void main() {
   });
 
   group('GamePlayController.fullHouseReadings', () {
-    final controller = GamePlayController();
+    const controller = GamePlayController();
     final hand = [k1, k2, f1, f2, phoenix];
 
     List<TichuTurn> readings(TichuTurn trick) => controller.fullHouseReadings(

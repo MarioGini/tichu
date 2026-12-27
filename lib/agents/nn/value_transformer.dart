@@ -6,9 +6,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/linear.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/simd_encoder.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/turn/tichu_data.dart';
 
 /// Rank-token value transformer (`rl/value/value_transformer.py` with
 /// `rank_tokens`, exported by `rl/value/value_export.py`): the round outcome from
@@ -123,14 +121,14 @@ class ValueTransformer {
     );
   }
 
-  /// The round's outcome for [playerId] in [snapshot], whose hands are all
+  /// The round's outcome for [seat] in [snapshot], whose hands are all
   /// known (a world of the search).
-  RoundOutcome estimate(GameSnapshot snapshot, String playerId) =>
-      estimateAll([(snapshot, playerId)]).single;
+  RoundOutcome estimate(GameSnapshot snapshot, int seat) =>
+      estimateAll([(snapshot, seat)]).single;
 
   /// [estimate] of every (snapshot, player) of [positions], with the
   /// encoder run on them as one batch.
-  List<RoundOutcome> estimateAll(List<(GameSnapshot, String)> positions) {
+  List<RoundOutcome> estimateAll(List<(GameSnapshot, int)> positions) {
     _encodePositions(positions);
     return [for (var i = 0; i < positions.length; i++) outcome(_heads[i])];
   }
@@ -138,7 +136,7 @@ class ValueTransformer {
   /// [estimateAll] without new lists: [read] gets each position's index and
   /// outcome, which is valid only within that call.
   void readEstimates(
-    List<(GameSnapshot, String)> positions,
+    List<(GameSnapshot, int)> positions,
     void Function(int i, RoundOutcome outcome) read,
   ) {
     _encodePositions(positions);
@@ -153,17 +151,17 @@ class ValueTransformer {
   );
 
   /// The head's outputs for [positions] in [_heads].
-  void _encodePositions(List<(GameSnapshot, String)> positions) {
+  void _encodePositions(List<(GameSnapshot, int)> positions) {
     final n = positions.length;
     _growPool(n);
     for (var i = 0; i < n; i++) {
-      final (snapshot, id) = positions[i];
+      final (snapshot, seat) = positions[i];
       final s = FeatureEncoder(
         snapshot: snapshot,
-        playerId: id,
+        seat: seat,
         stateBuffer: _leafState,
       ).valueStateFeatures();
-      _writeTokens(s, _holdersOf(snapshot, id, _leafHolders), _pool[i]);
+      _writeTokens(s, _holdersOf(snapshot, seat, _leafHolders), _pool[i]);
     }
     _run(n);
   }
@@ -436,27 +434,22 @@ const int handStructureCount = 28;
 const int settlementCount = 19;
 const int endgameContextCount = 10;
 
-/// The transformer's inputs for [playerId] in [snapshot]: the state
+/// The transformer's inputs for [seat] in [snapshot]: the state
 /// features and who holds each card slot (-1 the player or nobody, 0 left
 /// opponent, 1 partner, 2 right opponent).
 (Float64List, Int32List) encodeTransformerInputs(
   GameSnapshot snapshot,
-  String playerId,
+  int seat,
 ) {
-  final h = _holdersOf(snapshot, playerId, Int32List(CardKnowledge.slotCount));
-  return (encodeStateFeatures(snapshot: snapshot, playerId: playerId), h);
+  final h = _holdersOf(snapshot, seat, Int32List(CardKnowledge.slotCount));
+  return (encodeStateFeatures(snapshot: snapshot, seat: seat), h);
 }
 
 /// Who holds each card slot, into [h] ([encodeTransformerInputs]).
-Int32List _holdersOf(GameSnapshot snapshot, String playerId, Int32List h) {
+Int32List _holdersOf(GameSnapshot snapshot, int seat, Int32List h) {
   h.fillRange(0, h.length, -1);
-  final players = snapshot.players;
-  final mySeat = TableRelationships(snapshot, playerId).mySeat;
-  for (var p = 0; p < players.length; p++) {
-    final player = players[p];
-    if (player.seat == mySeat) continue;
-    final cards = snapshot.hands[player.id] ?? const <Card>[];
-    final k = (player.seat - mySeat + 4) % 4 - 1;
+  for (var k = 0; k < 3; k++) {
+    final cards = snapshot.hands[(seat + 1 + k) % 4];
     for (var i = 0; i < cards.length; i++) {
       final slot = cardSlot(cards[i]);
       if (slot >= 0) h[slot] = k;

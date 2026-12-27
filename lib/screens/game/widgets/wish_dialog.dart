@@ -1,7 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/wish_logic.dart';
 
 /// Dialog for declaring a card-face wish when playing the Mah Jong.
 class WishDialog extends StatefulWidget {
@@ -16,7 +15,7 @@ class WishDialog extends StatefulWidget {
 class _WishDialogState extends State<WishDialog> {
   static final List<CardFace> _wishChoices = <CardFace>[
     CardFace.none,
-    ...CardFace.values.where(isWishableFace),
+    ...CardFace.ranks,
   ];
 
   late CardFace _selected;

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -28,15 +28,12 @@ void main() {
     ];
     final partnerGrand = aiSnapshot(
       myHand: strong,
-      tichuCalls: {aiTestPartnerId: TichuCall.grandTichu},
+      tichuCalls: {aiPartner: TichuCall.grandTichu},
     );
+    expect(await strategy.shouldCallGrandTichu(partnerGrand, aiSelf), isFalse);
+    expect(await strategy.shouldCallTichu(partnerGrand, aiSelf), isFalse);
     expect(
-      await strategy.shouldCallGrandTichu(partnerGrand, aiTestSelfId),
-      isFalse,
-    );
-    expect(await strategy.shouldCallTichu(partnerGrand, aiTestSelfId), isFalse);
-    expect(
-      await strategy.shouldCallTichu(aiSnapshot(myHand: strong), aiTestSelfId),
+      await strategy.shouldCallTichu(aiSnapshot(myHand: strong), aiSelf),
       isTrue,
     );
   });
@@ -80,14 +77,8 @@ void main() {
       ],
     );
 
-    expect(
-      await strategy.shouldCallTichu(belowThreshold, aiTestSelfId),
-      isFalse,
-    );
-    expect(
-      await strategy.shouldCallTichu(atOrAboveThreshold, aiTestSelfId),
-      isTrue,
-    );
+    expect(await strategy.shouldCallTichu(belowThreshold, aiSelf), isFalse);
+    expect(await strategy.shouldCallTichu(atOrAboveThreshold, aiSelf), isTrue);
   });
 
   test('extended schupf candidates may pass a weak card to the partner', () {

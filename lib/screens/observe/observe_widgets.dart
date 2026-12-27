@@ -13,27 +13,23 @@ class _ObserveTable extends StatelessWidget {
   final GameRecord record;
 
   @override
-  Widget build(BuildContext context) {
-    final players = [...snapshot.players]
-      ..sort((a, b) => a.seat.compareTo(b.seat));
-    return Padding(
-      padding: const EdgeInsets.all(8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _TrickPanel(snapshot: snapshot, record: record),
-          const SizedBox(height: 6),
-          for (final player in players)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: _SeatPanel(snapshot: snapshot, player: player),
-              ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _TrickPanel(snapshot: snapshot, record: record),
+        const SizedBox(height: 6),
+        for (final player in snapshot.players)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _SeatPanel(snapshot: snapshot, player: player),
             ),
-        ],
-      ),
-    );
-  }
+          ),
+      ],
+    ),
+  );
 }
 
 class _TrickPanel extends StatelessWidget {
@@ -48,14 +44,15 @@ class _TrickPanel extends StatelessWidget {
     // deck.turn is reset when a trick is won; lastPlayedTurn is not.
     final turn = snapshot.deck.turn;
     final onTable = snapshot.lastPlayedBy != null && turn.cards.isNotEmpty;
-    final pendingId = snapshot.opponentAwaitingConfirmation
-        ? snapshot.pendingOpponentPlayerId
+    String name(int seat) => snapshot.players[seat].name;
+    final pendingSeat = snapshot.opponentAwaitingConfirmation
+        ? snapshot.pendingOpponentSeat
         : null;
-    final next = pendingId == null
+    final next = pendingSeat == null
         ? null
-        : '#${record.events.length + 1}  '
-              '${record.nameOf(pendingId)} → ${_pendingText(snapshot)}';
-    final wish = snapshot.activeWish;
+        : '#${record.actionCount + 1}  '
+              '${name(pendingSeat)} → ${_pendingText(snapshot)}';
+    final wish = snapshot.deck.wish;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.28),
@@ -73,7 +70,7 @@ class _TrickPanel extends StatelessWidget {
               children: [
                 Text(
                   onTable
-                      ? 'On table: ${record.nameOf(snapshot.lastPlayedBy)}'
+                      ? 'On table: ${name(snapshot.lastPlayedBy!)}'
                       : 'Table empty (lead)',
                   style: theme.textTheme.titleSmall,
                 ),
@@ -136,16 +133,16 @@ class _SeatPanel extends StatelessWidget {
     // Phones: a narrow label column leaves the width to the cards (the
     // team shows in the name's colour).
     final narrow = MediaQuery.sizeOf(context).width < 600;
-    final hand = [...?snapshot.hands[player.id]]..sort(compareCardsForDisplay);
+    final hand = [...snapshot.hands[player.seat]]..sort(compareCardsForDisplay);
     final pending =
         snapshot.opponentAwaitingConfirmation &&
-        snapshot.pendingOpponentPlayerId == player.id;
+        snapshot.pendingOpponentSeat == player.seat;
     final isCurrent =
         snapshot.phase == GamePhase.play &&
         !snapshot.scoreState.roundComplete &&
-        snapshot.currentPlayerId == player.id;
-    final call = snapshot.scoreState.tichuCalls[player.id] ?? TichuCall.none;
-    final place = snapshot.scoreState.finishOrder.indexOf(player.id);
+        snapshot.currentSeat == player.seat;
+    final call = snapshot.scoreState.tichuCalls[player.seat];
+    final place = snapshot.scoreState.finishOrder.indexOf(player.seat);
     final pendingCards = pending ? snapshot.pendingOpponentCards : <Card>[];
     final borderColor = pending
         ? Colors.amberAccent
@@ -226,9 +223,7 @@ class _SeatPanel extends StatelessWidget {
                         card: card,
                         compact: true,
                         scale: scale,
-                        isSelected: pendingCards.any(
-                          (p) => p.face == card.face && p.color == card.color,
-                        ),
+                        isSelected: pendingCards.any((p) => sameCard(p, card)),
                       );
                     },
                   );

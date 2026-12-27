@@ -68,12 +68,10 @@ mixin _GameScreenActions on _GameScreenStateBase {
 
     var inputWish = CardFace.none;
     if (_playController.requiresWishInput(selectedTurn)) {
-      CardFace? defaultWish;
       final schupfWish = _defaultWishFaceFromSchupf;
-      if (schupfWish != null && isWishableFace(schupfWish)) {
-        defaultWish = schupfWish;
-      }
-      final wish = await _promptWish(defaultWish: defaultWish);
+      final wish = await _promptWish(
+        defaultWish: schupfWish?.isRank ?? false ? schupfWish : null,
+      );
       if (!mounted) return;
       if (wish == null) return;
       inputWish = wish;

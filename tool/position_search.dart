@@ -25,8 +25,8 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/record/game_record_replay.dart';
 import 'package:tichu/game/record/round_log.dart';
 import 'package:tichu/game/scoring/score_state.dart';
@@ -85,12 +85,9 @@ Future<void> main(List<String> args) async {
         seat: p['seat']! as int,
         type: PlayerType.automated,
       ),
-  ];
+  ]..sort((a, b) => a.seat - b.seat);
   // The action #step must be an on-turn play or pass.
-  final names = [
-    for (var seat = 0; seat < 4; seat++)
-      players.firstWhere((p) => p.seat == seat).name,
-  ];
+  final names = [for (final player in players) player.name];
   final allSteps = [for (final r in rounds) ...replayRoundLog(r, names)];
   if (step < 1 || step > allSteps.length) {
     stderr.writeln('No action #$step: the record has ${allSteps.length}');
@@ -113,23 +110,23 @@ Future<void> main(List<String> args) async {
   );
   if (state.phase != GamePhase.play ||
       state.pendingDragonGiveBy != null ||
-      state.players[state.currentPlayerIndex].seat != target.seat) {
+      state.currentSeat != target.seat) {
     stderr.writeln('#$step is not an on-turn decision: ${target.text}');
     exitCode = 1;
     return;
   }
 
-  final me = state.players[state.currentPlayerIndex];
-  String name(String id) => players.firstWhere((p) => p.id == id).name;
-  final score = state.scoreTracker.state;
+  final seat = state.currentSeat;
+  final me = players[seat];
+  final score = state.score;
   stdout.writeln(
     '#$step: ${me.name} to act; score '
     '${score.teamOneTotal}:${score.teamTwoTotal}',
   );
   for (final p in state.players) {
-    final call = score.tichuCalls[p.id] ?? TichuCall.none;
+    final call = score.tichuCalls[p.seat];
     stdout.writeln(
-      '  ${p.name.padRight(8)} ${_cards(state.hands[p.id]!)}'
+      '  ${p.name.padRight(8)} ${_cards(state.hands[p.seat])}'
       '${call == TichuCall.none ? '' : '  (${call.name})'}',
     );
   }
@@ -137,61 +134,49 @@ Future<void> main(List<String> args) async {
   stdout.writeln(
     table.isEmpty
         ? '  on lead'
-        : '  on the table: ${_cards(table)} by ${name(state.lastPlayedBy!)}',
+        : '  on the table: ${_cards(table)} by ${names[state.lastPlayedBy!]}',
   );
 
   final bots = _shippedBots();
-  PlayerAgent rollout(String id, int _) => bots.plain.build(id);
-  final agent = bots.plain.build(me.id);
-  final snapshot = simulationEngine.buildSnapshot(state);
+  final rollout = bots.plain.build;
+  final agent = bots.plain.build(seat);
+  final snapshot = GameSnapshot.of(state);
   final policy = await agent.selectTurn(snapshot);
-  final options = searchableActions(snapshot, agent.playerId);
+  final options = searchableActions(snapshot, seat);
   if (options == null) {
     stdout.writeln('Policy: ${_label(policy)} (forced or finishing move)');
     return;
   }
-  final actions = <int, GameAction>{
-    for (var i = 0; i < options.turns.length; i++)
-      i: agent.playActionFor(snapshot, options.turns[i]),
-    if (options.canPass) options.turns.length: PassAction(playerId: me.id),
-  };
-  final chosen = actions.entries
-      .firstWhere((e) => _sameMove(e.value, policy))
-      .key;
-  final team = me.seat % 2;
+  final actions = <GameAction>[
+    for (final turn in options.turns) agent.playActionFor(snapshot, turn),
+    if (options.canPass) PassAction(playerId: me.id),
+  ];
+  final chosen = actions.indexWhere((action) => _sameMove(action, policy));
 
-  final random = Random(EndgameSearcher.searchSeed(state, me.id));
+  final random = Random(EndgameSearcher.searchSeed(state, seat));
   final holders = uniform
       ? null
-      : bots.belief.holderProbabilities(snapshot, me.id);
+      : bots.belief.holderProbabilities(snapshot, seat);
   final deals = [
     for (var w = 0; w < worlds; w++)
-      dealUnseen(state, me.id, random, holders: holders),
+      dealUnseen(state, seat, random, holders: holders),
   ];
-  final values = EndgameSearcher.teamLeads(
-    await EndgameSearcher.rollOutWorlds(
+  // Points for the mover's team, by world and action.
+  Future<List<List<double>>> play(List<Deal> deals) async {
+    final leads = await EndgameSearcher.rollOutWorlds(
       state,
       deals,
       actions,
-      actions.length,
       rollout,
-    ),
-    team,
-  );
-  final realHands = <String, List<Card>>{
-    for (final p in state.players)
-      if (p.id != me.id) p.id: [...state.hands[p.id]!],
-  };
-  final real = EndgameSearcher.teamLeads(
-    await EndgameSearcher.rollOutWorlds(
-      state,
-      [realHands],
-      actions,
-      actions.length,
-      rollout,
-    ),
-    team,
-  ).single;
+    );
+    if (seat.isEven) return leads;
+    return [
+      for (final row in leads) [for (final lead in row) -lead],
+    ];
+  }
+
+  final values = await play(deals);
+  final real = (await play([state.hands])).single;
 
   stdout.writeln(
     "\nPolicy: ${_label(policy)}. Round result for ${me.name}'s team, "
@@ -200,26 +185,21 @@ Future<void> main(List<String> args) async {
   stdout.writeln(
     '  ${'move'.padRight(18)}${'mean'.padLeft(8)}  better/worse  real hands',
   );
-  for (final MapEntry(key: i, value: action) in actions.entries) {
+  for (final (i, action) in actions.indexed) {
     final column = [for (final row in values) row[i]];
-    final known = column.whereType<double>().toList();
-    final mean = known.isEmpty
-        ? double.nan
-        : known.reduce((a, b) => a + b) / known.length;
+    final mean = column.reduce((a, b) => a + b) / column.length;
     var better = 0;
     var worse = 0;
     for (final row in values) {
-      final (a, c) = (row[i], row[chosen]);
-      if (a == null || c == null) continue;
-      if (a > c) better++;
-      if (a < c) worse++;
+      if (row[i] > row[chosen]) better++;
+      if (row[i] < row[chosen]) worse++;
     }
     final mark = i == chosen ? '*' : ' ';
     stdout.writeln(
       '$mark ${_label(action).padRight(18)}'
       '${mean.toStringAsFixed(1).padLeft(8)}  '
       '${'+$better -$worse'.padLeft(12)}  '
-      '${real[i]?.toStringAsFixed(0) ?? '-'}',
+      '${real[i].toStringAsFixed(0)}',
     );
   }
   // The app's search on its own worlds (v12: the value search, value-net
@@ -231,7 +211,7 @@ Future<void> main(List<String> args) async {
       belief: bots.belief,
       value: search.leafAfter == null ? null : bots.value,
     );
-    final searchAgent = bots.plain.withEndgameSearch(search).build(me.id);
+    final searchAgent = bots.plain.withEndgameSearch(search).build(seat);
     final move = await searchAgent.selectTurn(snapshot);
     final refined = await searcher.refine(
       state: state.copy(),

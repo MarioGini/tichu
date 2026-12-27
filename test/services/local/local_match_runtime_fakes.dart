@@ -3,22 +3,20 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/engine/snapshots.dart';
 
 Card fxCard(CardFace face, CardColor color) => Card(face, color);
 
 class FakePlayerAgent extends PlayerAgent {
   @override
-  final String playerId;
+  final int seat;
 
   final GameAction action;
   final SchupfAction schupfAction;
   final int dragonSeat;
 
   FakePlayerAgent({
-    required this.playerId,
+    required this.seat,
     required this.action,
     required this.schupfAction,
     this.dragonSeat = 0,
@@ -44,96 +42,47 @@ class FakePlayerAgent extends PlayerAgent {
   Future<bool> shouldCallTichu(GameSnapshot snapshot) async => false;
 }
 
-class FakeEngine implements GameEngine {
-  final List<GameAction> appliedActions = [];
-  bool hasPendingHumanReceipts = false;
-  bool shouldPause = false;
-  List<String> opponentIdsResult = const <String>[];
-  String? initialPendingDragonBy;
+/// The real engine with games that start where [_setUp] puts them, keeping
+/// the actions it applied.
+class SetUpEngine extends GameEngine {
+  SetUpEngine(this._setUp);
 
-  GameEngineState buildState(String gameId, List<GamePlayer> players) {
-    final score = LocalScoreTracker();
-    score.startNewRound(players);
-    final state = GameEngineState(
-      gameId: gameId,
-      players: players,
-      hands: {
-        for (final player in players)
-          player.id: [fxCard(CardFace.two, CardColor.red)],
-      },
-      reservedHands: {for (final player in players) player.id: <Card>[]},
-      deck: DeckState(TichuTurn(TurnType.empty, const []), CardFace.none),
-      currentPlayerIndex: 0,
-      scoreTracker: score,
-      phase: GamePhase.play,
-    );
-    state.pendingDragonGiveBy = initialPendingDragonBy;
-    if (initialPendingDragonBy != null && opponentIdsResult.isNotEmpty) {
-      state.pendingDragonGiveTargets.addAll(opponentIdsResult);
-      state.pendingDragonTrickCards.add(
-        Card(CardFace.dragon, CardColor.special),
-      );
-    }
-    return state;
-  }
+  final void Function(GameEngineState state) _setUp;
+  final List<GameAction> appliedActions = [];
 
   @override
   GameEngineState createGame({
     required String gameId,
     required List<GamePlayer> players,
     int targetScore = 1000,
-  }) => buildState(gameId, players);
-
-  @override
-  void applyAction(GameEngineState state, GameAction action) {
-    appliedActions.add(action);
-    if (action is PassAction || action is PlayTurnAction) {
-      state.currentPlayerIndex =
-          (state.currentPlayerIndex + 1) % state.players.length;
-    }
-    if (action is GiveDragonAction) {
-      state.pendingDragonGiveBy = null;
-      state.pendingDragonGiveTargets.clear();
-      state.pendingDragonTrickCards.clear();
-    }
+  }) {
+    final state = super.createGame(
+      gameId: gameId,
+      players: players,
+      targetScore: targetScore,
+    );
+    _setUp(state);
+    return state;
   }
 
   @override
-  GameSnapshot buildSnapshot(
-    GameEngineState state, {
-    String? pendingOpponentPlayerId,
-    List<Card>? pendingOpponentCards,
-    bool pendingOpponentPass = false,
-    bool opponentAwaitingConfirmation = false,
-  }) => buildGameSnapshot(
-    state,
-    pendingOpponentPlayerId: pendingOpponentPlayerId,
-    pendingOpponentCards: pendingOpponentCards,
-    pendingOpponentPass: pendingOpponentPass,
-    opponentAwaitingConfirmation: opponentAwaitingConfirmation,
-  );
+  void applyAction(GameEngineState state, GameAction action) {
+    super.applyAction(state, action);
+    appliedActions.add(action);
+  }
+}
 
-  @override
-  PlayerSnapshot buildPlayerSnapshot(GameSnapshot snapshot, String playerId) =>
-      buildPlayerView(snapshot, playerId);
-
-  @override
-  bool hasPendingHumanSchupfReceipts(GameEngineState state) =>
-      hasPendingHumanReceipts;
-
-  @override
-  List<String> opponentIds(GameEngineState state, String playerId) =>
-      opponentIdsResult;
-
-  @override
-  bool shouldPauseForAutomatedOpponent(GameEngineState state, String actorId) =>
-      shouldPause;
-
-  @override
-  void startGame(GameEngineState state) {}
-
-  @override
-  void startNewRound(GameEngineState state) {}
+/// The play phase, seat 0 to lead: every seat holds the 2, 3 and 4 of a
+/// colour.
+void playPhase(GameEngineState state) {
+  state.phase = GamePhase.play;
+  for (var seat = 0; seat < 4; seat++) {
+    state.reserved[seat].clear();
+    state.hands[seat] = [
+      for (final face in [CardFace.two, CardFace.three, CardFace.four])
+        fxCard(face, CardColor.values[seat]),
+    ];
+  }
 }
 
 final fxPlayers = <GamePlayer>[

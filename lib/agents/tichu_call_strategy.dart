@@ -1,21 +1,17 @@
 import 'dart:async';
 
 import 'package:tichu/agents/hand_shape.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 abstract interface class TichuCallStrategy {
-  Future<bool> shouldCallGrandTichu(GameSnapshot snapshot, String playerId);
-  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot, String playerId);
+  Future<bool> shouldCallGrandTichu(GameSnapshot snapshot, int seat);
+  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot, int seat);
 
   /// Tichu call before passing cards (14 cards seen, nothing exchanged yet).
   /// Calling early tells the partner to support, e.g. with a strong pass.
-  Future<bool> shouldCallTichuBeforeSchupf(
-    GameSnapshot snapshot,
-    String playerId,
-  );
+  Future<bool> shouldCallTichuBeforeSchupf(GameSnapshot snapshot, int seat);
 }
 
 /// The heuristic's calls, fitted to TichuBot's call heads
@@ -40,31 +36,23 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
   @override
   Future<bool> shouldCallTichuBeforeSchupf(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
   ) async => false;
 
   @override
-  Future<bool> shouldCallGrandTichu(
-    GameSnapshot snapshot,
-    String playerId,
-  ) async =>
-      !partnerCalledGrand(snapshot, playerId) &&
-      grandMargin(snapshot, playerId) >= 0;
+  Future<bool> shouldCallGrandTichu(GameSnapshot snapshot, int seat) async =>
+      !partnerCalledGrand(snapshot, seat) && grandMargin(snapshot, seat) >= 0;
 
-  /// [grandStrength] of [playerId]'s first eight cards above
+  /// [grandStrength] of [seat]'s first eight cards above
   /// [grandTichuThreshold], the strength the heuristic calls Grand Tichu
   /// at.
-  double grandMargin(GameSnapshot snapshot, String playerId) =>
-      grandStrength(snapshot.hands[playerId] ?? const <Card>[]) -
-      grandTichuThreshold;
+  double grandMargin(GameSnapshot snapshot, int seat) =>
+      grandStrength(snapshot.hands[seat]) - grandTichuThreshold;
 
-  /// Whether [playerId]'s partner called Grand Tichu: then the team plays
+  /// Whether [seat]'s partner called Grand Tichu: then the team plays
   /// for that call and the player never calls.
-  static bool partnerCalledGrand(GameSnapshot snapshot, String playerId) {
-    final partner = TableRelationships(snapshot, playerId).partnerId;
-    return partner != null &&
-        snapshot.scoreState.tichuCalls[partner] == TichuCall.grandTichu;
-  }
+  static bool partnerCalledGrand(GameSnapshot snapshot, int seat) =>
+      snapshot.scoreState.tichuCalls[(seat + 2) % 4] == TichuCall.grandTichu;
 
   /// Call Grand Tichu at this [grandStrength]: Dragon + Phoenix, either of
   /// them with two Aces or with an Ace and a King. TichuBot's Grand head
@@ -84,24 +72,19 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
   }
 
   @override
-  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot, String playerId) =>
-      !partnerCalledGrand(snapshot, playerId) &&
-      tichuMargin(snapshot, playerId) >= 0;
+  FutureOr<bool> shouldCallTichu(GameSnapshot snapshot, int seat) =>
+      !partnerCalledGrand(snapshot, seat) && tichuMargin(snapshot, seat) >= 0;
 
-  /// [tichuStrength] of [playerId]'s hand above the threshold the
+  /// [tichuStrength] of [seat]'s hand above the threshold the
   /// heuristic calls at: [tichuThresholdVsCall] when an opponent already
   /// called (calling against a call rarely pays: it needs a stronger hand,
   /// but is not forbidden), [tichuThreshold] otherwise.
-  double tichuMargin(GameSnapshot snapshot, String playerId) {
-    final hand = snapshot.hands[playerId] ?? const <Card>[];
-    final mySeat = snapshot.players.firstWhere((q) => q.id == playerId).seat;
-    final opponentCalled = snapshot.players.any(
-      (p) =>
-          p.id != playerId &&
-          p.seat % 2 != mySeat % 2 &&
-          (snapshot.scoreState.tichuCalls[p.id] ?? TichuCall.none) !=
-              TichuCall.none,
-    );
+  double tichuMargin(GameSnapshot snapshot, int seat) {
+    final hand = snapshot.hands[seat];
+    final calls = snapshot.scoreState.tichuCalls;
+    final opponentCalled =
+        calls[(seat + 1) % 4] != TichuCall.none ||
+        calls[(seat + 3) % 4] != TichuCall.none;
     return tichuStrength(hand) -
         (opponentCalled ? tichuThresholdVsCall : tichuThreshold);
   }

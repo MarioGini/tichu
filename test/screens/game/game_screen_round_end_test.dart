@@ -23,24 +23,14 @@ Future<FakeGameMatchService> _endRound(WidgetTester tester) async {
       ),
     ),
   );
-  backend.emit(buildPlayerSnapshot(scoreState: ScoreState.initial()));
+  backend.emit(buildPlayerSnapshot(scoreState: const ScoreState()));
   await tester.pump();
   backend.emit(
     buildPlayerSnapshot(
-      scoreState: ScoreState.initial().copyWith(
+      scoreState: const ScoreState().copyWith(
         roundComplete: true,
-        playerRoundPoints: {
-          testHumanId: 35,
-          testOpponentLeftId: 20,
-          testOpponentPartnerId: 15,
-          testOpponentRightId: 30,
-        },
-        finishOrder: [
-          testHumanId,
-          testOpponentLeftId,
-          testOpponentPartnerId,
-          testOpponentRightId,
-        ],
+        playerRoundPoints: [35, 20, 15, 30],
+        finishOrder: [0, 1, 2, 3],
       ),
     ),
     revision: 2,
@@ -92,20 +82,15 @@ void _nextRoundWait() {
         ),
       ),
     );
-    backend.emit(buildPlayerSnapshot(scoreState: ScoreState.initial()));
+    backend.emit(buildPlayerSnapshot(scoreState: const ScoreState()));
     await tester.pump();
 
     // Round 1 ends; every player has to press "Start next round".
     backend.emit(
       buildPlayerSnapshot(
-        scoreState: ScoreState.initial().copyWith(
+        scoreState: const ScoreState().copyWith(
           roundComplete: true,
-          finishOrder: [
-            testHumanId,
-            testOpponentLeftId,
-            testOpponentPartnerId,
-            testOpponentRightId,
-          ],
+          finishOrder: [0, 1, 2, 3],
         ),
       ),
       revision: 2,
@@ -123,14 +108,9 @@ void _nextRoundWait() {
     // The host takes this player off the list.
     backend.emit(
       buildPlayerSnapshot(
-        scoreState: ScoreState.initial().copyWith(
+        scoreState: const ScoreState().copyWith(
           roundComplete: true,
-          finishOrder: [
-            testHumanId,
-            testOpponentLeftId,
-            testOpponentPartnerId,
-            testOpponentRightId,
-          ],
+          finishOrder: [0, 1, 2, 3],
         ),
       ),
       revision: 3,
@@ -150,7 +130,7 @@ void _nextRoundWait() {
     // Everyone pressed it: round 2 is dealt and the summary closes.
     backend.emit(
       buildPlayerSnapshot(
-        scoreState: ScoreState.initial().copyWith(roundNumber: 2),
+        scoreState: const ScoreState().copyWith(roundNumber: 2),
       ),
       revision: 4,
     );

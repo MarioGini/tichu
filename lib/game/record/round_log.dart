@@ -61,24 +61,25 @@ class RoundLog {
   /// Actions recorded so far (as [replayRoundLog] counts them).
   int get actionCount => actionSeats.length;
 
-  void addGrandTichu(int seat) => addCall(seat, grand: true);
+  void addGrandTichu(int seat) => _addCall('^', seat);
 
-  /// A call before the play phase (Grand Tichu, or Tichu at 14 cards).
-  void addCall(int seat, {required bool grand}) {
-    _calls.write('${grand ? '^' : '*'}$seat');
-    // Calls before the schupf replay before it.
-    actionSeats.insert(actionSeats.length - _schupfCount, seat);
-  }
-
-  /// A Tichu call during the play phase.
-  void addTichuDuringPlay(int seat) {
+  void addTichu(int seat) {
+    if (_schupfCount < 4) return _addCall('*', seat);
     _moves.write('*$seat');
     _lastWasPlay = false;
     actionSeats.add(seat);
   }
 
-  void addSchupf(int seat, Card toLeft, Card toPartner, Card toRight) {
-    _schupf[seat] = [toLeft, toPartner, toRight];
+  void _addCall(String mark, int seat) {
+    _calls.write('$mark$seat');
+    // Calls before the schupf replay before it.
+    actionSeats.insert(actionSeats.length - _schupfCount, seat);
+  }
+
+  /// [cards]: to the left, partner and right.
+  void addSchupf(int seat, List<Card> cards) {
+    if (_schupf[seat] != null) return;
+    _schupf[seat] = cards;
     _schupfCount++;
     actionSeats.add(seat);
     if (_schupfCount == 4) {
@@ -341,7 +342,7 @@ List<RoundLogStep> replayRoundLog(String log, List<String> names) {
     );
   }
 
-  // Play, mirroring the engine's turn order (trick_resolution.dart).
+  // Play, mirroring the engine's turn order (`GameEngine`).
   final out = <int>[];
   bool isOut(int seat) => out.contains(seat);
   int nextActive(int from) {

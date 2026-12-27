@@ -11,14 +11,10 @@ mixin _LocalMatchApi on _LocalTableBase
     final resolved = _requireActiveMatch(matchId, accessToken);
     final current = resolved.lobby.latestMatchState;
     if (current != null) {
-      yield _roundTripMatchView(
-        _buildMatchView(resolved.lobby, resolved.participant, current),
-      );
+      yield _buildMatchView(resolved.lobby, resolved.participant, current);
     }
     yield* resolved.lobby.matchEvents.stream.map(
-      (event) => _roundTripMatchView(
-        _buildMatchView(resolved.lobby, resolved.participant, event),
-      ),
+      (event) => _buildMatchView(resolved.lobby, resolved.participant, event),
     );
   }
 
@@ -30,11 +26,9 @@ mixin _LocalMatchApi on _LocalTableBase
     final resolved = _requireActiveMatch(matchId, accessToken);
     final current = resolved.lobby.lastConnectionSnapshot;
     if (current != null) {
-      yield _roundTripConnectionSnapshot(current);
+      yield current;
     }
-    yield* resolved.lobby.connectionEvents.stream.map(
-      _roundTripConnectionSnapshot,
-    );
+    yield* resolved.lobby.connectionEvents.stream;
   }
 
   @override
@@ -43,23 +37,20 @@ mixin _LocalMatchApi on _LocalTableBase
     GameActionSubmission submission, {
     required String accessToken,
   }) async {
-    final decodedSubmission = _roundTripSubmission(submission);
     final resolved = _requireActiveMatch(matchId, accessToken);
     final lobby = resolved.lobby;
-    if (decodedSubmission.action.playerId != resolved.participant.playerId) {
+    if (submission.action.playerId != resolved.participant.playerId) {
       throw const RequestRejectedException('You can only act for your seat.');
     }
     // Acting at a table they are back at: they know by now. (Confirming a
     // bot's move is the app's doing, not theirs.)
     if (resolved.participant.isConnected &&
-        decodedSubmission.action is! ConfirmOpponentTurnAction) {
+        submission.action is! ConfirmOpponentTurnAction) {
       resolved.participant.seatTakenWhileOffline = false;
     }
     // Acting is a sign of life: a returning player takes back the seat.
     _updateHeartbeat(lobby, resolved.participant);
-    if (lobby.processedClientActionIds.contains(
-      decodedSubmission.clientActionId,
-    )) {
+    if (lobby.processedClientActionIds.contains(submission.clientActionId)) {
       return;
     }
 
@@ -67,8 +58,8 @@ mixin _LocalMatchApi on _LocalTableBase
     // bombs), so the player need not have seen the others' latest moves:
     // the engine refuses what no longer fits. Their own they must have
     // seen, or a second tap that arrives late is played on a later turn.
-    final revision = decodedSubmission.revision;
-    final isMove = switch (decodedSubmission.action) {
+    final revision = submission.revision;
+    final isMove = switch (submission.action) {
       PlayTurnAction() || PassAction() || GiveDragonAction() => true,
       _ => false,
     };
@@ -79,8 +70,8 @@ mixin _LocalMatchApi on _LocalTableBase
         'That move arrived too late and was not played.',
       );
     }
-    await lobby.runtime!.submitAction(matchId, decodedSubmission.action);
-    lobby.processedClientActionIds.add(decodedSubmission.clientActionId);
+    await lobby.runtime!.submitAction(matchId, submission.action);
+    lobby.processedClientActionIds.add(submission.clientActionId);
   }
 
   @override
@@ -89,11 +80,10 @@ mixin _LocalMatchApi on _LocalTableBase
     RoundSummaryAcknowledgement acknowledgement, {
     required String accessToken,
   }) async {
-    final decodedAcknowledgement = _roundTripAcknowledgement(acknowledgement);
     final resolved = _requireActiveMatch(matchId, accessToken);
     final lobby = resolved.lobby;
     if (lobby.processedClientActionIds.contains(
-      decodedAcknowledgement.clientActionId,
+      acknowledgement.clientActionId,
     )) {
       return;
     }
@@ -105,14 +95,14 @@ mixin _LocalMatchApi on _LocalTableBase
     if (!latestState.roundAcknowledgementRequired) {
       return;
     }
-    if (lobby.pendingRoundNumber != decodedAcknowledgement.roundNumber) {
+    if (lobby.pendingRoundNumber != acknowledgement.roundNumber) {
       throw const RequestRejectedException(
         'Round acknowledgement does not match the active round.',
       );
     }
 
     lobby.pendingAcknowledgementPlayerIds.remove(resolved.participant.playerId);
-    lobby.processedClientActionIds.add(decodedAcknowledgement.clientActionId);
+    lobby.processedClientActionIds.add(acknowledgement.clientActionId);
 
     if (await _startNextRoundIfAcknowledged(lobby)) return;
 

@@ -21,7 +21,7 @@ void main() {
       final record = controller.record!;
       final logs = [for (final r in record.roundLogs) r.encode()];
       final players = record.players;
-      final names = [for (var s = 0; s < 4; s++) record.playerAtSeat(s)!.name];
+      final names = [for (final p in players) p.name];
 
       // Every round, replayed on its own, ends with the recorded points.
       for (var i = 0; i < logs.length; i++) {
@@ -31,7 +31,7 @@ void main() {
           rounds: logs.sublist(0, i + 1),
           targetScore: 100000,
         );
-        final score = state.scoreTracker.state;
+        final score = state.score;
         expect(score.roundComplete, isTrue, reason: 'round ${i + 1}');
         expect(score.teamOneRound, record.roundLogs[i].teamOnePoints);
         expect(score.teamTwoRound, record.roundLogs[i].teamTwoPoints);
@@ -54,9 +54,8 @@ void main() {
           before: offset + k + 1,
         );
         for (var seat = 0; seat < 4; seat++) {
-          final id = record.playerAtSeat(seat)!.id;
           expect(
-            [for (final c in state.hands[id]!) cardIndex(c)]..sort(),
+            [for (final c in state.hands[seat]) cardIndex(c)]..sort(),
             [...steps[k - 1].hands[seat]]..sort(),
           );
         }
@@ -105,10 +104,8 @@ void main() {
       rounds: [partial],
     );
     expect(state.phase, GamePhase.grandTichu);
-    expect(state.scoreTracker.state.tichuCalls['p2'], TichuCall.grandTichu);
-    for (final p in players) {
-      expect(state.hands[p.id], hasLength(8));
-    }
+    expect(state.score.tichuCalls[2], TichuCall.grandTichu);
+    expect(state.hands.map((hand) => hand.length), [8, 8, 8, 8]);
     expect(
       () => replayGameRecord(
         engine: simulationEngine,

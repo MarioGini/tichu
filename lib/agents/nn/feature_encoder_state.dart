@@ -45,8 +45,7 @@ extension _StateEncoding on FeatureEncoder {
     // Deciding while another player is to move (an interrupting bomb).
     // Bots never decide out of turn any more, so this stays 0; the input
     // is kept for the feature layout.
-    if (snapshot.phase == GamePhase.play &&
-        snapshot.currentPlayerId != playerId) {
+    if (snapshot.phase == GamePhase.play && snapshot.currentSeat != seat) {
       f[turnOffset] = 1.0;
     }
     if (_k.isTracking) {
@@ -64,11 +63,8 @@ extension _StateEncoding on FeatureEncoder {
   /// the snapshot's selections are other players' pending choices.
   void _encodeReceived(Float64List f) {
     if (snapshot.phase != GamePhase.play) return;
-    final selections = snapshot.schupfSelections;
     for (var rel = 1; rel <= 3; rel++) {
-      final sender = _playerAtSeat((_mySeat + rel) % 4);
-      if (sender == null) continue;
-      final pass = selections[sender.id];
+      final pass = snapshot.schupf[(seat + rel) % 4];
       if (pass == null) continue;
       // My left neighbour passes to me as its right, my right as its left.
       final card = switch (rel) {
@@ -87,7 +83,7 @@ extension _StateEncoding on FeatureEncoder {
   /// passed": my Aces are safe from it). Only in the play phase.
   void _encodePassed(Float64List f) {
     if (snapshot.phase != GamePhase.play) return;
-    final pass = snapshot.schupfSelections[playerId];
+    final pass = snapshot.schupf[seat];
     if (pass == null) return;
     for (var rel = 1; rel <= 3; rel++) {
       final card = switch (rel) {
@@ -106,16 +102,13 @@ extension _StateEncoding on FeatureEncoder {
   /// the play phase, and not for a person, who does not follow the rule.
   void _encodePartnerSignal(Float64List f) {
     if (snapshot.phase != GamePhase.play) return;
-    final partner = _playerAtSeat((_mySeat + 2) % 4);
-    if (partner == null || partner.type != PlayerType.automated) return;
-    final received = snapshot.schupfSelections[partner.id]?.toPartner;
+    final partner = (seat + 2) % 4;
+    if (snapshot.players[partner].type != PlayerType.automated) return;
+    final received = snapshot.schupf[partner]?.toPartner;
     if (received == null) return;
     const convention = PartnerConvention.twoHighCardsOdd;
     final calls = snapshot.scoreState.tichuCalls;
-    if (!convention.appliesTo(
-      calls[partner.id] ?? TichuCall.none,
-      calls[playerId] ?? TichuCall.none,
-    )) {
+    if (!convention.appliesTo(calls[partner], calls[seat])) {
       return;
     }
     if (convention.promise(received) == HighCardPromise.zero) {
@@ -125,7 +118,7 @@ extension _StateEncoding on FeatureEncoder {
     f[partnerSignalOffset + 1] = 1.0;
     // The partner is the second of the other seats.
     var played = _highCards[1];
-    final gift = snapshot.schupfSelections[playerId]?.toPartner;
+    final gift = snapshot.schupf[seat]?.toPartner;
     if (gift != null &&
         PartnerConvention.isHighCard(gift) &&
         !_k.isUnseen(gift)) {
@@ -145,7 +138,7 @@ extension _StateEncoding on FeatureEncoder {
     final minPair = _minPair;
     final passes = _passes;
     final highCards = _highCards;
-    final start = _starts[_mySeat];
+    final start = _starts[seat];
     var from = start.length;
     if (start.begins(log) && log.length - from <= _HistoryStart.far) {
       start.read(f);
@@ -162,7 +155,7 @@ extension _StateEncoding on FeatureEncoder {
       if (n == keepAt && n > 0) start.keep(log, n, f);
       final e = log[n];
       // The other three seats, 0..2; each seat's sums run in log order.
-      final i = _relativeSeat(e.playerId) - 1;
+      final i = _relativeSeat(e.seat) - 1;
       if (i < 0) continue;
       final cards = e.cards;
       if (cards.isNotEmpty) {
@@ -174,9 +167,8 @@ extension _StateEncoding on FeatureEncoder {
         }
         continue;
       }
-      if (e.trickWinner.isEmpty) continue;
-      final winner = _relativeSeat(e.trickWinner);
-      if (winner < 0 || winner.isEven == (i + 1).isEven) continue;
+      final winner = e.trickWinner;
+      if (winner == null || winner.isEven == e.seat.isEven) continue;
       passes[i]++;
       if (e.trickType == TurnType.single && e.trickValue < minSingle[i]) {
         minSingle[i] = e.trickValue;
@@ -202,7 +194,7 @@ extension _StateEncoding on FeatureEncoder {
     final deck = snapshot.deck;
     final turn = deck.turn;
     const o = trickOffset;
-    if (_isLead(deck)) {
+    if (deck.isLead) {
       f[o + 0] = 1.0;
     } else {
       switch (turn.type) {
@@ -232,14 +224,11 @@ extension _StateEncoding on FeatureEncoder {
     }
     f[o + 10] = _signedUnit(snapshot.trickPoints / 50.0);
 
-    final winner = deck.currentWinner;
-    if (winner.isNotEmpty) {
-      final rel = _relativeSeat(winner);
-      if (rel >= 0) f[o + 11 + rel] = 1.0;
-    }
+    final winner = snapshot.trickWinner;
+    if (winner != null) f[o + 11 + _relativeSeat(winner)] = 1.0;
     f[o + 15] = _unit(snapshot.consecutivePasses / 3.0);
 
-    final wish = snapshot.activeWish;
+    final wish = deck.wish;
     if (wish != CardFace.none) {
       f[o + 16] = 1.0;
       f[o + 17] = faceRank(wish) / 14.0;
@@ -252,45 +241,31 @@ extension _StateEncoding on FeatureEncoder {
     final finishOrder = score.finishOrder;
     for (var rel = 1; rel <= 3; rel++) {
       final o = seatsOffset + (rel - 1) * 9;
-      final player = _playerAtSeat((_mySeat + rel) % 4);
-      if (player == null) continue;
-      final id = player.id;
-      final count = snapshot.hands[id]?.length ?? 0;
+      final id = (seat + rel) % 4;
+      final count = snapshot.hands[id].length;
       f[o + 0] = count / 14.0;
       f[o + 1] = count == 1 ? 1.0 : 0.0;
       f[o + 2] = count > 0 && count <= 3 ? 1.0 : 0.0;
       f[o + 3] = finishOrder.contains(id) ? 1.0 : 0.0;
       f[o + 4] = finishOrder.isNotEmpty && finishOrder.first == id ? 1.0 : 0.0;
-      final call = score.tichuCalls[id] ?? TichuCall.none;
+      final call = score.tichuCalls[id];
       f[o + 5] = call == TichuCall.tichu ? 1.0 : 0.0;
       f[o + 6] = call == TichuCall.grandTichu ? 1.0 : 0.0;
-      f[o + 7] = _signedUnit((score.playerRoundPoints[id] ?? 0) / 100.0);
-      f[o + 8] = _knownPassedHeld(id) / 3.0;
+      f[o + 7] = _signedUnit(score.playerRoundPoints[id] / 100.0);
+      // o + 8 counted the cards I passed them until `passed` told which; it
+      // stays 0 for the layout.
     }
-  }
-
-  /// Cards I schupfed to [otherId] that have not been played yet — these are
-  /// known to still be in that player's hand.
-  int _knownPassedHeld(String otherId) {
-    final receipts =
-        snapshot.schupfReceipts[otherId] ?? const <SchupfReceipt>[];
-    var held = 0;
-    for (final r in receipts) {
-      if (r.fromPlayerId != playerId) continue;
-      if (_k.isUnseen(r.card)) held++;
-    }
-    return held;
   }
 
   void _encodeSelf(Float64List f) {
     const o = selfOffset;
     final score = snapshot.scoreState;
-    final myCall = score.tichuCalls[playerId] ?? TichuCall.none;
+    final myCall = score.tichuCalls[seat];
     f[o + 0] = _hand.length / 14.0;
     f[o + 1] = myCall == TichuCall.tichu ? 1.0 : 0.0;
     f[o + 2] = myCall == TichuCall.grandTichu ? 1.0 : 0.0;
-    f[o + 3] = (snapshot.canCallTichuByPlayer[playerId] ?? false) ? 1.0 : 0.0;
-    f[o + 4] = _signedUnit((score.playerRoundPoints[playerId] ?? 0) / 100.0);
+    f[o + 3] = (snapshot.canCallTichu(seat)) ? 1.0 : 0.0;
+    f[o + 4] = _signedUnit(score.playerRoundPoints[seat] / 100.0);
     f[o + 5] = score.finishOrder.length / 4.0;
     if (score.finishOrder.isNotEmpty) {
       final first = _relativeSeat(score.finishOrder.first);
@@ -302,7 +277,7 @@ extension _StateEncoding on FeatureEncoder {
     }
     f[o + 8] = _handShape.bombs > 0 ? 1.0 : 0.0;
 
-    final myTeam = _mySeat.isEven ? 0 : 1;
+    final myTeam = seat.isEven ? 0 : 1;
     final ownRound = myTeam == 0 ? score.teamOneRound : score.teamTwoRound;
     final oppRound = myTeam == 0 ? score.teamTwoRound : score.teamOneRound;
     final ownTotal = myTeam == 0 ? score.teamOneTotal : score.teamTwoTotal;

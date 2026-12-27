@@ -243,17 +243,19 @@ bool _listEquals<T>(List<T> a, List<T> b) {
   return true;
 }
 
-// Contains all information about the deck state.
+/// The top play of the trick and the wish in force.
+@immutable
 class DeckState {
   final TichuTurn turn;
   final CardFace wish;
-  String currentWinner = '';
 
-  /// All cards played before the current turn (replaced, never changed).
-  List<Card> cardStack = const [];
+  const DeckState(this.turn, this.wish);
 
-  DeckState(this.turn, this.wish);
+  /// No play yet: the next player leads.
+  DeckState.empty([this.wish = CardFace.none]) : turn = _emptyTurn;
 
-  /// An empty trick with no wish.
-  DeckState.invalid() : this(TichuTurn.invalid(), CardFace.none);
+  static final TichuTurn _emptyTurn = TichuTurn(TurnType.empty, const []);
+
+  /// Whether the next player leads: anything may be played, but not passed.
+  bool get isLead => turn.type == TurnType.empty || turn.type == TurnType.none;
 }

@@ -17,13 +17,13 @@ abstract interface class TichuAi {
   /// Short name for reports (e.g. `v12`).
   String get name;
 
-  /// A fresh player for [playerId], for one game.
-  AiPlayer player(String playerId);
+  /// A fresh player for [seat], for one game.
+  AiPlayer player(int seat);
 }
 
 /// One seat of a [TichuAi].
 abstract interface class AiPlayer {
-  String get playerId;
+  int get seat;
 
   /// The action for [request] (every [DecisionRequest] kind; null = no
   /// action, e.g. no Tichu before the schupf), from [snapshot], what the
@@ -89,7 +89,7 @@ class BotAi implements TichuAi {
     : search = bot.endgameSearch == null
           ? null
           : EndgameSearcher(
-              rolloutAgent: (playerId, _) => bot.build(playerId),
+              rolloutAgent: bot.build,
               randomRollouts:
                   bot.playSampling != null || bot.callSampling != null,
               belief: belief,
@@ -97,7 +97,7 @@ class BotAi implements TichuAi {
             );
 
   @override
-  AiPlayer player(String playerId) => _BotAiPlayer(bot.build(playerId), search);
+  AiPlayer player(int seat) => _BotAiPlayer(bot.build(seat), search);
 }
 
 class _BotAiPlayer implements AiPlayer {
@@ -107,7 +107,7 @@ class _BotAiPlayer implements AiPlayer {
   _BotAiPlayer(this.agent, this.search);
 
   @override
-  String get playerId => agent.playerId;
+  int get seat => agent.seat;
 
   @override
   Future<GameAction?> decide(
@@ -115,21 +115,16 @@ class _BotAiPlayer implements AiPlayer {
     GameSnapshot snapshot,
     GameEngineState state,
   ) async {
-    final chosen = await AgentDecisions.resolve(
-      request,
-      agent,
-      snapshot,
-      state,
-    );
+    final chosen = await AgentDecisions.resolve(request, agent, snapshot);
     final search = this.search;
     if (search == null || chosen == null) return chosen;
-    return switch (request) {
-      TurnRequest() => search.refine(
+    return switch (request.decision) {
+      Decision.turn => search.refine(
         state: state,
         agent: agent,
         chosen: chosen,
       ),
-      DragonGiveRequest() when chosen is GiveDragonAction =>
+      Decision.dragonGive when chosen is GiveDragonAction =>
         search.refineDragonGift(state: state, agent: agent, chosen: chosen),
       _ => chosen,
     };

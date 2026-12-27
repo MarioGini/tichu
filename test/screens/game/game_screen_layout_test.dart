@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/game/widgets/schupf_panel.dart';
@@ -163,10 +163,9 @@ void main() {
           currentPlayerId: testHumanId,
           hand: _fullHand,
           hasBombInHand: true,
-          deck: DeckState(TichuTurn(TurnType.straight, trick), CardFace.none),
+          deck: DeckState(TichuTurn(TurnType.straight, trick), CardFace.king),
           lastPlayedBy: testOpponentLeftId,
           trickPoints: 25,
-          activeWish: CardFace.king,
           pendingOpponentPlayerId: testOpponentPartnerId,
           pendingOpponentCards: [
             for (final face in [
@@ -183,19 +182,12 @@ void main() {
             roundNumber: 3,
             teamOneTotal: 340,
             teamTwoTotal: 285,
-            teamOneRound: 0,
-            teamTwoRound: 0,
-            playerRoundPoints: {},
-            roundComplete: false,
-            targetScore: 1000,
-            gameComplete: false,
-            winningTeam: null,
-            finishOrder: [],
-            rounds: [],
-            tichuCalls: {
-              testHumanId: TichuCall.grandTichu,
-              testOpponentLeftId: TichuCall.tichu,
-            },
+            tichuCalls: [
+              TichuCall.grandTichu,
+              TichuCall.tichu,
+              TichuCall.none,
+              TichuCall.none,
+            ],
           ),
         ),
       );
@@ -222,16 +214,14 @@ void main() {
             roundNumber: 9,
             teamOneTotal: 1020,
             teamTwoTotal: 640,
-            teamOneRound: 0,
-            teamTwoRound: 0,
-            playerRoundPoints: {},
-            roundComplete: false,
-            targetScore: 1000,
             gameComplete: true,
-            winningTeam: 0,
-            finishOrder: [testHumanId, testOpponentLeftId],
-            rounds: [],
-            tichuCalls: {testHumanId: TichuCall.tichu},
+            finishOrder: [0, 1],
+            tichuCalls: [
+              TichuCall.tichu,
+              TichuCall.none,
+              TichuCall.none,
+              TichuCall.none,
+            ],
           ),
         ),
       );

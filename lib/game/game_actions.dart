@@ -1,6 +1,6 @@
 import 'package:tichu/game/turn/tichu_data.dart';
 
-abstract class GameAction {
+sealed class GameAction {
   final String playerId;
 
   const GameAction({required this.playerId});
@@ -38,10 +38,6 @@ class CallTichuAction extends GameAction {
   const CallTichuAction({required super.playerId});
 }
 
-class CallGrandTichuAction extends GameAction {
-  const CallGrandTichuAction({required super.playerId});
-}
-
 class GrandTichuDecisionAction extends GameAction {
   final bool call;
 
@@ -52,6 +48,9 @@ class SchupfAction extends GameAction {
   final Card toLeft;
   final Card toPartner;
   final Card toRight;
+
+  /// For the seats 1, 2 and 3 after the giver's.
+  List<Card> get cards => [toLeft, toPartner, toRight];
 
   const SchupfAction({
     required super.playerId,

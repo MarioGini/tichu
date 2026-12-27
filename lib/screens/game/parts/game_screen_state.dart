@@ -20,7 +20,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   late final String _humanId;
   late final GameMatchService _matchService;
   late final GameSessionHandle _sessionHandle;
-  late final GamePlayController _playController = GamePlayController();
+  final GamePlayController _playController = const GamePlayController();
   late final GameHistoryStore _historyStore;
   late final ClientLog _clientLog;
 
@@ -126,7 +126,9 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   /// The see-through keyboard help over the table, toggled with `.
   bool _showKeyboardHelp = false;
   final FocusNode _keyboardFocusNode = FocusNode();
-  late final BotAgent _suggestionAgent;
+
+  /// Move hints come from the same bot the app plays against.
+  late final BotAgent _suggestionAgent = AppBots.bots.build(_selfSeat!);
   int _aiSuggestionRequestId = 0;
 
   /// Applies [options] now and keeps them for the next game.
@@ -188,7 +190,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   void _closeRoundSummaryOnNewRound(PlayerSnapshot snapshot);
   void _endRoundEndHold();
   void _maybeShowTichuOut(
-    List<String> previousFinishOrder,
+    List<int> previousFinishOrder,
     PlayerSnapshot snapshot,
   );
   Future<void> _pass();

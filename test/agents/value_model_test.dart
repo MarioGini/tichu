@@ -9,19 +9,19 @@ import 'feature_encoder_fixtures.dart';
 
 void main() {
   test('value features: state features, then the true holders one-hot', () {
-    final snap = fxSnapshot(
-      mine: [c(CardFace.two), c(CardFace.ace)],
-      others: {
-        aiTestLeftId: [c(CardFace.king, CardColor.red)],
-        aiTestPartnerId: [c(CardFace.dragon)],
-        aiTestRightId: [c(CardFace.five, CardColor.green), c(CardFace.dog)],
+    final snap = aiSnapshot(
+      myHand: [c(CardFace.two), c(CardFace.ace)],
+      otherHands: {
+        aiLeft: [c(CardFace.king, CardColor.red)],
+        aiPartner: [c(CardFace.dragon)],
+        aiRight: [c(CardFace.five, CardColor.green), c(CardFace.dog)],
       },
     );
-    final x = encodeValueFeatures(snap, aiTestSelfId);
+    final x = encodeValueFeatures(snap, aiSelf);
     expect(x.length, valueFeatureCount);
     expect(
       x.sublist(0, stateFeatureCount),
-      encodeStateFeatures(snapshot: snap, playerId: aiTestSelfId),
+      encodeStateFeatures(snapshot: snap, seat: aiSelf),
     );
     final holders = x.sublist(stateFeatureCount);
     int at(Card card, int k) => cardSlot(card) * 3 + k;
@@ -38,18 +38,16 @@ void main() {
       Mlp(layerSizes: [valueFeatureCount, 8, valueOutputCount], seed: 3),
       scale: 50,
     );
-    final snap = fxSnapshot(
-      mine: [c(CardFace.two)],
-      others: {
-        aiTestLeftId: [c(CardFace.king)],
-        aiTestPartnerId: [c(CardFace.dragon)],
-        aiTestRightId: [c(CardFace.dog)],
+    final snap = aiSnapshot(
+      myHand: [c(CardFace.two)],
+      otherHands: {
+        aiLeft: [c(CardFace.king)],
+        aiPartner: [c(CardFace.dragon)],
+        aiRight: [c(CardFace.dog)],
       },
     );
-    final e = model.estimate(snap, aiTestSelfId);
-    final raw = model.network.predictAll(
-      encodeValueFeatures(snap, aiTestSelfId),
-    );
+    final e = model.estimate(snap, aiSelf);
+    final raw = model.network.predictAll(encodeValueFeatures(snap, aiSelf));
     expect(e.us, closeTo(raw[0] * 50, 1e-9));
     expect(e.them, closeTo(raw[1] * 50, 1e-9));
     expect(e.firstOut.reduce((a, b) => a + b), closeTo(1, 1e-9));

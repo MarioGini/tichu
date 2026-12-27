@@ -2,13 +2,12 @@ import 'dart:collection';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/game/agent_decisions.dart';
-import 'package:tichu/game/engine_state.dart';
+import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../../tool/external/tichuengine_client.dart';
@@ -78,7 +77,7 @@ void main() {
       // The shadow game is rebuilt from that view alone.
       final shadow = Shadow(view, Random(2))..build();
       expect(
-        shadow.state.hands['p$seat']!.map(idOf).toSet(),
+        shadow.state.hands[seat].map(idOf).toSet(),
         hands[seat].take(8).toSet(),
       );
     });
@@ -105,7 +104,7 @@ void main() {
         {'move': null, 'state': state},
       ],
     }, totals: totals);
-    final score = (Shadow(view, Random(2))..build()).state.scoreTracker.state;
+    final score = (Shadow(view, Random(2))..build()).state.score;
     expect((score.teamOneTotal, score.teamTwoTotal), (155, 45));
   });
 
@@ -127,11 +126,11 @@ void main() {
             _move(3, 7, fours, 4),
           ]);
           expect(idsOf(state.deck.turn.cards), fours);
-          expect(state.lastPlayedBy, 'p3');
-          expect(state.currentPlayerIndex, 0);
+          expect(state.lastPlayedBy, 3);
+          expect(state.currentSeat, 0);
           expect(state.pendingDragonGiveBy, isNull);
           // The trick is still open: nobody has its points yet.
-          expect(state.scoreTracker.state.teamTwoRound, 0);
+          expect(state.score.teamTwoRound, 0);
         },
       );
     }
@@ -146,8 +145,8 @@ void main() {
         _move(2, 0),
         _move(3, 0),
       ]);
-      expect(state.currentPlayerIndex, 0);
-      expect(state.scoreTracker.state.teamTwoRound, 10);
+      expect(state.currentSeat, 0);
+      expect(state.score.teamTwoRound, 10);
     });
 
     test('a bomb over a wish its player could meet leaves the wish open', () {
@@ -160,8 +159,8 @@ void main() {
       ], toPartner: id(9, 0));
       expect(state.deck.wish, CardFace.nine);
       expect(idsOf(state.deck.turn.cards), fours);
-      expect(state.currentPlayerIndex, 0);
-      expect(idsOf(state.hands['p2']!), contains(id(9, 0)));
+      expect(state.currentSeat, 0);
+      expect(idsOf(state.hands[2]), contains(id(9, 0)));
     });
   });
 }
@@ -229,12 +228,10 @@ GameEngineState _shadowAfter(
   return (Shadow(view, Random(3))..build()).state;
 }
 
-int _seatOf(String id) => int.parse(id.substring(1));
-
 /// Plays a random round, written down as the site sends it, and rebuilds it
 /// from seats 0 and 2 at each of their turns.
 void _playRound(Random random) {
-  final engine = GameEngineImpl(random: random);
+  final engine = GameEngine(random: random);
   final state = engine.createGame(
     gameId: 'g',
     players: [
@@ -242,9 +239,8 @@ void _playRound(Random random) {
         GamePlayer(id: 'p$s', name: '$s', seat: s, type: PlayerType.automated),
     ],
   );
-  engine.startGame(state);
   List<int> ids(Iterable<Card> cards) => [for (final c in cards) idOf(c)];
-  final first8 = [for (var s = 0; s < 4; s++) ids(state.hands['p$s']!)];
+  final first8 = [for (var s = 0; s < 4; s++) ids(state.hands[s])];
   final slates = List<List<int>?>.filled(4, null);
   final history = <Map<String, Object?>>[];
   var hands = <List<int>>[];
@@ -281,19 +277,19 @@ void _playRound(Random random) {
 
   late List<List<int>> dealt;
   late List<List<int>> exchanged;
-  while (!state.scoreTracker.state.roundComplete) {
-    final request = AgentDecisions.next(engine, state)!;
-    final id = request.playerId;
-    final seat = _seatOf(id);
-    switch (request) {
-      case GrandTichuRequest():
+  while (!state.score.roundComplete) {
+    final request = AgentDecisions.next(state)!;
+    final seat = request.seat;
+    final id = 'p$seat';
+    switch (request.decision) {
+      case Decision.grandTichu:
         engine.applyAction(
           state,
           GrandTichuDecisionAction(playerId: id, call: false),
         );
-        dealt = [for (var s = 0; s < 4; s++) ids(state.hands['p$s']!)];
-      case SchupfRequest():
-        final cards = List.of(state.hands[id]!)..shuffle(random);
+        dealt = [for (var s = 0; s < 4; s++) ids(state.hands[s])];
+      case Decision.schupf:
+        final cards = List.of(state.hands[seat])..shuffle(random);
         slates[seat] = ids(cards.take(3));
         engine.applyAction(
           state,
@@ -304,13 +300,13 @@ void _playRound(Random random) {
             toRight: cards[2],
           ),
         );
-        exchanged = [for (var s = 0; s < 4; s++) ids(state.hands['p$s']!)];
-      case SchupfReceiptRequest():
+        exchanged = [for (var s = 0; s < 4; s++) ids(state.hands[s])];
+      case Decision.schupfReceipt:
         engine.applyAction(state, AcknowledgeSchupfAction(playerId: id));
-      case PreSchupfTichuRequest():
+      case Decision.preSchupfTichu:
         fail('never asked');
-      case DragonGiveRequest(:final opponentIds):
-        final to = opponentIds[random.nextInt(2) % opponentIds.length];
+      case Decision.dragonGive:
+        final to = (seat + 1 + 2 * random.nextInt(2)) % 4;
         history.add({
           'move': {
             'position': seat,
@@ -319,20 +315,20 @@ void _playRound(Random random) {
               'cards': <int>[],
               'rank': 0,
             },
-            'give_dragon_pos': _seatOf(to),
+            'give_dragon_pos': to,
           },
         });
         engine.applyAction(
           state,
-          GiveDragonAction(playerId: id, targetPlayerId: to),
+          GiveDragonAction(playerId: id, targetPlayerId: 'p$to'),
         );
-      case TurnRequest():
+      case Decision.turn:
         if (seat.isEven) {
           hands = dealt;
           final before = server(seat, 1, trade: true);
           hands = exchanged;
           final after = server(seat, 2);
-          hands = [for (var s = 0; s < 4; s++) ids(state.hands['p$s']!)];
+          hands = [for (var s = 0; s < 4; s++) ids(state.hands[s])];
           final view = SeatView(seat, {
             'play_state': server(seat, 2),
             'history': [
@@ -344,13 +340,9 @@ void _playRound(Random random) {
           _expectSame(Shadow(view, random)..build(), state, seat);
         }
         final deck = state.deck;
-        final hand = state.hands[id]!;
-        final canPass = LegalPlayGuard.canPass(deck: deck, hand: hand);
-        final legal = LegalPlayGuard.filterMoveGeneratorTurns(
-          deck: deck,
-          hand: hand,
-          moveGeneratorTurns: generateLegalTurns(deck, List.of(hand)),
-        );
+        final hand = state.hands[seat];
+        final canPass = mayPass(deck, hand);
+        final legal = generateLegalTurns(deck, hand);
         if (canPass && (legal.isEmpty || random.nextInt(3) == 0)) {
           move(seat, 0, const [], 0);
           engine.applyAction(state, PassAction(playerId: id));
@@ -383,11 +375,12 @@ void _playRound(Random random) {
 
 void _expectSame(Shadow shadow, GameEngineState truth, int seat) {
   final got = shadow.state;
-  expect(got.currentPlayerIndex, truth.currentPlayerIndex);
-  expect(idsOf(got.hands['p$seat']!), idsOf(truth.hands['p$seat']!));
-  for (final p in truth.players) {
-    expect(got.hands[p.id]!.length, truth.hands[p.id]!.length);
-  }
+  expect(got.currentSeat, truth.currentSeat);
+  expect(idsOf(got.hands[seat]), idsOf(truth.hands[seat]));
+  expect(
+    got.hands.map((hand) => hand.length),
+    truth.hands.map((hand) => hand.length),
+  );
   expect(idsOf(got.deck.turn.cards), idsOf(truth.deck.turn.cards));
   expect(got.deck.turn.value, truth.deck.turn.value);
   expect(got.deck.wish, truth.deck.wish);

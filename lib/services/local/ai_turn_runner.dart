@@ -6,24 +6,12 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
-import 'package:tichu/game/scoring/score_state.dart';
-import 'package:tichu/game/turn/tichu_data.dart';
-
 import 'package:tichu/services/local/local_game_state.dart';
 
-part 'ai_phase_resolvers.dart';
-
-/// Factory that creates a [PlayerAgent] for the given player ID.
-typedef AgentFactory = PlayerAgent Function(String playerId);
-
-/// Orchestrates AI agent turns within a local game.
-///
-/// Manages automated player agents, translates their decisions into engine
-/// actions, and exposes a single [runAutomatedPlayers] entry point so that
-/// the local runtime stays focused on state progression.
+/// Plays the bots of local games: asks each for the decisions the engine
+/// waits for and applies them, turns only once they are confirmed.
 class AiTurnRunner {
   AiTurnRunner({
     required this._engine,
@@ -60,7 +48,7 @@ class AiTurnRunner {
       return searcher;
     }
     return _searcher = EndgameSearcher(
-      rolloutAgent: (playerId, _) => _agentFactory(playerId),
+      rolloutAgent: _agentFactory,
       yieldBetweenRollouts: true,
       belief: _belief,
       value: _value,
@@ -68,174 +56,93 @@ class AiTurnRunner {
     );
   }
 
-  final Map<String, PlayerAgent> _automatedAgents = {};
-  final Set<String> _automatedTurnsInFlight = {};
-
-  /// `gameId:round:playerId` of bots already asked about a pre-schupf Tichu.
-  final Set<String> _preSchupfDecided = {};
   Duration automatedActionDelay = const Duration(seconds: 1);
 
-  /// The agents given to [addAgents]: [renewAgents] keeps them.
-  final Set<String> _givenAgents = {};
-
-  void addAgents(Map<String, PlayerAgent> agents) {
-    _automatedAgents.addAll(agents);
-    _givenAgents.addAll(agents.keys);
-  }
-
-  /// Builds the bots of [players] anew for a new round, so that it is
-  /// played as the player's options say now (the schupf rule).
-  void renewAgents(List<GamePlayer> players) {
-    for (final player in players) {
-      if (!_givenAgents.contains(player.id)) _automatedAgents.remove(player.id);
-    }
-    ensureAgents(players);
-  }
-
-  /// Ensures every automated player has a registered agent.
-  void ensureAgents(List<GamePlayer> players) {
-    for (final player in players) {
-      if (player.type == PlayerType.automated &&
-          !_automatedAgents.containsKey(player.id)) {
-        _automatedAgents[player.id] = _agentFactory(player.id);
+  /// Runs the bots of [game] until a person is to act or a bot's turn waits
+  /// to be confirmed.
+  Future<void> run(LocalGameState game) async {
+    while (!game.awaitsConfirmation) {
+      final request = _next(game);
+      if (request == null) return;
+      final moves = game.engineState.roundLog.length;
+      final action = await _answer(game, request);
+      // People act while a bot thinks or waits: they may bomb, or take
+      // their seat back. Then the engine waits for something else.
+      if (_next(game) != request || game.engineState.roundLog.length != moves) {
+        continue;
       }
-    }
-  }
-
-  /// Run AI turns until no more automated actions are possible.
-  ///
-  /// Calls [emitSnapshot] after each state-changing step so listeners see
-  /// intermediate states.
-  Future<void> runAutomatedPlayers(
-    LocalGameState state, {
-    required GameSnapshot Function() buildSnapshot,
-    required void Function() emitSnapshot,
-  }) async {
-    if (state.engineState.scoreTracker.state.roundComplete) {
-      return;
-    }
-
-    final receiptsResolved = await _resolveSchupfReceipts(state, buildSnapshot);
-    if (receiptsResolved) {
-      emitSnapshot();
-    }
-
-    if (_engine.hasPendingHumanSchupfReceipts(state.engineState)) {
-      return;
-    }
-
-    if (state.engineState.phase == GamePhase.grandTichu) {
-      await _resolveGrandTichu(state, buildSnapshot);
-      emitSnapshot();
-      if (state.engineState.phase != GamePhase.grandTichu) {
-        await runAutomatedPlayers(
-          state,
-          buildSnapshot: buildSnapshot,
-          emitSnapshot: emitSnapshot,
+      if (request.decision == Decision.preSchupfTichu) {
+        game.preSchupfDecided.add(request.seat);
+      }
+      if (action == null) continue;
+      if (request.decision == Decision.turn) {
+        game.pending = (
+          seat: request.seat,
+          action: action,
+          awaitsConfirmation: true,
         );
+      } else {
+        _engine.applyAction(game.engineState, action);
       }
-      return;
+      game.emitSnapshot();
     }
+  }
 
-    if (state.engineState.phase == GamePhase.schupf) {
-      await _resolveSchupf(state, buildSnapshot, emitSnapshot);
-      emitSnapshot();
-      if (state.engineState.phase != GamePhase.schupf) {
-        await runAutomatedPlayers(
-          state,
-          buildSnapshot: buildSnapshot,
-          emitSnapshot: emitSnapshot,
-        );
-      }
-      return;
-    }
+  /// The decision the engine waits for from a bot, null when there is none.
+  DecisionRequest? _next(LocalGameState game) {
+    final state = game.engineState;
+    if (state.score.roundComplete) return null;
+    final request = AgentDecisions.next(
+      state,
+      include: (player) => player.type == PlayerType.automated,
+      preSchupfDecided: game.preSchupfDecided,
+    );
+    // Play starts once the people have seen the cards passed to them.
+    return state.awaitsPerson && request?.decision != Decision.schupfReceipt
+        ? null
+        : request;
+  }
 
-    if (state.opponentAwaitingConfirmation) return;
-    if (state.pendingOpponentAction != null) return;
-
-    if (state.engineState.pendingDragonGiveBy != null) {
-      final pendingId = state.engineState.pendingDragonGiveBy!;
-      final pendingPlayer = state.engineState.players.firstWhere(
-        (p) => p.id == pendingId,
-      );
-      if (pendingPlayer.type == PlayerType.automated) {
-        await _autoResolveDragonGive(state, pendingId, buildSnapshot);
-        emitSnapshot();
-        if (state.engineState.pendingDragonGiveBy == null) {
-          await runAutomatedPlayers(
-            state,
-            buildSnapshot: buildSnapshot,
-            emitSnapshot: emitSnapshot,
-          );
-        }
-      }
-      return;
-    }
-
-    final currentPlayer =
-        state.engineState.players[state.engineState.currentPlayerIndex];
-    // A seat handed back to its human keeps its agent; the type decides.
-    if (!_isAutomated(currentPlayer)) return;
-    final agent = _automatedAgents[currentPlayer.id]!;
-
-    final inFlightKey = '${state.engineState.gameId}:${currentPlayer.id}';
-    if (_automatedTurnsInFlight.contains(inFlightKey)) return;
-
-    _automatedTurnsInFlight.add(inFlightKey);
-    try {
-      final snapshot = buildSnapshot();
-      var action = await AgentDecisions.resolve(
-        TurnRequest(currentPlayer.id),
-        agent,
-        snapshot,
-        state.engineState,
-      );
-      if (action != null) {
-        final logLength = state.engineState.roundLog.length;
-        action = await _endgameSearcher.refine(
-          state: state.engineState,
+  Future<GameAction?> _answer(
+    LocalGameState game,
+    DecisionRequest request,
+  ) async {
+    final seat = request.seat;
+    final agent = game.agents[seat] ??= _agentFactory(seat);
+    final action = await AgentDecisions.resolve(
+      request,
+      agent,
+      game.snapshot(),
+    );
+    switch (request.decision) {
+      case Decision.schupfReceipt:
+        await _delay();
+      case Decision.schupf:
+        game
+          ..pending = (seat: seat, action: action!, awaitsConfirmation: false)
+          ..emitSnapshot();
+        await _delay();
+        game.pending = null;
+      case Decision.turn:
+        return _endgameSearcher.refine(
+          state: game.engineState,
           agent: agent,
-          chosen: action,
+          chosen: action!,
         );
-        // The search yields to the event loop: drop the move if the game
-        // moved on meanwhile (e.g. a human bomb). The run that action
-        // started may have skipped this bot (its turn was in flight), so
-        // run the bots again once the in-flight mark is gone.
-        final nowCurrent =
-            state.engineState.players[state.engineState.currentPlayerIndex];
-        if (state.engineState.roundLog.length != logLength ||
-            nowCurrent.id != currentPlayer.id ||
-            !_isAutomated(nowCurrent) ||
-            state.opponentAwaitingConfirmation ||
-            state.pendingOpponentAction != null) {
-          _automatedTurnsInFlight.remove(inFlightKey);
-          await runAutomatedPlayers(
-            state,
-            buildSnapshot: buildSnapshot,
-            emitSnapshot: emitSnapshot,
-          );
-          return;
-        }
-      }
-      state.pendingOpponentAction = action;
-      state.pendingOpponentPlayerId = currentPlayer.id;
-      state.pendingOpponentCards
-        ..clear()
-        ..addAll(action is PlayTurnAction ? action.cards : const <Card>[]);
-      state.pendingOpponentPass = action is PassAction;
-      state.opponentAwaitingConfirmation = true;
-      emitSnapshot();
-    } finally {
-      _automatedTurnsInFlight.remove(inFlightKey);
+      case Decision.dragonGive:
+        return _endgameSearcher.refineDragonGift(
+          state: game.engineState,
+          agent: agent,
+          chosen: action! as GiveDragonAction,
+        );
+      case Decision.grandTichu || Decision.preSchupfTichu:
     }
+    return action;
   }
 
-  bool _isAutomated(GamePlayer player) => player.type == PlayerType.automated;
-
-  // ── Helpers ─────────────────────────────────────────────────────────
-
-  Future<void> _waitForDelay() async {
-    if (automatedActionDelay <= Duration.zero) return;
-    await Future<void>.delayed(automatedActionDelay);
+  Future<void> _delay() async {
+    if (automatedActionDelay > Duration.zero) {
+      await Future<void>.delayed(automatedActionDelay);
+    }
   }
 }

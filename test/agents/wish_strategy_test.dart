@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/wish_strategy.dart';
-import 'package:tichu/game/card_identifiers.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
+import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -11,16 +11,12 @@ import 'ai_test_fixtures.dart';
 /// [hand] nor in [played].
 GameSnapshot _snapshot(List<Card> hand, {List<Card> played = const []}) {
   final others = [
-    for (final card in cardIdentifiers.values)
+    for (final card in fullDeck)
       if (!hand.contains(card) && !played.contains(card)) card,
   ];
   return aiSnapshot(
     myHand: hand,
-    otherHands: {
-      aiTestLeftId: others,
-      aiTestPartnerId: const [],
-      aiTestRightId: const [],
-    },
+    otherHands: {aiLeft: others, aiPartner: const [], aiRight: const []},
   );
 }
 
@@ -39,7 +35,7 @@ SchupfAction _passed({
   required Card toPartner,
   required Card toRight,
 }) => SchupfAction(
-  playerId: aiTestSelfId,
+  playerId: 'ai-0',
   toLeft: toLeft,
   toPartner: toPartner,
   toRight: toRight,
@@ -55,9 +51,9 @@ void main() {
     SchupfAction? passed,
   }) => strategy.selectWish(
     _snapshot(hand, played: played),
-    aiTestSelfId,
+    aiSelf,
     hand,
-    aiEmptyDeck(),
+    DeckState.empty(),
     passed: passed,
   );
 
@@ -144,7 +140,7 @@ void main() {
 
     test('wishes nothing when no face binds anyone else', () {
       final played = [
-        for (final card in cardIdentifiers.values)
+        for (final card in fullDeck)
           if (card.color != CardColor.special) card,
       ];
       expect(wish(mahJong, played: played), CardFace.none);
@@ -155,13 +151,13 @@ void main() {
       final aceGreen = Card(CardFace.ace, CardColor.green);
 
       CardFace wishWith(
-        Map<String, List<Card>> otherHands, {
+        Map<int, List<Card>> otherHands, {
         SchupfAction? passed,
       }) => strategy.selectWish(
         aiSnapshot(myHand: hand, otherHands: otherHands),
-        aiTestSelfId,
+        aiSelf,
         hand,
-        aiEmptyDeck(),
+        DeckState.empty(),
         passed: passed,
       );
 
@@ -171,9 +167,9 @@ void main() {
         // called Grand Tichu) and the wish forced it onto the Mah Jong.
         expect(
           wishWith({
-            aiTestLeftId: const [],
-            aiTestPartnerId: [aceGreen, Card(CardFace.eight, CardColor.red)],
-            aiTestRightId: [Card(CardFace.seven, CardColor.blue)],
+            aiLeft: const [],
+            aiPartner: [aceGreen, Card(CardFace.eight, CardColor.red)],
+            aiRight: [Card(CardFace.seven, CardColor.blue)],
           }),
           CardFace.none,
         );
@@ -187,9 +183,9 @@ void main() {
         );
         expect(
           wishWith({
-            aiTestLeftId: const [],
-            aiTestPartnerId: [aceGreen],
-            aiTestRightId: [Card(CardFace.seven, CardColor.blue)],
+            aiLeft: const [],
+            aiPartner: [aceGreen],
+            aiRight: [Card(CardFace.seven, CardColor.blue)],
           }, passed: passed),
           CardFace.seven,
         );
@@ -198,9 +194,9 @@ void main() {
       test('wishes the highest face when only opponents can hold it', () {
         expect(
           wishWith({
-            aiTestLeftId: [aceGreen],
-            aiTestPartnerId: const [],
-            aiTestRightId: [Card(CardFace.seven, CardColor.blue)],
+            aiLeft: [aceGreen],
+            aiPartner: const [],
+            aiRight: [Card(CardFace.seven, CardColor.blue)],
           }),
           CardFace.ace,
         );
@@ -209,9 +205,9 @@ void main() {
       test('wishes nothing once both opponents are out', () {
         expect(
           wishWith({
-            aiTestLeftId: const [],
-            aiTestPartnerId: [aceGreen],
-            aiTestRightId: const [],
+            aiLeft: const [],
+            aiPartner: [aceGreen],
+            aiRight: const [],
           }),
           CardFace.none,
         );

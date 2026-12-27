@@ -11,7 +11,6 @@ import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
-import 'feature_encoder_fixtures.dart';
 
 /// `rl/value/belief_fixture.py`: a small random net, and rows from a round's
 /// first moves to its last with the outputs PyTorch computes.
@@ -47,14 +46,14 @@ void main() {
     Card c(CardFace face, [CardColor color = CardColor.green]) =>
         Card(face, color);
     RoundLogEntry move(
-      String id,
+      int seat,
       List<Card> cards, {
       TurnType trick = TurnType.empty,
       double value = 1,
-      String winner = '',
+      int? winner,
       CardFace wish = CardFace.none,
     }) => RoundLogEntry(
-      playerId: id,
+      seat: seat,
       cards: cards,
       trickType: trick,
       trickValue: value,
@@ -63,26 +62,26 @@ void main() {
     );
     final nines = [c(CardFace.nine), c(CardFace.nine, CardColor.red)];
     final log = encodeMoves(
-      fxSnapshot(
-        mine: [c(CardFace.two)],
-        others: {
-          aiTestLeftId: [c(CardFace.three)],
-          aiTestPartnerId: [c(CardFace.four)],
-          aiTestRightId: [c(CardFace.five)],
+      aiSnapshot(
+        myHand: [c(CardFace.two)],
+        otherHands: {
+          aiLeft: [c(CardFace.three)],
+          aiPartner: [c(CardFace.four)],
+          aiRight: [c(CardFace.five)],
         },
         roundLog: [
-          move(aiTestLeftId, nines),
+          move(aiLeft, nines),
           move(
-            aiTestPartnerId,
+            aiPartner,
             const [],
             trick: TurnType.pair,
             value: 9,
-            winner: aiTestLeftId,
+            winner: aiLeft,
             wish: CardFace.king,
           ),
         ],
       ),
-      aiTestSelfId,
+      aiSelf,
     );
     expect(log.moves, [
       [1, 0, 0, 0, 4, 0, 12],

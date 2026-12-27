@@ -16,7 +16,7 @@ typedef BeliefTokens = ({List<Float64List> tokens, Float64List logits});
 /// (`rl/value/belief_transformer.py`): a state token, 14 card tokens (one
 /// per rank, one for the specials) and a token per move. The state and card
 /// tokens read a narrow summary of the state features; a card token also
-/// the features about its own cards, by weights all ranks share.
+/// what is known about its own cards, by weights all ranks share.
 class BeliefTransformer {
   static const String kind = 'belief_transformer';
 
@@ -27,23 +27,36 @@ class BeliefTransformer {
 
   static const int _summaryWidth = 64;
 
+  /// The state features the summary reads, from .. to: all but the trick
+  /// (the moves tell it), the shape of my hand, the claim analysis, the
+  /// partner's signal and whose turn it is.
+  static const List<(int, int)> _summaryInputs = [
+    (handOffset, trickOffset),
+    (seatsOffset, handStructureOffset),
+    (historyOffset, turnOffset),
+    (receivedOffset, partnerSignalOffset),
+  ];
+
   /// State features given once per rank (13, then the 4 specials): unseen;
-  /// per other player played, received, passed.
+  /// per other player played, received.
   static final List<int> _byRank = [
     unseenOffset,
     for (final (start, width) in const [
       (historyOffset, historyFeatureCount ~/ 3),
       (receivedOffset, receivedRankFeatureCount ~/ 3),
-      (passedOffset, passedRankFeatureCount ~/ 3),
     ])
       for (var k = 0; k < 3; k++) start + k * width,
   ];
 
-  static final int _rankFeatures = 2 * _suits + _byRank.length;
-  static final int _cardFeatures =
-      _rankFeatures + _suits * (2 + _byRank.length);
+  /// Per card of a token who holds it, if the decider passed it.
+  static const int _known = _suits * _holders;
 
-  /// The state feature behind each input of a rank's card token.
+  static final int _rankFeatures = 2 * _suits + _byRank.length + _known;
+  static final int _cardFeatures =
+      _rankFeatures + _suits * (2 + _byRank.length) + _known;
+
+  /// The state feature behind each input of a rank's card token but the last
+  /// [_known].
   static List<int> _featuresOf(int rank) => [
     for (final start in const [handOffset, playedOffset])
       for (var suit = 0; suit < _suits; suit++) start + suit * _ranks + rank,
@@ -118,7 +131,11 @@ class BeliefTransformer {
     return BeliefTransformer._(
       dim,
       structure,
-      sparse('summary', stateFeatureCount, _summaryWidth),
+      sparse(
+        'summary',
+        _summaryInputs.fold(0, (n, range) => n + range.$2 - range.$1),
+        _summaryWidth,
+      ),
       Linear(
         file.tensor('state.weight', [_stateTokens * dim, _summaryWidth]),
         file.tensor('state.bias', [_stateTokens * dim]),
@@ -153,7 +170,9 @@ class BeliefTransformer {
   /// [outputs] and the tokens they were read from.
   BeliefTokens run(List<double> s, MoveSequence log) {
     final summary = Float64List(_summaryWidth);
-    _summary.apply(s, summary);
+    _summary.apply([
+      for (final (from, to) in _summaryInputs) ...s.getRange(from, to),
+    ], summary);
     final fixed = Float64List(_stateTokens * dim);
     _state.apply(summary, fixed);
     final own = Float64List(_cardFeatures);
@@ -164,6 +183,14 @@ class BeliefTransformer {
       final features = r < _ranks ? _featuresOf(r) : _specialFeatures;
       for (final (i, feature) in features.indexed) {
         own[first + i] = s[feature];
+      }
+      for (var card = 0; card < _suits; card++) {
+        final at = log.playedAt[_slot(r, card)];
+        for (var k = 0; k < _holders; k++) {
+          if (at == MoveSequence.heldBy(k)) {
+            own[first + features.length + card * _holders + k] = 1;
+          }
+        }
       }
       _cards.apply(own, token);
       for (var d = 0; d < dim; d++) {
@@ -186,7 +213,7 @@ class BeliefTransformer {
     for (var r = 0; r <= _ranks; r++) {
       _holderHead.apply(tokens[1 + r], logits);
       for (var card = 0; card < _suits; card++) {
-        final slot = r < _ranks ? card * _ranks + r : _suits * _ranks + card;
+        final slot = _slot(r, card);
         for (var k = 0; k < _holders; k++) {
           out[slot * _holders + k] = logits[card * _holders + k];
         }
@@ -198,6 +225,10 @@ class BeliefTransformer {
     );
     return (tokens: tokens, logits: out);
   }
+
+  /// The slot of a card token's [card]-th card: a suit of a rank, a special.
+  static int _slot(int token, int card) =>
+      token < _ranks ? card * _ranks + token : _suits * _ranks + card;
 
   List<Float64List> _moveTokens(MoveSequence log) {
     final tokens = [for (final _ in log.moves) Float64List(dim)];

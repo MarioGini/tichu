@@ -90,6 +90,8 @@ class BotAi implements TichuAi {
           ? null
           : EndgameSearcher(
               rolloutAgent: (playerId, _) => bot.build(playerId),
+              randomRollouts:
+                  bot.playSampling != null || bot.callSampling != null,
               belief: belief,
               value: value,
             );

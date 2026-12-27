@@ -2,6 +2,7 @@ import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/player_agent.dart';
+import 'package:tichu/game/playout_table.dart';
 import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/game/turn/utils/engine/snapshots.dart';
 
@@ -77,17 +78,29 @@ class PlayoutEnd extends Playout {
 class PlayoutLeaf extends Playout {
   final String playerId;
 
-  const PlayoutLeaf(this.playerId);
+  /// The node of the position in the table of the playout, 0 without one.
+  final int node;
+
+  const PlayoutLeaf(this.playerId, [this.node = 0]);
 }
 
 /// Play [fork] on [simulationEngine] with [agents] until the round ends or,
 /// with [leafAfter], until the first turn of the play phase after that many
 /// actions; null when the playout got stuck.
+///
+/// With [table], the turns already answered in another playout from the same
+/// [node] ([PlayoutTable.root], followed by the actions since) are read from
+/// it, unless [reuse] is false: for agents that draw at random, whose
+/// answers are not functions of what the player sees.
 Future<Playout?> playOutToLeaf(
   GameEngineState fork,
   Map<String, PlayerAgent> agents, {
   int? leafAfter,
+  PlayoutTable? table,
+  int node = 0,
+  bool reuse = true,
 }) async {
+  var at = node;
   for (var steps = 0; steps < 5000; steps++) {
     final score = fork.scoreTracker.state;
     if (score.roundComplete) {
@@ -99,7 +112,18 @@ Future<Playout?> playOutToLeaf(
     final request = AgentDecisions.next(simulationEngine, fork);
     if (request == null) return null;
     if (leafAfter != null && steps >= leafAfter && request is TurnRequest) {
-      return PlayoutLeaf(request.playerId);
+      return PlayoutLeaf(request.playerId, at);
+    }
+    final hand = table != null && reuse && request is TurnRequest
+        ? fork.hands[request.playerId]
+        : null;
+    if (hand != null) {
+      final known = table!.find(at, hand);
+      if (known >= 0) {
+        simulationEngine.applyAction(fork, table.action(known));
+        at = table.next(known);
+        continue;
+      }
     }
     final answer = AgentDecisions.resolve(
       request,
@@ -109,6 +133,9 @@ Future<Playout?> playOutToLeaf(
     );
     final action = answer is Future<GameAction?> ? await answer : answer;
     if (action == null) continue;
+    if (table != null) {
+      at = hand == null ? table.after(at, action) : table.add(at, hand, action);
+    }
     simulationEngine.applyAction(fork, action);
   }
   return null;

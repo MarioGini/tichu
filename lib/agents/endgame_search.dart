@@ -16,6 +16,7 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
+import 'package:tichu/game/playout_table.dart';
 import 'package:tichu/game/refill.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
@@ -329,6 +330,10 @@ class EndgameSearcher implements DecisionSearch {
   /// Fresh agents for the rollouts, by player id and seat.
   final PlayerAgent Function(String playerId, int seat) rolloutAgent;
 
+  /// Whether a [rolloutAgent] draws its moves at random: then every playout
+  /// asks it anew instead of reading [PlayoutTable].
+  final bool randomRollouts;
+
   /// Yield to the event loop between rollouts (keeps the app's UI
   /// responsive while a bot thinks).
   final bool yieldBetweenRollouts;
@@ -360,6 +365,7 @@ class EndgameSearcher implements DecisionSearch {
 
   EndgameSearcher({
     required this.rolloutAgent,
+    this.randomRollouts = false,
     this.yieldBetweenRollouts = false,
     this.belief,
     this.workers,
@@ -566,6 +572,7 @@ class EndgameSearcher implements DecisionSearch {
         actions,
         count,
         rolloutAgent,
+        randomAgents: randomRollouts,
         leafAfter: leafAfter,
         value: value,
         yieldBetweenRollouts: yieldBetweenRollouts,
@@ -610,13 +617,16 @@ class EndgameSearcher implements DecisionSearch {
   /// where not rolled out or stuck. With [value] they are the match's
   /// instead: ([MatchChance.lead] of team one, 0). With [leafAfter], a
   /// rollout stops at the first turn after that many actions and [value]
-  /// estimates the round from there (all leaves in one batch).
+  /// estimates the round from there (all leaves in one batch). Unless they
+  /// are [randomAgents], a bot is asked once for the same hand after the
+  /// same actions ([PlayoutTable]).
   static Future<List<List<(double, double)?>>> rollOutWorlds(
     GameEngineState base,
     List<Deal> deals,
     Map<int, GameAction> actions,
     int count,
     PlayerAgent Function(String playerId, int seat) agentFor, {
+    bool randomAgents = false,
     int? leafAfter,
     LeafEvaluator? value,
     bool yieldBetweenRollouts = false,
@@ -632,11 +642,29 @@ class EndgameSearcher implements DecisionSearch {
         : MatchChance.of(base.scoreTracker.state, 0);
     final agents = {for (final p in base.players) p.id: agentFor(p.id, p.seat)};
     final leaves = <(int, int, GameEngineState, String)>[];
+    final table = PlayoutTable.instance;
+    final root = table.root();
+    final starts = {
+      for (final MapEntry(key: k, value: action) in actions.entries)
+        k: table.after(root, action),
+    };
+    // Playouts that end in the same position share an estimate: by the
+    // position's node, its place among [distinct].
+    final places = <int, int>{};
+    final distinct = <int>[];
+    final placeOf = <int>[];
     for (final (w, deal) in deals.indexed) {
       for (final MapEntry(key: k, value: action) in actions.entries) {
         final fork = _fork(base, deal);
         simulationEngine.applyAction(fork, _copyAction(action));
-        final playout = await playOutToLeaf(fork, agents, leafAfter: leafAfter);
+        final playout = await playOutToLeaf(
+          fork,
+          agents,
+          leafAfter: leafAfter,
+          table: table,
+          reuse: !randomAgents,
+          node: starts[k]!,
+        );
         if (yieldBetweenRollouts) await Future<void>.delayed(Duration.zero);
         switch (playout) {
           case null:
@@ -646,18 +674,28 @@ class EndgameSearcher implements DecisionSearch {
                 ? (teamOne, teamTwo)
                 : (chance.lead(teamOne, teamTwo), 0);
             _forks.add(fork);
-          case PlayoutLeaf(:final playerId):
+          case PlayoutLeaf(:final playerId, :final node):
+            final position = table.position(node, fork.hands.values);
+            var place = places[position];
+            if (place == null) {
+              place = places[position] = distinct.length;
+              distinct.add(leaves.length);
+            }
+            placeOf.add(place);
             leaves.add((w, k, fork, playerId));
         }
       }
     }
     if (leaves.isNotEmpty) {
       final estimates = value!.leads([
-        for (final (_, _, fork, id) in leaves) (viewGameSnapshot(fork), id),
+        for (final i in distinct)
+          if (leaves[i] case (_, _, final fork, final id))
+            (viewGameSnapshot(fork), id),
       ]);
       for (final (i, (w, k, fork, id)) in leaves.indexed) {
         final seat = fork.players.firstWhere((p) => p.id == id).seat;
-        points[w][k] = (seat.isEven ? estimates[i] : -estimates[i], 0);
+        final estimate = estimates[placeOf[i]];
+        points[w][k] = (seat.isEven ? estimate : -estimate, 0);
         _forks.add(fork);
       }
     }

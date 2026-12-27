@@ -45,7 +45,10 @@ List<Object> encodeRecordedAction(
   PlayTurnAction(:final cards, :final inputWish) => [
     seat,
     'p',
-    [for (final c in cards) cardSlot(c)],
+    // In the engine's order, whoever made the play.
+    [
+      for (final c in [...cards]..sort(compareCards)) cardSlot(c),
+    ],
     inputWish.index,
     for (final c in cards)
       if (c.face == CardFace.phoenix &&

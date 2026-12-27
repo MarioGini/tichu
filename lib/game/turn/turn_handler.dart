@@ -3,14 +3,16 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/game/turn/wish_logic.dart';
 
 class TurnHandler {
+  /// [currentDeck] after [selectedCards], which make [turn] when it is known.
   DeckState handleTurn(
     DeckState currentDeck,
     List<Card> selectedCards,
     CardFace inputWish, {
     List<Card>? hand,
+    TichuTurn? turn,
   }) {
-    final normalizedCards = _normalizePhoenixSingle(currentDeck, selectedCards);
-    final currentTurn = getTurn(normalizedCards);
+    final currentTurn =
+        turn ?? getTurn(_normalizePhoenixSingle(currentDeck, selectedCards));
     final handCards = hand ?? selectedCards;
 
     // Selected cards must form a valid turn.

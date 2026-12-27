@@ -656,7 +656,7 @@ class EndgameSearcher implements DecisionSearch {
     for (final (w, deal) in deals.indexed) {
       for (final MapEntry(key: k, value: action) in actions.entries) {
         final fork = _fork(base, deal);
-        simulationEngine.applyAction(fork, _copyAction(action));
+        simulationEngine.applyAction(fork, action);
         final playout = await playOutToLeaf(
           fork,
           agents,
@@ -869,12 +869,4 @@ class EndgameSearcher implements DecisionSearch {
     }
     return false;
   }
-
-  static GameAction _copyAction(GameAction action) => action is PlayTurnAction
-      ? PlayTurnAction(
-          playerId: action.playerId,
-          cards: List<Card>.from(action.cards),
-          inputWish: action.inputWish,
-        )
-      : action;
 }

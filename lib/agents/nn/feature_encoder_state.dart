@@ -123,15 +123,8 @@ extension _StateEncoding on FeatureEncoder {
       return;
     }
     f[partnerSignalOffset + 1] = 1.0;
-    var played = 0;
-    final log = snapshot.roundLog;
-    for (var i = 0; i < log.length; i++) {
-      final e = log[i];
-      if (e.playerId != partner.id) continue;
-      for (var c = 0; c < e.cards.length; c++) {
-        if (PartnerConvention.isHighCard(e.cards[c])) played++;
-      }
-    }
+    // The partner is the second of the other seats.
+    var played = _highCards[1];
     final gift = snapshot.schupfSelections[playerId]?.toPartner;
     if (gift != null &&
         PartnerConvention.isHighCard(gift) &&
@@ -148,11 +141,25 @@ extension _StateEncoding on FeatureEncoder {
   /// how often they passed on an opponent's trick.
   void _encodeHistory(Float64List f) {
     final log = snapshot.roundLog;
+    final minSingle = _minSingle;
+    final minPair = _minPair;
+    final passes = _passes;
+    final highCards = _highCards;
+    final start = _starts[_mySeat];
+    var from = start.length;
+    if (start.begins(log) && log.length - from <= _HistoryStart.far) {
+      start.read(f);
+    } else {
+      from = 0;
+      minSingle.fillRange(0, 3, double.infinity);
+      minPair.fillRange(0, 3, double.infinity);
+      passes.fillRange(0, 3, 0);
+      highCards.fillRange(0, 3, 0);
+    }
     if (log.isEmpty) return;
-    final minSingle = _minSingle..fillRange(0, 3, double.infinity);
-    final minPair = _minPair..fillRange(0, 3, double.infinity);
-    final passes = _passes..fillRange(0, 3, 0);
-    for (var n = 0; n < log.length; n++) {
+    final keepAt = from == 0 ? log.length - _HistoryStart.near : -1;
+    for (var n = from; n < log.length; n++) {
+      if (n == keepAt && n > 0) start.keep(log, n, f);
       final e = log[n];
       // The other three seats, 0..2; each seat's sums run in log order.
       final i = _relativeSeat(e.playerId) - 1;
@@ -163,6 +170,7 @@ extension _StateEncoding on FeatureEncoder {
         for (var c = 0; c < cards.length; c++) {
           final h = _histIndex(cards[c]);
           if (h >= 0) f[o + h] += h < 13 ? 0.25 : 1.0;
+          if (PartnerConvention.isHighCard(cards[c])) highCards[i]++;
         }
         continue;
       }
@@ -315,3 +323,53 @@ extension _StateEncoding on FeatureEncoder {
 final Float64List _minSingle = Float64List(3);
 final Float64List _minPair = Float64List(3);
 final Int32List _passes = Int32List(3);
+final Int32List _highCards = Int32List(3);
+
+/// `_encodeHistory` after the first entries of a round's log, by my seat.
+/// The playouts of a search share the log up to its position, so each reads
+/// the start of it here and adds only the actions since. The sums are of
+/// quarters: exact, whatever they start from.
+final List<_HistoryStart> _starts = [
+  for (var seat = 0; seat < 4; seat++) _HistoryStart(),
+];
+
+class _HistoryStart {
+  /// How many entries before the end of a log a start is kept: more than a
+  /// search's playouts have added when they first ask.
+  static const int near = 8;
+
+  /// With more entries than this since, a new start is worth keeping.
+  static const int far = 24;
+
+  int length = 0;
+  RoundLogEntry? _last;
+  final Float64List _features = Float64List(3 * 22);
+  final Float64List _singles = Float64List(3);
+  final Float64List _pairs = Float64List(3);
+  final Int32List _passCounts = Int32List(3);
+  final Int32List _highCounts = Int32List(3);
+
+  /// Whether [log] begins with the entries of this start. An entry is made
+  /// for one place of one log and only copies of that log share it, so the
+  /// last one stands for all before it.
+  bool begins(List<RoundLogEntry> log) =>
+      length > 0 && length <= log.length && identical(log[length - 1], _last);
+
+  void keep(List<RoundLogEntry> log, int n, Float64List f) {
+    length = n;
+    _last = log[n - 1];
+    _features.setRange(0, 3 * 22, f, historyOffset);
+    _singles.setRange(0, 3, _minSingle);
+    _pairs.setRange(0, 3, _minPair);
+    _passCounts.setRange(0, 3, _passes);
+    _highCounts.setRange(0, 3, _highCards);
+  }
+
+  void read(Float64List f) {
+    f.setRange(historyOffset, historyOffset + 3 * 22, _features);
+    _minSingle.setRange(0, 3, _singles);
+    _minPair.setRange(0, 3, _pairs);
+    _passes.setRange(0, 3, _passCounts);
+    _highCards.setRange(0, 3, _highCounts);
+  }
+}

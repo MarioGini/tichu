@@ -76,8 +76,7 @@ class PlayoutTable {
 
   GameAction action(int answer) => _answers[answer];
 
-  /// The node after the [action] of [answer]. Kept with it, not looked up:
-  /// the engine sorts the cards of an action it plays.
+  /// The node after the [action] of [answer].
   int next(int answer) => _next[answer];
 
   /// Keeps [action] as the answer at [node] for [hand], which has none yet;

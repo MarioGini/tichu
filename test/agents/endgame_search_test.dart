@@ -14,9 +14,11 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/local/search_workers_io.dart';
 
+import '../utils/cards.dart';
 import '../utils/test_bots.dart';
 
 const _search = EndgameSearch(halvingBudget: 24);
@@ -144,11 +146,8 @@ void main() {
           if (a is PassAction) {
             expect(options.canPass, isTrue);
           } else {
-            final key = EndgameSearcher.slotKey((a as PlayTurnAction).cards);
-            expect(
-              options.turns.any((t) => EndgameSearcher.slotKey(t.cards) == key),
-              isTrue,
-            );
+            final cards = Hand((a as PlayTurnAction).cards);
+            expect(options.turns.any((t) => Hand(t.cards) == cards), isTrue);
           }
           // The engine accepts it.
           engine.applyAction(state.copy(), a);
@@ -238,11 +237,11 @@ void main() {
           if (other != seat && swapped.hands[other].isNotEmpty) other,
       ];
       if (others.length >= 2) {
-        final a = swapped.hands[others[0]];
-        final b = swapped.hands[others[1]];
-        final t = a.first;
-        a[0] = b.first;
-        b[0] = t;
+        final [i, j, ...] = others;
+        final a = swapped.hands[i];
+        final b = swapped.hands[j];
+        swapped.hands[i] = a.minus([a.first]).plus([b.first]);
+        swapped.hands[j] = b.minus([b.first]).plus([a.first]);
         expect(EndgameSearcher.searchSeed(swapped, seat), seed);
       }
     });
@@ -322,5 +321,5 @@ void main() {
 String _card(Card c) => '${c.face.name}-${c.color.name}';
 
 String _key(GameAction a) => a is PlayTurnAction
-    ? 'play ${EndgameSearcher.slotKey(a.cards)} ${a.inputWish}'
+    ? 'play ${ranks(Hand(a.cards))} ${a.inputWish}'
     : a.runtimeType.toString();

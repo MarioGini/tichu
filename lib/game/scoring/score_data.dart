@@ -1,34 +1,18 @@
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// Point values per card face. Only non-zero entries listed.
-const Map<CardFace, int> cardPoints = {
-  CardFace.five: 5,
-  CardFace.ten: 10,
-  CardFace.king: 10,
-  CardFace.dragon: 25,
-  CardFace.phoenix: -25,
+/// The points of a card in the tricks.
+int pointsOf(Card card) => switch (card.face) {
+  CardFace.five => 5,
+  CardFace.ten || CardFace.king => 10,
+  CardFace.dragon => 25,
+  CardFace.phoenix => -25,
+  _ => 0,
 };
 
 int pointsForCards(Iterable<Card> cards) {
   var total = 0;
-  if (cards is List<Card>) {
-    // Indexed: a for-in over a list of unknown class goes through an
-    // iterator object.
-    for (var i = 0; i < cards.length; i++) {
-      total += _facePoints(cards[i].face);
-    }
-    return total;
-  }
-  for (final c in cards) {
-    total += _facePoints(c.face);
+  for (final card in cards) {
+    total += pointsOf(card);
   }
   return total;
 }
-
-/// [cardPoints] by face index (a map lookup per card is a hot spot of the
-/// simulations).
-int _facePoints(CardFace face) => _pointsByFace[face.index];
-
-final List<int> _pointsByFace = [
-  for (final face in CardFace.values) cardPoints[face] ?? 0,
-];

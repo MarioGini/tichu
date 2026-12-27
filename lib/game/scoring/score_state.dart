@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 import 'package:tichu/game/scoring/score_data.dart';
-import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/game/turn/hand.dart';
 
 enum TichuCall { none, tichu, grandTichu }
 
@@ -154,7 +154,7 @@ class ScoreState {
   /// The last player gives the tricks they won to the player who went out
   /// first, and the cards left in their hand to the opposing team. When the
   /// first two out are partners, their team scores 200 instead.
-  ScoreState withRoundEnd(List<List<Card>> hands) {
+  ScoreState withRoundEnd(List<Hand> hands) {
     final order = [
       ...finishOrder,
       for (var seat = 0; seat < 4; seat++)

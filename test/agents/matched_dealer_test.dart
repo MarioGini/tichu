@@ -12,6 +12,7 @@ import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/test_bots.dart';
@@ -245,7 +246,7 @@ void main() {
       c(CardFace.ace, CardColor.red),
       Card(CardFace.dragon, CardColor.special),
     ];
-    expect(handStructure(four), (true, false, 2));
+    expect(handStructure(Hand(four)), (true, false, 2));
     final flush = [
       for (final face in [
         CardFace.ten,
@@ -257,10 +258,10 @@ void main() {
         c(face, CardColor.green),
       Card(CardFace.phoenix, CardColor.special),
     ];
-    expect(handStructure(flush), (false, true, 2));
-    expect(handStructure(flush.sublist(1)), (false, false, 2));
+    expect(handStructure(Hand(flush)), (false, true, 2));
+    expect(handStructure(Hand(flush.skip(1))), (false, false, 2));
     expect(
-      handStructure([...flush.sublist(0, 4), c(CardFace.ace, CardColor.red)]),
+      handStructure(Hand([...flush.take(4), c(CardFace.ace, CardColor.red)])),
       (false, false, 1),
     );
   });

@@ -4,6 +4,7 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/simulation.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/transport/game_json.dart';
 
@@ -22,16 +23,16 @@ void main() {
     );
     state.phase = GamePhase.play;
     state.hands
-      ..[0] = [_king, _mahJong, Card(CardFace.two, CardColor.red)]
-      ..[1] = [_phoenix, Card(CardFace.three, CardColor.red)]
-      ..[2] = [
+      ..[0] = Hand([_king, _mahJong, Card(CardFace.two, CardColor.red)])
+      ..[1] = Hand([_phoenix, Card(CardFace.three, CardColor.red)])
+      ..[2] = Hand([
         Card(CardFace.ace, CardColor.red),
         Card(CardFace.four, CardColor.red),
-      ]
-      ..[3] = [
+      ])
+      ..[3] = Hand([
         Card(CardFace.five, CardColor.red),
         Card(CardFace.six, CardColor.red),
-      ];
+      ]);
     return state;
   }
 

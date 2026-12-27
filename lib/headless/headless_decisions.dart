@@ -58,7 +58,7 @@ extension _Decisions on _HeadlessSimulator {
     if (config.schupfRolloutRate == 0) {
       _bcWriter?.emitSchupf(snapshot, seat, action, explored: explored);
     } else if (random.nextDouble() < config.schupfRolloutRate) {
-      final candidates = _schupfCandidates(snapshot.hands[seat], action);
+      final candidates = _schupfCandidates(snapshot.hands[seat].cards, action);
       _bcWriter?.emitSchupfLabels(
         snapshot,
         seat,
@@ -71,7 +71,7 @@ extension _Decisions on _HeadlessSimulator {
 
   /// Replace one to three (mostly one) of the passed cards with random other
   /// hand cards, and sometimes swap destinations.
-  SchupfAction _perturbSchupf(SchupfAction base, List<Card> hand) {
+  SchupfAction _perturbSchupf(SchupfAction base, Hand hand) {
     final chosen = [...base.cards];
     // Mostly small changes, so the data covers choices near the heuristic's.
     final roll = random.nextDouble();

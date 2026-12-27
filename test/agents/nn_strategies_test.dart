@@ -112,8 +112,6 @@ void main() {
         final selected = strategy.selectTurnOrPass(
           snapshot,
           plays,
-          snapshot.deck,
-          hand,
           canPass: false,
         );
         expect(selected, isNotNull);
@@ -128,13 +126,7 @@ void main() {
       );
       final snapshot = aiSnapshot(myHand: hand);
       expect(
-        strategy.selectTurnOrPass(
-          snapshot,
-          const [],
-          snapshot.deck,
-          hand,
-          canPass: true,
-        ),
+        strategy.selectTurnOrPass(snapshot, const [], canPass: true),
         isNull,
       );
     });

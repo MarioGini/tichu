@@ -21,8 +21,8 @@ import 'package:tichu/game/turn/tichu_data.dart';
   final hand = snapshot.hands[seat];
   if (hand.isEmpty) return (turns: const [], canPass: true, pass: true);
   final deck = snapshot.deck;
-  final canPass = mayPass(deck, hand);
   var turns = generateLegalTurns(deck, hand);
+  final canPass = mayPass(deck, turns);
   if (turns.isEmpty) {
     // A lead always has a legal turn: the move generator is complete.
     if (!canPass) throw StateError('No legal turn and passing is illegal.');

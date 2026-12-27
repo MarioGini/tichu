@@ -1,13 +1,27 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_play_controller.dart';
 import 'package:tichu/game/game_snapshot.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
+import '../utils/cards.dart';
 import '../utils/test_game_fixtures.dart';
 
 void main() {
   group('GamePlayController', () {
     const controller = GamePlayController();
+
+    test('firstPlayableBomb is the first bomb that goes on the trick', () {
+      List<Card>? bomb(String trick, String hand) => controller
+          .firstPlayableBomb(
+            DeckState(getTurn(cards(trick)), CardFace.none),
+            cards(hand),
+          )
+          ?.cards;
+      expect(bomb('Ab', '9b 9g 9r 9u 2r'), cards('9u 9r 9g 9b'));
+      expect(bomb('10b 10g 10r 10u', '9b 9g 9r 9u 2r'), isNull);
+      expect(bomb('Ab', '9b 9g 9r 2r'), isNull);
+    });
 
     group('selectionAfterTap', () {
       Card c(CardFace face, CardColor color) => Card(face, color);

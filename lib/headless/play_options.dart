@@ -4,6 +4,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -16,10 +17,8 @@ class PlayOptions {
   /// Every legal action of the player at [seat].
   factory PlayOptions.legal(GameSnapshot snapshot, int seat) {
     final hand = snapshot.hands[seat];
-    return PlayOptions(
-      generateLegalTurns(snapshot.deck, hand),
-      canPass: mayPass(snapshot.deck, hand),
-    );
+    final turns = generateLegalTurns(snapshot.deck, hand);
+    return PlayOptions(turns, canPass: mayPass(snapshot.deck, turns));
   }
 
   final List<TichuTurn> turns;
@@ -47,17 +46,12 @@ class PlayOptions {
 /// The index in [turns] of the legal turn that plays [cards]: the same
 /// cards, else their class; -1 when the play net has no such action.
 int turnIndexOf(List<TichuTurn> turns, List<Card> cards) {
-  final exact = _cardKey(cards);
-  final i = turns.indexWhere((t) => _cardKey(t.cards) == exact);
+  final exact = Hand(cards);
+  final i = turns.indexWhere((t) => Hand(t.cards) == exact);
   if (i >= 0) return i;
   final cls = _classKey(getTurn(cards));
   return turns.indexWhere((t) => _classKey(t) == cls);
 }
-
-/// Order-independent identity of a card set (the Phoenix by its slot, so
-/// its assigned value does not matter).
-String _cardKey(List<Card> cards) =>
-    ([for (final c in cards) cardSlot(c)]..sort()).join(',');
 
 /// What the play net tells apart: the move generator offers one
 /// representative per combination (type, rank, the ranks of its cards

@@ -140,7 +140,7 @@ class _BcTransitionWriter {
     });
   }
 
-  static List<int> _slots(List<Card> cards) => [
+  static List<int> _slots(Iterable<Card> cards) => [
     for (final card in cards) cardSlot(card),
   ];
 
@@ -187,7 +187,7 @@ class _BcTransitionWriter {
     };
   }
 
-  static String _tokens(List<Card> cards) {
+  static String _tokens(Iterable<Card> cards) {
     final sorted = [...cards]..sort((a, b) => _order(a) - _order(b));
     return sorted.map((c) => _rankToken(c.face)).join(' ');
   }

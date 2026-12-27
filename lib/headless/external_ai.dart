@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -66,7 +68,7 @@ class ExternalAi implements TichuAi, TableObserver {
         for (var seat = 0; seat < 4; seat++)
           [
             for (final card in [...state.hands[seat], ...state.reserved[seat]])
-              cardIndex(card),
+              cardSlot(card),
           ],
       ],
       'scores': [score.teamOneTotal, score.teamTwoTotal],
@@ -86,14 +88,14 @@ class ExternalAi implements TichuAi, TableObserver {
       SchupfAction(:final toLeft, :final toPartner, :final toRight) => {
         'op': 'schupf',
         'seat': s,
-        'left': cardIndex(toLeft),
-        'partner': cardIndex(toPartner),
-        'right': cardIndex(toRight),
+        'left': cardSlot(toLeft),
+        'partner': cardSlot(toPartner),
+        'right': cardSlot(toRight),
       },
       PlayTurnAction(:final cards, :final inputWish) => {
         'op': 'play',
         'seat': s,
-        'cards': [for (final card in cards) cardIndex(card)],
+        'cards': [for (final card in cards) cardSlot(card)],
         'wish': inputWish == CardFace.none
             ? null
             : Card.getValue(inputWish).toInt(),
@@ -125,16 +127,6 @@ class ExternalBotException implements Exception {
   @override
   String toString() => 'External bot: $message';
 }
-
-/// The card's number on the wire (see [ExternalAi]).
-int cardIndex(Card card) => switch (card.face) {
-  CardFace.mahJong => 52,
-  CardFace.dog => 53,
-  CardFace.phoenix => 54,
-  CardFace.dragon => 55,
-  CardFace.none => throw StateError('No card has face none.'),
-  _ => card.color.index * 13 + card.value.toInt() - 2,
-};
 
 class _ExternalPlayer implements AiPlayer {
   @override
@@ -206,7 +198,7 @@ class _ExternalPlayer implements AiPlayer {
         final deck = snapshot.deck;
         return _play(
           await ask('play', {
-            'trick': [for (final c in deck.turn.cards) cardIndex(c)],
+            'trick': [for (final c in deck.turn.cards) cardSlot(c)],
             'wish': deck.wish == CardFace.none
                 ? null
                 : Card.getValue(deck.wish).toInt(),
@@ -224,10 +216,10 @@ class _ExternalPlayer implements AiPlayer {
     Map<String, Object?> answer,
     String playerId,
     DeckState deck,
-    List<Card> hand,
+    Hand hand,
   ) {
     if (answer['pass'] == true) {
-      if (!mayPass(deck, hand)) {
+      if (!mayPass(deck, generateLegalTurns(deck, hand))) {
         throw const ExternalBotException('passed where it must play');
       }
       return PassAction(playerId: playerId);
@@ -236,8 +228,7 @@ class _ExternalPlayer implements AiPlayer {
     if (cards is! List || cards.any((i) => i is! int)) {
       throw ExternalBotException('no cards in $answer');
     }
-    final wanted = [for (final i in cards) i as int]..sort();
-    final turn = _legalTurn(wanted, deck, hand);
+    final turn = _legalTurn(cards.cast(), deck, hand);
     return PlayTurnAction(
       playerId: playerId,
       cards: turn.cards,
@@ -268,32 +259,22 @@ class _ExternalPlayer implements AiPlayer {
     _ => throw ExternalBotException('no $key in $answer'),
   };
 
-  /// [wanted] as a legal turn: the move generator's (which gives the
-  /// Phoenix its value on the trick), else the same cards in other suits
-  /// (the generator lists one choice of suits per shape).
-  TichuTurn _legalTurn(List<int> wanted, DeckState deck, List<Card> hand) {
-    for (final turn in generateLegalTurns(deck, hand)) {
-      final cards = [for (final c in turn.cards) cardIndex(c)]..sort();
-      if (cards.length == wanted.length &&
-          Iterable<int>.generate(cards.length)
-              .every((i) => cards[i] == wanted[i])) {
-        return turn;
-      }
-    }
+  /// The cards [wanted] as a legal turn.
+  TichuTurn _legalTurn(List<int> wanted, DeckState deck, Hand hand) {
     final cards = [for (final i in wanted) _cardFrom(hand, i)];
     final turn = legalTurn(deck, cards, hand);
     if (turn == null) {
       throw ExternalBotException(
         'played $wanted, not legal here (trick ${deck.turn.type.name} '
-        '${[for (final c in deck.turn.cards) cardIndex(c)]}, wish '
-        '${deck.wish.name}, hand ${[for (final c in hand) cardIndex(c)]})',
+        '${[for (final c in deck.turn.cards) cardSlot(c)]}, wish '
+        '${deck.wish.name}, hand ${[for (final c in hand) cardSlot(c)]})',
       );
     }
     return turn;
   }
 
-  Card _cardFrom(List<Card> hand, int index) => hand.firstWhere(
-    (c) => cardIndex(c) == index,
+  Card _cardFrom(Hand hand, int index) => hand.firstWhere(
+    (c) => cardSlot(c) == index,
     orElse: () => throw ExternalBotException('card $index not held'),
   );
 }

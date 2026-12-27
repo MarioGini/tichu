@@ -3,13 +3,15 @@ import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
+import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/game/engine.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// All hands, by seat, in one re-deal of the unseen cards (a world is the
 /// state with these hands); the actor's own is unchanged.
-typedef Deal = List<List<Card>>;
+typedef Deal = List<Hand>;
 
 /// Deals the worlds of one decision.
 abstract interface class WorldDealer {
@@ -67,10 +69,7 @@ class UnseenCards {
         passed != null && sameCard(card, passed[(holder - seat) % 4 - 1]);
     final known = [
       for (var s = 0; s < 4; s++)
-        [
-          for (final card in hands[s])
-            if (isKnown(s, card)) card,
-        ],
+        Hand(hands[s].where((card) => isKnown(s, card))),
     ];
     return UnseenCards._(
       seat,
@@ -87,6 +86,11 @@ class UnseenCards {
       [for (var s = 0; s < 4; s++) hands[s].length - known[s].length],
     );
   }
+
+  /// The deal that gives each seat the pool cards [dealt] to it.
+  Deal dealTo(List<List<Card>> dealt) => [
+    for (var s = 0; s < 4; s++) known[s].plus(dealt[s]),
+  ];
 
   /// [other] in the belief's columns: 0 left opponent, 1 partner, 2 right
   /// opponent.
@@ -332,13 +336,11 @@ class MatchedDealer implements WorldDealer {
   @override
   Deal deal(Random random) {
     final holders = dealHolders(random);
-    final dealt = [
-      for (final hand in unseen.known) [...hand],
-    ];
+    final dealt = [for (var s = 0; s < 4; s++) <Card>[]];
     for (final (i, card) in unseen.pool.indexed) {
       dealt[_seats[holders[i]]].add(card);
     }
-    return dealt;
+    return unseen.dealTo(dealt);
   }
 
   /// The pool part of a [deal] (the same deal for the same [random]): pool
@@ -405,33 +407,8 @@ class MatchedDealer implements WorldDealer {
 
 /// The whole-hand features the structure heads predict ([BeliefStructure]),
 /// of one hand: four of a kind, straight flush, high cards (0..6).
-(bool, bool, int) handStructure(List<Card> hand) {
-  final held = List<bool>.filled(CardKnowledge.slotCount, false);
-  for (final card in hand) {
-    final slot = cardSlot(card);
-    if (slot >= 0) held[slot] = true;
-  }
-  var four = false;
-  for (var rank = 0; rank < 13 && !four; rank++) {
-    four = held[rank] && held[13 + rank] && held[26 + rank] && held[39 + rank];
-  }
-  var flush = false;
-  for (var colour = 0; colour < 4 && !flush; colour++) {
-    var run = 0;
-    for (var rank = 0; rank < 13 && !flush; rank++) {
-      run = held[colour * 13 + rank] ? run + 1 : 0;
-      flush = run >= 5;
-    }
-  }
-  var high = 0;
-  for (final slot in _highSlots) {
-    if (held[slot]) high++;
-  }
-  return (four, flush, high);
-}
-
-/// The four Aces, the Phoenix and the Dragon.
-const _highSlots = [12, 25, 38, 51, 54, 55];
+(bool, bool, int) handStructure(Hand hand) =>
+    (hand.atLeast(4) != 0, hand.hasFlush, PartnerConvention.highCards(hand));
 
 /// [handStructure] of every player of a [MatchedDealer.dealHolders] deal,
 /// from bitmasks of the cards (no [Deal] built): the probes of a

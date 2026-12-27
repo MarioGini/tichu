@@ -61,13 +61,7 @@ void main() {
     final counts = List<int>.filled(plays.length + 1, 0);
     const n = 4000;
     for (var i = 0; i < n; i++) {
-      final turn = sampled.selectTurnOrPass(
-        snapshot,
-        plays,
-        snapshot.deck,
-        hand,
-        canPass: true,
-      );
+      final turn = sampled.selectTurnOrPass(snapshot, plays, canPass: true);
       counts[turn == null ? plays.length : plays.indexOf(turn)]++;
     }
     for (var i = 0; i < counts.length; i++) {

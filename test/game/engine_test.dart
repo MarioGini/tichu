@@ -8,6 +8,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/full_deck.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/test_game_fixtures.dart';
@@ -251,9 +252,11 @@ void main() {
   group('Grand Tichu decisions', () {
     GameEngineState start() {
       final state = fxState(phase: GamePhase.grandTichu);
-      for (final reserved in state.reserved) {
-        reserved.add(fxCard(CardFace.six, CardColor.blue));
-      }
+      state.reserved.fillRange(
+        0,
+        4,
+        Hand([fxCard(CardFace.six, CardColor.blue)]),
+      );
       return state;
     }
 
@@ -341,9 +344,9 @@ void main() {
 
     SchupfAction firstThree(GameEngineState state, int seat) => SchupfAction(
       playerId: testPlayers[seat].id,
-      toLeft: state.hands[seat][0],
-      toPartner: state.hands[seat][1],
-      toRight: state.hands[seat][2],
+      toLeft: state.hands[seat].cards[0],
+      toPartner: state.hands[seat].cards[1],
+      toRight: state.hands[seat].cards[2],
     );
 
     test('a second choice of the same player is ignored', () {
@@ -393,12 +396,15 @@ void main() {
       }
 
       expect(state.phase, GamePhase.play);
-      expect(state.hands[0], [
-        fxCard(CardFace.four, CardColor.red),
-        choices[1].toRight,
-        choices[2].toPartner,
-        choices[3].toLeft,
-      ]);
+      expect(
+        state.hands[0],
+        unorderedEquals([
+          fxCard(CardFace.four, CardColor.red),
+          choices[1].toRight,
+          choices[2].toPartner,
+          choices[3].toLeft,
+        ]),
+      );
       expect(state.hands.map((hand) => hand.length), [4, 4, 4, 4]);
       // Seat 0 passed the Mah Jong to the left.
       expect(state.currentSeat, 1);
@@ -406,7 +412,12 @@ void main() {
       expect(state.schupfUnread, [true, true, true, true]);
       expect(state.awaitsPerson, isTrue);
       final receipts = GameSnapshot.of(state).viewOf(0).schupfReceipts;
-      expect(receipts.map((r) => r.card), state.hands[0].skip(1));
+      expect(
+        receipts.map((r) => r.card),
+        unorderedEquals(
+          state.hands[0].minus([fxCard(CardFace.four, CardColor.red)]),
+        ),
+      );
 
       engine.applyAction(
         state,
@@ -494,7 +505,10 @@ void main() {
       // Seat 1 does not hold a seven.
       engine.applyAction(
         state,
-        PlayTurnAction(playerId: testOpponentLeftId, cards: state.hands[1]),
+        PlayTurnAction(
+          playerId: testOpponentLeftId,
+          cards: state.hands[1].cards,
+        ),
       );
       expect(state.deck.wish, CardFace.seven);
       engine.applyAction(
@@ -510,7 +524,10 @@ void main() {
       );
       engine.applyAction(
         state,
-        PlayTurnAction(playerId: testOpponentRightId, cards: state.hands[3]),
+        PlayTurnAction(
+          playerId: testOpponentRightId,
+          cards: state.hands[3].cards,
+        ),
       );
       expect(state.deck.wish, CardFace.none);
     });
@@ -577,7 +594,7 @@ void main() {
             ..lastPlayedTurn = turn
             ..trickCards.add(card);
       for (final seat in out) {
-        state.hands[seat].clear();
+        state.hands[seat] = Hand.empty;
         state.score = state.score.withFinished(seat);
       }
       return state;
@@ -692,8 +709,8 @@ void main() {
   test('the turn goes around the table and skips players who are out', () {
     final state = fxState(phase: GamePhase.play);
     expect([for (var s = 0; s < 4; s++) state.seatAfter(s)], [1, 2, 3, 0]);
-    state.hands[1].clear();
-    state.hands[2].clear();
+    state.hands[1] = Hand.empty;
+    state.hands[2] = Hand.empty;
     expect(state.seatAfter(0), 3);
   });
 

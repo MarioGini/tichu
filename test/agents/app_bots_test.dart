@@ -8,6 +8,7 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/game_record.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/test_bots.dart';
@@ -145,8 +146,8 @@ class _PhoenixEngine extends RecordingGameEngine {
     for (var seat = 0; seat < 4; seat++) {
       final cards = seat == 2 ? hand : rest.take(14).toList();
       if (seat != 2) rest.removeRange(0, 14);
-      state.hands[seat] = cards.sublist(0, 8);
-      state.reserved[seat] = cards.sublist(8);
+      state.hands[seat] = Hand(cards.take(8));
+      state.reserved[seat] = Hand(cards.skip(8));
     }
   }
 }

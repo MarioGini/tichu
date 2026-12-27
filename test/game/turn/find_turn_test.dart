@@ -2,391 +2,100 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/turn/find_turn.dart';
-import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/full_deck.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
+import '../../utils/cards.dart';
+
 void main() {
-  group('singles', () {
-    test('standardTest', () {
-      final testCard = Card(CardFace.seven, CardColor.black);
-      expect(checkSingle(testCard), TichuTurn(TurnType.single, [testCard]));
+  // (the cards, what they are, the turn's cards, its value)
+  for (final (text, type, played, value) in const [
+    ('7b', TurnType.single, '7', 7),
+    ('Ph8.5', TurnType.single, 'Ph8.5', 8.5),
+    ('Dr', TurnType.single, 'Dr', 25),
+    ('Dog', TurnType.dog, 'Dog', 1),
+    ('5u 5r', TurnType.pair, '5 5', 5),
+    ('5u Ph', TurnType.pair, 'Ph5 5', 5),
+    ('5u 5r 5b', TurnType.triplet, '5 5 5', 5),
+    ('5u 5r Ph', TurnType.triplet, 'Ph5 5 5', 5),
+    ('9u 9r 9b 9g', TurnType.bomb, '9 9 9 9', 9),
+    ('5u 5r 6b Ph', TurnType.pairStraight, 'Ph6 6 5 5', 6),
+    ('8r 8g 9b 9u 10b 10r', TurnType.pairStraight, '10 10 9 9 8 8', 10),
+    ('5b 5g 6u 6g 7r Ph', TurnType.pairStraight, 'Ph7 7 6 6 5 5', 7),
+    ('5b 4g 3u 2u 1', TurnType.straight, '5 4 3 2 1', 5),
+    ('10b Jb Qb Kg Au', TurnType.straight, 'A K Q J 10', 14),
+    ('5b 6b 8g 9u Ph', TurnType.straight, '9 8 Ph7 6 5', 9),
+    ('6b 7g 8g 9u Ph', TurnType.straight, 'Ph10 9 8 7 6', 10),
+    ('Jb Qg Kg Au Ph', TurnType.straight, 'A K Q J Ph10', 14),
+    ('6r 7r 8r 9r 10r', TurnType.bomb, '10 9 8 7 6', 30),
+    ('6r 7r 8r 9r 10r Jr', TurnType.bomb, 'J 10 9 8 7 6', 51),
+    ('6r 7r 8r 9r Ph', TurnType.straight, 'Ph10 9 8 7 6', 10),
+    ('1 2r 3r 4r 5r', TurnType.straight, '5 4 3 2 1', 5),
+    ('6b 6g 9b 9g 9r', TurnType.fullHouse, '9 9 9 6 6', 9),
+    ('6b 6g 6r 9b 9g', TurnType.fullHouse, '6 6 6 9 9', 6),
+    ('6b 6g 6r 9b Ph', TurnType.fullHouse, '6 6 6 Ph9 9', 6),
+    // The Phoenix joins the higher pair unless it has a value.
+    ('5b 5g Kr Kb Ph', TurnType.fullHouse, 'PhK K K 5 5', 13),
+    ('5b 5g Kr Kb Ph5', TurnType.fullHouse, 'Ph5 5 5 K K', 5),
+    // A value that makes no combination is not kept.
+    ('5u Ph4', TurnType.pair, 'Ph5 5', 5),
+    ('4u 4r Ph5', TurnType.triplet, 'Ph4 4 4', 4),
+    ('5u Ph14', TurnType.pair, 'Ph5 5', 5),
+    ('3b 4g 5u 6u Ph2', TurnType.straight, '6 5 4 3 Ph2', 6),
+    // No combination.
+    ('', TurnType.none, '', 0),
+    ('5u 6r', TurnType.none, '', 0),
+    ('Dr Ph', TurnType.none, '', 0),
+    ('1 Ph', TurnType.none, '', 0),
+    ('Dog 5u', TurnType.none, '', 0),
+    ('9u 9r 9b Ph 9g', TurnType.none, '', 0),
+    ('5u 5r 6b 7b', TurnType.none, '', 0),
+    ('5u 5r 7b 7g', TurnType.none, '', 0),
+    ('2b 3g 4u 6u 7b', TurnType.none, '', 0),
+    ('2b 3g 6u 7b Ph5', TurnType.none, '', 0),
+    ('1 3g 4u 6u 7b Ph', TurnType.none, '', 0),
+    ('Jb Qb Kg Au Dr', TurnType.none, '', 0),
+    ('Kb Kg Ku 1 Ph', TurnType.none, '', 0),
+    ('1 Ph 2g 2u', TurnType.none, '', 0),
+    ('5b 5g 6u 6g 7r Ph 8b', TurnType.none, '', 0),
+    ('5u Ph5 Ph5', TurnType.none, '', 0),
+    ('5u 5u', TurnType.none, '', 0),
+  ]) {
+    test('$text: ${type.name} $played', () {
+      final random = Random(1);
+      for (var i = 0; i < 5; i++) {
+        final turn = getTurn(cards(text)..shuffle(random));
+        expect(turn.type, type);
+        expect(turn.value, value);
+        final expected = played.replaceAll('PhK', 'Ph13');
+        expect(ranks(turn.cards), expected);
+      }
     });
-    test('phoenixTest', () {
-      const testCard = Card.phoenix(8.5);
-      expect(
-        checkSingle(testCard),
-        TichuTurn(TurnType.single, const [testCard]),
-      );
-    });
-    test('dragonTest', () {
-      final testCard = Card(CardFace.dragon, CardColor.special);
-      expect(checkSingle(testCard), TichuTurn(TurnType.single, [testCard]));
-    });
-    test('dogTest', () {
-      final testCard = Card(CardFace.dog, CardColor.special);
-      expect(checkSingle(testCard), TichuTurn(TurnType.dog, [testCard]));
-    });
-  });
-  group('pairs', () {
-    test('standardTest', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-      ];
-      expect(checkForPair(cards), TichuTurn(TurnType.pair, cards));
-    });
-    test('phoenixInvalidTest', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        const Card.phoenix(4),
-      ];
-      expect(checkForPair(cards), TichuTurn(TurnType.pair, cards));
-    });
-    test('phoenixFromHandSelection', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      final expected = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card.phoenix(Card.getValue(CardFace.five)),
-      ];
-      expect(getTurn(cards), TichuTurn(TurnType.pair, expected));
-    });
-    test('phoenixValidTest', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        const Card.phoenix(5),
-      ];
-      expect(checkForPair(cards), TichuTurn(TurnType.pair, cards));
-    });
+  }
 
-    test('dragonWithPhoenixIsInvalidPair', () {
-      final cards = <Card>[
-        Card(CardFace.dragon, CardColor.special),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      expect(getTurn(cards), TichuTurn.invalid());
-    });
-
-    test('mahjongWithPhoenixIsInvalidPair', () {
-      final cards = <Card>[
-        Card(CardFace.mahJong, CardColor.special),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      expect(getTurn(cards), TichuTurn.invalid());
-    });
-  });
-  group('triplets', () {
-    test('standardTest', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.five, CardColor.black),
-      ];
-      expect(checkForTriplet(cards), TichuTurn(TurnType.triplet, cards));
-    });
-    test('phoenixInvalidTest', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.green),
-        const Card.phoenix(4),
-      ];
-      expect(checkForTriplet(cards), TichuTurn(TurnType.triplet, cards));
-    });
-    test('phoenixValidTest', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.green),
-        Card.phoenix(Card.getValue(CardFace.five)),
-      ];
-      expect(checkForTriplet(cards), TichuTurn(TurnType.triplet, cards));
-    });
-    test('phoenixFromHandSelection', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.green),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      final expected = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.green),
-        Card.phoenix(Card.getValue(CardFace.five)),
-      ];
-      expect(getTurn(cards), TichuTurn(TurnType.triplet, expected));
-    });
-  });
-  group('quartets', () {
-    test('bombTest', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.five, CardColor.black),
-        Card(CardFace.five, CardColor.green),
-      ];
-      expect(checkForQuartet(cards), TichuTurn(TurnType.bomb, cards));
-    });
-    test('pairStraightTest', () {
-      // The list should be sorted.
-      final cards = <Card>[
-        Card(CardFace.six, CardColor.green),
-        Card.phoenix(Card.getValue(CardFace.six)),
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.green),
-      ];
-      expect(checkForQuartet(cards), TichuTurn(TurnType.pairStraight, cards));
-    });
-  });
-  group('fiveCards', () {
-    test('standardStraightTest', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.seven, CardColor.green),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.eight, CardColor.green),
-      ];
-      expect(checkFives(cards), TichuTurn(TurnType.straight, cards));
-    });
-    test('phoenixStraightTest', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-        Card.phoenix(Card.getValue(CardFace.seven)),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.eight, CardColor.green),
-      ];
-      expect(checkFives(cards), TichuTurn(TurnType.straight, cards));
-    });
-    test('phoenixStraightFromHandSelection', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.eight, CardColor.green),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      final expected = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.eight, CardColor.green),
-        Card.phoenix(Card.getValue(CardFace.seven)),
-      ];
-      expect(getTurn(cards), TichuTurn(TurnType.straight, expected));
-    });
-    test('straightBombTest', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.seven, CardColor.blue),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.eight, CardColor.blue),
-      ];
-      expect(checkFives(cards), TichuTurn(TurnType.bomb, cards));
-    });
-    test('fullHouseTest', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.black),
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.four, CardColor.green),
-        Card(CardFace.six, CardColor.blue),
-        Card.phoenix(Card.getValue(CardFace.six)),
-      ];
-      expect(checkFives(cards), TichuTurn(TurnType.fullHouse, cards));
-    });
-    test('fullHouseFromHandSelection', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.black),
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.four, CardColor.green),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      final expected = <Card>[
-        Card(CardFace.four, CardColor.black),
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.four, CardColor.green),
-        Card(CardFace.six, CardColor.blue),
-        Card.phoenix(Card.getValue(CardFace.six)),
-      ];
-      expect(getTurn(cards), TichuTurn(TurnType.fullHouse, expected));
-    });
-  });
-  test('card lists a client may send: repeated or not in the deck', () {
-    // The engine reads a play before it checks the hand holds it, so any
-    // list is read without throwing.
-    final cards = [
-      for (final face in CardFace.values)
-        for (final color in CardColor.values) Card(face, color),
+  test('any card list a client may send is read without throwing', () {
+    // The engine reads a play before it checks that the hand holds it.
+    final all = [
+      ...fullDeck,
+      Card(CardFace.none, CardColor.red),
+      for (final face in CardFace.values) Card(face, CardColor.special),
       const Card.phoenix(7),
       const Card.phoenix(7.5),
     ];
-    final rng = Random(5);
+    final random = Random(5);
     for (var i = 0; i < 20000; i++) {
-      final played = [
-        for (var k = 1 + rng.nextInt(8); k > 0; k--)
-          cards[rng.nextInt(cards.length)],
-      ];
-      getTurn(List.of(played));
-      generateLegalTurns(DeckState.empty(), played);
+      getTurn([
+        for (var k = random.nextInt(9); k > 0; k--)
+          all[random.nextInt(all.length)],
+      ]);
     }
   });
 
-  group('checkBigTurns', () {
-    test('eightStraightTest', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.five, CardColor.green),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.jack, CardColor.blue),
-        Card(CardFace.seven, CardColor.blue),
-        Card(CardFace.eight, CardColor.blue),
-        Card(CardFace.nine, CardColor.blue),
-        Card(CardFace.ten, CardColor.blue),
-      ];
-      expect(checkBigTurns(cards), TichuTurn(TurnType.straight, cards));
-    });
-    test('fourPairStraightTest', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.four, CardColor.green),
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.five, CardColor.black),
-        Card(CardFace.six, CardColor.black),
-        Card(CardFace.seven, CardColor.blue),
-        Card(CardFace.seven, CardColor.red),
-      ];
-      expect(checkBigTurns(cards), TichuTurn(TurnType.pairStraight, cards));
-    });
-    test('pairStraightFromHandSelection', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.six, CardColor.green),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      final expected = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.six, CardColor.green),
-        Card.phoenix(Card.getValue(CardFace.six)),
-      ];
-      expect(getTurn(cards), TichuTurn(TurnType.pairStraight, expected));
-    });
-    test('sixStraightBombTest', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.seven, CardColor.blue),
-        Card(CardFace.eight, CardColor.blue),
-        Card(CardFace.nine, CardColor.blue),
-      ];
-      expect(checkBigTurns(cards), TichuTurn(TurnType.bomb, cards));
-    });
-  });
-  group('getTurn', () {
-    test('twoPairsTest', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.four, CardColor.green),
-        Card(CardFace.five, CardColor.blue),
-        Card.phoenix(Card.getValue(CardFace.five)),
-      ];
-      expect(getTurn(cards), TichuTurn(TurnType.pairStraight, cards));
-    });
-    test('phoenixMismatchedValueFormsTripletOfItsPartners', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.four, CardColor.green),
-        Card.phoenix(Card.getValue(CardFace.five)),
-      ];
-      // The Phoenix stands for a four, not the five it was sent as.
-      final expected = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.four, CardColor.green),
-        Card.phoenix(Card.getValue(CardFace.four)),
-      ];
-      expect(getTurn(cards), TichuTurn(TurnType.triplet, expected));
-    });
-    test('straightFromHandSelection', () {
-      final cards = <Card>[
-        Card(CardFace.nine, CardColor.blue),
-        Card(CardFace.eight, CardColor.green),
-        Card(CardFace.seven, CardColor.blue),
-        Card(CardFace.six, CardColor.red),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      final expected = <Card>[
-        Card(CardFace.nine, CardColor.blue),
-        Card(CardFace.eight, CardColor.green),
-        Card(CardFace.seven, CardColor.blue),
-        Card(CardFace.six, CardColor.red),
-        Card.phoenix(Card.getValue(CardFace.ten)),
-      ];
-      expect(getTurn(cards), TichuTurn(TurnType.straight, expected));
-    });
-    test('invalidStraightTest', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card.phoenix(Card.getValue(CardFace.five)),
-        Card(CardFace.six, CardColor.red),
-        Card(CardFace.seven, CardColor.blue),
-        Card(CardFace.nine, CardColor.green),
-      ];
-      expect(getTurn(cards), TichuTurn.invalid());
-    });
-    test('threePairStraightTest', () {
-      final cards = <Card>[
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.four, CardColor.red),
-        Card(CardFace.five, CardColor.red),
-        Card.phoenix(Card.getValue(CardFace.five)),
-        Card(CardFace.six, CardColor.black),
-        Card(CardFace.six, CardColor.red),
-      ];
-      expect(getTurn(cards), TichuTurn(TurnType.pairStraight, cards));
-    });
-
-    test('invalid when two phoenix cards are present', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-        Card.phoenix(Card.getValue(CardFace.five)),
-        Card.phoenix(Card.getValue(CardFace.five)),
-      ];
-      expect(getTurn(cards), TichuTurn.invalid());
-    });
-
-    test('phoenix resolves as straight in six-card hand', () {
-      final cards = <Card>[
-        Card(CardFace.two, CardColor.blue),
-        Card(CardFace.three, CardColor.red),
-        Card(CardFace.four, CardColor.green),
-        Card(CardFace.five, CardColor.black),
-        Card(CardFace.seven, CardColor.blue),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-
-      final turn = getTurn(cards);
-      expect(turn.type, TurnType.straight);
-      expect(turn.cards, hasLength(6));
-    });
-
-    test('phoenix resolves in long pair-straight when possible', () {
-      final cards = <Card>[
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.six, CardColor.green),
-        Card(CardFace.six, CardColor.black),
-        Card(CardFace.seven, CardColor.blue),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-
-      final turn = getTurn(cards);
-      expect(turn.type, TurnType.pairStraight);
-    });
+  test('a longer straight flush beats a shorter, higher one', () {
+    final tenToAce = getTurn(cards('10g Jg Qg Kg Ag'));
+    final twoToSeven = getTurn(cards('2u 3u 4u 5u 6u 7u'));
+    expect(beats(twoToSeven, tenToAce), isTrue);
+    expect(beats(tenToAce, twoToSeven), isFalse);
   });
 }

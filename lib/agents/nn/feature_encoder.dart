@@ -9,6 +9,7 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -105,21 +106,19 @@ class FeatureEncoder {
   final GameSnapshot snapshot;
   final int seat;
 
-  final List<Card> _hand;
-
-  /// The cards in my hand.
-  final CardMasks _handCards;
+  /// My hand.
+  final Hand _hand;
 
   /// Shared, cached card knowledge (played / unseen cards).
   final CardKnowledge _k;
 
-  late final HandShape _handShape = HandShape.fromMasks(_handCards);
+  late final HandShape _handShape = HandShape(_hand);
 
   late final ClaimSolver _claimSolver = ClaimSolver.of(_k);
 
   /// Claim analysis of my current hand (its score is also the after-pass
   /// value), see [ClaimResult.writeScore].
-  late final ClaimHand _claimHand = _claimSolver.handOf(_handCards);
+  late final ClaimHand _claimHand = _claimSolver.handOf(_hand);
   int get _handClaim => _claimHand.score;
 
   /// Where [stateFeatures] are written (null: a new list): a caller that
@@ -131,7 +130,6 @@ class FeatureEncoder {
     required this.seat,
     this._stateBuffer,
   }) : _hand = snapshot.hands[seat],
-       _handCards = _masksOf(snapshot.hands[seat]),
        _k = CardKnowledge.of(snapshot, seat);
 
   // ── State ────────────────────────────────────────────────────────────────
@@ -215,16 +213,11 @@ class FeatureEncoder {
 
     var maxRank = 0.0;
     var minRank = double.infinity;
-    final remaining = _remaining..copy(_handCards);
-    var left = _hand.length;
     final cards = play.cards;
+    final remaining = _hand.minus(cards);
+    final left = remaining.length;
     for (var i = 0; i < cards.length; i++) {
       final card = cards[i];
-      final slot = cardSlot(card);
-      if (slot >= 0 && remaining.has(slot)) {
-        remaining.toggle(slot);
-        left--;
-      }
       final hist = _histIndex(card);
       if (hist >= 0) {
         out[offset + 23 + hist] += hist < 13 ? 0.25 : 1.0;
@@ -262,9 +255,9 @@ class FeatureEncoder {
 
     // Bombs are ignored on purpose: the bomb threat always exists and is
     // rare, so "unbeatable" means no non-bomb play can beat it.
-    out[offset + 21] = _k.isUnbeatable(play) ? 1.0 : 0.0;
+    out[offset + 21] = _k.canBeBeaten(play) ? 0.0 : 1.0;
 
-    final after = _after..load(remaining);
+    final after = HandShape(remaining);
     if (play.type != TurnType.bomb && after.bombs < _handShape.bombs) {
       out[offset + 22] = 1.0;
     }
@@ -280,13 +273,12 @@ class FeatureEncoder {
     // this one; for a single the share of unseen cards that beat it (the
     // chance a one-card opponent's last card does); whether the left /
     // right opponent still holds enough cards to answer it.
-    final beaters = _k.beaterCount(play);
+    final beaters = _k.isTracking ? _k.beaterCount(play) : 0;
     if (beaters > 0) {
       final o = offset + actionBeatOffset;
       out[o] = _unit(beaters / (play.type == TurnType.single ? 16.0 : 13.0));
       if (play.type == TurnType.single) {
-        final total = _k.unseenTotal;
-        if (total > 0) out[o + 1] = _unit(beaters / total);
+        out[o + 1] = _unit(beaters / _k.unseen.length);
       }
       if (_leftCount >= play.cards.length) out[o + 2] = 1.0;
       if (_rightCount >= play.cards.length) out[o + 3] = 1.0;
@@ -307,18 +299,27 @@ class FeatureEncoder {
 double _unit(double x) => x < 0.0 ? 0.0 : (x > 1.0 ? 1.0 : x);
 double _signedUnit(double x) => x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x);
 
-CardMasks _masksOf(List<Card> cards) {
-  final masks = CardMasks();
-  for (var i = 0; i < cards.length; i++) {
-    final slot = cardSlot(cards[i]);
-    if (slot >= 0) masks.toggle(slot);
+/// Sets the slots ([cardSlot]) of the cards of [hand] from [offset] on.
+void _writeCards(Float64List f, int offset, Hand hand) {
+  for (var color = 0; color < 4; color++) {
+    final suit = hand.suit(color);
+    final o = offset + color * 13 - 2;
+    for (var rank = 2; rank <= 14; rank++) {
+      if (suit & (1 << rank) != 0) f[o + rank] = 1.0;
+    }
   }
-  return masks;
+  for (var i = 0; i < 4; i++) {
+    if (hand.holds(_specials[i])) f[offset + 52 + i] = 1.0;
+  }
 }
 
-/// The hand after a play (scratch of [FeatureEncoder.writeActionFeatures]).
-final CardMasks _remaining = CardMasks();
-final HandShape _after = HandShape();
+/// The faces of the slots 52 to 55.
+const List<CardFace> _specials = [
+  CardFace.mahJong,
+  CardFace.dog,
+  CardFace.phoenix,
+  CardFace.dragon,
+];
 
 /// Rank used for highest/lowest-rank features. A played phoenix takes its
 /// assigned value; dragon = 15, mahjong = 1, dog = 0.

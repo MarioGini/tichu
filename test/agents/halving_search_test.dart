@@ -19,7 +19,9 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/simulation.dart';
+import 'package:tichu/game/turn/hand.dart';
 
+import '../utils/cards.dart';
 import '../utils/test_bots.dart';
 
 /// A world evaluator with true action values [truth] plus world noise
@@ -124,9 +126,8 @@ Future<List<GameEngineState>> _states(
   return out;
 }
 
-String _key(GameAction a) => a is PlayTurnAction
-    ? EndgameSearcher.slotKey(a.cards)
-    : a.runtimeType.toString();
+String _key(GameAction a) =>
+    a is PlayTurnAction ? ranks(Hand(a.cards)) : a.runtimeType.toString();
 
 void main() {
   group('sequentialHalving', () {

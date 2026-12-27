@@ -7,6 +7,7 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/belief_transformer.dart';
 import 'package:tichu/agents/nn/linear.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// Deals whole hands from the belief net's tokens, card by card from the
@@ -406,7 +407,10 @@ class HandDealer implements WorldDealer {
     }
     return [
       for (var s = 0; s < 4; s++)
-        if (s == unseen.seat) unseen.known[s] else hands[unseen.relative(s)],
+        if (s == unseen.seat)
+          unseen.known[s]
+        else
+          Hand(hands[unseen.relative(s)]),
     ];
   }
 }

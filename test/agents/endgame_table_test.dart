@@ -12,6 +12,7 @@ import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -50,7 +51,7 @@ const List<CardFace> _specials = [
 
 CardFace _faceOf(int rank) => CardFace.ranks[rank - 2];
 
-String _show(List<Card> cards) => [
+String _show(Iterable<Card> cards) => [
   for (final c in cards)
     if (c.face.isRank) '${rankLabel(c.face)}${c.color.index}' else c.face.name,
 ].join(' ');
@@ -120,9 +121,7 @@ GameEngineState _synthetic(
     targetScore: 100000,
   );
   state.phase = GamePhase.play;
-  for (final hand in state.hands) {
-    hand.clear();
-  }
+  state.hands.fillRange(0, 4, Hand.empty);
   final f = rng.nextInt(4);
   final s = (f + 1 + 2 * rng.nextInt(2)) % 4;
   final t = (f + 2) % 4;
@@ -172,8 +171,8 @@ GameEngineState _synthetic(
   while (cHand.length < nC) {
     cHand.add(deck.removeLast());
   }
-  state.hands[t] = tHand;
-  state.hands[c] = cHand;
+  state.hands[t] = Hand(tHand);
+  state.hands[c] = Hand(cHand);
   // A trick left on the table by F or S, who went out with it.
   final trick = <Card>[];
   if (heldBy != null) {
@@ -210,8 +209,8 @@ GameEngineState _synthetic(
     state.deck = DeckState.empty(wished);
     final leader = rng.nextBool() ? t : c;
     if (lead != null) {
-      state.hands[leader] = List.of(lead);
-      state.hands[leader == t ? c : t] = List.of(answer!);
+      state.hands[leader] = Hand(lead);
+      state.hands[leader == t ? c : t] = Hand(answer!);
     }
     state.currentSeat = leader;
     return state;
@@ -315,7 +314,7 @@ List<GiveDragonAction> _gifts(GameEngineState s, int seat) => [
 ];
 
 /// The distinct [cards] as a bit set.
-int _cardSet(List<Card> cards) {
+int _cardSet(Iterable<Card> cards) {
   var set = 0;
   for (final c in cards) {
     // Special cards share the bits above the 4 x 13 ranked ones.
@@ -866,7 +865,7 @@ void main() {
       // wish when it holds the Mah Jong, and the pass.
       final candidates = <GameAction>[
         PassAction(playerId: s.players[seat].id),
-        for (final combo in combinationsOf(hand))
+        for (final combo in combinationsOf(hand.cards))
           for (final w in [
             CardFace.none,
             if (combo.cards.any((c) => c.face == CardFace.mahJong))

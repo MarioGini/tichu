@@ -6,13 +6,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 abstract interface class WishStrategy {
   /// The face [seat] wishes when playing the Mah Jong; [passed] is the
   /// player's own schupf this round, if known.
-  CardFace selectWish(
-    GameSnapshot snapshot,
-    int seat,
-    List<Card> hand,
-    DeckState deck, {
-    SchupfAction? passed,
-  });
+  CardFace selectWish(GameSnapshot snapshot, int seat, {SchupfAction? passed});
 }
 
 /// Wishes only a face that binds someone else: one the own hand lacks and
@@ -54,14 +48,9 @@ class DefaultWishStrategy implements WishStrategy {
   ];
 
   @override
-  CardFace selectWish(
-    GameSnapshot snapshot,
-    int seat,
-    List<Card> hand,
-    DeckState deck, {
-    SchupfAction? passed,
-  }) {
+  CardFace selectWish(GameSnapshot snapshot, int seat, {SchupfAction? passed}) {
     final hands = snapshot.hands;
+    final hand = hands[seat];
     final opponentsIn = [
       hands[(seat + 1) % 4],
       hands[(seat + 3) % 4],
@@ -71,19 +60,20 @@ class DefaultWishStrategy implements WishStrategy {
 
     final knowledge = CardKnowledge.of(snapshot, seat);
     final toPartner = passed?.toPartner;
-    final partnerFace = toPartner != null && knowledge.isUnseen(toPartner)
+    final partnerFace =
+        toPartner != null && knowledge.unseen.contains(toPartner)
         ? toPartner.face
         : null;
 
     bool bindsOthers(CardFace face) =>
         face.isRank &&
         face != partnerFace &&
-        !hand.any((c) => c.face == face) &&
-        knowledge.unseenCount(face) > 0;
+        !hand.holds(face) &&
+        knowledge.unseen.holds(face);
 
     if (passed != null) {
       for (final card in [passed.toLeft, passed.toRight]) {
-        if (knowledge.isUnseen(card) && bindsOthers(card.face)) {
+        if (knowledge.unseen.contains(card) && bindsOthers(card.face)) {
           return card.face;
         }
       }

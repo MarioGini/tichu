@@ -5,6 +5,7 @@ import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/round_log.dart';
 import 'package:tichu/game/turn/full_deck.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 final List<Card> _cardsByIndex = [...fullDeck]
@@ -48,8 +49,8 @@ GameEngineState replayGameRecord({
     final dealt = dealtHands(rounds[r]);
     for (var seat = 0; seat < 4; seat++) {
       final cards = [for (final i in dealt[seat]) _cardsByIndex[i]];
-      state.hands[seat] = cards.sublist(0, 8);
-      state.reserved[seat] = cards.sublist(8);
+      state.hands[seat] = Hand(cards.take(8));
+      state.reserved[seat] = Hand(cards.skip(8));
     }
     final steps = replayRoundLog(rounds[r], names);
     if (dealt.first.length < 14) {

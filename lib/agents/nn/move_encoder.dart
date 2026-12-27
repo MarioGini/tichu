@@ -70,7 +70,7 @@ MoveSequence encodeMoves(GameSnapshot snapshot, int seat) {
   if (snapshot.phase == GamePhase.play && pass != null) {
     final known = CardKnowledge.of(snapshot, seat);
     for (final (k, card) in pass.cards.indexed) {
-      if (known.isUnseen(card)) {
+      if (known.unseen.contains(card)) {
         playedAt[cardSlot(card)] = MoveSequence.heldBy(k);
       }
     }

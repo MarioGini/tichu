@@ -6,6 +6,7 @@ import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../../utils/test_bots.dart';
@@ -48,9 +49,9 @@ void main() {
       if (action != null) engine.applyAction(state, action);
     }
     final leader = state.currentSeat;
-    state.hands[leader] = [_phoenix];
+    state.hands[leader] = Hand([_phoenix]);
     for (var i = 0; i < 3; i++) {
-      state.hands[(leader + 1 + i) % 4] = others[i];
+      state.hands[(leader + 1 + i) % 4] = Hand(others[i]);
     }
     engine.applyAction(
       state,

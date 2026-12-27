@@ -18,6 +18,7 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/playout_table.dart';
 import 'package:tichu/game/simulation.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 export 'package:tichu/agents/matched_dealer.dart'
@@ -188,15 +189,13 @@ Deal dealUnseen(
   if (dealer != null) return dealer.deal(random);
   final unseen = UnseenCards.of(state, seat);
   final pool = unseen.pool..shuffle(random);
-  final dealt = [
-    for (final hand in unseen.known) [...hand],
-  ];
+  final dealt = [for (var s = 0; s < 4; s++) <Card>[]];
   if (holders == null) {
     var next = 0;
     for (final other in unseen.others) {
       dealt[other].addAll(pool.getRange(next, next += unseen.room[other]));
     }
-    return dealt;
+    return unseen.dealTo(dealt);
   }
   final room = [...unseen.room];
   for (final card in pool) {
@@ -220,7 +219,7 @@ Deal dealUnseen(
     dealt[pick].add(card);
     room[pick]--;
   }
-  return dealt;
+  return unseen.dealTo(dealt);
 }
 
 /// The deals that keep the partner's high-card promise under [convention]
@@ -390,10 +389,8 @@ class EndgameSearcher implements DecisionSearch {
     if (chosen is PassAction) {
       if (options.canPass) chosenIndex = turns.length;
     } else if (chosen is PlayTurnAction) {
-      final key = slotKey(chosen.cards);
-      for (var i = 0; i < turns.length && chosenIndex < 0; i++) {
-        if (slotKey(turns[i].cards) == key) chosenIndex = i;
-      }
+      final cards = Hand(chosen.cards);
+      chosenIndex = turns.indexWhere((turn) => Hand(turn.cards) == cards);
     }
     if (chosenIndex < 0) return chosen;
 
@@ -639,7 +636,7 @@ class EndgameSearcher implements DecisionSearch {
     final fork = _forks.isEmpty ? base.copy() : _forks.removeLast()
       ..copyFrom(base);
     for (var seat = 0; seat < 4; seat++) {
-      refill(fork.hands[seat], deal[seat]);
+      fork.hands[seat] = deal[seat];
     }
     return fork;
   }
@@ -753,12 +750,6 @@ class EndgameSearcher implements DecisionSearch {
     return h;
   }
 
-  /// Order-independent key of a set of cards.
-  static String slotKey(List<Card> cards) {
-    final slots = [for (final c in cards) cardSlot(c)]..sort();
-    return slots.join(',');
-  }
-
   /// The Dragon gift to play instead of [chosen] (the rule's choice of
   /// [agent]) once the first two players out were on different teams: to
   /// the opponent still holding cards ([EndgameTable.dragonGift]). Who gets
@@ -787,7 +778,7 @@ class EndgameSearcher implements DecisionSearch {
     }
     if (a is PassAction && b is PassAction) return true;
     if (a is PlayTurnAction && b is PlayTurnAction) {
-      return slotKey(a.cards) == slotKey(b.cards) && a.inputWish == b.inputWish;
+      return Hand(a.cards) == Hand(b.cards) && a.inputWish == b.inputWish;
     }
     return false;
   }

@@ -3,6 +3,7 @@ import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// A game as the engine plays it. Players are seats 0 to 3 here and in all
@@ -13,23 +14,23 @@ class GameEngineState {
     required this.gameId,
     required this.players,
     required this.hands,
-    List<List<Card>>? reserved,
+    List<Hand>? reserved,
     ScoreState? score,
     this.currentSeat = 0,
     this.phase = GamePhase.play,
   }) : reserved = reserved ?? noCards(),
        score = score ?? const ScoreState();
 
-  static List<List<Card>> noCards() => [for (var s = 0; s < 4; s++) <Card>[]];
+  static List<Hand> noCards() => List.filled(4, Hand.empty);
 
   final String gameId;
 
   /// By seat.
   final List<GamePlayer> players;
-  final List<List<Card>> hands;
+  final List<Hand> hands;
 
   /// The last six cards of each seat until the Grand Tichu decisions.
-  final List<List<Card>> reserved;
+  final List<Hand> reserved;
 
   ScoreState score;
   GamePhase phase;
@@ -108,8 +109,8 @@ class GameEngineState {
   /// allocating new ones for every playout.
   void copyFrom(GameEngineState other) {
     for (var seat = 0; seat < 4; seat++) {
-      refill(hands[seat], other.hands[seat]);
-      refill(reserved[seat], other.reserved[seat]);
+      hands[seat] = other.hands[seat];
+      reserved[seat] = other.reserved[seat];
       hasPlayed[seat] = other.hasPlayed[seat];
       grandTichuDecisions[seat] = other.grandTichuDecisions[seat];
       schupf[seat] = other.schupf[seat];

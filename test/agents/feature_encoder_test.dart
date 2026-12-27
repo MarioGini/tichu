@@ -5,8 +5,8 @@ import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
+import '../utils/cards.dart';
 import 'ai_test_fixtures.dart';
-
 import 'feature_encoder_fixtures.dart';
 
 void main() {
@@ -185,31 +185,12 @@ void main() {
   });
 
   test('HandShape detects straights with phoenix and full houses', () {
-    List<int> slots(List<Card> cards) => [
-      for (final card in cards) cardSlot(card),
-    ];
-    final straight = HandShape.fromSlots(
-      slots([
-        c(CardFace.three),
-        c(CardFace.four),
-        c(CardFace.six),
-        c(CardFace.seven),
-        c(CardFace.phoenix, CardColor.special),
-      ]),
-    );
+    final straight = HandShape(hand('3b 4b 6b 7b Ph'));
     expect(straight.hasStraight, isTrue);
     expect(straight.longestRun, 5);
     expect(straight.estPlays, 1);
 
-    final fullHouse = HandShape.fromSlots(
-      slots([
-        c(CardFace.nine),
-        c(CardFace.nine, CardColor.red),
-        c(CardFace.nine, CardColor.blue),
-        c(CardFace.king),
-        c(CardFace.king, CardColor.red),
-      ]),
-    );
+    final fullHouse = HandShape(hand('9b 9r 9u Kb Kr'));
     expect(fullHouse.triplets, 1);
     expect(fullHouse.pairs, 1);
     expect(fullHouse.estPlays, 1);

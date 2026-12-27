@@ -102,9 +102,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   @override
   TichuTurn? selectTurnOrPass(
     GameSnapshot snapshot,
-    List<TichuTurn> legalTurns,
-    DeckState deck,
-    List<Card> hand, {
+    List<TichuTurn> legalTurns, {
     required bool canPass,
   }) {
     if (legalTurns.isEmpty) {

@@ -18,6 +18,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/headless/ai_specs.dart';

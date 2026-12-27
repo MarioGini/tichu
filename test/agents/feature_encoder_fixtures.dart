@@ -1,7 +1,8 @@
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-Card c(CardFace face, [CardColor color = CardColor.black]) => Card(face, color);
+Card c(CardFace face, [CardColor color = CardColor.black]) =>
+    Card(face, face.isRank ? color : CardColor.special);
 
 int slot(String group, int i) => switch (group) {
   'hand' => handOffset + i,

@@ -73,6 +73,7 @@ import 'package:tichu/game/engine_state.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/simulation.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/headless/play_options.dart';
@@ -122,7 +123,7 @@ List<int> _scoredBy(GameRecordRow record, GameEngineState end) {
   final teams = List<int>.filled(CardKnowledge.slotCount, -1);
   final order = end.score.finishOrder;
   if (end.score.rounds.last.isMatch) return teams;
-  void award(List<Card> cards, int team) {
+  void award(Iterable<Card> cards, int team) {
     for (final card in cards) {
       teams[cardSlot(card)] = team;
     }
@@ -265,23 +266,14 @@ final Map<int, (int, int)> _memo = {};
 
 /// [_minPlays] of a hand as [plays, singles], counting Dog and Dragon as
 /// singles of their own.
-List<int> _handPlays(List<Card> hand) {
+List<int> _handPlays(Hand hand) {
   final counts = List<int>.filled(15, 0);
-  var phoenix = false;
-  var extra = 0;
-  for (final card in hand) {
-    final slot = cardSlot(card);
-    if (slot < 52) {
-      counts[2 + slot % 13]++;
-    } else if (slot == CardKnowledge.mahJongSlot) {
-      counts[1]++;
-    } else if (slot == CardKnowledge.phoenixSlot) {
-      phoenix = true;
-    } else {
-      extra++; // Dog, Dragon
-    }
+  for (var r = 2; r <= 14; r++) {
+    counts[r] = bitCount(hand.colorsOf(r));
   }
-  final (plays, singles) = _minPlays(counts, phoenix: phoenix);
+  counts[1] = hand.count(CardFace.mahJong);
+  final extra = hand.count(CardFace.dog) + hand.count(CardFace.dragon);
+  final (plays, singles) = _minPlays(counts, phoenix: hand.hasPhoenix);
   return [plays + extra, singles + extra];
 }
 

@@ -2,6 +2,7 @@ import 'package:tichu/game/engine_state.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/round_log.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/transport/game_json.dart';
 
@@ -94,9 +95,9 @@ GameEngineState engineStateFromJson(Json json) {
 }
 
 /// Hands by seat.
-List<List<Json>> handsToJson(List<List<Card>> hands) => [
-  for (final hand in hands) cardsToJson(hand),
+List<List<Json>> handsToJson(List<Hand> hands) => [
+  for (final hand in hands) cardsToJson(hand.cards),
 ];
 
-List<List<Card>> handsFromJson(Object? json) =>
-    listFromJson(json, cardsFromJson);
+List<Hand> handsFromJson(Object? json) =>
+    listFromJson(json, (cards) => Hand(cardsFromJson(cards)));

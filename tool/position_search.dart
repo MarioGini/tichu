@@ -31,6 +31,7 @@ import 'package:tichu/game/record/game_record_replay.dart';
 import 'package:tichu/game/record/round_log.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'src/record_source.dart';
@@ -248,7 +249,7 @@ Future<void> main(List<String> args) async {
 }
 
 /// Card labels; a Phoenix in a combination with the rank it stands for.
-String _cards(List<Card> cards) => cards
+String _cards(Iterable<Card> cards) => cards
     .map(
       (c) => c.face == CardFace.phoenix && c.value >= 2
           ? 'Phoenix(${c.value.toStringAsFixed(0)})'
@@ -259,8 +260,7 @@ String _cards(List<Card> cards) => cards
 bool _sameMove(GameAction a, GameAction b) => switch ((a, b)) {
   (PassAction(), PassAction()) => true,
   (final PlayTurnAction x, final PlayTurnAction y) =>
-    EndgameSearcher.slotKey(x.cards) == EndgameSearcher.slotKey(y.cards) &&
-        _phoenixValue(x) == _phoenixValue(y),
+    Hand(x.cards) == Hand(y.cards) && _phoenixValue(x) == _phoenixValue(y),
   _ => false,
 };
 

@@ -11,6 +11,7 @@ import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/full_deck.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// A `game_record` row (`_GameRecorder` describes it).
@@ -120,8 +121,8 @@ void dealRecordedRound(
     final cards = [
       for (final s in deal[seat] as List<dynamic>) cardOfSlot(s as int),
     ];
-    state.hands[seat] = cards.sublist(0, 8);
-    state.reserved[seat] = cards.sublist(8);
+    state.hands[seat] = Hand(cards.take(8));
+    state.reserved[seat] = Hand(cards.skip(8));
   }
 }
 
@@ -206,7 +207,7 @@ bool endedAsRecorded(GameEngineState state, GameRecordRow record) {
 
 /// Who holds each card slot, seen from [seat]: 0 the left opponent, 1 the
 /// partner, 2 the right one, -1 the player or nobody.
-List<int> holdersAround(List<List<Card>> hands, int seat) {
+List<int> holdersAround(List<Hand> hands, int seat) {
   final holders = List<int>.filled(CardKnowledge.slotCount, -1);
   for (var k = 0; k < 3; k++) {
     for (final card in hands[(seat + 1 + k) % 4]) {

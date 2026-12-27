@@ -449,7 +449,7 @@ const int endgameContextCount = 10;
 Int32List _holdersOf(GameSnapshot snapshot, int seat, Int32List h) {
   h.fillRange(0, h.length, -1);
   for (var k = 0; k < 3; k++) {
-    final cards = snapshot.hands[(seat + 1 + k) % 4];
+    final cards = snapshot.hands[(seat + 1 + k) % 4].cards;
     for (var i = 0; i < cards.length; i++) {
       final slot = cardSlot(cards[i]);
       if (slot >= 0) h[slot] = k;

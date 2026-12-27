@@ -6,15 +6,15 @@ import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/full_deck.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
 /// What a bot decides from: the whole table, by seat. It holds everyone's
 /// cards; agents must only read what their player is entitled to see.
 class GameSnapshot {
   final String gameId;
   final List<GamePlayer> players;
-  final List<List<Card>> hands;
+  final List<Hand> hands;
   final DeckState deck;
   final int trickPoints;
   final int currentSeat;
@@ -111,12 +111,12 @@ class GameSnapshot {
   /// the others.
   PlayerSnapshot viewOf(int seat) {
     final hand = hands[seat];
-    final hasBomb = hasBombInHand(hand);
+    final hasBomb = hand.hasBomb;
     String? id(int? seat) => seat == null ? null : players[seat].id;
     return PlayerSnapshot(
       gameId: gameId,
       players: players,
-      hand: [...hand],
+      hand: hand.cards,
       opponentCardCounts: {
         for (var s = 0; s < 4; s++)
           if (s != seat) players[s].id: hands[s].length,

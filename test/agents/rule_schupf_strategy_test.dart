@@ -10,12 +10,13 @@ import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
 import 'ai_test_fixtures.dart';
 
-Card _c(CardFace f, [CardColor c = CardColor.black]) => Card(f, c);
+Card _c(CardFace f, [CardColor c = CardColor.black]) =>
+    Card(f, f.isRank ? c : CardColor.special);
 
 const _strategy = RuleSchupfStrategy();
 const PartnerConvention _convention = PartnerConvention.twoHighCardsOdd;
@@ -298,7 +299,7 @@ void main() {
         expect(card.face, isNot(CardFace.mahJong));
       }
       final kept = [...hand]..removeWhere(cards.contains);
-      if (hasBombInHand(hand) && !hasBombInHand(kept)) brokenBombs++;
+      if (Hand(hand).hasBomb && !Hand(kept).hasBomb) brokenBombs++;
       final ok = _conforms(hand, pass);
       if (ok) conforming++;
       // What the partner reads is what the passer kept.

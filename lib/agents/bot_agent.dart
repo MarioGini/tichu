@@ -122,8 +122,6 @@ class BotAgent extends PlayerAgent {
     final selected = playPolicy.selectTurnOrPass(
       snapshot,
       options.turns,
-      snapshot.deck,
-      snapshot.hands[seat],
       canPass: options.canPass,
     );
     if (selected == null) {
@@ -141,13 +139,7 @@ class BotAgent extends PlayerAgent {
       playerId: snapshot.players[seat].id,
       cards: turn.cards,
       inputWish: holdsFace(turn.cards, CardFace.mahJong)
-          ? wishStrategy.selectWish(
-              snapshot,
-              seat,
-              snapshot.hands[seat],
-              snapshot.deck,
-              passed: _lastSchupf,
-            )
+          ? wishStrategy.selectWish(snapshot, seat, passed: _lastSchupf)
           : CardFace.none,
     );
   }

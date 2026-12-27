@@ -158,7 +158,7 @@ class EndgameTable {
   /// appear once.
   @visibleForTesting
   static List<GameAction> legalActions(GameEngineState state, int seat) {
-    final hand = state.hands[seat];
+    final hand = state.hands[seat].cards;
     final top = _Top.of(state.deck.turn);
     final plays = _plays(hand);
     final wish = _wishRank(state.deck.wish);

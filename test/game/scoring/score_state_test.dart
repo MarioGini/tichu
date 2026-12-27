@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 Card _card(CardFace face, CardColor color) => Card(face, color);
@@ -22,7 +23,7 @@ ScoreState _round({
   }
   return score.withRoundEnd([
     for (var seat = 0; seat < 4; seat++)
-      if (seat == order.last) lastHand else const [],
+      if (seat == order.last) Hand(lastHand) else Hand.empty,
   ]);
 }
 
@@ -84,7 +85,7 @@ void main() {
       final score = const ScoreState()
           .withFinished(1)
           .withFinished(3)
-          .withRoundEnd([[], [], [], []]);
+          .withRoundEnd(List.filled(4, Hand.empty));
       expect(score.finishOrder, [1, 3, 0, 2]);
       expect(score.teamTwoRound, 200);
     });

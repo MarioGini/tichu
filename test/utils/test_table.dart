@@ -11,6 +11,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -62,7 +63,7 @@ class ScriptedBot extends PlayerAgent {
 
   @override
   Future<SchupfAction> selectSchupfCards(GameSnapshot snapshot) async {
-    final hand = snapshot.hands[seat];
+    final hand = snapshot.hands[seat].cards;
     return SchupfAction(
       playerId: snapshot.players[seat].id,
       toLeft: hand[0],
@@ -81,7 +82,7 @@ class ScriptedBot extends PlayerAgent {
     final hand = hands[seat];
     final cards = _next < script.length
         ? script[_next++]
-        : mayPass(deck, hand)
+        : mayPass(deck, generateLegalTurns(deck, hand))
         ? const <Card>[]
         : generateLegalTurns(deck, hand).first.cards;
     final id = players[seat].id;
@@ -115,8 +116,8 @@ class _TestEngine extends GameEngine {
     );
     for (var seat = 0; seat < 4; seat++) {
       state
-        ..hands[seat] = [..._position.hands[seat]]
-        ..reserved[seat].clear()
+        ..hands[seat] = Hand(_position.hands[seat])
+        ..reserved[seat] = Hand.empty
         ..grandTichuDecisions[seat] = false;
     }
     state

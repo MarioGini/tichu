@@ -145,11 +145,13 @@ void main() {
       final engine = SetUpEngine((state) {
         playPhase(state);
         state
-          ..hands[3].add(fxCard(CardFace.mahJong, CardColor.special))
+          ..hands[3] = state.hands[3].plus([
+            fxCard(CardFace.mahJong, CardColor.special),
+          ])
           ..phase = GamePhase.schupf;
         // The people chose already.
         for (var seat = 1; seat < 4; seat++) {
-          final hand = state.hands[seat];
+          final hand = state.hands[seat].cards;
           state.schupf[seat] = SchupfAction(
             playerId: 'p$seat',
             toLeft: hand[0],

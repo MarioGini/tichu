@@ -8,6 +8,7 @@ import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/full_deck.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -58,11 +59,11 @@ class GameEngine {
       players: players,
       hands: [
         for (var seat = 0; seat < 4; seat++)
-          deck.sublist(seat * 14, seat * 14 + 8),
+          Hand(deck.sublist(seat * 14, seat * 14 + 8)),
       ],
       reserved: [
         for (var seat = 0; seat < 4; seat++)
-          deck.sublist(seat * 14 + 8, seat * 14 + 14),
+          Hand(deck.sublist(seat * 14 + 8, seat * 14 + 14)),
       ],
       score: score,
       phase: GamePhase.grandTichu,
@@ -143,32 +144,27 @@ class GameEngine {
       return;
     }
     for (var s = 0; s < 4; s++) {
-      state.hands[s].addAll(state.reserved[s]);
-      state.reserved[s].clear();
+      state.hands[s] = state.hands[s].plus(state.reserved[s]);
+      state.reserved[s] = Hand.empty;
     }
     state.phase = GamePhase.schupf;
   }
 
   void _schupf(GameEngineState state, int seat, SchupfAction action) {
     if (state.schupf[seat] != null) return;
-    if (!holdsAll(state.hands[seat], action.cards)) {
-      throw const IllegalActionException('Schupf cards are not in hand.');
-    }
+    _without(state.hands[seat], action.cards);
     state.schupf[seat] = action;
     if (state.schupf.contains(null)) return;
 
     for (var s = 0; s < 4; s++) {
-      takeCards(state.hands[s], state.schupf[s]!.cards);
-    }
-    for (var s = 0; s < 4; s++) {
-      for (final (i, card) in state.schupf[s]!.cards.indexed) {
-        state.hands[(s + i + 1) % 4].add(card);
-      }
+      state.hands[s] = state.hands[s].minus(state.schupf[s]!.cards).plus([
+        for (var i = 1; i < 4; i++) state.schupf[(s - i) % 4]!.cards[i - 1],
+      ]);
     }
     state.schupfUnread.fillRange(0, 4, true);
     state.phase = GamePhase.play;
     state.currentSeat = state.hands.indexWhere(
-      (hand) => holdsFace(hand, CardFace.mahJong),
+      (hand) => hand.holds(CardFace.mahJong),
     );
   }
 
@@ -192,11 +188,18 @@ class GameEngine {
     }
   }
 
+  /// [hand] without [cards], which it must hold.
+  static Hand _without(Hand hand, List<Card> cards) {
+    final rest = hand.minus(cards);
+    if (rest.length != hand.length - cards.length) {
+      throw const IllegalActionException('The cards are not in hand.');
+    }
+    return rest;
+  }
+
   void _play(GameEngineState state, int seat, PlayTurnAction action) {
     final hand = state.hands[seat];
-    if (!holdsAll(hand, action.cards)) {
-      throw const IllegalActionException('Played cards are not in hand.');
-    }
+    final rest = _without(hand, action.cards);
     final turn = legalTurn(state.deck, action.cards, hand);
     if (turn == null) throw const IllegalActionException('Invalid turn.');
     // Out of turn only a bomb, on a trick.
@@ -213,11 +216,11 @@ class GameEngine {
     }
 
     _log(state, seat, List.unmodifiable(inOrder(action.cards)));
-    takeCards(hand, action.cards);
+    state.hands[seat] = rest;
     state.hasPlayed[seat] = true;
     state.lastPlayedTurn = turn;
     state.consecutivePasses = 0;
-    if (hand.isEmpty) state.score = state.score.withFinished(seat);
+    if (rest.isEmpty) state.score = state.score.withFinished(seat);
 
     final wish = wishes
         ? action.inputWish
@@ -234,7 +237,7 @@ class GameEngine {
       state.trickCards.addAll(action.cards);
       state.currentSeat = state.seatAfter(seat);
     }
-    if (hand.isEmpty) _endRoundIfOver(state);
+    if (rest.isEmpty) _endRoundIfOver(state);
   }
 
   void _pass(GameEngineState state, int seat) {

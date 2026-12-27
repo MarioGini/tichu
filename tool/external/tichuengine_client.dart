@@ -28,6 +28,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart' show Hand;
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/headless/ai_specs.dart';
 import 'package:tichu/headless/native_mlp_kernel.dart';
@@ -329,8 +330,8 @@ class Shadow {
     final (teamOne, teamTwo) = view.totals;
     state.score = ScoreState(teamOneTotal: teamOne, teamTwoTotal: teamTwo);
     for (var s = 0; s < 4; s++) {
-      state.hands[s] = [for (final c in deal[s].take(8)) cardOf(c)];
-      state.reserved[s] = [for (final c in deal[s].skip(8)) cardOf(c)];
+      state.hands[s] = Hand(deal[s].take(8).map(cardOf));
+      state.reserved[s] = Hand(deal[s].skip(8).map(cardOf));
     }
 
     // Grand decisions and the exchange.
@@ -358,7 +359,7 @@ class Shadow {
           if (seat == _me && to == null) return;
           final hand = state.hands[seat];
           Card pick(int r) => to == null
-              ? hand[r % hand.length]
+              ? hand.cards[r % hand.length]
               : hand.firstWhere((c) => idOf(c) == to[r]);
           engine.applyAction(
             state,
@@ -511,12 +512,8 @@ class Shadow {
     if (pick.isEmpty || theirs.isEmpty) return;
     final c = pick[random.nextInt(pick.length)];
     final d = theirs[random.nextInt(theirs.length)];
-    hand
-      ..remove(c)
-      ..add(d);
-    state.hands[y]
-      ..remove(d)
-      ..add(c);
+    state.hands[seat] = hand.minus([c]).plus([d]);
+    state.hands[y] = state.hands[y].minus([d]).plus([c]);
   }
 }
 

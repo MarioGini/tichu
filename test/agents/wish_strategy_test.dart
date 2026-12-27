@@ -52,8 +52,6 @@ void main() {
   }) => strategy.selectWish(
     _snapshot(hand, played: played),
     aiSelf,
-    hand,
-    DeckState.empty(),
     passed: passed,
   );
 
@@ -156,8 +154,6 @@ void main() {
       }) => strategy.selectWish(
         aiSnapshot(myHand: hand, otherHands: otherHands),
         aiSelf,
-        hand,
-        DeckState.empty(),
         passed: passed,
       );
 

@@ -2,8 +2,9 @@ import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
+import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
 abstract interface class SchupfStrategy {
   Future<SchupfAction> selectSchupfCards(GameSnapshot snapshot, int seat);
@@ -30,7 +31,7 @@ class DefaultSchupfStrategy implements SchupfStrategy {
     GameSnapshot snapshot,
     int seat,
   ) async {
-    final hand = List<Card>.from(snapshot.hands[seat]);
+    final hand = snapshot.hands[seat];
     if (hand.length < 3) {
       throw StateError('Not enough cards to schupf.');
     }
@@ -52,7 +53,7 @@ class DefaultSchupfStrategy implements SchupfStrategy {
   (Card toLeft, Card toPartner, Card toRight) _selectSchupfCards(
     GameSnapshot snapshot,
     int seat,
-    List<Card> hand,
+    Hand hand,
   ) {
     final remaining = List<Card>.from(hand)
       ..sort((a, b) => a.value.compareTo(b.value));
@@ -73,15 +74,13 @@ class DefaultSchupfStrategy implements SchupfStrategy {
     // If partner called, keep Dog for support plays.
     if (!partnerGrand &&
         (leftGrand || rightGrand) &&
-        remaining.any((c) => c.face == CardFace.dog)) {
-      final dogIndex = remaining.indexWhere((c) => c.face == CardFace.dog);
-      if (dogIndex != -1) {
-        final dogCard = remaining.removeAt(dogIndex);
-        if (leftGrand) {
-          toLeft = dogCard;
-        } else {
-          toRight = dogCard;
-        }
+        hand.holds(CardFace.dog)) {
+      final dog = Card(CardFace.dog, CardColor.special);
+      remaining.remove(dog);
+      if (leftGrand) {
+        toLeft = dog;
+      } else {
+        toRight = dog;
       }
     }
 
@@ -90,13 +89,11 @@ class DefaultSchupfStrategy implements SchupfStrategy {
     // opponent never gets two cards of the same rank from us (no bomb gift).
     // Never break up a bomb (four of a kind / straight flush) when any other
     // card can be passed instead.
-    final bombCards = <Card>{
-      for (final bomb in getBombs(List<Card>.from(hand))) ...bomb.cards,
-    };
+    final bombCards = Hand([for (final bomb in bombsOf(hand)) ...bomb.cards]);
     List<Card> safe(List<Card> pool) {
       final kept = [
         for (final c in pool)
-          if (!bombCards.any((b) => b.face == c.face && b.color == c.color)) c,
+          if (!bombCards.contains(c)) c,
       ];
       return kept.isEmpty ? pool : kept;
     }

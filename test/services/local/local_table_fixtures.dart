@@ -2,6 +2,7 @@ import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/local/table_authority.dart';
 
@@ -45,8 +46,8 @@ class StaticMultiplayerEngine extends GameEngine {
   static GameEngineState _deal(GameEngineState state) {
     state.phase = GamePhase.play;
     for (var seat = 0; seat < 4; seat++) {
-      state.reserved[seat].clear();
-      state.hands[seat] = [card(CardFace.ranks[seat], CardColor.red)];
+      state.reserved[seat] = Hand.empty;
+      state.hands[seat] = Hand([card(CardFace.ranks[seat], CardColor.red)]);
     }
     return state;
   }
@@ -56,7 +57,7 @@ class StaticMultiplayerEngine extends GameEngine {
     final seat = state.seatOf(action.playerId);
     switch (action) {
       case PlayTurnAction():
-        action.cards.forEach(state.hands[seat].remove);
+        state.hands[seat] = state.hands[seat].minus(action.cards);
         final turn = TichuTurn(TurnType.single, action.cards);
         state
           ..lastPlayedBy = seat

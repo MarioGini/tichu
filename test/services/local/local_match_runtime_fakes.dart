@@ -3,6 +3,7 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 Card fxCard(CardFace face, CardColor color) => Card(face, color);
@@ -77,11 +78,11 @@ class SetUpEngine extends GameEngine {
 void playPhase(GameEngineState state) {
   state.phase = GamePhase.play;
   for (var seat = 0; seat < 4; seat++) {
-    state.reserved[seat].clear();
-    state.hands[seat] = [
+    state.reserved[seat] = Hand.empty;
+    state.hands[seat] = Hand([
       for (final face in [CardFace.two, CardFace.three, CardFace.four])
         fxCard(face, CardColor.values[seat]),
-    ];
+    ]);
   }
 }
 

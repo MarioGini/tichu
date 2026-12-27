@@ -1,9 +1,9 @@
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
 class GamePlayController {
   const GamePlayController();
@@ -12,7 +12,7 @@ class GamePlayController {
     required PlayerSnapshot snapshot,
     required List<Card> selectedCards,
     required List<Card> hand,
-  }) => legalTurn(snapshot.deck, selectedCards, hand);
+  }) => legalTurn(snapshot.deck, selectedCards, Hand(hand));
 
   /// The plays [selectedCards] make when they are two pairs and the
   /// Phoenix, which joins either pair (K K 5 5 + Phoenix: K K K 5 5 or
@@ -40,7 +40,7 @@ class GamePlayController {
     final readings = <TichuTurn>[];
     for (final value in values.toList()..sort((a, b) => b.compareTo(a))) {
       final cards = [...others, Card.phoenix(value)];
-      final turn = legalTurn(snapshot.deck, cards, hand);
+      final turn = legalTurn(snapshot.deck, cards, Hand(hand));
       if (turn?.type == TurnType.fullHouse) readings.add(turn!);
     }
     return readings;
@@ -91,7 +91,7 @@ class GamePlayController {
     if (!_isPlayTurnForHuman(snapshot, humanId, schupfAckPending)) {
       return null;
     }
-    return generateLegalTurns(snapshot.deck, hand).firstOrNull?.cards;
+    return generateLegalTurns(snapshot.deck, Hand(hand)).firstOrNull?.cards;
   }
 
   bool canPass({
@@ -103,7 +103,10 @@ class GamePlayController {
     if (!_isPlayTurnForHuman(snapshot, humanId, schupfAckPending)) {
       return false;
     }
-    return mayPass(snapshot.deck, hand);
+    return mayPass(
+      snapshot.deck,
+      generateLegalTurns(snapshot.deck, Hand(hand)),
+    );
   }
 
   bool shouldAutoSelectFinisher({
@@ -119,7 +122,7 @@ class GamePlayController {
     if (hasSelectedCards) return false;
     if (hand.isEmpty) return false;
 
-    return legalTurn(snapshot.deck, hand, hand) != null;
+    return legalTurn(snapshot.deck, hand, Hand(hand)) != null;
   }
 
   /// Whether the given turn contains Mah Jong and thus requires a wish input.
@@ -170,7 +173,7 @@ class GamePlayController {
     late int bestKept;
     for (final turn in generateLegalTurns(
       snapshot.deck,
-      hand,
+      Hand(hand),
       everySuit: true,
     )) {
       if (turn.type != trick) continue;
@@ -218,9 +221,10 @@ class GamePlayController {
   /// Returns the first bomb in [hand] that can beat the current [deck], or
   /// `null` if none exists.
   TichuTurn? firstPlayableBomb(DeckState deck, List<Card> hand) =>
-      getBombs(hand)
-          .where((bomb) => legalTurn(deck, bomb.cards, hand) != null)
-          .firstOrNull;
+      generateLegalTurns(
+        deck,
+        Hand(hand),
+      ).where((turn) => turn.type == TurnType.bomb).firstOrNull;
 
   bool _isPlayTurnForHuman(
     PlayerSnapshot snapshot,

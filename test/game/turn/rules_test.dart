@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -42,18 +43,18 @@ void main() {
 
     test('a play that ignores a wish the hand can fulfil is illegal', () {
       final deck = DeckState(four, CardFace.ace);
-      expect(legalTurn(deck, [six], [ace, six]), isNull);
-      expect(legalTurn(deck, [ace], [ace, six]), isNotNull);
+      expect(legalTurn(deck, [six], Hand([ace, six])), isNull);
+      expect(legalTurn(deck, [ace], Hand([ace, six])), isNotNull);
     });
 
     test('any play goes without a wish, or without the wished card', () {
       final phoenix = _card(CardFace.phoenix, CardColor.special);
       expect(
-        legalTurn(DeckState(four, CardFace.none), [six], [ace, six]),
+        legalTurn(DeckState(four, CardFace.none), [six], Hand([ace, six])),
         isNotNull,
       );
       expect(
-        legalTurn(DeckState(four, CardFace.ace), [six], [phoenix, six]),
+        legalTurn(DeckState(four, CardFace.ace), [six], Hand([phoenix, six])),
         isNotNull,
       );
     });
@@ -61,7 +62,9 @@ void main() {
     test('any play goes when the wished card does not beat the trick', () {
       final deck = DeckState(TichuTurn(TurnType.single, [king]), CardFace.four);
       expect(
-        legalTurn(deck, [ace], [_card(CardFace.four, CardColor.red), ace]),
+        legalTurn(deck, [
+          ace,
+        ], Hand([_card(CardFace.four, CardColor.red), ace])),
         isNotNull,
       );
     });
@@ -73,7 +76,7 @@ void main() {
       CardFace.none,
     );
     final phoenix = [_card(CardFace.phoenix, CardColor.special)];
-    final turn = legalTurn(deck, phoenix, phoenix)!;
+    final turn = legalTurn(deck, phoenix, Hand(phoenix))!;
     expect(turn.type, TurnType.single);
     expect(turn.value, deck.turn.value + 0.5);
   });
@@ -83,7 +86,7 @@ void main() {
     final lead = DeckState.empty();
     Card c(CardFace face, CardColor color) => Card(face, color);
     TichuTurn? play(DeckState deck, List<Card> cards) =>
-        legalTurn(deck, cards, cards);
+        legalTurn(deck, cards, Hand(cards));
 
     test('a pair is worth its natural card', () {
       final turn = play(lead, [
@@ -170,7 +173,7 @@ void main() {
       ]);
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
     test('no wish bomb', () {
       const wish = CardFace.eight;
@@ -182,7 +185,7 @@ void main() {
       ]);
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), false);
+      expect(mustPlayWish(deck, Hand(cards)), false);
     });
   });
   group('wish on Single', () {
@@ -200,14 +203,14 @@ void main() {
       final deck = DeckState(turn, wish);
 
       // The wish is lower than currently played card.
-      expect(mustPlayWish(deck, cards), false);
+      expect(mustPlayWish(deck, Hand(cards)), false);
     });
     test('can play', () {
       const wish = CardFace.nine;
       final deck = DeckState(turn, wish);
 
       // The wish is higher than deck value and can be played.
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
   });
   group('wish on special cards', () {
@@ -219,7 +222,7 @@ void main() {
       ]);
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), false);
+      expect(mustPlayWish(deck, Hand(cards)), false);
     });
     test('play wish on dog', () {
       final turn = TichuTurn(TurnType.dog, [
@@ -227,7 +230,7 @@ void main() {
       ]);
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
   });
   group('wish on Pair', () {
@@ -249,21 +252,21 @@ void main() {
       const wish = CardFace.five;
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), false);
+      expect(mustPlayWish(deck, Hand(cards)), false);
     });
     test('can play', () {
       // We have two kings on our hand so wish can be fulfilled.
       const wish = CardFace.king;
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
     test('can play with phoenix', () {
       // The wish can be fulfilled by using the phoenix to form a pair.
       const wish = CardFace.seven;
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
   });
 
@@ -289,21 +292,21 @@ void main() {
       const wish = CardFace.nine;
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), false);
+      expect(mustPlayWish(deck, Hand(cards)), false);
     });
     test('can play', () {
       // We have three kings on the hand and can fulfill wish.
       const wish = CardFace.king;
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
     test('can play with phoenix', () {
       // We have two jacks and the phoenix on the hand and can fulfill wish.
       const wish = CardFace.jack;
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
   });
   group('wish on Straight', () {
@@ -326,7 +329,7 @@ void main() {
       const wish = CardFace.eight;
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
     test('can play with phoenix gap', () {
       const wish = CardFace.seven;
@@ -346,13 +349,13 @@ void main() {
         Card(CardFace.phoenix, CardColor.special),
       ];
 
-      expect(mustPlayWish(deck, phoenixGapCards), true);
+      expect(mustPlayWish(deck, Hand(phoenixGapCards)), true);
     });
     test('cannot play', () {
       const wish = CardFace.queen;
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), false);
+      expect(mustPlayWish(deck, Hand(cards)), false);
     });
   });
   group('wish on PairStraight', () {
@@ -372,7 +375,7 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
   });
   group('wish on FullHouse', () {
@@ -393,7 +396,7 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), false);
+      expect(mustPlayWish(deck, Hand(cards)), false);
     });
     test('can play triplet single and phoenix', () {
       final cards = <Card>[
@@ -406,7 +409,7 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
     test('can play two pairs and phoenix', () {
       final cards = <Card>[
@@ -418,7 +421,7 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
     test('can play without phoenix', () {
       final cards = <Card>[
@@ -431,7 +434,7 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), true);
+      expect(mustPlayWish(deck, Hand(cards)), true);
     });
     test('cannot play without phoenix', () {
       final cards = <Card>[
@@ -443,7 +446,7 @@ void main() {
       ];
       final deck = DeckState(turn, wish);
 
-      expect(mustPlayWish(deck, cards), false);
+      expect(mustPlayWish(deck, Hand(cards)), false);
     });
   });
 
@@ -455,30 +458,5 @@ void main() {
       CardFace.phoenix,
       CardFace.dog,
     ]);
-  });
-
-  group('hands', () {
-    final red = _card(CardFace.five, CardColor.red);
-    final blue = _card(CardFace.five, CardColor.blue);
-    final ten = _card(CardFace.ten, CardColor.green);
-
-    test('hold cards of the same rank in different suits', () {
-      expect(holdsAll([red, blue, ten], [red, blue]), isTrue);
-      expect(holdsAll([red], [blue]), isFalse);
-      expect(holdsAll([red, ten], [red, red]), isFalse);
-    });
-
-    test('hold and lose the Phoenix whatever it stands for', () {
-      final hand = [const Card.phoenix(1.5), ten];
-      expect(holdsAll(hand, [const Card.phoenix(6.5)]), isTrue);
-      takeCards(hand, [const Card.phoenix(9.5)]);
-      expect(hand, [ten]);
-    });
-
-    test('lose exactly the cards played', () {
-      final hand = [red, blue, ten];
-      takeCards(hand, [red]);
-      expect(hand, [blue, ten]);
-    });
   });
 }

@@ -341,8 +341,8 @@ void _playRound(Random random) {
         }
         final deck = state.deck;
         final hand = state.hands[seat];
-        final canPass = mayPass(deck, hand);
         final legal = generateLegalTurns(deck, hand);
+        final canPass = mayPass(deck, legal);
         if (canPass && (legal.isEmpty || random.nextInt(3) == 0)) {
           move(seat, 0, const [], 0);
           engine.applyAction(state, PassAction(playerId: id));

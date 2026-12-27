@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:tichu/agents/hand_shape.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 abstract interface class TichuCallStrategy {
@@ -63,13 +64,11 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
 
   /// Grand Tichu strength of the first eight cards: Dragon and Phoenix 3,
   /// Ace 1, King 1/2.
-  static double grandStrength(List<Card> hand) {
-    double n(CardFace f) => hand.where((c) => c.face == f).length.toDouble();
-    return 3.0 * n(CardFace.dragon) +
-        3.0 * n(CardFace.phoenix) +
-        n(CardFace.ace) +
-        0.5 * n(CardFace.king);
-  }
+  static double grandStrength(Hand hand) =>
+      3.0 * hand.count(CardFace.dragon) +
+      3.0 * hand.count(CardFace.phoenix) +
+      hand.count(CardFace.ace) +
+      0.5 * hand.count(CardFace.king);
 
   @override
   FutureOr<bool> shouldCallTichu(GameSnapshot snapshot, int seat) =>
@@ -105,21 +104,19 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
   ///   winners = Dragon 1.0 + Phoenix 0.65 + 0.35 per Ace + 0.5 per bomb
   ///             + 0.12 per King + Mah Jong 0.26
   ///   strength = winners - 0.23 * plays-to-go-out - 0.55 if holding the Dog
-  static double tichuStrength(List<Card> hand) {
-    final shape = HandShape.fromCards(hand);
-    double count(CardFace f) =>
-        hand.where((c) => c.face == f).length.toDouble();
+  static double tichuStrength(Hand hand) {
+    final shape = HandShape(hand);
     final winners =
-        count(CardFace.dragon) +
-        0.65 * count(CardFace.phoenix) +
-        0.35 * count(CardFace.ace) +
+        hand.count(CardFace.dragon) +
+        0.65 * hand.count(CardFace.phoenix) +
+        0.35 * hand.count(CardFace.ace) +
         0.5 * shape.bombs +
-        0.12 * count(CardFace.king) +
-        0.26 * count(CardFace.mahJong);
-    return winners - 0.23 * shape.estPlays - 0.55 * count(CardFace.dog);
+        0.12 * hand.count(CardFace.king) +
+        0.26 * hand.count(CardFace.mahJong);
+    return winners - 0.23 * shape.estPlays - 0.55 * hand.count(CardFace.dog);
   }
 
   /// Whether [hand] is strong enough to call Tichu (no opponent call). Also
   /// used before the exchange to decide whether to keep strong cards.
-  bool isTichuHand(List<Card> hand) => tichuStrength(hand) >= tichuThreshold;
+  bool isTichuHand(Hand hand) => tichuStrength(hand) >= tichuThreshold;
 }

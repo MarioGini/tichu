@@ -1,5 +1,6 @@
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/full_deck.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// Hands by seat for a [GameSnapshot] built from [view] in the play phase,
@@ -11,17 +12,11 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// [view] must carry its played cards ([PlayerSnapshot.playedCards]).
 /// Throws [StateError] when the unseen cards do not match the opponents'
 /// card counts.
-List<List<Card>> handsFromPlayerView(
-  PlayerSnapshot view,
-  int seat,
-  List<Card> hand,
-) {
-  final seen = {
-    for (final card in [...hand, ...view.playedCards!]) (card.face, card.color),
-  };
+List<Hand> handsFromPlayerView(PlayerSnapshot view, int seat, List<Card> hand) {
+  final seen = Hand(hand).plus(view.playedCards!);
   final unseen = [
     for (final card in fullDeck)
-      if (!seen.contains((card.face, card.color))) card,
+      if (!seen.contains(card)) card,
   ];
   final counts = view.opponentCardCounts;
   final total = counts.values.fold(0, (sum, count) => sum + count);
@@ -32,8 +27,8 @@ List<List<Card>> handsFromPlayerView(
   return [
     for (final player in view.players)
       if (player.seat == seat)
-        [...hand]
+        Hand(hand)
       else
-        unseen.sublist(next, next += counts[player.id]!),
+        Hand(unseen.sublist(next, next += counts[player.id]!)),
   ];
 }

@@ -3,6 +3,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// Seats.
@@ -50,8 +51,9 @@ GameSnapshot aiSnapshot({
   gameId: 'ai-test-game',
   players: players ?? aiTestPlayers,
   hands: [
-    myHand,
-    for (var seat = 1; seat < 4; seat++) otherHands[seat] ?? aiDefaultHand(),
+    Hand(myHand),
+    for (var seat = 1; seat < 4; seat++)
+      Hand(otherHands[seat] ?? aiDefaultHand()),
   ],
   deck: deck ?? DeckState.empty(),
   trickPoints: trickPoints,

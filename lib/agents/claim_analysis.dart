@@ -1,7 +1,8 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
-import 'package:tichu/agents/hand_shape.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// "Safe finish" analysis: can a hand be played out by a sequence of plays
@@ -80,108 +81,41 @@ class ClaimSolver {
   /// Solver for the unseen cards of [k]. Outside the play phase (nothing
   /// tracked) every non-bomb combination counts as beatable, as in
   /// [CardKnowledge.canBeBeaten].
-  ///
-  /// Solvers are cached by the unseen rank counts (every decision builds
-  /// one; the thresholds are only recomputed when the unseen cards change).
-  factory ClaimSolver.of(CardKnowledge k) {
-    if (!k.isTracking) {
-      return _untracked ??= ClaimSolver._(
-        Int32List(_kinds)..fillRange(0, _kinds, 15),
-      );
-    }
-    final u = k.unseenRankCounts;
-    // Mixed-radix key of the unseen counts (< 2^36; plain arithmetic).
-    var key = (k.phoenixUnseen ? 1 : 0) + (k.dragonUnseen ? 2 : 0);
-    var w = 4;
-    for (var r = 1; r <= 14; r++) {
-      key += u[r] * w;
-      w *= 5;
-    }
-    final hit = _byUnseen[key];
-    if (hit != null) return hit;
-    if (_byUnseen.length >= 4096) _byUnseen.clear();
-    return _byUnseen[key] = ClaimSolver.fromUnseen(
-      unseenRank: u,
-      phoenix: k.phoenixUnseen,
-      dragon: k.dragonUnseen,
-    );
-  }
+  factory ClaimSolver.of(CardKnowledge k) => k.isTracking
+      ? ClaimSolver.against(k.unseen)
+      : ClaimSolver._(Int32List(_kinds)..fillRange(0, _kinds, 15));
 
-  static ClaimSolver? _untracked;
-  static final Map<int, ClaimSolver> _byUnseen = <int, ClaimSolver>{};
-
-  /// Solver from unseen counts per rank ([unseenRank] index 1 = Mah Jong,
-  /// 2..14) and whether the Phoenix / Dragon are unseen.
-  factory ClaimSolver.fromUnseen({
-    required List<int> unseenRank,
-    required bool phoenix,
-    required bool dragon,
-  }) => ClaimSolver._(_thresholds(unseenRank, phoenix, dragon));
+  /// Solver for the cards [unseen] in the other hands.
+  ClaimSolver.against(Hand unseen) : this._(_thresholds(unseen));
 
   /// Rank counts of the hand being analysed (index 1 = Mah Jong, 2..14);
   /// scratch space, the solver is not re-entrant.
   static final Int32List _counts = Int32List(15);
 
-  /// `64 * minBeatable - unbeatable` of the hand [slots] (see
-  /// [cardSlot]); allocation-free unless the hand holds a straight flush.
-  /// The hot path of the feature encoder.
+  /// The claim score of [hand], and what [after] needs to answer for its
+  /// sub-hands from the memo.
   ///
-  /// The result is exact while the hand needs fewer than [ClaimResult.cap]
+  /// The score is exact while the hand needs fewer than [ClaimResult.cap]
   /// beatable combinations. The search returns `64 * cap` for every position
   /// whose lower bound ([_unsafeSingletons]) reaches the cap, which prunes
   /// most of the search for full hands.
-  int scoreOfSlots(List<int> slots) => hand(slots).score;
-
-  /// The claim score of a hand plus what [after] needs to answer for its
-  /// sub-hands from the memo.
-  ClaimHand hand(List<int> slots) => handOf(CardMasks()..addSlots(slots));
-
-  /// [hand] of the cards [cards].
-  ClaimHand handOf(CardMasks cards) {
-    final score = scoreOf(cards);
-    return ClaimHand._(score, _key, _extra, _flush);
+  ClaimHand handOf(Hand hand) {
+    final counts = _counts;
+    counts[1] = hand.count(CardFace.mahJong);
+    var key = counts[1] * _stride[1];
+    for (var r = 2; r <= 14; r++) {
+      counts[r] = bitCount(hand.colorsOf(r));
+      key += counts[r] * _stride[r];
+    }
+    final ph = hand.hasPhoenix ? 1 : 0;
+    key += ph;
+    // The Dragon is an unbeatable single, the Dog only safe as the last play.
+    final extra = 64 * hand.count(CardFace.dog) - hand.count(CardFace.dragon);
+    return ClaimHand._(_score(hand, key, counts, ph, extra), key, extra, hand);
   }
 
-  /// What [scoreOf] read off its hand besides the score, for [handOf].
-  static int _key = 0;
-  static int _extra = 0;
-  static bool _flush = false;
-
-  /// The claim score of [cards] ([hand]) without a new object.
-  int scoreOf(CardMasks cards) {
-    final counts = _counts;
-    final black = cards.black;
-    final green = cards.green;
-    final red = cards.red;
-    final blue = cards.blue;
-    final special = cards.special;
-    var key = 0;
-    for (var r = 2; r <= 14; r++) {
-      final n =
-          ((black >> r) & 1) +
-          ((green >> r) & 1) +
-          ((red >> r) & 1) +
-          ((blue >> r) & 1);
-      counts[r] = n;
-      key += n * _stride[r];
-    }
-    counts[1] = 0;
-    if (special & CardMasks.mahJong != 0) {
-      counts[1] = 1;
-      key += _stride[1];
-    }
-    var ph = 0;
-    if (special & CardMasks.phoenix != 0) {
-      ph = 1;
-      key += 1;
-    }
-    var extra = 0;
-    if (special & CardMasks.dragon != 0) extra -= 1; // unbeatable single
-    if (special & CardMasks.dog != 0) extra += 64; // only safe as last play
-    _key = key;
-    _extra = extra;
-    _flush = false;
-    if (!_hasRun(black) && !_hasRun(green) && !_hasRun(red) && !_hasRun(blue)) {
+  int _score(Hand hand, int key, Int32List counts, int ph, int extra) {
+    if (!hand.hasFlush) {
       final lower = _unsafeSingletons(counts, ph, _threshold);
       if (lower >= ClaimResult.cap) {
         _memo.remember(key, _ClaimMemo._capScore);
@@ -192,38 +126,33 @@ class ClaimSolver {
       }
       return _memo.score(key, counts, ph, _threshold) + extra;
     }
-    _flush = true;
-    final flushes = _straightFlushes([black, green, red, blue]);
-    return _bestWithFlushes(_memo, flushes, 0, key, counts, ph) + extra;
+    return _bestWithFlushes(_memo, _straightFlushes(hand), 0, key, counts, ph) +
+        extra;
   }
 
   /// Score of [hand] minus the cards [played] ([remaining]: the cards left):
   /// a memo lookup by key arithmetic when the position is known, else the
   /// score of [remaining].
-  int after(ClaimHand hand, List<Card> played, CardMasks remaining) {
-    if (!hand._flush) {
+  int after(ClaimHand hand, List<Card> played, Hand remaining) {
+    if (!hand._hand.hasFlush) {
       var key = hand._key;
       var extra = hand._extra;
       for (var i = 0; i < played.length; i++) {
-        final slot = cardSlot(played[i]);
-        if (slot < 0) {
-          continue;
-        } else if (slot < 52) {
-          key -= _stride[2 + slot % 13];
-        } else if (slot == CardKnowledge.mahJongSlot) {
-          key -= _stride[1];
-        } else if (slot == CardKnowledge.phoenixSlot) {
-          key -= 1;
-        } else if (slot == CardKnowledge.dragonSlot) {
-          extra += 1;
-        } else if (slot == CardKnowledge.dogSlot) {
-          extra -= 64;
+        switch (played[i].face) {
+          case CardFace.phoenix:
+            key -= 1;
+          case CardFace.dragon:
+            extra += 1;
+          case CardFace.dog:
+            extra -= 64;
+          case final rank:
+            key -= _stride[rank.index];
         }
       }
       final known = _memo.lookup(key);
       if (known != null) return known + extra;
     }
-    return scoreOf(remaining);
+    return handOf(remaining).score;
   }
 
   /// Lower bound on the beatable combinations of a hand without straight
@@ -256,7 +185,7 @@ class ClaimSolver {
       }
     }
     var candidates = once & ((1 << t[ClaimSolver._kSingle]) - 1);
-    final count = _bitCount(candidates);
+    final count = bitCount(candidates);
     if (count < ClaimResult.cap - 1) return count;
     if (ph == 1) {
       // Ranks 2..14 that a Phoenix pair, full house or pair straight saves.
@@ -310,24 +239,13 @@ class ClaimSolver {
     return at;
   }
 
-  static int _bitCount(int m) {
-    var n = 0;
-    for (var x = m; x != 0; x &= x - 1) {
-      n++;
-    }
-    return n;
-  }
-
-  static bool _hasRun(int m) =>
-      m & (m >> 1) & (m >> 2) & (m >> 3) & (m >> 4) != 0;
-
   /// Every straight flush (rank run of >= 5 in one colour) as
   /// (colour, low, high).
-  static List<(int, int, int)> _straightFlushes(List<int> colours) {
+  static List<(int, int, int)> _straightFlushes(Hand hand) {
     List<(int, int, int)>? out;
     for (var c = 0; c < 4; c++) {
-      final m = colours[c];
-      if (!_hasRun(m)) continue;
+      final m = hand.suit(c);
+      if (Hand.runsOfFive(m) == 0) continue;
       for (var lo = 2; lo <= 10; lo++) {
         for (var hi = lo; hi <= 14 && m & (1 << hi) != 0; hi++) {
           if (m & (1 << lo) == 0) break;
@@ -377,97 +295,45 @@ class ClaimSolver {
   }
 
   /// Unbeatability thresholds, mirroring [CardKnowledge.canBeBeaten]: the
-  /// highest value of each kind the unseen cards can form, searched from
-  /// the top with prefix sums (O(1) per straight window).
-  static Int32List _thresholds(List<int> u, bool phx, bool dragon) {
+  /// highest value of each kind [unseen] can form.
+  static Int32List _thresholds(Hand unseen) {
+    int highest(TurnType type, int length) {
+      final values = unseen.valuesOf(type, length);
+      var v = 14;
+      while (v > 0 && values & (1 << v) == 0) {
+        v--;
+      }
+      return v;
+    }
+
     final t = Int32List(_kinds);
-    // Singles: the Dragon or the Phoenix beat every other single.
-    if (dragon || phx) {
-      t[_kSingle] = 15;
-    } else {
-      for (var r = 14; r >= 1; r--) {
-        if (u[r] >= 1) {
-          t[_kSingle] = r;
-          break;
-        }
-      }
-    }
-    for (var r = 14; r >= 2; r--) {
-      if (u[r] >= 2 || (phx && u[r] >= 1)) {
-        t[_kPair] = r;
-        break;
-      }
-    }
-    for (var r = 14; r >= 2; r--) {
-      if (u[r] >= 3 || (phx && u[r] >= 2)) {
-        t[_kTriplet] = r;
-        break;
-      }
-    }
-    // Ranks with a natural pair, and with exactly one card.
-    var pairs = 0;
-    var ones = 0;
-    for (var r = 2; r <= 14; r++) {
-      if (u[r] >= 2) pairs++;
-      if (u[r] == 1) ones++;
-    }
-    for (var top = 14; top >= 2; top--) {
-      final natural = u[top] >= 3;
-      if (!natural && !(phx && u[top] == 2)) continue;
-      // Another rank with a pair, or (natural triplet) a single + Phoenix.
-      final otherPairs = pairs - (u[top] >= 2 ? 1 : 0);
-      if (otherPairs > 0 || (natural && phx && ones > 0)) {
-        t[_kFullHouse] = top;
-        break;
-      }
-    }
-    // Prefix sums over ranks 1..14: ranks with no unseen card, and the
-    // cards missing for a pair.
-    final absent = _absent;
-    final deficit = _deficit;
-    for (var r = 1; r <= 14; r++) {
-      final n = u[r];
-      absent[r] = absent[r - 1] + (n < 1 ? 1 : 0);
-      deficit[r] = deficit[r - 1] + (n >= 2 ? 0 : 2 - n);
-    }
-    final mahJongMissing = u[1] < 1;
-    for (var len = 5; len <= 14; len++) {
-      for (var top = 14; top >= len; top--) {
-        final low = top - len + 1;
-        final missing = absent[top] - absent[low - 1];
-        if (missing == 0 ||
-            (missing == 1 && phx && !(low == 1 && mahJongMissing))) {
-          t[_kStraight + len - 5] = top;
-          break;
-        }
-      }
+    // The Dragon and the Phoenix beat every other single.
+    t[_kSingle] = unseen.holds(CardFace.dragon) || unseen.hasPhoenix
+        ? 15
+        : max(highest(TurnType.single, 1), unseen.count(CardFace.mahJong));
+    t[_kPair] = highest(TurnType.pair, 2);
+    t[_kTriplet] = highest(TurnType.triplet, 3);
+    t[_kFullHouse] = highest(TurnType.fullHouse, 5);
+    for (var n = 5; n <= 14; n++) {
+      t[_kStraight + n - 5] = highest(TurnType.straight, n);
     }
     for (var n = 2; n <= 7; n++) {
-      for (var top = 14; top >= n + 1; top--) {
-        final missing = deficit[top] - deficit[top - n];
-        if (missing == 0 || (missing == 1 && phx)) {
-          t[_kPairStraight + n - 2] = top;
-          break;
-        }
-      }
+      t[_kPairStraight + n - 2] = highest(TurnType.pairStraight, 2 * n);
     }
     return t;
   }
-
-  static final List<int> _absent = List<int>.filled(15, 0);
-  static final List<int> _deficit = List<int>.filled(15, 0);
 }
 
-/// A hand analysed by [ClaimSolver.hand]: its score and the state key that
+/// A hand analysed by [ClaimSolver.handOf]: its score and the state key that
 /// [ClaimSolver.after] derives its sub-hands from.
 class ClaimHand {
-  /// `64 * minBeatable - unbeatable` (capped, see [ClaimSolver.scoreOfSlots]).
+  /// `64 * minBeatable - unbeatable` (capped, see [ClaimSolver.handOf]).
   final int score;
   final int _key;
   final int _extra;
-  final bool _flush;
+  final Hand _hand;
 
-  const ClaimHand._(this.score, this._key, this._extra, this._flush);
+  const ClaimHand._(this.score, this._key, this._extra, this._hand);
 }
 
 /// The claim features of a solver score `64 * minBeatable - unbeatable`.

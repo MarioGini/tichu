@@ -25,6 +25,6 @@ LastHand? lastHandOf(PlayerSnapshot view, String playerId) {
   final cards = handsFromPlayerView(view, seat, view.hand)[last];
   return (
     player: view.players[last],
-    cards: cards..sort(compareCardsForDisplay),
+    cards: [...cards]..sort(compareCardsForDisplay),
   );
 }

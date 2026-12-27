@@ -1,13 +1,16 @@
 import 'package:tichu/game/turn/find_turn.dart';
-import 'package:tichu/game/turn/hand_masks.dart';
+import 'package:tichu/game/turn/hand.dart';
+import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// The turn [cards] of [hand] make on [deck]'s trick, or null when the
 /// rules do not allow it: no combination, one that does not beat the trick,
 /// or one that ignores a wish the hand could fulfil.
-TichuTurn? legalTurn(DeckState deck, List<Card> cards, List<Card> hand) {
+TichuTurn? legalTurn(DeckState deck, List<Card> cards, Hand hand) {
   final single = cards.length == 1 && cards.first.face == CardFace.phoenix;
-  final turn = getTurn(single ? [_phoenixOn(deck.turn)] : cards);
+  final phoenix = single ? phoenixOn(deck.turn) : null;
+  if (single && phoenix == null) return null;
+  final turn = getTurn(phoenix == null ? cards : [phoenix]);
   if (turn.isInvalid || !beats(turn, deck.turn)) return null;
   if (!holdsFace(turn.cards, deck.wish) && mustPlayWish(deck, hand)) {
     return null;
@@ -15,13 +18,12 @@ TichuTurn? legalTurn(DeckState deck, List<Card> cards, List<Card> hand) {
   return turn;
 }
 
-/// The Phoenix as a single on [top], which sets its value whatever value it
-/// came with: half a rank above a single, 1.5 on a lead. It cannot beat the
-/// Dragon (without a value it beats nothing).
-Card _phoenixOn(TichuTurn top) {
+/// The Phoenix as a single on [top]: half a rank above another single, 1.5 on
+/// a lead. Null on the Dragon, which it cannot beat.
+Card? phoenixOn(TichuTurn top) {
   if (top.type != TurnType.single) return const Card.phoenix(1.5);
   return top.cards.first.face == CardFace.dragon
-      ? Card(CardFace.phoenix, CardColor.special)
+      ? null
       : Card.phoenix(top.value + 0.5);
 }
 
@@ -34,9 +36,10 @@ bool beats(TichuTurn turn, TichuTurn top) => switch (top.type) {
   _ => turn.value > top.value,
 };
 
-/// Whether the player holding [hand] may pass.
-bool mayPass(DeckState deck, List<Card> hand) =>
-    !deck.isLead && !mustPlayWish(deck, hand);
+/// Whether a player who may play [turns] on [deck] ([generateLegalTurns])
+/// may pass instead: not on a lead, nor when the wish binds them.
+bool mayPass(DeckState deck, List<TichuTurn> turns) =>
+    !deck.isLead && (turns.isEmpty || !holdsFace(turns.first.cards, deck.wish));
 
 /// Whether [cards] hold a card of [face].
 bool holdsFace(List<Card> cards, CardFace face) {
@@ -51,69 +54,10 @@ bool holdsFace(List<Card> cards, CardFace face) {
 bool sameCard(Card card, Card other) =>
     card.face == other.face && card.color == other.color;
 
-/// Whether [hand] holds every card of [cards] (each once).
-bool holdsAll(List<Card> hand, List<Card> cards) {
-  // The cards of [hand] already matched, as bits (a hand has at most 14).
-  var used = 0;
-  for (var c = 0; c < cards.length; c++) {
-    var i = 0;
-    while (i < hand.length &&
-        (used & (1 << i) != 0 || !sameCard(cards[c], hand[i]))) {
-      i++;
-    }
-    if (i == hand.length) return false;
-    used |= 1 << i;
-  }
-  return true;
-}
-
-/// Takes [cards] out of [hand].
-void takeCards(List<Card> hand, List<Card> cards) {
-  for (var c = 0; c < cards.length; c++) {
-    for (var i = 0; i < hand.length; i++) {
-      if (sameCard(cards[c], hand[i])) {
-        hand.removeAt(i);
-        break;
-      }
-    }
-  }
-}
-
-final HandMasks _hand = HandMasks();
-
-/// Whether the wish on [deck] binds [cards]: they hold the wished rank and
-/// can play it on the trick, in a bomb that beats it or in a play of the
-/// trick's kind that does.
-bool mustPlayWish(DeckState deck, List<Card> cards) {
-  final wish = deck.wish;
-  if (wish == CardFace.none || !holdsFace(cards, wish)) return false;
-  final hand = _hand..load(cards);
-  final table = deck.turn;
-  final bomb = hand.highestBombWith(wish.index);
-  if (bomb != HandMasks.anything &&
-      (table.type != TurnType.bomb || bomb > table.value)) {
-    return true;
-  }
-  final value = Card.getValue(wish);
-  return switch (table.type) {
-    TurnType.none || TurnType.empty || TurnType.dog => true,
-    TurnType.single => value > table.value,
-    TurnType.pair =>
-      value > table.value && (hand.count(wish) >= 2 || hand.hasPhoenix),
-    TurnType.triplet =>
-      value > table.value &&
-          (hand.count(wish) == 3 || (hand.hasPhoenix && hand.count(wish) == 2)),
-    TurnType.pairStraight => hand.hasPairStraightWith(
-      table.cards.length,
-      table.value,
-      wish.index,
-    ),
-    TurnType.straight => hand.hasStraightWith(
-      table.cards.length,
-      table.value,
-      wish.index,
-    ),
-    TurnType.fullHouse => hand.hasFullHouseWith(table.value, wish.index),
-    TurnType.bomb => false,
-  };
+/// Whether the wish on [deck] binds [hand]: it can play the wished rank on
+/// the trick.
+bool mustPlayWish(DeckState deck, Hand hand) {
+  if (!hand.holds(deck.wish)) return false;
+  final turns = generateLegalTurns(deck, hand);
+  return turns.isNotEmpty && holdsFace(turns.first.cards, deck.wish);
 }

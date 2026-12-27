@@ -4,8 +4,9 @@ import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
+import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
 /// A hand-written schupf (no net) that follows tichuengine.com's
 /// conventions, so a partner bot can read the pass
@@ -53,7 +54,7 @@ class RuleSchupfStrategy implements SchupfStrategy {
     GameSnapshot snapshot,
     int seat,
   ) async {
-    final hand = List<Card>.of(snapshot.hands[seat]);
+    final hand = snapshot.hands[seat];
     if (hand.length < 3) {
       throw StateError('Not enough cards to schupf.');
     }
@@ -62,9 +63,7 @@ class RuleSchupfStrategy implements SchupfStrategy {
     final right = (seat + 3) % 4;
     final calls = snapshot.scoreState.tichuCalls;
 
-    final bombCards = <Card>{
-      for (final bomb in getBombs(List<Card>.of(hand))) ...bomb.cards,
-    };
+    final bombCards = Hand([for (final bomb in bombsOf(hand)) ...bomb.cards]);
     final remaining = List<Card>.of(hand);
 
     // The Dog to an opponent who called, unless the partner called too.
@@ -148,9 +147,9 @@ class RuleSchupfStrategy implements SchupfStrategy {
   }
 
   Card _partnerCard({
-    required List<Card> hand,
+    required Hand hand,
     required List<Card> remaining,
-    required Set<Card> bombCards,
+    required Hand bombCards,
     required TichuCall ownCall,
     required TichuCall partnerCall,
   }) {
@@ -207,11 +206,7 @@ class RuleSchupfStrategy implements SchupfStrategy {
 
   /// The [count] lowest normal cards of [cards] for the opponents: not of
   /// a bomb if possible, a rank held once before one held more often.
-  static List<Card> _lowestNormal(
-    List<Card> cards,
-    Set<Card> bombCards,
-    int count,
-  ) {
+  static List<Card> _lowestNormal(List<Card> cards, Hand bombCards, int count) {
     int held(Card c) => cards.where((o) => o.face == c.face).length;
     int byRank(Card a, Card b) {
       final v = a.value.compareTo(b.value);

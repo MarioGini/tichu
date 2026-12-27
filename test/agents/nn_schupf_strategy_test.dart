@@ -6,7 +6,8 @@ import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
 
-Card _c(CardFace f, [CardColor c = CardColor.black]) => Card(f, c);
+Card _c(CardFace f, [CardColor c = CardColor.black]) =>
+    Card(f, f.isRank ? c : CardColor.special);
 
 void main() {
   group('NnSchupfStrategy, partner called Grand Tichu', () {

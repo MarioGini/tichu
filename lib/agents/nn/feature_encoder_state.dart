@@ -5,37 +5,27 @@ part of 'feature_encoder.dart';
 /// `rl/schema/feature_spec.json`.
 extension _StateEncoding on FeatureEncoder {
   Float64List _encodeValueState(Float64List f) {
-    _encodeHand(f);
+    _writeCards(f, handOffset, _hand);
     _encodeTrick(f);
     _encodeSeats(f);
     _encodeSelf(f);
     return f;
   }
 
-  void _encodeHand(Float64List f) {
-    for (var i = 0; i < _hand.length; i++) {
-      final slot = cardSlot(_hand[i]);
-      if (slot >= 0) f[handOffset + slot] = 1.0;
-    }
-  }
-
   /// All state features in [f] (zeros before).
   Float64List _encodeState(Float64List f) {
     // hand / played bitmaps.
-    _encodeHand(f);
-    for (var slot = 0; slot < CardKnowledge.slotCount; slot++) {
-      if (_k.isSlotPlayed(slot)) f[playedOffset + slot] = 1.0;
-    }
+    _writeCards(f, handOffset, _hand);
+    final unseen = _k.unseen;
+    if (_k.isTracking) _writeCards(f, playedOffset, (_hand | unseen).rest);
 
     // unseen per rank.
-    final unseen = _k.unseenRankCounts;
     for (var i = 0; i < 13; i++) {
-      f[unseenOffset + i] = unseen[2 + i] / 4.0;
+      f[unseenOffset + i] = bitCount(unseen.colorsOf(2 + i)) / 4.0;
     }
-    f[unseenOffset + 13] = _k.unseenCount(CardFace.mahJong).toDouble();
-    f[unseenOffset + 14] = _k.dogUnseen ? 1.0 : 0.0;
-    f[unseenOffset + 15] = _k.phoenixUnseen ? 1.0 : 0.0;
-    f[unseenOffset + 16] = _k.dragonUnseen ? 1.0 : 0.0;
+    for (var i = 0; i < 4; i++) {
+      if (unseen.holds(_specials[i])) f[unseenOffset + 13 + i] = 1.0;
+    }
 
     _encodeTrick(f);
     _encodeSeats(f);
@@ -91,7 +81,7 @@ extension _StateEncoding on FeatureEncoder {
         2 => pass.toPartner,
         _ => pass.toRight,
       };
-      if (!_k.isUnseen(card)) continue;
+      if (!_k.unseen.contains(card)) continue;
       final h = _histIndex(card);
       if (h >= 0) f[passedOffset + (rel - 1) * 17 + h] = 1.0;
     }
@@ -121,7 +111,7 @@ extension _StateEncoding on FeatureEncoder {
     final gift = snapshot.schupf[seat]?.toPartner;
     if (gift != null &&
         PartnerConvention.isHighCard(gift) &&
-        !_k.isUnseen(gift)) {
+        !_k.unseen.contains(gift)) {
       played--;
     }
     f[partnerSignalOffset + 2] = (2 - played).clamp(0, 2) / 2.0;
@@ -232,7 +222,7 @@ extension _StateEncoding on FeatureEncoder {
     if (wish != CardFace.none) {
       f[o + 16] = 1.0;
       f[o + 17] = faceRank(wish) / 14.0;
-      f[o + 18] = holdsFace(_hand, wish) ? 1.0 : 0.0;
+      f[o + 18] = _hand.holds(wish) ? 1.0 : 0.0;
     }
   }
 
@@ -290,7 +280,7 @@ extension _StateEncoding on FeatureEncoder {
     final target = score.targetScore > 0 ? score.targetScore : 1000;
     f[o + 12] = _unit((target - ownTotal) / target);
     f[o + 13] = _unit((target - oppTotal) / target);
-    f[o + 14] = _k.unseenBombPossible ? 1.0 : 0.0;
+    f[o + 14] = _k.unseen.hasBomb ? 1.0 : 0.0;
   }
 }
 

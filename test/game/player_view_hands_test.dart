@@ -4,6 +4,7 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_view_hands.dart';
 import 'package:tichu/game/record/game_record_replay.dart';
 import 'package:tichu/game/simulation.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/transport/game_json.dart';
 
@@ -42,7 +43,7 @@ void main() {
     );
 
     final hands = handsFromPlayerView(view, 0, view.hand);
-    Set<(CardFace, CardColor)> held(List<List<Card>> hands) => {
+    Set<(CardFace, CardColor)> held(List<Hand> hands) => {
       for (final hand in hands.skip(1))
         for (final c in hand) (c.face, c.color),
     };

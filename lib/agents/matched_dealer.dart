@@ -410,95 +410,6 @@ class MatchedDealer implements WorldDealer {
 (bool, bool, int) handStructure(Hand hand) =>
     (hand.atLeast(4) != 0, hand.hasFlush, PartnerConvention.highCards(hand));
 
-/// [handStructure] of every player of a [MatchedDealer.dealHolders] deal,
-/// from bitmasks of the cards (no [Deal] built): the probes of a
-/// [StructureFilter].
-class _Probe {
-  /// Per player (as in `seats`): the pinned cards' masks, one per colour
-  /// (bit = rank, 0 = 2 .. 12 = Ace), and their Phoenix and Dragon.
-  final Int32List _pinnedColours;
-  final Int32List _pinnedHigh;
-
-  /// Per pool card: its colour (-1 for the specials), its rank bit, and 1
-  /// if it is the Phoenix or the Dragon.
-  final Int32List _colour;
-  final Int32List _bit;
-  final Int32List _high;
-
-  /// The player (index into `seats`) of each of the dealer's holders.
-  final Int32List _player;
-
-  final Int32List _colours;
-  final Int32List _highs;
-
-  _Probe(MatchedDealer dealer, List<int> seats)
-    : _pinnedColours = Int32List(seats.length * 4),
-      _pinnedHigh = Int32List(seats.length),
-      _colour = Int32List(dealer.unseen.pool.length),
-      _bit = Int32List(dealer.unseen.pool.length),
-      _high = Int32List(dealer.unseen.pool.length),
-      _player = Int32List.fromList([
-        for (final seat in dealer.holderSeats) seats.indexOf(seat),
-      ]),
-      _colours = Int32List(seats.length * 4),
-      _highs = Int32List(seats.length) {
-    for (var p = 0; p < seats.length; p++) {
-      for (final card in dealer.unseen.known[seats[p]]) {
-        final slot = cardSlot(card);
-        if (slot < 0) continue;
-        if (slot < 52) {
-          _pinnedColours[p * 4 + slot ~/ 13] |= 1 << (slot % 13);
-        } else if (slot == CardKnowledge.phoenixSlot ||
-            slot == CardKnowledge.dragonSlot) {
-          _pinnedHigh[p]++;
-        }
-      }
-    }
-    for (final (i, card) in dealer.unseen.pool.indexed) {
-      final slot = cardSlot(card);
-      _colour[i] = slot >= 0 && slot < 52 ? slot ~/ 13 : -1;
-      _bit[i] = slot >= 0 && slot < 52 ? 1 << (slot % 13) : 0;
-      _high[i] =
-          slot == CardKnowledge.phoenixSlot || slot == CardKnowledge.dragonSlot
-          ? 1
-          : 0;
-    }
-  }
-
-  /// [StructureFilter._levels] of the deal [holders].
-  List<int> levels(Int32List holders) {
-    final colours = _colours..setAll(0, _pinnedColours);
-    final highs = _highs..setAll(0, _pinnedHigh);
-    for (var i = 0; i < holders.length; i++) {
-      final p = _player[holders[i]];
-      final colour = _colour[i];
-      if (colour >= 0) colours[p * 4 + colour] |= _bit[i];
-      highs[p] += _high[i];
-    }
-    const ace = 1 << 12;
-    final row = <int>[];
-    for (var p = 0; p < highs.length; p++) {
-      final c0 = colours[p * 4];
-      final c1 = colours[p * 4 + 1];
-      final c2 = colours[p * 4 + 2];
-      final c3 = colours[p * 4 + 3];
-      var flush = false;
-      for (final m in [c0, c1, c2, c3]) {
-        if (m & (m >> 1) & (m >> 2) & (m >> 3) & (m >> 4) != 0) flush = true;
-      }
-      var high = highs[p];
-      for (final m in [c0, c1, c2, c3]) {
-        if (m & ace != 0) high++;
-      }
-      row
-        ..add(c0 & c1 & c2 & c3 != 0 ? 1 : 0)
-        ..add(flush ? 1 : 0)
-        ..add(high);
-    }
-    return row;
-  }
-}
-
 /// Rejection by the belief's structure heads: accepts a deal with
 /// probability proportional to `Π a[feature][value]` over each player's
 /// four of a kind, straight flush and high-card count, with the factors
@@ -553,9 +464,8 @@ class StructureFilter {
     final seen = <int, int>{};
     final rows = <List<int>>[];
     final count = <double>[];
-    final probe = _Probe(dealer, _seats);
     for (var p = 0; p < probes; p++) {
-      final row = probe.levels(dealer.dealHolders(_random));
+      final row = _levels(dealer.deal(_random));
       final key = row.fold(0, (key, level) => key * base + level);
       final at = seen.putIfAbsent(key, () {
         rows.add(row);

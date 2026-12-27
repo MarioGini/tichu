@@ -157,15 +157,10 @@ class DefaultSchupfStrategy implements SchupfStrategy {
     return (toLeft, toPartner, toRight);
   }
 
-  List<Card> _normalCandidates(List<Card> hand) => hand
-      .where(
-        (c) =>
-            c.face != CardFace.dragon &&
-            c.face != CardFace.phoenix &&
-            c.face != CardFace.dog &&
-            c.face != CardFace.mahJong,
-      )
-      .toList();
+  List<Card> _normalCandidates(List<Card> hand) => [
+    for (final card in hand)
+      if (card.face.isRank) card,
+  ];
 
   Card _pickLowest(List<Card> pool, {bool avoidDog = false}) {
     final candidates = avoidDog
@@ -180,13 +175,7 @@ class DefaultSchupfStrategy implements SchupfStrategy {
 
   /// Card strength for passing: Dog < Mah Jong < 2 .. A < Dragon < Phoenix
   /// (the Phoenix's [Card.value] is negative: it would count as the lowest).
-  static int _strength(Card c) => switch (c.face) {
-    CardFace.dog => 0,
-    CardFace.mahJong => 1,
-    CardFace.dragon => 15,
-    CardFace.phoenix => 16,
-    _ => c.value.toInt(),
-  };
+  static int _strength(Card c) => c.face == CardFace.dog ? 0 : c.face.index;
 
   static const double _maxParityValue = 10;
 

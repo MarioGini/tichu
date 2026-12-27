@@ -1,3 +1,4 @@
+import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
@@ -166,13 +167,21 @@ class RuleSchupfStrategy implements SchupfStrategy {
     // The weakest card that leaves the two lowest for the opponents.
     final low = pool.length > 2
         ? pool[2]
-        : (remaining.toList()
-                ..sort((a, b) => _strength(a).compareTo(_strength(b))))
+        : (remaining.toList()..sort(
+                (a, b) =>
+                    SchupfFeatures.passStrength(a)
+                        .compareTo(SchupfFeatures.passStrength(b)),
+              ))
               .first;
     final goingOut = ownCall != TichuCall.none || calls.isTichuHand(hand);
 
     if (partnerCall == TichuCall.grandTichu) {
-      return remaining.reduce((a, b) => _strength(b) > _strength(a) ? b : a);
+      return remaining.reduce(
+        (a, b) =>
+            SchupfFeatures.passStrength(b) > SchupfFeatures.passStrength(a)
+            ? b
+            : a,
+      );
     }
     // The caller keeps the strength.
     if (ownCall == TichuCall.grandTichu) return low;
@@ -235,24 +244,15 @@ class RuleSchupfStrategy implements SchupfStrategy {
     if (order.length < count) {
       // Only high cards left (a hand of specials and Aces).
       order.addAll(
-        cards.where(PartnerConvention.isHighCard).toList()
-          ..sort((a, b) => _strength(a).compareTo(_strength(b))),
+        cards.where(PartnerConvention.isHighCard).toList()..sort(
+          (a, b) =>
+              SchupfFeatures.passStrength(a)
+                  .compareTo(SchupfFeatures.passStrength(b)),
+        ),
       );
     }
     return order.take(count).toList();
   }
 
-  static bool _isNormal(Card c) =>
-      c.face != CardFace.dog &&
-      c.face != CardFace.mahJong &&
-      !PartnerConvention.isHighCard(c);
-
-  /// Card strength for passing: Dog < Mah Jong < 2 .. A < Phoenix < Dragon.
-  static int _strength(Card c) => switch (c.face) {
-    CardFace.dog => 0,
-    CardFace.mahJong => 1,
-    CardFace.phoenix => 15,
-    CardFace.dragon => 16,
-    _ => c.value.toInt(),
-  };
+  static bool _isNormal(Card c) => c.face.isRank && c.face != CardFace.ace;
 }

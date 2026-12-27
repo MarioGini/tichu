@@ -66,25 +66,11 @@ class Card {
     : face = CardFace.phoenix,
       color = CardColor.special;
 
-  static double getValue(CardFace cardFace) => switch (cardFace) {
-    CardFace.mahJong => 1.0,
-    CardFace.two => 2.0,
-    CardFace.three => 3.0,
-    CardFace.four => 4.0,
-    CardFace.five => 5.0,
-    CardFace.six => 6.0,
-    CardFace.seven => 7.0,
-    CardFace.eight => 8.0,
-    CardFace.nine => 9.0,
-    CardFace.ten => 10.0,
-    CardFace.jack => 11.0,
-    CardFace.queen => 12.0,
-    CardFace.king => 13.0,
-    CardFace.ace => 14.0,
-    CardFace.dragon => 25.0,
-    CardFace.phoenix => -10.0,
-    CardFace.dog => -2.0,
-    CardFace.none => 0.0,
+  static double getValue(CardFace face) => switch (face) {
+    CardFace.dragon => 25,
+    CardFace.phoenix => -10,
+    CardFace.dog => -2,
+    _ => face.index.toDouble(),
   };
 
   @override
@@ -176,16 +162,14 @@ class TichuTurn {
   /// trick), without comparing card lists.
   bool get isInvalid => type == TurnType.none && cards.isEmpty;
 
-  /// The turn's rank value: the highest card value (a full house takes its
-  /// triplet's value, a bomb its [bombValue]). One pass over
-  /// [cards] (the hot path of the move generator), the same values as
-  /// reading them off the cards sorted by [compareCards].
   /// A bomb's value: four of a kind its rank, a straight flush 20 per card
   /// beyond four plus its top card, so a longer one beats a shorter one and
   /// every straight flush beats four of a kind.
   static double bombValue(int length, double top) =>
       length == 4 ? top : 20.0 * (length - 4) + top;
 
+  /// The turn's rank value: the highest card value (a full house takes its
+  /// triplet's value, a bomb its [bombValue]).
   static double getValue(TurnType type, List<Card> cards) {
     switch (type) {
       case TurnType.empty || TurnType.dog:

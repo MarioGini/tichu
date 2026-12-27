@@ -10,7 +10,6 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_state.dart';
-import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -24,12 +23,6 @@ const headlessPlayers = [
   GamePlayer(id: 'auto_3', name: 'P3', seat: 2, type: PlayerType.automated),
   GamePlayer(id: 'auto_4', name: 'P4', seat: 3, type: PlayerType.automated),
 ];
-
-final List<Card> _bySlot = [...fullDeck]
-  ..sort((a, b) => cardSlot(a) - cardSlot(b));
-
-/// The card at [slot] ([cardSlot]).
-Card cardOfSlot(int slot) => _bySlot[slot];
 
 /// The `actions` entry of [action] in a round of [state]'s game: see
 /// `_GameRecorder` for the codes.

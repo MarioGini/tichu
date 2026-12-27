@@ -42,8 +42,8 @@ abstract final class SchupfFeatures {
   /// odd rank go to the left opponent, even ranks to the right (specials go
   /// anywhere). Partners both follow it, so an opponent never receives two
   /// cards of the same rank from us.
-  static bool allowedLeft(Card c) => !_isNormal(c) || c.value.toInt().isOdd;
-  static bool allowedRight(Card c) => !_isNormal(c) || c.value.toInt().isEven;
+  static bool allowedLeft(Card c) => !c.face.isRank || c.value.toInt().isOdd;
+  static bool allowedRight(Card c) => !c.face.isRank || c.value.toInt().isEven;
 
   /// Strength order for passing: Dog 0, Mahjong 1, 2..A, Phoenix 15,
   /// Dragon 16.
@@ -72,7 +72,7 @@ abstract final class SchupfFeatures {
     final partner = <int>{
       ...order.reversed.take(5),
       ...order.where((i) => hand[i].face == CardFace.dog),
-      if (extended) ...order.where((i) => _isNormal(hand[i])).take(2),
+      if (extended) ...order.where((i) => hand[i].face.isRank).take(2),
     };
     final left = order.where((i) => allowedLeft(hand[i])).take(5);
     final right = order.where((i) => allowedRight(hand[i])).take(5);
@@ -84,12 +84,6 @@ abstract final class SchupfFeatures {
               if (r != p && r != l) (l, p, r),
     ];
   }
-
-  static bool _isNormal(Card c) =>
-      c.face != CardFace.dragon &&
-      c.face != CardFace.phoenix &&
-      c.face != CardFace.dog &&
-      c.face != CardFace.mahJong;
 
   /// Full feature vector (used for logging and tests; inference uses the
   /// incremental path in [NnSchupfStrategy]).

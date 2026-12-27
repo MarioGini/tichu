@@ -31,22 +31,6 @@ abstract interface class WishStrategy {
 class DefaultWishStrategy implements WishStrategy {
   const DefaultWishStrategy();
 
-  static const List<CardFace> _byRankDescending = [
-    CardFace.ace,
-    CardFace.king,
-    CardFace.queen,
-    CardFace.jack,
-    CardFace.ten,
-    CardFace.nine,
-    CardFace.eight,
-    CardFace.seven,
-    CardFace.six,
-    CardFace.five,
-    CardFace.four,
-    CardFace.three,
-    CardFace.two,
-  ];
-
   @override
   CardFace selectWish(GameSnapshot snapshot, int seat, {SchupfAction? passed}) {
     final hands = snapshot.hands;
@@ -80,7 +64,7 @@ class DefaultWishStrategy implements WishStrategy {
     }
 
     if (partnerIn && opponentsIn < 2) return CardFace.none;
-    for (final face in _byRankDescending) {
+    for (final face in CardFace.ranks.reversed) {
       if (bindsOthers(face)) return face;
     }
     return CardFace.none;

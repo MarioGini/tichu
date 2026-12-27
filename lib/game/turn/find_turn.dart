@@ -11,13 +11,13 @@ TichuTurn getTurn(List<Card> cards) {
   if (cards.length == 1) return singleTurn(cards.single);
   final hand = Hand(cards);
   if (hand.length != cards.length || hand.isEmpty) return TichuTurn.invalid();
-  if (!hand.hasPhoenix) return _read(hand, 0) ?? TichuTurn.invalid();
+  if (!hand.hasPhoenix) return combinationOf(hand, 0) ?? TichuTurn.invalid();
   final given = phoenixValueIn(cards)!;
   if (given >= 2 && given <= 14 && given == given.floorToDouble()) {
-    if (_read(hand, given.toInt()) case final turn?) return turn;
+    if (combinationOf(hand, given.toInt()) case final turn?) return turn;
   }
   for (var v = 14; v >= 2; v--) {
-    if (_read(hand, v) case final turn?) return turn;
+    if (combinationOf(hand, v) case final turn?) return turn;
   }
   return TichuTurn.invalid();
 }
@@ -31,8 +31,9 @@ double? phoenixValueIn(List<Card> cards) {
 }
 
 /// The combination of all cards of [hand], its Phoenix standing for the rank
-/// [phoenix] (0: it has none).
-TichuTurn? _read(Hand hand, int phoenix) {
+/// [phoenix] (0: it has none); null when they make none. For two or more
+/// cards.
+TichuTurn? combinationOf(Hand hand, int phoenix) {
   final wild = phoenix == 0 ? 0 : 1 << phoenix;
   final four = hand.atLeast(4);
   // The Dragon and the Dog only go alone.

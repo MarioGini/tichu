@@ -1,5 +1,6 @@
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -109,6 +110,12 @@ int cardSlot(Card card) {
   }
   return _specialSlots[face];
 }
+
+final List<Card> _bySlot = [...fullDeck]
+  ..sort((a, b) => cardSlot(a) - cardSlot(b));
+
+/// The card at [slot] ([cardSlot]).
+Card cardOfSlot(int slot) => _bySlot[slot];
 
 /// Indices of [CardFace.two] and [CardFace.ace]: a rank's index is its value.
 const int _two = 2;

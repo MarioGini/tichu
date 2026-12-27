@@ -169,6 +169,16 @@ class Hand extends Iterable<Card> {
     return natural | filled;
   }
 
+  /// The length of the longest run of ranks in [mask], in which one rank of
+  /// [filler] may take the place of one.
+  static int longestRun(int mask, [int filler = 0]) {
+    var n = 0;
+    while (_runTops(mask, filler, n + 1) != 0) {
+      n++;
+    }
+    return n;
+  }
+
   /// Whether some colour holds five ranks in a row.
   late final bool hasFlush =
       runsOfFive(_suits[0]) |

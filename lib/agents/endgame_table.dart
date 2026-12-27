@@ -5,6 +5,9 @@ import 'package:meta/meta.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/scoring/score_data.dart';
+import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// Exact solver of the one-on-one endgame, a table of solved positions
@@ -333,15 +336,16 @@ final class _Play {
 
   _Play(
     this.mask,
-    this.kind,
-    this.length,
-    this.value,
-    this.points, {
-    this.phoenixRank = 0,
-    this.phoenixSingle = false,
-    this.ranks = 0,
-    this.mahJong = false,
-  });
+    TichuTurn turn, {
+    required this.points,
+    required this.phoenixRank,
+    required this.ranks,
+    required this.mahJong,
+  }) : kind = turn.type,
+       length = turn.cards.length,
+       phoenixSingle =
+           turn.cards.length == 1 && turn.cards[0].face == CardFace.phoenix,
+       value = (turn.value * 2).round();
 
   /// The trick it leaves to answer (not for the Phoenix alone, whose value
   /// follows the trick).
@@ -422,166 +426,42 @@ const int _dragonValue = 50;
 const int _minusInfinity = -1000000;
 const int _plusInfinity = 1000000;
 
-int _cardPoints(Card card) => switch (card.face) {
-  CardFace.five => 5,
-  CardFace.ten || CardFace.king => 10,
-  CardFace.dragon => 25,
-  CardFace.phoenix => -25,
-  _ => 0,
-};
-
-/// Natural cards per rank (1..14) of the subset [_plays] looks at; scratch
-/// space, used within one call.
-final Int32List _counts = Int32List(15);
-
 /// Every combination of [hand] (each subset with each reading).
 List<_Play> _plays(List<Card> hand) {
   final out = <_Play>[];
-  final n = hand.length;
-  final counts = _counts;
-  for (var mask = 1; mask < (1 << n); mask++) {
-    counts.fillRange(0, 15, 0);
-    var phoenix = false;
-    var special = false;
-    var mahJong = false;
-    var rankBits = 0;
-    var suitBits = 0;
-    var count = 0;
-    var points = 0;
-    var first = -1;
-    for (var i = 0; i < n; i++) {
-      if (mask & (1 << i) == 0) continue;
-      final card = hand[i];
-      count++;
-      if (first < 0) first = i;
-      points += _cardPoints(card);
-      if (card.face == CardFace.phoenix) {
-        phoenix = true;
-      } else if (card.face.isRank) {
-        final rank = card.face.index;
-        counts[rank]++;
-        suitBits |= 1 << card.color.index;
-        rankBits |= 1 << rank;
-      } else if (card.face == CardFace.mahJong) {
-        // Rank 1 in a straight, in no suit (never a straight flush).
-        mahJong = true;
-        counts[1]++;
-      } else {
-        special = true;
-      }
-    }
-    if (count == 1) {
-      final card = hand[first];
-      out.add(switch (card.face) {
-        CardFace.dog => _Play(mask, TurnType.dog, 1, 2, points),
-        CardFace.dragon => _Play(
-          mask,
-          TurnType.single,
-          1,
-          _dragonValue,
-          points,
-        ),
-        CardFace.phoenix => _Play(
-          mask,
-          TurnType.single,
-          1,
-          0,
-          points,
-          phoenixSingle: true,
-        ),
-        _ => _Play(
-          mask,
-          TurnType.single,
-          1,
-          2 * card.value.toInt(),
-          points,
-          ranks: rankBits,
-          mahJong: mahJong,
-        ),
-      });
-      continue;
-    }
-    if (special) continue; // The Dragon and the Dog play alone.
-    void add(int reading, int phoenixRank) => out.add(
+  for (var mask = 1; mask < (1 << hand.length); mask++) {
+    final cards = Hand([
+      for (var i = 0; i < hand.length; i++)
+        if (mask & (1 << i) != 0) hand[i],
+    ]);
+    void add(TichuTurn turn, {int phoenixRank = 0}) => out.add(
       _Play(
         mask,
-        TurnType.values[reading ~/ _kindUnit],
-        count,
-        reading % _kindUnit,
-        points,
+        turn,
+        points: pointsForCards(cards),
         phoenixRank: phoenixRank,
-        ranks: rankBits,
-        mahJong: mahJong,
+        ranks: cards.atLeast(1),
+        mahJong: cards.holds(CardFace.mahJong),
       ),
     );
-    final held = rankBits | (mahJong ? 1 << 1 : 0);
-    if (!phoenix) {
-      final oneSuit = !mahJong && suitBits & (suitBits - 1) == 0;
-      final reading = _natural(counts, held, count, oneSuit: oneSuit);
-      if (reading >= 0) add(reading, 0);
-      continue;
-    }
-    // The Phoenix for each rank 2..A: what the cards make with a natural
-    // card of that rank in no suit (a Phoenix combination is never a bomb).
-    // Readings with the same kind and value appear once.
-    final start = out.length;
-    for (var v = 2; v <= 14; v++) {
-      counts[v]++;
-      final reading = _natural(counts, held | 1 << v, count, oneSuit: false);
-      counts[v]--;
-      if (reading < 0) continue;
-      final kind = TurnType.values[reading ~/ _kindUnit];
-      if (kind == TurnType.bomb) continue;
-      var known = false;
-      for (var i = start; i < out.length && !known; i++) {
-        known = out[i].kind == kind && out[i].value == reading % _kindUnit;
+    if (cards.length == 1) {
+      add(singleTurn(cards.first));
+    } else if (!cards.hasPhoenix) {
+      if (combinationOf(cards, 0) case final turn?) add(turn);
+    } else {
+      // Readings with the same kind and value appear once.
+      TichuTurn? last;
+      for (var v = 2; v <= 14; v++) {
+        final turn = combinationOf(cards, v);
+        if (turn == null ||
+            turn.type == last?.type && turn.value == last?.value) {
+          continue;
+        }
+        add(last = turn, phoenixRank: v);
       }
-      if (!known) add(reading, v);
     }
   }
   return out;
-}
-
-/// A reading of [_natural]: the kind's index times this plus twice the value
-/// (at most 428).
-const int _kindUnit = 1024;
-
-/// The combination of [n] >= 2 cards, [counts] per rank 1..14 ([held]: the
-/// ranks as bits), as [_kindUnit] packs it, or -1. [oneSuit]: all are
-/// natural rank cards of one suit.
-int _natural(Int32List counts, int held, int n, {required bool oneSuit}) {
-  final top = held.bitLength - 1;
-  if (held & (held - 1) == 0) {
-    return switch (n) {
-      2 => TurnType.pair.index * _kindUnit + 2 * top,
-      3 => TurnType.triplet.index * _kindUnit + 2 * top,
-      4 => TurnType.bomb.index * _kindUnit + 2 * top,
-      _ => -1,
-    };
-  }
-  var ranks = 0;
-  var low = 0;
-  var triple = 0;
-  var pairs = true;
-  for (var r = top; r >= 1; r--) {
-    final c = counts[r];
-    if (c == 0) continue;
-    ranks++;
-    low = r;
-    if (c == 3) triple = r;
-    if (c != 2) pairs = false;
-  }
-  if (n == 5 && ranks == 2) {
-    return triple > 0 ? TurnType.fullHouse.index * _kindUnit + 2 * triple : -1;
-  }
-  if (top - low + 1 != ranks) return -1;
-  if (n >= 5 && ranks == n) {
-    return oneSuit
-        ? TurnType.bomb.index * _kindUnit + 2 * (20 * (n - 4) + top)
-        : TurnType.straight.index * _kindUnit + 2 * top;
-  }
-  if (n >= 4 && pairs) return TurnType.pairStraight.index * _kindUnit + 2 * top;
-  return -1;
 }
 
 // ---------------------------------------------------------------------------
@@ -648,8 +528,8 @@ final class _Game {
     // The Dog hands the lead to the partner (out), so to the next player
     // after the partner still in the round.
     bool dogTo(int seat) => state.seatAfter((seat + 2) % 4) == tSeat;
-    final tHand = [...hands[tSeat]];
-    final cHand = [...hands[cSeat]];
+    final tHand = hands[tSeat].cards;
+    final cHand = hands[cSeat].cards;
     return _Game._(
       owner,
       state,
@@ -681,17 +561,7 @@ final class _Game {
   /// to which card is which, and searching one of them (the earliest cards
   /// in the hand) is enough.
   static List<_Play> _canonical(List<_Play> plays, List<Card> hand) {
-    for (final suit in CardColor.values) {
-      final ranks = {
-        for (final c in hand)
-          if (c.face.isRank && c.color == suit) c.value.toInt(),
-      };
-      for (final r in ranks) {
-        if (List.generate(5, (k) => r + k).every(ranks.contains)) {
-          return plays;
-        }
-      }
-    }
+    if (Hand(hand).hasFlush) return plays;
     for (final play in plays) {
       var below = 0;
       for (var i = 0; i < hand.length; i++) {
@@ -734,7 +604,7 @@ final class _Game {
         : _Who.s;
     var pts = 0;
     for (final c in state.trickCards) {
-      pts += _cardPoints(c);
+      pts += pointsOf(c);
     }
     final bC = state.score.playerRoundPoints[cSeat];
     final t = _tFull;
@@ -1028,7 +898,7 @@ final class _Game {
   static int _points(int mask, List<Card> hand) {
     var total = 0;
     for (var i = 0; i < hand.length; i++) {
-      if (mask & (1 << i) != 0) total += _cardPoints(hand[i]);
+      if (mask & (1 << i) != 0) total += pointsOf(hand[i]);
     }
     return total;
   }

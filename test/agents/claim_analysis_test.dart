@@ -2,12 +2,12 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/bot_plays.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/claim_analysis.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/hand.dart';
-import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/cards.dart';
@@ -46,10 +46,7 @@ int Function(Hand) referenceClaim(CardKnowledge k) {
       if (order(card) < order(low)) low = card;
     }
     var best = 1 << 20;
-    for (final turn in [
-      ...generateLegalTurns(deck, rest),
-      ...straightFlushRuns(rest),
-    ]) {
+    for (final turn in [...botPlays(deck, rest), ...straightFlushRuns(rest)]) {
       if (!turn.hand.contains(low)) continue;
       final isDog =
           turn.cards.length == 1 && turn.cards.first.face == CardFace.dog;
@@ -163,7 +160,7 @@ void main() {
       final turns =
           trial % 4 ==
               0 // the brute force is slow
-          ? generateLegalTurns(DeckState.empty(), mineHand)
+          ? botPlays(DeckState.empty(), mineHand)
           : const <TichuTurn>[];
       for (final turn in turns) {
         final remaining = mineHand - turn.hand;

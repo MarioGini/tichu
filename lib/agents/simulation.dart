@@ -1,9 +1,9 @@
-import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/agents/agent_decisions.dart';
+import 'package:tichu/agents/player_agent.dart';
+import 'package:tichu/agents/playout_table.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/player_agent.dart';
-import 'package:tichu/game/playout_table.dart';
 
 /// The engine every simulation runs on: searches, solvers, rollouts and
 /// training labels play out forks (`GameEngineState.copy`) of a game here,

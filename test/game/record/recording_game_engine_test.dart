@@ -1,8 +1,8 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/agent_decisions.dart';
 import 'package:tichu/agents/endgame_search.dart';
-import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';

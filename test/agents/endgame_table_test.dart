@@ -1,8 +1,10 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/agent_decisions.dart';
+import 'package:tichu/agents/bot_plays.dart';
 import 'package:tichu/agents/endgame_table.dart';
-import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/agents/simulation.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
@@ -10,10 +12,8 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
-import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
-import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -470,7 +470,7 @@ void main() {
       final legal = {
         for (final a in EndgameTable.legalActions(s, seat)) _key(a),
       };
-      for (final t in generateLegalTurns(s.deck, hand)) {
+      for (final t in botPlays(s.deck, hand)) {
         final key =
             t.cards.length == 1 && t.cards.single.face == CardFace.phoenix
             ? _key(

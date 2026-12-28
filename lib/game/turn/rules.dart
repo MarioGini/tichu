@@ -1,6 +1,6 @@
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
-import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/legal_plays.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// [play] of [hand] as it lies on [deck]'s trick (the Phoenix alone takes its
@@ -13,9 +13,6 @@ TichuTurn? legalTurn(DeckState deck, TichuTurn play, Hand hand) {
     final phoenix = phoenixOn(deck.turn);
     if (phoenix == null) return null;
     turn = singleTurn(phoenix);
-  } else if (play.length == 1 && play.hand.hasDog) {
-    // The move generator lists it as a single.
-    turn = singleTurn(play.cards.single);
   }
   final legal =
       !turn.isInvalid &&
@@ -41,20 +38,7 @@ bool beats(TichuTurn turn, TichuTurn top) => switch (top.type) {
   _ => turn.value > top.value,
 };
 
-/// Whether a player who may play [turns] on [deck] ([generateLegalTurns])
-/// may pass instead: not on a lead, nor when the wish binds them.
-bool mayPass(DeckState deck, List<TichuTurn> turns) =>
-    !deck.isLead && (turns.isEmpty || !turns.first.hand.holds(deck.wish));
-
 /// Whether [card] and [other] are the same card of the deck, whatever the
 /// Phoenix stands for.
 bool sameCard(Card card, Card other) =>
     card.face == other.face && card.color == other.color;
-
-/// Whether the wish on [deck] binds [hand]: it can play the wished rank on
-/// the trick.
-bool mustPlayWish(DeckState deck, Hand hand) {
-  if (!hand.holds(deck.wish)) return false;
-  final turns = generateLegalTurns(deck, hand);
-  return turns.isNotEmpty && turns.first.hand.holds(deck.wish);
-}

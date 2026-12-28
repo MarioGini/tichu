@@ -12,9 +12,9 @@ import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/wasm_mlp_kernel.dart';
 import 'package:tichu/agents/nn/wasm_transformer_kernel.dart';
+import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/engine.dart';
-import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/search_workers.dart';
 

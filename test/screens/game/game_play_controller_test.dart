@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/game/game_play_controller.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/screens/game/game_play_controller.dart';
 
-import '../utils/cards.dart';
-import '../utils/test_game_fixtures.dart';
+import '../../utils/cards.dart';
+import '../../utils/test_game_fixtures.dart';
 
 void main() {
   group('GamePlayController', () {

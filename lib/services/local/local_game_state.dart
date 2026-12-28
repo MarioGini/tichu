@@ -1,9 +1,9 @@
 import 'dart:async';
 
+import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/game/engine_state.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/player_agent.dart';
 
 /// Mutable state for a single local game session.
 class LocalGameState {

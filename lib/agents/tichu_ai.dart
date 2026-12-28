@@ -1,12 +1,12 @@
+import 'package:tichu/agents/agent_decisions.dart';
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
-import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/player_agent.dart';
 
 /// A complete AI, swapped as a whole: every decision of a seat (Grand
 /// Tichu, Tichu before the schupf, the schupf, plays and Tichu calls in

@@ -2,7 +2,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
-import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/legal_plays.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -92,7 +92,7 @@ class GamePlayController {
     if (!_isPlayTurnForHuman(snapshot, humanId, schupfAckPending)) {
       return null;
     }
-    return generateLegalTurns(snapshot.deck, Hand(hand)).firstOrNull?.cards;
+    return legalPlays(snapshot.deck, Hand(hand)).firstOrNull?.cards;
   }
 
   bool canPass({
@@ -104,10 +104,7 @@ class GamePlayController {
     if (!_isPlayTurnForHuman(snapshot, humanId, schupfAckPending)) {
       return false;
     }
-    return mayPass(
-      snapshot.deck,
-      generateLegalTurns(snapshot.deck, Hand(hand)),
-    );
+    return mayPass(snapshot.deck, Hand(hand));
   }
 
   bool shouldAutoSelectFinisher({
@@ -171,11 +168,7 @@ class GamePlayController {
     late int bestPhoenixes;
     late double bestValue;
     late int bestKept;
-    for (final turn in generateLegalTurns(
-      snapshot.deck,
-      Hand(hand),
-      everySuit: true,
-    )) {
+    for (final turn in legalPlays(snapshot.deck, Hand(hand))) {
       if (turn.type != trick) continue;
       final indices = cardIndicesInHand(hand, turn.cards);
       if (indices.length != turn.length || !indices.contains(tapped)) {
@@ -220,11 +213,10 @@ class GamePlayController {
 
   /// Returns the first bomb in [hand] that can beat the current [deck], or
   /// `null` if none exists.
-  TichuTurn? firstPlayableBomb(DeckState deck, List<Card> hand) =>
-      generateLegalTurns(
-        deck,
-        Hand(hand),
-      ).where((turn) => turn.type == TurnType.bomb).firstOrNull;
+  TichuTurn? firstPlayableBomb(DeckState deck, List<Card> hand) => legalPlays(
+    deck,
+    Hand(hand),
+  ).where((turn) => turn.type == TurnType.bomb).firstOrNull;
 
   bool _isPlayTurnForHuman(
     PlayerSnapshot snapshot,

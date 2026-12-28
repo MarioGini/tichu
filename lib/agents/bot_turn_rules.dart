@@ -1,7 +1,7 @@
+import 'package:tichu/agents/bot_plays.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_state.dart';
-import 'package:tichu/game/turn/move_generator.dart';
-import 'package:tichu/game/turn/rules.dart';
+import 'package:tichu/game/turn/legal_plays.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// The hard rules every bot plays by, whatever chooses its moves: what it
@@ -21,8 +21,8 @@ import 'package:tichu/game/turn/tichu_data.dart';
   final hand = snapshot.hands[seat];
   if (hand.isEmpty) return (turns: const [], canPass: true, pass: true);
   final deck = snapshot.deck;
-  var turns = generateLegalTurns(deck, hand);
-  final canPass = mayPass(deck, turns);
+  var turns = botPlays(deck, hand);
+  final canPass = mayPass(deck, hand);
   if (turns.isEmpty) {
     // A lead always has a legal turn: the move generator is complete.
     if (!canPass) throw StateError('No legal turn and passing is illegal.');

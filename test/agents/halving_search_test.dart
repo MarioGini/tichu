@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/agent_decisions.dart';
 import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/halving_search.dart';
@@ -12,13 +13,12 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/value_model.dart';
-import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/agents/player_agent.dart';
+import 'package:tichu/agents/simulation.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/player_agent.dart';
-import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/hand.dart';
 
 import '../utils/cards.dart';

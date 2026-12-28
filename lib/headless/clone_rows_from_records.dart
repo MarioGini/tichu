@@ -25,8 +25,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:tichu/agents/agent_decisions.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
-import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/headless/play_options.dart';

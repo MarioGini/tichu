@@ -9,6 +9,7 @@ import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/hand.dart';
+import 'package:tichu/game/turn/legal_plays.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -125,9 +126,7 @@ class GameEngine {
     var grand = false;
     switch (action) {
       case GrandTichuDecisionAction(:final call):
-        // One Grand Tichu per team.
-        final partner = state.score.tichuCalls[(seat + 2) % 4];
-        grand = call && partner != TichuCall.grandTichu;
+        grand = call;
       case CallTichuAction():
         _callTichu(state, seat);
       default:

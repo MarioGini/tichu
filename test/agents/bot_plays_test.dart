@@ -1,17 +1,16 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/bot_plays.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/hand.dart';
-import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-import '../../utils/cards.dart';
+import '../utils/cards.dart';
 
-/// What a play is, whatever its suits. (The generator lists the Dog as a
-/// single.)
+/// What a play is, whatever its suits.
 String _shape(TichuTurn turn) => turn.hand.hasDog
     ? 'Dog'
     : '${turn.type.name} ${turn.value}: ${ranks(turn.cards)}';
@@ -61,14 +60,14 @@ void main() {
     ('2r 3r 4r 5r 6r', '9r 9u 9g 9b', <String>[]),
   ]) {
     test('on ${trick.isEmpty ? 'a lead' : trick}: $held', () {
-      final turns = generateLegalTurns(_trick(trick), hand(held));
+      final turns = botPlays(_trick(trick), hand(held));
       expect(turns.map((turn) => ranks(turn.cards)), plays);
     });
   }
 
   test('a wish leaves only the plays that keep it, if there are any', () {
     List<String> plays(String trick, String held) => [
-      for (final turn in generateLegalTurns(
+      for (final turn in botPlays(
         _trick(trick, wish: CardFace.eight),
         hand(held),
       ))
@@ -144,25 +143,16 @@ void main() {
           ]..shuffle(random);
           final held = pool.take(narrow ? 9 : 10).toList();
           final other = Hand(pool.skip(10).take(10));
-          final leads = generateLegalTurns(DeckState.empty(), other);
+          final leads = botPlays(DeckState.empty(), other);
           for (final deck in [
             DeckState.empty(),
             DeckState(leads[random.nextInt(leads.length)], CardFace.none),
           ]) {
             final shapes = [
-              for (final turn in generateLegalTurns(deck, Hand(held)))
-                _shape(turn),
+              for (final turn in botPlays(deck, Hand(held))) _shape(turn),
             ];
             expect(shapes.toSet(), hasLength(shapes.length));
             expect(shapes.toSet(), subsets(held, deck));
-            expect(shapes.toSet(), {
-              for (final turn in generateLegalTurns(
-                deck,
-                Hand(held),
-                everySuit: true,
-              ))
-                _shape(turn),
-            });
           }
         }
       });
@@ -173,7 +163,7 @@ void main() {
     final random = Random(3);
     for (var n = 0; n < 500; n++) {
       final held = Hand(([...fullDeck]..shuffle(random)).take(14));
-      for (final turn in generateLegalTurns(DeckState.empty(), held)) {
+      for (final turn in botPlays(DeckState.empty(), held)) {
         final read = getTurn(turn.cards);
         expect(_shape(read), _shape(turn));
         expect(read.cards, turn.cards);
@@ -183,26 +173,14 @@ void main() {
   });
 
   group('suits', () {
-    List<String> colors(String held, String shape, {bool everySuit = false}) {
-      final turns = generateLegalTurns(
-        DeckState.empty(),
-        hand(held),
-        everySuit: everySuit,
-      );
+    List<String> colors(String held, String shape) {
+      final turns = botPlays(DeckState.empty(), hand(held));
       return [
         for (final turn in turns)
           if (ranks(turn.cards) == shape)
             turn.cards.map((c) => 'bgru '[c.color.index]).join(),
       ];
     }
-
-    test('a person is offered every choice', () {
-      expect(colors('Ar Au Ag', 'A A'), hasLength(1));
-      expect(
-        colors('Ar Au Ag', 'A A', everySuit: true),
-        unorderedEquals(['ur', 'ug', 'rg']),
-      );
-    });
 
     test('a single, pair or triplet keeps the straight-flush bomb', () {
       const held = '3b 4b 5b 6b 7b 5r 5u Ph';

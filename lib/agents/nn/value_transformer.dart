@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/hand_plays.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/linear.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
@@ -487,8 +488,8 @@ void _writeHandStructure(Float64List slots, Float64List out) {
   out[at++] = bitCount(triples) / 4;
   out[at++] = bitCount(hand.atLeast(4)).toDouble();
   out[at++] = _flag(hand.hasFlush);
-  out[at++] = Hand.longestRun(held, hand.hasPhoenix ? 0x7ffe : 0) / 14;
-  out[at++] = Hand.longestRun(pairs) / 7;
+  out[at++] = longestRun(held, hand.hasPhoenix ? 0x7ffe : 0) / 14;
+  out[at++] = longestRun(pairs) / 7;
   out[at++] = _flag(triples != 0 && bitCount(pairs) >= 2);
   out[at++] = singles / 14;
   out[at++] = PartnerConvention.highCards(hand) / 6;

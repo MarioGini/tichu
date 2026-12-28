@@ -6,9 +6,9 @@ import 'dart:math';
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
+import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/services/local/search_workers.dart';
 
 /// One worker per core, at most 4 (8 worlds: two each). The UI isolate

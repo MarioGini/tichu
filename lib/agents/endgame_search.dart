@@ -10,14 +10,14 @@ import 'package:tichu/agents/match_chance.dart';
 import 'package:tichu/agents/matched_dealer.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/partner_convention.dart';
+import 'package:tichu/agents/player_agent.dart';
+import 'package:tichu/agents/playout_table.dart';
+import 'package:tichu/agents/simulation.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/player_agent.dart';
-import 'package:tichu/game/playout_table.dart';
-import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 

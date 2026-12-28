@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/agents/bot_schupf.dart';
-import 'package:tichu/game/auto_pass.dart';
+import 'package:tichu/profile/auto_pass.dart';
 import 'package:tichu/screens/game/widgets/keyboard_help_overlay.dart';
 import 'package:tichu/widgets/choice_tiles.dart';
 

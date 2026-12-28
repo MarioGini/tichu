@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
+import 'package:tichu/agents/hand_plays.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -23,7 +24,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 ///
 /// Rules:
 ///  * Combinations are the leads of the move generator
-///    (`generateLegalTurns` on an empty table) for the cards still in the
+///    (`botPlays` on an empty table) for the cards still in the
 ///    partition, taken from the lowest rank up: singles, pairs, triplets,
 ///    full houses, straights (the Mah Jong counts as 1), pair straights,
 ///    four-of-a-kind and straight-flush bombs. The generator's Phoenix rules

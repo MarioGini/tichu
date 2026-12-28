@@ -1,8 +1,5 @@
 import 'dart:async';
 
-import 'package:tichu/agents/endgame_search.dart';
-import 'package:tichu/agents/leaf_evaluator.dart';
-import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
@@ -21,35 +18,25 @@ import 'package:tichu/services/request_rejected_exception.dart';
 /// session/match APIs.
 class LocalMatchRuntime {
   /// Bots come from [agentFactory], anew every round (the app plays with
-  /// its loaded bots: `AppBots.matchRuntime`). [belief], [value] and
-  /// [searchWorkers] serve their endgame search.
+  /// its loaded bots: `AppBots.matchRuntime`). [search] serves their
+  /// endgame search ([AiTurnRunner]).
   LocalMatchRuntime({
     GameEngine? engine,
     required AgentFactory agentFactory,
-    BeliefModel? belief,
-    LeafEvaluator? value,
-    RolloutWorkers? Function()? searchWorkers,
-  }) : this._(
-         engine ?? GameEngine(),
-         agentFactory,
-         belief,
-         value,
-         searchWorkers,
-       );
+    SearchResources? Function()? search,
+  }) : this._(engine ?? GameEngine(), agentFactory, search);
 
   LocalMatchRuntime._(
     this._engine,
     AgentFactory agentFactory,
-    BeliefModel? belief,
-    LeafEvaluator? value,
-    RolloutWorkers? Function()? searchWorkers,
-  ) : _aiRunner = AiTurnRunner(
-        engine: _engine,
-        agentFactory: agentFactory,
-        belief: belief,
-        value: value,
-        searchWorkers: searchWorkers,
-      );
+    SearchResources? Function()? search,
+  ) : _aiRunner = search == null
+          ? AiTurnRunner(engine: _engine, agentFactory: agentFactory)
+          : AiTurnRunner(
+              engine: _engine,
+              agentFactory: agentFactory,
+              search: search,
+            );
 
   final GameEngine _engine;
   final AiTurnRunner _aiRunner;

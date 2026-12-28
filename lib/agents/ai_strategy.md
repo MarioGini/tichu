@@ -20,6 +20,8 @@ To add a learned component: implement its interface, then give
 
 The app waits for its nets: `AppBots.load` starts once the home screen shows and
 everything that plays with the bots awaits it (`HomeScreen.loadBots`).
+The search's two nets follow in the background (`AppBots.loadSearch`); until then
+the bots play their play net's moves.
 Tests play with `testBots` (the shipped play net, `test/utils/test_bots.dart`).
 
 ---

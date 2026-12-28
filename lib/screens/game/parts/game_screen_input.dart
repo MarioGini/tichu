@@ -57,8 +57,8 @@ mixin _GameScreenInput on _GameScreenStateBase {
       if (isRepeat) return KeyEventResult.ignored;
       return _handleGrandTichuKey(key);
     }
-    if (snapshot.phase == GamePhase.schupf) {
-      return _handleSchupfKey(snapshot, key, isRepeat: isRepeat);
+    if (_isSchupfing(snapshot)) {
+      return _handleSchupfKey(key, isRepeat: isRepeat);
     }
     if (snapshot.schupfReceipts.isNotEmpty || _schupfAckPending) {
       if (isRepeat || !_isEnter(key)) return KeyEventResult.ignored;
@@ -90,21 +90,20 @@ mixin _GameScreenInput on _GameScreenStateBase {
   }
 
   KeyEventResult _handleSchupfKey(
-    PlayerSnapshot snapshot,
     LogicalKeyboardKey key, {
     required bool isRepeat,
   }) {
     if (key == LogicalKeyboardKey.arrowLeft) {
-      _moveSchupfCursor(snapshot, -1);
+      _moveSchupfCursor(-1);
     } else if (key == LogicalKeyboardKey.arrowRight) {
-      _moveSchupfCursor(snapshot, 1);
+      _moveSchupfCursor(1);
     } else if (isRepeat) {
       return KeyEventResult.ignored;
     } else if (_isEnter(key)) {
-      _assignSchupfCard(snapshot, submitWhenFull: true);
+      _assignSchupfCard(submitWhenFull: true);
     } else if (key == LogicalKeyboardKey.space ||
         key == LogicalKeyboardKey.arrowUp) {
-      _assignSchupfCard(snapshot, submitWhenFull: false);
+      _assignSchupfCard(submitWhenFull: false);
     } else if (key == LogicalKeyboardKey.escape) {
       SchupfSlot.values.forEach(_clearSchupfSlot);
     } else {
@@ -234,11 +233,8 @@ mixin _GameScreenInput on _GameScreenStateBase {
 
   /// Puts the card under the schupf cursor into the next free slot. With
   /// [submitWhenFull], schupfs once all three slots are filled.
-  void _assignSchupfCard(
-    PlayerSnapshot snapshot, {
-    required bool submitWhenFull,
-  }) {
-    if (!_isSchupfing(snapshot) || !_hasKeyboard) return;
+  void _assignSchupfCard({required bool submitWhenFull}) {
+    if (!_hasKeyboard) return;
     final slot = _schupf.nextFreeSlot;
     if (slot == null) {
       if (submitWhenFull) unawaited(_submitSchupf());
@@ -251,8 +247,8 @@ mixin _GameScreenInput on _GameScreenStateBase {
   }
 
   /// Moves the schupf cursor by [delta] (-1 = left, +1 = right).
-  void _moveSchupfCursor(PlayerSnapshot snapshot, int delta) {
-    if (!_isSchupfing(snapshot) || !_hasKeyboard || _schupf.isComplete) return;
+  void _moveSchupfCursor(int delta) {
+    if (!_hasKeyboard || _schupf.isComplete) return;
     final last = _schupf.available(_hand).length - 1;
     if (last < 0) return;
     setState(() {

@@ -148,11 +148,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
       if (_ownMove?.hasLanded(snapshot, _humanId) ?? false) _ownMove = null;
       if (_schupfAckPending && snapshot.schupfReceipts.isEmpty) {
         _schupfAckPending = false;
-        _schupfSentCards = <Card>[];
-      }
-      if (snapshot.schupfReceipts.isEmpty &&
-          snapshot.phase != GamePhase.schupf) {
-        _schupfSentCards = <Card>[];
       }
       if (_hand.length != snapshot.hand.length) {
         _selectedIndexes.clear();
@@ -166,8 +161,8 @@ mixin _GameScreenSync on _GameScreenStateBase {
             : cursor.clamp(0, _hand.length - 1);
       }
       _trickCards = _cardsOnTable(snapshot);
-      if (snapshot.scoreState.roundNumber != _defaultWishRoundNumber) {
-        _defaultWishFaceFromSchupf = null;
+      if (snapshot.scoreState.roundNumber != previousScore?.roundNumber) {
+        _schupf = const SchupfSelection();
       }
       final dragonKey =
           '${snapshot.lastDragonGiveBy ?? ''}|'
@@ -180,7 +175,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
         _dragonGiveTurn = snapshot.lastPlayedTurn;
       }
       if (!_isSchupfing(snapshot)) {
-        _schupf = const SchupfSelection();
         _schupfCursorIndex = null;
       } else if (_schupfCursorIndex == null) {
         _syncSchupfCursor();

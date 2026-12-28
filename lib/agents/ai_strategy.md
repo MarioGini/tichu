@@ -33,7 +33,8 @@ policy chooses only among what is left, and a search only among
 
 - Nothing beats the trick, or the hand is empty: pass.
 - A turn that violates an active wish is never offered
-  ([../game/turn/rules.dart](../game/turn/rules.dart)).
+  ([../game/turn/legal_plays.dart](../game/turn/legal_plays.dart)). What is
+  offered is a shortlist of the legal plays ([bot_plays.dart](bot_plays.dart)).
 - When a turn plays out the whole hand, only the finishing turns are
   offered (no pass).
 - The partner called (Grand) Tichu, has cards left and nobody is out yet:
@@ -75,9 +76,10 @@ partner's promise ([partner_convention.dart](partner_convention.dart)).
   strongest normal card (`bestToPartner`: always the strongest).
 
 ### R3 — Mah Jong wish (`DefaultWishStrategy`)
-- Preferred wish source is the last card schupfed to the next player when
-  valid and still useful.
-- Fallback order: first missing among A, K, Q, J, 10; else no wish.
+- The rank passed to the next opponent, else to the other one, while that card
+  is unplayed; else the highest rank, A down to 2, that others may hold.
+- Only ranks the own hand lacks, never the one passed to the partner. No wish
+  from an unknown card once an opponent is out and the partner is not.
 
 ### R4 — Dragon gift (`DefaultDragonGiveStrategy`)
 - Prefer giving Dragon to opponent without Tichu call.

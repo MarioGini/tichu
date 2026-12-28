@@ -7,7 +7,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// The hard rules every bot plays by, whatever chooses its moves: what it
 /// may choose from at its turn, and when it may still call Tichu.
 
-/// The turns [seat] chooses among in [snapshot]: the legal turns
+/// The turns [seat] chooses among in [snapshot]: its [botPlays]
 /// (the wish applied), after the partner-Tichu rule, and whether passing
 /// is legal. `pass` is true when there is nothing to choose: an empty
 /// hand, nothing beats the trick, or the partner-Tichu rule passes.
@@ -24,7 +24,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
   var turns = botPlays(deck, hand);
   final canPass = mayPass(deck, hand);
   if (turns.isEmpty) {
-    // A lead always has a legal turn: the move generator is complete.
+    // A lead always has a legal turn, and the shortlist one of them.
     if (!canPass) throw StateError('No legal turn and passing is illegal.');
     // Nothing beats the trick.
     return (turns: const [], canPass: true, pass: true);

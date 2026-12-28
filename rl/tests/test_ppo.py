@@ -6,6 +6,7 @@ rl/.venv/bin/python -m rl.tests.test_ppo
 
 from __future__ import annotations
 
+import copy
 import json
 import tempfile
 from pathlib import Path
@@ -19,6 +20,7 @@ from rl.ppo.call_actor import CallActor, call_inputs, call_log_probs, load_call_
 from rl.ppo.critic import first_out, round_value
 from rl.ppo.distill import agreement, kl_loss
 from rl.ppo.holders import holder_head, holder_loss
+from rl.ppo.magnet import kl_to, mix_uniform
 from rl.ppo.match_value import WIN, lookup, match_value, round_results, totals_before, win_table
 from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, VERSION, load
 from rl.ppo.ppo_train import Learner, PpoConfig, lambda_returns, log_probs, update
@@ -368,6 +370,50 @@ def test_distill_loss_is_zero_for_the_teacher_itself() -> None:
         assert abs(float(kl_loss(teacher, teacher, rows, rows.plays, 5.0))) < 1e-6
         assert float(kl_loss(other, teacher, rows, rows.plays, 5.0)) > 0
         assert agreement(teacher, teacher, rows, 5.0)[1] == 1
+
+
+def test_magnet_keeps_every_move_alive() -> None:
+    """Mixed with uniform play the magnet is a distribution; the KL is 0 to itself and falls towards its moves."""
+    group = torch.tensor([0, 0, 1, 1, 1])
+    logp = torch.log(torch.tensor([0.999999, 0.000001, 0.5, 0.25, 0.25]))
+    magnet = mix_uniform(logp, group, 2, 0.2)
+    sums = torch.zeros(2).scatter_add(0, group, magnet.exp())
+    assert torch.allclose(sums, torch.ones(2))
+    assert float(magnet[1].exp()) > 0.09
+    assert torch.allclose(kl_to(logp, logp, group, 2), torch.zeros(2))
+    assert bool((kl_to(logp, magnet, group, 2) > 0).all())
+
+
+def test_magnet_holds_the_actor() -> None:
+    """With a strong pull the actor stays closer to the magnet than without."""
+    rows_list: list[Row] = [
+        (2, m % 2, m, 0, 0, 0, 100 if m % 2 == 0 else 0, 0 if m % 2 == 0 else 100, 0) for m in range(64)
+    ]
+    with tempfile.TemporaryDirectory() as d:
+        _write(Path(d, "a.bin"), rows_list)
+        rows = load([Path(d, "a.bin")])
+    rows.a[0::2, 0] = 1.0
+
+    def distance(weight: float) -> float:
+        torch.manual_seed(0)
+        actor = QNetwork(TOTAL_FEATURE_COUNT, [8])
+        critic = CardTransformer(2 * CLASSES, Layout(hands_only=True, context=True, rank_tokens=True), 8, 1, 2)
+        magnet = copy.deepcopy(actor)
+        learner = Learner(
+            actor=actor,
+            actor_opt=torch.optim.Adam(actor.parameters(), lr=1e-2),
+            critic=critic,
+            critic_opt=torch.optim.Adam(critic.parameters(), lr=1e-3),
+            scale=100.0,
+            magnet=magnet,
+        )
+        cfg = PpoConfig(epochs=4, batch=16, target_kl=10.0, entropy=0.0, magnet=weight, magnet_uniform=0.0)
+        for _ in range(3):
+            update(learner, rows, cfg)
+        with torch.no_grad():
+            return float(kl_loss(magnet, actor, rows, rows.plays, 10.0))
+
+    assert distance(10.0) < 0.5 * distance(0.0)
 
 
 if __name__ == "__main__":

@@ -26,7 +26,8 @@ if TYPE_CHECKING:
 
 BONUS = torch.tensor([0.0, 100.0, 200.0])  # no call, Tichu, Grand Tichu
 SIDE = torch.tensor([1.0, -1.0, 1.0, -1.0])  # self, left, partner, right: our team or theirs
-CHUNK = 8192
+CHUNK = 8192  # decisions per batch on a GPU
+CPU_CHUNK = 256  # on the CPU, where larger batches leave its cache: faster, the same values
 
 
 def load_critic(path: Path) -> tuple[CardTransformer, float]:
@@ -102,8 +103,9 @@ def outputs(net: CardTransformer, rows: PpoRows) -> torch.Tensor:
     """Return the net's raw outputs of every decision."""
     net.eval()
     out = []
-    for i in range(0, rows.decisions, CHUNK):
-        idx = torch.arange(i, min(i + CHUNK, rows.decisions), device=rows.s.device)
+    chunk = CPU_CHUNK if rows.s.device.type == "cpu" else CHUNK
+    for i in range(0, rows.decisions, chunk):
+        idx = torch.arange(i, min(i + chunk, rows.decisions), device=rows.s.device)
         s, h = critic_inputs(rows, idx)
         out.append(cast("torch.Tensor", net(s, h)))
     return torch.cat(out)

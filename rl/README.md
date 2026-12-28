@@ -201,6 +201,10 @@ Options worth knowing:
 - `--holders=W`: an extra task, who holds each unseen card, read from the
   second hidden layer (`ppo/holders.py`). `python -m rl.ppo.widen` widens a
   net so that it still plays the same.
+- `--pool-share=S`: that share of the matches is against earlier versions of
+  the actor (one joins every `--pool-every` chunks).
+- `--magnet=W`: a pull towards an earlier actor, moved up every
+  `--magnet-every` chunks, in place of the entropy bonus (`ppo/magnet.py`).
 - Each evaluation also duels the play net alone (`vs_init_play`, both sides
   with the heuristic's calls), on fresh deals every time.
 

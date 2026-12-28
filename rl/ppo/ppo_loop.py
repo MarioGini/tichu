@@ -17,6 +17,13 @@ With ``--opponent-ai=SPEC`` (e.g. ``tichubot``) ``--opponent-share`` of every ch
 half from each seating; only the actor's seats there give rows (``ppo_rows --ai=policy``), and the evaluations
 duel it too (``vs_opponent``).
 
+With ``--pool-share`` that share of the matches is against earlier versions of the actor instead: every
+``--pool-every`` chunks the actor joins ``--out-dir/pool`` (the starting actor is its first member), and each chunk
+draws one member per seating. They play greedily with the shipped bot's schupf and calls, without search.
+
+With ``--magnet=W`` the update is pulled towards an earlier actor, replaced by the current one every
+``--magnet-every`` chunks (:mod:`rl.ppo.magnet`); use it with ``--entropy=0``.
+
 Every ``--eval-every`` chunks the greedy actor duels the starting actor (``--eval-deals`` duplicate deals). The
 state after each chunk is in ``--out-dir/state.pt``, so a stopped loop goes on where it stopped; the records
 of each chunk are kept (``records/``, xz) as the data of later trainers.
@@ -29,9 +36,11 @@ of each chunk are kept (``records/``, xz) as the data of later trainers.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import lzma
 import os
+import random
 import shlex
 import shutil
 import subprocess
@@ -92,11 +101,19 @@ def _parse_args() -> argparse.Namespace:
     a("--holder-lr", type=float, default=1e-3)
     a("--opponent-ai", default=None, help="an AI (headless --opponent-ai, e.g. tichubot) the actor also plays")
     a("--opponent-share", type=float, default=0.5, help="share of each chunk's matches against --opponent-ai")
+    a("--pool-share", type=float, default=0.0, help="share of each chunk's matches against earlier actors")
+    a("--pool-every", type=int, default=5, help="chunks between the actors that join the pool")
+    a("--magnet", type=float, default=0.0, help="weight of the pull towards an earlier actor (0 = none)")
+    a("--magnet-uniform", type=float, default=0.2, help="share of uniform play in the magnet")
+    a("--magnet-every", type=int, default=10, help="chunks until the current actor becomes the magnet")
     a("--eval-every", type=int, default=5, help="duel the starting actor every N chunks (0 = never)")
     a("--eval-deals", type=int, default=400)
     a("--shards", type=int, default=8)
     a("--seed", type=int, default=1)
-    return p.parse_args()
+    args = p.parse_args()
+    if args.pool_share and args.opponent_ai:
+        p.error("--pool-share and --opponent-ai both set the opponents: choose one")
+    return args
 
 
 def _call_paths(folder: Path, suffix: str = "") -> tuple[Path, Path]:
@@ -113,16 +130,44 @@ def _call_args(args: argparse.Namespace, paths: tuple[Path, Path], *, sample: bo
     return [*out, "--sample-calls"] if out and sample else out
 
 
-def _opponent_matches(args: argparse.Namespace, base: list[str], seed: int, records: Path) -> None:
-    """Append the matches against ``--opponent-ai`` to ``records``, half from each seating.
+def _pool_ai(net: Path) -> str:
+    """Return the AI spec of a pool member: the shipped bot without search, around its play net."""
+    return f"v12:cards=0,net={net}"
+
+
+def _join_pool(args: argparse.Namespace, out: Path, chunk: int) -> None:
+    """Add the actor of this chunk to the pool when it is due (chunk 0: the starting actor)."""
+    if args.pool_share and chunk % args.pool_every == 0:
+        pool = out / "pool"
+        pool.mkdir(exist_ok=True)
+        shutil.copy2(out / "actor.safetensors", pool / f"actor_c{chunk:05d}.safetensors")
+
+
+def _opponents(args: argparse.Namespace, out: Path, chunk: int) -> tuple[float, tuple[str, str]]:
+    """Return the share of this chunk's matches that is not self-play, and the opponent's AI of each seating."""
+    if args.opponent_ai:
+        ai = str(args.opponent_ai)
+        return float(args.opponent_share), (ai, ai)
+    if not args.pool_share:
+        return 0.0, ("", "")
+    members = sorted((out / "pool").glob("*.safetensors"))
+    first, second = random.Random(f"{args.seed}:{chunk}").choices(members, k=2)
+    return float(args.pool_share), (_pool_ai(first), _pool_ai(second))
+
+
+def _opponent_matches(
+    args: argparse.Namespace, base: list[str], seed: int, records: Path, opponents: tuple[float, tuple[str, str]]
+) -> None:
+    """Append the matches against ``opponents`` (:func:`_opponents`) to ``records``, half from each seating.
 
     Their episodes move past the self-play's (``OPPONENT_EPISODES`` per seating), so every match keeps its own number.
     """
-    per_side = round(args.chunk_matches * args.opponent_share / 2)
+    share, ais = opponents
+    per_side = round(args.chunk_matches * share / 2)
     for side, seating in enumerate(([], ["--swap-teams"])):
         part = records.with_suffix(f".vs{side}")
         run_headless_sharded(
-            base_args=[*base, f"--opponent-ai={args.opponent_ai}", *seating],
+            base_args=[*base, f"--opponent-ai={ais[side]}", *seating],
             seed=seed + side + 1,
             episodes=per_side,
             output_path=part,
@@ -154,7 +199,8 @@ def _self_play(args: argparse.Namespace, actor_path: Path, chunk: int, out: Path
         *shlex.split(args.gen_args),
     ]
     seed = args.seed * 1_000_003 + chunk * 7919
-    share = args.opponent_share if args.opponent_ai else 0.0
+    opponents = _opponents(args, out, chunk)
+    share = opponents[0]
     run_headless_sharded(
         base_args=base,
         seed=seed,
@@ -162,8 +208,8 @@ def _self_play(args: argparse.Namespace, actor_path: Path, chunk: int, out: Path
         output_path=records,
         shards=args.shards,
     )
-    if args.opponent_ai:
-        _opponent_matches(args, base, seed, records)
+    if share:
+        _opponent_matches(args, base, seed, records, opponents)
     with ThreadPoolExecutor(max_workers=1) as pool:
         kept = pool.submit(_compress, records)
         files = _replay(records, rows, args.shards)
@@ -231,6 +277,8 @@ def _setup(args: argparse.Namespace, out: Path) -> tuple[Learner, int]:
         head = holder_head(actor).to(device)
         learner.holder_head = head
         learner.holder_opt = torch.optim.Adam(head.parameters(), lr=args.holder_lr)
+    if args.magnet:
+        learner.magnet = copy.deepcopy(actor)
     start = 0
     state_path = out / "state.pt"
     if state_path.exists():
@@ -257,7 +305,8 @@ def _state_names(learner: Learner) -> tuple[str, ...]:
     calls = ("call_actor", "call_opt") if learner.call_actor is not None else ()
     grand = ("grand_actor", "grand_opt") if learner.grand_actor is not None else ()
     holders = ("holder_head", "holder_opt") if learner.holder_head is not None else ()
-    return ("actor", "critic", "actor_opt", "critic_opt", *calls, *grand, *holders)
+    magnet = ("magnet",) if learner.magnet is not None else ()
+    return ("actor", "critic", "actor_opt", "critic_opt", *calls, *grand, *holders, *magnet)
 
 
 def _save(learner: Learner, out: Path, chunk: int, args: argparse.Namespace) -> None:
@@ -319,10 +368,13 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
         critic_fraction=args.critic_fraction,
         call_epochs=args.call_epochs,
         holders=args.holders,
+        magnet=args.magnet,
+        magnet_uniform=args.magnet_uniform,
     )
     t0 = time.time()
     actor_path = out / "actor.safetensors"
     _export(learner, out)
+    _join_pool(args, out, chunk)
     rows_paths = _self_play(args, actor_path, chunk, out)
     t1 = time.time()
     rows = load(rows_paths).to(select_device())
@@ -340,6 +392,8 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
         entry["p_chosen"] = chosen_probability(learner.actor, rows, cfg.temperature)
     else:
         entry.update(asdict(update(learner, rows, cfg)))
+        if learner.magnet is not None and (chunk + 1) % args.magnet_every == 0:
+            learner.magnet.load_state_dict(learner.actor.state_dict())
     entry["train_s"] = round(time.time() - t1)
     for path in rows_paths:
         path.unlink()

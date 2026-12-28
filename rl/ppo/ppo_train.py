@@ -22,6 +22,7 @@ from rl.common.qnet import gather_batch_indices
 from rl.ppo.call_actor import call_log_probs
 from rl.ppo.critic import critic_loss, outputs, values
 from rl.ppo.holders import holder_loss
+from rl.ppo.magnet import kl_to, magnet_log_probs
 from rl.ppo.match_value import match_returns, match_value, totals_before
 from rl.ppo.ppo_data import CALL, GRAND
 
@@ -56,6 +57,8 @@ class PpoConfig:
     call_epochs: int = 4
     call_batch: int = 1024
     holders: float = 0.0  # weight of the holder task (:mod:`rl.ppo.holders`)
+    magnet: float = 0.0  # weight of the pull towards the magnet (:mod:`rl.ppo.magnet`)
+    magnet_uniform: float = 0.2  # share of uniform play mixed into the magnet
 
 
 def lambda_returns(rows: PpoRows, value: torch.Tensor, lam: float, end: torch.Tensor | None = None) -> torch.Tensor:
@@ -138,6 +141,7 @@ class Stats:
     grand_entropy: float = 0.0
     grand_epochs: int = 0
     holder_nll: float = 0.0  # of the holder task, per unseen card
+    magnet_kl: float = 0.0  # KL(actor || magnet)
 
 
 @dataclass
@@ -155,6 +159,7 @@ class Learner:
     grand_opt: torch.optim.Optimizer | None = None
     holder_head: nn.Linear | None = None
     holder_opt: torch.optim.Optimizer | None = None
+    magnet: QNetwork | None = None  # the earlier actor the policy is pulled towards
     win: torch.Tensor | None = None  # P(win) by match totals: the reward is the match, not the round's points
 
 
@@ -184,22 +189,65 @@ def advantages(learner: Learner, rows: PpoRows, cfg: PpoConfig, stats: Stats) ->
     return (adv - adv.mean()) / (adv.std() + 1e-8)
 
 
-def _actor_epoch(learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.Tensor, cfg: PpoConfig) -> Stats:
-    """Run one pass of clipped PPO minibatches over the plays; return its mean KL, clip share and entropy."""
+def _magnet(learner: Learner, rows: PpoRows, cfg: PpoConfig) -> torch.Tensor | None:
+    """Return the magnet's log-probability of every action (None without a magnet)."""
+    net = learner.magnet
+    if net is None or cfg.magnet <= 0:
+        return None
+
+    def log_probs_of(idx: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        z, group, _ = action_logits(net, rows, idx, cfg.temperature)
+        return log_softmax(z, group, int(idx.numel())), group
+
+    return magnet_log_probs(log_probs_of, rows, cfg.magnet_uniform)
+
+
+@dataclass(frozen=True)
+class ActorTargets:
+    """What an actor epoch compares with, fixed before the update."""
+
+    adv: torch.Tensor  # every decision's advantage
+    old: torch.Tensor  # every decision's log-probability of the drawn action
+    magnet: torch.Tensor | None = None  # the magnet's log-probability of every action
+
+
+def _play_loss(
+    actor: QNetwork, rows: PpoRows, idx: torch.Tensor, targets: ActorTargets, cfg: PpoConfig
+) -> tuple[torch.Tensor, Stats]:
+    """Return the clipped PPO loss of the plays ``idx`` with its entropy bonus and magnet, and what to log."""
+    k = int(idx.numel())
+    z, group, offset = action_logits(actor, rows, idx, cfg.temperature)
+    every = log_softmax(z, group, k)
+    logp = every[offset + rows.chosen[idx]]
+    entropy = -torch.zeros(k, device=z.device).scatter_add(0, group, every.exp() * every).mean()
+    ratio = (logp - targets.old[idx]).exp()
+    adv = targets.adv[idx]
+    loss = -torch.min(ratio * adv, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * adv).mean() - cfg.entropy * entropy
+    stats = Stats(
+        kl=float((targets.old[idx] - logp).mean().detach()),
+        clipped=float(((ratio - 1).abs() > cfg.clip).float().mean()),
+        entropy=float(entropy.detach()),
+    )
+    if targets.magnet is not None:
+        pull = kl_to(every, targets.magnet[gather_batch_indices(idx, rows.starts)[0]], group, k).mean()
+        stats.magnet_kl = float(pull.detach())
+        loss += cfg.magnet * pull
+    return loss, stats
+
+
+def _actor_epoch(learner: Learner, rows: PpoRows, targets: ActorTargets, cfg: PpoConfig) -> Stats:
+    """Run one pass of clipped PPO minibatches over the plays; return its mean KL, clip share, entropy and tasks."""
     actor, opt = learner.actor, learner.actor_opt
     plays = rows.plays
     order = plays[torch.randperm(plays.numel(), device=plays.device)]
-    kls, clips, ents, nlls = [], [], [], []
+    logged: list[Stats] = []
     for i in range(0, order.numel(), cfg.batch):
         idx = order[i : i + cfg.batch]
-        logp, entropy = log_probs(actor, rows, idx, cfg.temperature)
-        ratio = (logp - old[idx]).exp()
-        policy = -torch.min(ratio * adv[idx], ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * adv[idx]).mean()
-        loss = policy - cfg.entropy * entropy.mean()
+        loss, stats = _play_loss(actor, rows, idx, targets, cfg)
         opt.zero_grad(set_to_none=True)
         if learner.holder_head is not None and learner.holder_opt is not None:
             task = holder_loss(actor, learner.holder_head, rows, idx)
-            nlls.append(float(task.detach()))
+            stats.holder_nll = float(task.detach())
             learner.holder_opt.zero_grad(set_to_none=True)
             (loss + cfg.holders * task).backward()
             learner.holder_opt.step()
@@ -207,15 +255,14 @@ def _actor_epoch(learner: Learner, rows: PpoRows, adv: torch.Tensor, old: torch.
             loss.backward()
         torch.nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm)
         opt.step()
-        with torch.no_grad():
-            kls.append(float((old[idx] - logp).mean()))
-            clips.append(float(((ratio - 1).abs() > cfg.clip).float().mean()))
-            ents.append(float(entropy.mean()))
+        logged.append(stats)
+    n = len(logged)
     return Stats(
-        kl=sum(kls) / len(kls),
-        clipped=sum(clips) / len(clips),
-        entropy=sum(ents) / len(ents),
-        holder_nll=sum(nlls) / max(len(nlls), 1),
+        kl=sum(s.kl for s in logged) / n,
+        clipped=sum(s.clipped for s in logged) / n,
+        entropy=sum(s.entropy for s in logged) / n,
+        holder_nll=sum(s.holder_nll for s in logged) / n,
+        magnet_kl=sum(s.magnet_kl for s in logged) / n,
     )
 
 
@@ -311,12 +358,13 @@ def update(learner: Learner, rows: PpoRows, cfg: PpoConfig) -> Stats:
     learner.actor.eval()
     old = torch.zeros(rows.decisions, device=rows.s.device)
     old[rows.plays] = _all_log_probs(learner.actor, rows, cfg.temperature)
+    targets = ActorTargets(adv, old, _magnet(learner, rows, cfg))
     learner.actor.train()
     for epoch in range(cfg.epochs):
-        epoch_stats = _actor_epoch(learner, rows, adv, old, cfg)
+        epoch_stats = _actor_epoch(learner, rows, targets, cfg)
         stats.epochs = epoch + 1
         stats.kl, stats.clipped, stats.entropy = epoch_stats.kl, epoch_stats.clipped, epoch_stats.entropy
-        stats.holder_nll = epoch_stats.holder_nll
+        stats.holder_nll, stats.magnet_kl = epoch_stats.holder_nll, epoch_stats.magnet_kl
         if stats.kl > cfg.target_kl:
             break
     learner.actor.eval()

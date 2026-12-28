@@ -10,17 +10,11 @@ extension _SchupfReceiptView on SchupfPanel {
     final receiptByDirection = {
       for (final receipt in m.receipts) receipt.direction: receipt,
     };
-    final filteredHand = <Card>[];
-    final hiddenCards = List<Card>.from(m.schupfSentCards)
-      ..addAll(m.receipts.map((receipt) => receipt.card));
-    for (final card in hand) {
-      final hiddenIndex = hiddenCards.indexOf(card);
-      if (hiddenIndex >= 0) {
-        hiddenCards.removeAt(hiddenIndex);
-      } else {
-        filteredHand.add(card);
-      }
-    }
+    final received = {for (final receipt in m.receipts) receipt.card};
+    final filteredHand = [
+      for (final card in m.sent.available(hand))
+        if (!received.contains(card)) card,
+    ];
 
     Widget buildTarget({
       required String label,
@@ -54,9 +48,7 @@ extension _SchupfReceiptView on SchupfPanel {
       ),
     ];
     final playButton = ElevatedButton.icon(
-      onPressed: m.schupfAckPending || m.receipts.isEmpty
-          ? null
-          : m.onAcknowledge,
+      onPressed: m.receipts.isEmpty ? null : m.onAcknowledge,
       icon: const Icon(Icons.check_circle_outline),
       label: const Text('PLAY'),
     );

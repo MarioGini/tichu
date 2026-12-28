@@ -68,7 +68,8 @@ mixin _GameScreenActions on _GameScreenStateBase {
 
     var inputWish = CardFace.none;
     if (_playController.requiresWishInput(selectedTurn)) {
-      final schupfWish = _defaultWishFaceFromSchupf;
+      // The left opponent plays next.
+      final schupfWish = _schupf[SchupfSlot.left]?.face;
       final wish = await _promptWish(
         defaultWish: schupfWish?.isRank ?? false ? schupfWish : null,
       );

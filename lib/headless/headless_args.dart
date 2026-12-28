@@ -1,527 +1,341 @@
 part of 'headless.dart';
 
-class _HeadlessConfig {
-  final int? seed;
-  final int targetScore;
-  final int? rounds;
-  final int episodes;
-  final int maxStepsPerEpisode;
-  final String outputPath;
-  final _HeadlessOutputFormat outputFormat;
-  final bool showHelp;
-  final bool includeTimestamps;
-  final String? nnPolicyPath;
-  final String? opponentPolicyPath;
-  final String? opponentSchupfNetPath;
-  final double epsilon;
+enum _OutputFormat {
+  bcJsonl('bc-jsonl'),
+  records('records'),
+  summary('summary'),
+  none('none');
 
-  /// Points per logit when the policy team's play net draws its turns from
-  /// a softmax (PPO self-play); null = argmax.
-  final double? policyTemperature;
+  const _OutputFormat(this.flag);
 
-  /// Tichu call actor of the policy team (`rl/ppo/call_actor.py`); null =
-  /// the call rules.
-  final String? tichuActorPath;
-
-  /// Grand Tichu call actor of the policy team; null = the call rules.
-  final String? grandActorPath;
-
-  /// The call actors draw its calls (PPO self-play) instead of calling when
-  /// its logit is positive.
-  final bool sampleCalls;
-  final bool mixed;
-  final bool swapTeams;
-  final int episodeOffset;
-  final int? dealSeed;
-  final String? schupfNetPath;
-  final bool schupfExtended;
-
-  /// `--schupf-rule` / `--opponent-schupf-rule`: pass with the hand-written
-  /// rule (`BotConfig.ruleSchupf`) instead of the schupf net.
-  final bool schupfRule;
-  final bool opponentSchupfRule;
-
-  final bool opponentSchupfExtended;
-  final bool schupfLabelExtended;
-
-  /// Whole AIs by name (`--ai`, `--opponent-ai`, see `ai_specs.dart`): the
-  /// policy team plays [ai] and the other team [opponentAi] (or [ai]),
-  /// each with its own nets and search.
-  final String? ai;
-  final String? opponentAi;
-
-  final bool recordGames;
-  final double schupfEpsilon;
-  final bool skipPlayRows;
-  final double rolloutRate;
-  final int rolloutMaxActions;
-  final bool describe;
-  final bool simd;
-
-  /// The native play-net kernel (`kernels/build_native.sh`) to score with
-  /// instead of the Dart scorers; null = Dart.
-  final String? nativeKernelPath;
-
-  /// Runs the transformer's matrices in bf16 on the AMX units
-  /// (`--native-bf16`, with [nativeKernelPath]): faster on large batches,
-  /// with bf16 rounding in the products.
-  final bool nativeBf16;
-  final double schupfRolloutRate;
-  final int schupfCandidates;
-
-  const _HeadlessConfig({
-    required this.seed,
-    required this.targetScore,
-    required this.rounds,
-    required this.episodes,
-    required this.maxStepsPerEpisode,
-    required this.outputPath,
-    required this.outputFormat,
-    required this.showHelp,
-    required this.includeTimestamps,
-    required this.nnPolicyPath,
-    required this.opponentPolicyPath,
-    required this.opponentSchupfNetPath,
-    required this.epsilon,
-    required this.policyTemperature,
-    required this.tichuActorPath,
-    required this.grandActorPath,
-    required this.sampleCalls,
-    required this.mixed,
-    required this.swapTeams,
-    required this.episodeOffset,
-    required this.dealSeed,
-    required this.schupfNetPath,
-    required this.schupfExtended,
-    this.schupfRule = false,
-    this.opponentSchupfRule = false,
-    required this.opponentSchupfExtended,
-    required this.schupfLabelExtended,
-    this.ai,
-    this.opponentAi,
-    required this.recordGames,
-    required this.schupfEpsilon,
-    required this.skipPlayRows,
-    required this.rolloutRate,
-    required this.rolloutMaxActions,
-    required this.describe,
-    required this.simd,
-    required this.nativeKernelPath,
-    required this.nativeBf16,
-    required this.schupfRolloutRate,
-    required this.schupfCandidates,
-  });
+  final String flag;
 }
 
-enum _HeadlessOutputFormat { csv, bcJsonl, records, summary, none }
-
-_HeadlessConfig _parseArgs(List<String> args) {
+/// The command line; the fields' values are the defaults.
+class _Config {
   int? seed;
-  var targetScore = _defaultTargetScore;
+  int targetScore = 1000;
   int? rounds;
-  var outputPath = 'game.csv';
-  var outputFormat = _HeadlessOutputFormat.csv;
-  var episodes = _defaultEpisodes;
-  var maxStepsPerEpisode = _defaultMaxStepsPerEpisode;
-  var includeTimestamps = true;
+  int episodes = 1;
+  int maxStepsPerEpisode = 200000;
+  String outputPath = 'game.jsonl';
+  _OutputFormat outputFormat = _OutputFormat.records;
+  bool showHelp = false;
   String? nnPolicyPath;
   String? opponentPolicyPath;
   String? opponentSchupfNetPath;
-  var outputProvided = false;
-  var showHelp = false;
-  var epsilon = 0.0;
+  double epsilon = 0;
+
+  /// Points per logit when the policy team's play net draws its turns from
+  /// a softmax (PPO self-play); null = argmax.
   double? policyTemperature;
+
+  /// Tichu call actor of the policy team (`rl/ppo/call_actor.py`); null =
+  /// the call rules.
   String? tichuActorPath;
+
+  /// Grand Tichu call actor of the policy team; null = the call rules.
   String? grandActorPath;
-  var sampleCalls = false;
-  var mixed = false;
-  var swapTeams = false;
-  var episodeOffset = 0;
+
+  /// The call actors draw their calls (PPO self-play) instead of calling
+  /// when their logit is positive.
+  bool sampleCalls = false;
+
+  /// Team 0 plays the policy, team 1 the opponent nets.
+  bool mixed = false;
+
+  /// The policy (or `--ai`) sits on the odd seats: duplicate evaluation
+  /// replays the same deals with the teams swapped.
+  bool swapTeams = false;
+
+  /// Added to the episode numbers, so shards write globally unique ones.
+  int episodeOffset = 0;
+
+  /// Deals depend only on this seed and the episode, not on the bots'
+  /// decisions (duplicate evaluation).
   int? dealSeed;
   String? schupfNetPath;
-  var schupfExtended = false;
-  var schupfRule = false;
-  var opponentSchupfRule = false;
-  var opponentSchupfExtended = false;
-  var schupfLabelExtended = false;
-  var schupfEpsilon = 0.0;
-  var skipPlayRows = false;
-  var rolloutRate = 0.0;
-  var rolloutMaxActions = 12;
-  var describe = false;
-  var simd = true;
-  String? nativeKernelPath;
-  var nativeBf16 = false;
-  var schupfRolloutRate = 0.0;
-  var schupfCandidates = 16;
+
+  /// The schupf choices include weak cards for the partner.
+  bool schupfExtended = false;
+  bool opponentSchupfExtended = false;
+
+  /// Only the schupf labels do.
+  bool schupfLabelExtended = false;
+
+  /// The hand-written schupf rules instead of a net.
+  bool schupfRule = false;
+  bool opponentSchupfRule = false;
+
+  /// Whole AIs ([aiSpecHelp]) that make every decision of a team.
   String? ai;
   String? opponentAi;
-  var recordGames = false;
 
-  for (final arg in args) {
-    if (arg == '--help' || arg == '-h') {
-      showHelp = true;
-      continue;
-    }
-    if (arg.startsWith('--seed=')) {
-      seed = int.tryParse(arg.split('=').last);
-      continue;
-    }
-    if (arg.startsWith('--target-score=')) {
-      targetScore = int.tryParse(arg.split('=').last) ?? _defaultTargetScore;
-      continue;
-    }
-    if (arg.startsWith('--rounds=')) {
-      final p = int.tryParse(arg.split('=').last);
-      if (p != null && p > 0) rounds = p;
-      continue;
-    }
-    if (arg.startsWith('--episodes=')) {
-      final p = int.tryParse(arg.split('=').last);
-      if (p != null && p > 0) episodes = p;
-      continue;
-    }
-    if (arg.startsWith('--max-steps=')) {
-      final p = int.tryParse(arg.split('=').last);
-      if (p != null && p > 0) maxStepsPerEpisode = p;
-      continue;
-    }
-    if (arg.startsWith('--format=')) {
-      switch (arg.split('=').last) {
-        case 'csv':
-          outputFormat = _HeadlessOutputFormat.csv;
-        case 'bc-jsonl':
-          outputFormat = _HeadlessOutputFormat.bcJsonl;
-        case 'records':
-          outputFormat = _HeadlessOutputFormat.records;
-        case 'summary':
-          outputFormat = _HeadlessOutputFormat.summary;
-        case 'none':
-          outputFormat = _HeadlessOutputFormat.none;
+  /// Write a compact record of every round (bc-jsonl).
+  bool recordGames = false;
+
+  /// Probability of replacing a schupf selection with a random perturbation
+  /// (exploration for training the schupf net).
+  double schupfEpsilon = 0;
+
+  /// Omit play and pass rows from bc-jsonl (schupf and round data only).
+  bool skipPlayRows = false;
+
+  /// Share of the learner seats' play decisions that get exact rollout
+  /// values for every legal action (see `_Rollouts`). When positive, only
+  /// labelled play rows are written.
+  double rolloutRate = 0;
+  int rolloutMaxActions = 12;
+
+  /// Add a human-readable description of the position to labelled rows.
+  bool describe = false;
+  bool simd = true;
+
+  /// The native play-net kernel (`kernels/build_native.sh`) to score with
+  /// instead of the Dart scorers; null = Dart.
+  String? nativeKernelPath;
+
+  /// Runs the transformer's matrices in bf16 on the AMX units (with
+  /// [nativeKernelPath]): faster on large batches, with bf16 rounding in
+  /// the products.
+  bool nativeBf16 = false;
+
+  /// Share of schupf decisions labelled with exact candidate values.
+  double schupfRolloutRate = 0;
+  int schupfCandidates = 16;
+
+  /// Whether the opponent team plays other nets than the policy team.
+  bool get hasOpponent =>
+      opponentPolicyPath != null || opponentSchupfNetPath != null || mixed;
+
+  _Config(List<String> args) {
+    for (final arg in args) {
+      final equals = arg.indexOf('=');
+      final (name, value) = equals < 0
+          ? (arg, '')
+          : (arg.substring(0, equals), arg.substring(equals + 1));
+      try {
+        _set(name, value);
+      } on FormatException {
+        _reject('Invalid argument: $arg');
       }
-      continue;
     }
-    if (arg == '--no-timestamps') {
-      includeTimestamps = false;
-      continue;
-    }
-    if (arg.startsWith('--output=')) {
-      outputPath = arg.split('=').last;
-      outputProvided = true;
-      continue;
-    }
-    if (arg.startsWith('--epsilon=')) {
-      final p = double.tryParse(arg.split('=').last);
-      if (p != null && p >= 0 && p <= 1) epsilon = p;
-      continue;
-    }
-    if (arg.startsWith('--policy-temperature=')) {
-      policyTemperature = double.tryParse(arg.split('=').last) ?? double.nan;
-      continue;
-    }
-    if (arg.startsWith('--tichu-actor=')) {
-      tichuActorPath = arg.split('=').last;
-      continue;
-    }
-    if (arg.startsWith('--grand-actor=')) {
-      grandActorPath = arg.split('=').last;
-      continue;
-    }
-    if (arg == '--sample-calls') {
-      sampleCalls = true;
-      continue;
-    }
-    if (arg.startsWith('--nn-policy=')) {
-      nnPolicyPath = arg.split('=').last;
-      continue;
-    }
-    if (arg.startsWith('--opponent-schupf-net=')) {
-      opponentSchupfNetPath = arg.split('=').last;
-      continue;
-    }
-    if (arg.startsWith('--opponent-policy=')) {
-      opponentPolicyPath = arg.split('=').last;
-      continue;
-    }
-    if (arg == '--mixed') {
-      mixed = true;
-      continue;
-    }
-    if (arg == '--swap-teams') {
-      swapTeams = true;
-      continue;
-    }
-    if (arg.startsWith('--episode-offset=')) {
-      final p = int.tryParse(arg.split('=').last);
-      if (p != null && p >= 0) episodeOffset = p;
-      continue;
-    }
-    if (arg.startsWith('--rollout-rate=')) {
-      final p = double.tryParse(arg.split('=').last);
-      if (p != null && p >= 0 && p <= 1) rolloutRate = p;
-      continue;
-    }
-    if (arg.startsWith('--rollout-max-actions=')) {
-      final p = int.tryParse(arg.split('=').last);
-      if (p != null && p >= 2) rolloutMaxActions = p;
-      continue;
-    }
-    if (arg.startsWith('--schupf-rollout-rate=')) {
-      final p = double.tryParse(arg.split('=').last);
-      if (p != null && p >= 0 && p <= 1) schupfRolloutRate = p;
-      continue;
-    }
-    if (arg.startsWith('--schupf-candidates=')) {
-      final p = int.tryParse(arg.split('=').last);
-      if (p != null && p >= 2) schupfCandidates = p;
-      continue;
-    }
-    if (arg.startsWith('--ai=')) {
-      ai = arg.substring('--ai='.length);
-      continue;
-    }
-    if (arg.startsWith('--opponent-ai=')) {
-      opponentAi = arg.substring('--opponent-ai='.length);
-      continue;
-    }
-    if (arg == '--record-games') {
-      recordGames = true;
-      continue;
-    }
-    if (arg.startsWith('--native-kernel=')) {
-      nativeKernelPath = arg.substring('--native-kernel='.length);
-      continue;
-    }
-    if (arg == '--native-bf16') {
-      nativeBf16 = true;
-      continue;
-    }
-    if (arg == '--no-simd') {
-      simd = false;
-      continue;
-    }
-    if (arg == '--describe') {
-      describe = true;
-      continue;
-    }
-    if (arg == '--skip-play-rows') {
-      skipPlayRows = true;
-      continue;
-    }
-    if (arg == '--schupf-rule') {
-      schupfRule = true;
-      continue;
-    }
-    if (arg == '--opponent-schupf-rule') {
-      opponentSchupfRule = true;
-      continue;
-    }
-    if (arg == '--schupf-extended') {
-      schupfExtended = true;
-      continue;
-    }
-    if (arg == '--schupf-label-extended') {
-      schupfLabelExtended = true;
-      continue;
-    }
-    if (arg == '--opponent-schupf-extended') {
-      opponentSchupfExtended = true;
-      continue;
-    }
-    if (arg.startsWith('--schupf-net=')) {
-      schupfNetPath = arg.split('=').last;
-      continue;
-    }
-    if (arg.startsWith('--schupf-epsilon=')) {
-      final p = double.tryParse(arg.split('=').last);
-      if (p != null && p >= 0 && p <= 1) schupfEpsilon = p;
-      continue;
-    }
-    if (arg.startsWith('--deal-seed=')) {
-      dealSeed = int.tryParse(arg.split('=').last);
-      continue;
-    }
-    stderr.writeln('Unknown argument: $arg');
-    exitCode = 64;
-    showHelp = true;
+    _check();
   }
 
-  if (!outputProvided &&
-      (outputFormat == _HeadlessOutputFormat.bcJsonl ||
-          outputFormat == _HeadlessOutputFormat.records ||
-          outputFormat == _HeadlessOutputFormat.summary)) {
-    outputPath = 'game.jsonl';
+  void _set(String name, String value) {
+    switch (name) {
+      case '--help' || '-h':
+        showHelp = true;
+      case '--seed':
+        seed = int.parse(value);
+      case '--target-score':
+        targetScore = int.parse(value);
+      case '--rounds':
+        rounds = _count(value);
+      case '--episodes':
+        episodes = _count(value);
+      case '--max-steps':
+        maxStepsPerEpisode = _count(value);
+      case '--format':
+        outputFormat = _OutputFormat.values.firstWhere(
+          (format) => format.flag == value,
+          orElse: () => throw const FormatException(),
+        );
+      case '--output':
+        outputPath = value;
+      case '--epsilon':
+        epsilon = _share(value);
+      case '--policy-temperature':
+        policyTemperature = double.parse(value);
+      case '--tichu-actor':
+        tichuActorPath = value;
+      case '--grand-actor':
+        grandActorPath = value;
+      case '--sample-calls':
+        sampleCalls = true;
+      case '--nn-policy':
+        nnPolicyPath = value;
+      case '--opponent-policy':
+        if (value.isNotEmpty) opponentPolicyPath = value;
+      case '--opponent-schupf-net':
+        opponentSchupfNetPath = value;
+      case '--mixed':
+        mixed = true;
+      case '--swap-teams':
+        swapTeams = true;
+      case '--episode-offset':
+        episodeOffset = int.parse(value);
+      case '--deal-seed':
+        dealSeed = int.parse(value);
+      case '--rollout-rate':
+        rolloutRate = _share(value);
+      case '--rollout-max-actions':
+        rolloutMaxActions = _count(value, min: 2);
+      case '--schupf-rollout-rate':
+        schupfRolloutRate = _share(value);
+      case '--schupf-candidates':
+        schupfCandidates = _count(value, min: 2);
+      case '--ai':
+        ai = value;
+      case '--opponent-ai':
+        opponentAi = value;
+      case '--record-games':
+        recordGames = true;
+      case '--native-kernel':
+        nativeKernelPath = value;
+      case '--native-bf16':
+        nativeBf16 = true;
+      case '--no-simd':
+        simd = false;
+      case '--describe':
+        describe = true;
+      case '--skip-play-rows':
+        skipPlayRows = true;
+      case '--schupf-net':
+        schupfNetPath = value;
+      case '--schupf-epsilon':
+        schupfEpsilon = _share(value);
+      case '--schupf-rule':
+        schupfRule = true;
+      case '--opponent-schupf-rule':
+        opponentSchupfRule = true;
+      case '--schupf-extended':
+        schupfExtended = true;
+      case '--schupf-label-extended':
+        schupfLabelExtended = true;
+      case '--opponent-schupf-extended':
+        opponentSchupfExtended = true;
+      default:
+        throw const FormatException();
+    }
   }
 
-  void reject(String message) {
+  static int _count(String value, {int min = 1}) {
+    final n = int.parse(value);
+    return n >= min ? n : throw const FormatException();
+  }
+
+  static double _share(String value) {
+    final p = double.parse(value);
+    return p >= 0 && p <= 1 ? p : throw const FormatException();
+  }
+
+  void _reject(String message) {
     stderr.writeln(message);
     exitCode = 64;
     showHelp = true;
   }
 
-  // --opponent-ai without --ai: the policy team plays the policy flags
-  // (--nn-policy, --policy-temperature, --tichu-actor, ...) as a whole AI
-  // against it, with no search (training against another AI).
-  if (ai == null &&
-      opponentAi != null &&
-      (opponentPolicyPath != null ||
-          opponentSchupfNetPath != null ||
-          opponentSchupfRule)) {
-    reject(
-      '--opponent-ai brings its own nets and search: no --opponent-policy, '
-      '--opponent-schupf-net or --opponent-schupf-rule with it',
-    );
+  void _check() {
+    final wholeAis = ai != null || opponentAi != null;
+    // --opponent-ai without --ai: the policy team plays the policy flags
+    // (--nn-policy, --policy-temperature, --tichu-actor, ...) as a whole AI
+    // against it, with no search (training against another AI).
+    if (ai == null &&
+        opponentAi != null &&
+        (opponentPolicyPath != null ||
+            opponentSchupfNetPath != null ||
+            opponentSchupfRule)) {
+      _reject(
+        '--opponent-ai brings its own nets and search: no --opponent-policy, '
+        '--opponent-schupf-net or --opponent-schupf-rule with it',
+      );
+    }
+    if (ai != null && (schupfRule || opponentSchupfRule)) {
+      _reject(
+        '--ai brings its own schupf: use schupf=rule in the AI spec, not '
+        '--schupf-rule or --opponent-schupf-rule',
+      );
+    }
+    if (policyTemperature case final points? when !(points > 0)) {
+      _reject('--policy-temperature needs a positive number of points');
+    }
+    if (policyTemperature != null && nnPolicyPath == null) {
+      _reject('--policy-temperature needs --nn-policy');
+    }
+    if (sampleCalls && tichuActorPath == null && grandActorPath == null) {
+      _reject('--sample-calls needs --tichu-actor or --grand-actor');
+    }
+    if (nativeBf16 && nativeKernelPath == null) {
+      _reject('--native-bf16 needs --native-kernel');
+    }
+    if (ai != null && (nnPolicyPath != null || opponentPolicyPath != null)) {
+      _reject(
+        '--ai brings its own nets and search: no --nn-policy '
+        'or --opponent-policy with it',
+      );
+    }
+    if (wholeAis &&
+        (epsilon > 0 ||
+            schupfEpsilon > 0 ||
+            rolloutRate > 0 ||
+            schupfRolloutRate > 0 ||
+            outputFormat == _OutputFormat.bcJsonl)) {
+      _reject(
+        '--ai and --opponent-ai play the AIs as they are: no exploration, '
+        'labels or bc-jsonl output',
+      );
+    }
+    // A game with an external bot can be abandoned mid-round: only its
+    // summary row and the records of its finished rounds are written.
+    if ([ai, opponentAi].nonNulls.any(isExternalAiSpec) &&
+        outputFormat != _OutputFormat.summary &&
+        outputFormat != _OutputFormat.records) {
+      _reject(
+        'external bots (dave-orr, tichubot, rumoschilling, tate-kwon94) '
+        'play duels: --format=summary or records',
+      );
+    }
+    // Records hold no training rows: labelling work there would be thrown
+    // away.
+    if (outputFormat == _OutputFormat.records &&
+        (rolloutRate > 0 || schupfRolloutRate > 0)) {
+      _reject(
+        '--format=records writes no training rows: --rollout-rate '
+        'and --schupf-rollout-rate need --format=bc-jsonl',
+      );
+    }
+    if (recordGames &&
+        outputFormat != _OutputFormat.bcJsonl &&
+        outputFormat != _OutputFormat.records) {
+      _reject('--record-games needs --format=bc-jsonl (or --format=records)');
+    }
   }
-  if (ai != null && (schupfRule || opponentSchupfRule)) {
-    reject(
-      '--ai brings its own schupf: use schupf=rule in the AI spec, not '
-      '--schupf-rule or --opponent-schupf-rule',
-    );
-  }
-  if (policyTemperature != null && !(policyTemperature > 0)) {
-    reject('--policy-temperature needs a positive number of points');
-  }
-  if (policyTemperature != null && nnPolicyPath == null) {
-    reject('--policy-temperature needs --nn-policy');
-  }
-  if (sampleCalls && tichuActorPath == null && grandActorPath == null) {
-    reject('--sample-calls needs --tichu-actor or --grand-actor');
-  }
-  if (nativeBf16 && nativeKernelPath == null) {
-    reject('--native-bf16 needs --native-kernel');
-  }
-  if (ai != null && (nnPolicyPath != null || opponentPolicyPath != null)) {
-    reject(
-      '--ai brings its own nets and search: no --nn-policy '
-      'or --opponent-policy with it',
-    );
-  }
-  if ((ai != null || opponentAi != null) &&
-      (epsilon > 0 ||
-          schupfEpsilon > 0 ||
-          rolloutRate > 0 ||
-          schupfRolloutRate > 0 ||
-          outputFormat == _HeadlessOutputFormat.bcJsonl)) {
-    reject(
-      '--ai and --opponent-ai play the AIs as they are: no exploration, '
-      'labels or '
-      'bc-jsonl output',
-    );
-  }
-  // A game with an external bot can be abandoned mid-round: only its
-  // summary row and the records of its finished rounds are written.
-  if ([ai, opponentAi].nonNulls.any(isExternalAiSpec) &&
-      outputFormat != _HeadlessOutputFormat.summary &&
-      outputFormat != _HeadlessOutputFormat.records) {
-    reject(
-      'external bots (dave-orr, tichubot, rumoschilling, tate-kwon94) '
-      'play duels: --format=summary or records',
-    );
-  }
-  // Records hold no training rows: labelling work there would be thrown away.
-  if (outputFormat == _HeadlessOutputFormat.records &&
-      (rolloutRate > 0 || schupfRolloutRate > 0)) {
-    reject(
-      '--format=records writes no training rows: --rollout-rate '
-      'and --schupf-rollout-rate need --format=bc-jsonl',
-    );
-  }
-  if (recordGames &&
-      outputFormat != _HeadlessOutputFormat.bcJsonl &&
-      outputFormat != _HeadlessOutputFormat.records) {
-    reject('--record-games needs --format=bc-jsonl (or use --format=records)');
-  }
-  return _HeadlessConfig(
-    seed: seed,
-    targetScore: targetScore,
-    rounds: rounds,
-    episodes: episodes,
-    maxStepsPerEpisode: maxStepsPerEpisode,
-    outputPath: outputPath,
-    outputFormat: outputFormat,
-    showHelp: showHelp,
-    includeTimestamps: includeTimestamps,
-    nnPolicyPath: nnPolicyPath,
-    opponentPolicyPath: opponentPolicyPath,
-    opponentSchupfNetPath: opponentSchupfNetPath,
-    epsilon: epsilon,
-    policyTemperature: policyTemperature,
-    tichuActorPath: tichuActorPath,
-    grandActorPath: grandActorPath,
-    sampleCalls: sampleCalls,
-    mixed: mixed,
-    swapTeams: swapTeams,
-    episodeOffset: episodeOffset,
-    dealSeed: dealSeed,
-    schupfNetPath: schupfNetPath,
-    schupfExtended: schupfExtended,
-    schupfRule: schupfRule,
-    opponentSchupfRule: opponentSchupfRule,
-    opponentSchupfExtended: opponentSchupfExtended,
-    schupfLabelExtended: schupfLabelExtended,
-    ai: ai,
-    opponentAi: opponentAi,
-    recordGames: recordGames,
-    schupfEpsilon: schupfEpsilon,
-    skipPlayRows: skipPlayRows,
-    rolloutRate: rolloutRate,
-    rolloutMaxActions: rolloutMaxActions,
-    describe: describe,
-    simd: simd,
-    nativeKernelPath: nativeKernelPath,
-    nativeBf16: nativeBf16,
-    schupfRolloutRate: schupfRolloutRate,
-    schupfCandidates: schupfCandidates,
-  );
 }
 
-void _printUsage() {
-  stdout.writeln('Headless Tichu automated-opponent runner');
-  stdout.writeln('Usage: dart run lib/headless/headless.dart [--seed=N]');
-  stdout.writeln('       [--target-score=N] [--rounds=N] [--episodes=N]');
-  stdout.writeln('       [--max-steps=N]');
-  stdout.writeln(
-    '       [--format=csv|bc-jsonl|records|summary|none] [--output=path]  (records: only the game records, no training rows)',
-  );
-  stdout.writeln('       [--no-timestamps]');
-  stdout.writeln(
-    '       [--nn-policy=model.safetensors] [--mixed]  (default: the shipped play net)',
-  );
-  stdout.writeln('       [--opponent-policy=model.safetensors] [--swap-teams]');
-  stdout.writeln('       [--opponent-schupf-net=..]');
-  stdout.writeln('       [--episode-offset=N] [--deal-seed=N]');
-  stdout.writeln('       [--schupf-net=..] [--schupf-epsilon=p]');
-  stdout.writeln('       [--skip-play-rows] [--describe]');
-  stdout.writeln('       [--rollout-rate=p] [--rollout-max-actions=N]');
-  stdout.writeln(
-    '       [--schupf-extended] [--opponent-schupf-extended]  '
-    '[--schupf-rule] [--opponent-schupf-rule]  '
-    '(schupf candidates: partner may get a weak card)',
-  );
-  stdout.writeln(
-    '       [--schupf-label-extended]  (only the schupf labels use them)',
-  );
-  stdout.writeln(
-    '       [--record-games]  (bc-jsonl: a replayable record of every round)',
-  );
-  stdout.writeln('       [--no-simd]');
-  stdout.writeln('       [--native-kernel=build/bin/libmlp_kernel.so]');
-  stdout.writeln(
-    '       [--native-bf16]  (transformer matrices on AMX; other dims than 32k: float32)',
-  );
-  stdout.writeln('       [--schupf-rollout-rate=p] [--schupf-candidates=N]');
-  stdout.writeln(
-    '       [--ai=SPEC] [--opponent-ai=SPEC]  (whole AIs: $aiSpecHelp; '
-    '--opponent-ai alone: the policy flags, no search, play that AI)',
-  );
-  stdout.writeln('       [--epsilon=0.1]');
-  stdout.writeln(
-    '       [--policy-temperature=T]  (the policy team draws its turns '
-    'from softmax(points / T) of its play net; PPO self-play, rl/ppo/)',
-  );
-  stdout.writeln(
-    '       [--tichu-actor=PATH] [--grand-actor=PATH] [--sample-calls]  '
-    '(Tichu / Grand Tichu calls of the policy team from call actors, '
-    'rl/ppo/call_actor.py; drawn with --sample-calls)',
-  );
-}
+const _usage =
+    '''
+Headless Tichu automated-opponent runner
+Usage: dart run lib/headless/headless.dart [--seed=N]
+       [--target-score=N] [--rounds=N] [--episodes=N] [--max-steps=N]
+       [--format=records|bc-jsonl|summary|none] [--output=path]
+         (records: only the game records, no training rows)
+       [--nn-policy=model.safetensors] [--mixed]
+         (default: the shipped play net)
+       [--opponent-policy=model.safetensors] [--swap-teams]
+       [--opponent-schupf-net=..]
+       [--episode-offset=N] [--deal-seed=N]
+       [--schupf-net=..] [--schupf-epsilon=p]
+       [--skip-play-rows] [--describe]
+       [--rollout-rate=p] [--rollout-max-actions=N]
+       [--schupf-extended] [--opponent-schupf-extended]
+       [--schupf-rule] [--opponent-schupf-rule]
+         (schupf candidates: partner may get a weak card)
+       [--schupf-label-extended]  (only the schupf labels use them)
+       [--record-games]  (bc-jsonl: a replayable record of every round)
+       [--no-simd]
+       [--native-kernel=build/bin/libmlp_kernel.so]
+       [--native-bf16]
+         (transformer matrices on AMX; other dims than 32k: float32)
+       [--schupf-rollout-rate=p] [--schupf-candidates=N]
+       [--ai=SPEC] [--opponent-ai=SPEC]
+         (whole AIs: $aiSpecHelp; --opponent-ai alone: the policy flags, no
+         search, play that AI)
+       [--epsilon=0.1]
+       [--policy-temperature=T]
+         (the policy team draws its turns from softmax(points / T) of its
+         play net; PPO self-play, rl/ppo/)
+       [--tichu-actor=PATH] [--grand-actor=PATH] [--sample-calls]
+         (Tichu / Grand Tichu calls of the policy team from call actors,
+         rl/ppo/call_actor.py; drawn with --sample-calls)''';

@@ -5,6 +5,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -47,15 +48,12 @@ void main() {
       Card(CardFace.king, CardColor.green),
     ];
     final plays = [
-      for (final c in hand) TichuTurn(TurnType.single, [c]),
+      for (final c in hand) getTurn([c]),
     ];
     final network = Mlp(layerSizes: [totalFeatureCount, 8, 1], seed: 4);
-    final argmax = NnPlaySelectionStrategy(
-      playerId: aiTestSelfId,
-      network: network,
-    );
+    final argmax = NnPlaySelectionStrategy(seat: aiSelf, network: network);
     final sampled = NnPlaySelectionStrategy(
-      playerId: aiTestSelfId,
+      seat: aiSelf,
       network: network,
       sampling: PolicySampling(temperature: 0.5, random: Random(7)),
     );
@@ -64,13 +62,7 @@ void main() {
     final counts = List<int>.filled(plays.length + 1, 0);
     const n = 4000;
     for (var i = 0; i < n; i++) {
-      final turn = sampled.selectTurnOrPass(
-        snapshot,
-        plays,
-        snapshot.deck,
-        hand,
-        canPass: true,
-      );
+      final turn = sampled.selectTurnOrPass(snapshot, plays, canPass: true);
       counts[turn == null ? plays.length : plays.indexOf(turn)]++;
     }
     for (var i = 0; i < counts.length; i++) {

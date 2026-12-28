@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/scoring/score_data.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 const Set<CardFace> _specials = {
@@ -9,7 +10,7 @@ const Set<CardFace> _specials = {
   CardFace.dog,
 };
 
-int _points(Card card) => pointsForCards([card]);
+int _points(Card card) => pointsForCards(Hand([card]));
 
 void main() {
   test('card points: 5s, 10s and kings, the Dragon and the Phoenix', () {
@@ -39,7 +40,7 @@ void main() {
             if (color != CardColor.special) Card(face, color),
     ];
     expect(deck, hasLength(56));
-    expect(pointsForCards(deck), 100);
-    expect(pointsForCards([]), 0);
+    expect(pointsForCards(Hand(deck)), 100);
+    expect(pointsForCards(Hand.empty), 0);
   });
 }

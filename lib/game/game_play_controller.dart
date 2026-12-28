@@ -1,41 +1,19 @@
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
+import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/wish_logic.dart';
-import 'package:tichu/game/turn_rules_adapter.dart';
 
 class GamePlayController {
-  final TurnRulesAdapter _turnRules;
-
-  GamePlayController({TurnRulesAdapter? turnRules})
-    : _turnRules = turnRules ?? TurnRulesAdapter();
+  const GamePlayController();
 
   TichuTurn? resolveSelectedTurn({
     required PlayerSnapshot snapshot,
     required List<Card> selectedCards,
     required List<Card> hand,
-  }) {
-    if (selectedCards.isEmpty) {
-      return null;
-    }
-
-    final selectedTurn = _turnRules.detectTurn(selectedCards);
-    if (selectedTurn.isInvalid) {
-      return null;
-    }
-
-    final updated = _turnRules.tryApplyTurn(
-      snapshot.deck,
-      selectedCards,
-      CardFace.none,
-      hand: hand,
-    );
-    if (updated.turn.isInvalid) {
-      return null;
-    }
-
-    return selectedTurn;
-  }
+  }) => legalTurn(snapshot.deck, getTurn(selectedCards), Hand(hand));
 
   /// The plays [selectedCards] make when they are two pairs and the
   /// Phoenix, which joins either pair (K K 5 5 + Phoenix: K K K 5 5 or
@@ -63,15 +41,8 @@ class GamePlayController {
     final readings = <TichuTurn>[];
     for (final value in values.toList()..sort((a, b) => b.compareTo(a))) {
       final cards = [...others, Card.phoenix(value)];
-      final turn = _turnRules.detectTurn(cards);
-      if (turn.type != TurnType.fullHouse) continue;
-      final updated = _turnRules.tryApplyTurn(
-        snapshot.deck,
-        cards,
-        CardFace.none,
-        hand: hand,
-      );
-      if (!updated.turn.isInvalid) readings.add(turn);
+      final turn = legalTurn(snapshot.deck, getTurn(cards), Hand(hand));
+      if (turn?.type == TurnType.fullHouse) readings.add(turn!);
     }
     return readings;
   }
@@ -121,16 +92,7 @@ class GamePlayController {
     if (!_isPlayTurnForHuman(snapshot, humanId, schupfAckPending)) {
       return null;
     }
-    for (final turn in _turnRules.legalTurns(snapshot.deck, hand)) {
-      final updated = _turnRules.tryApplyTurn(
-        snapshot.deck,
-        turn.cards,
-        CardFace.none,
-        hand: hand,
-      );
-      if (!updated.turn.isInvalid) return turn.cards;
-    }
-    return null;
+    return generateLegalTurns(snapshot.deck, Hand(hand)).firstOrNull?.cards;
   }
 
   bool canPass({
@@ -142,17 +104,10 @@ class GamePlayController {
     if (!_isPlayTurnForHuman(snapshot, humanId, schupfAckPending)) {
       return false;
     }
-
-    final deckType = snapshot.deck.turn.type;
-    if (deckType == TurnType.empty || deckType == TurnType.none) {
-      return false;
-    }
-
-    if (mahJong(snapshot.deck, TichuTurn(TurnType.none, const []), hand)) {
-      return false;
-    }
-
-    return true;
+    return mayPass(
+      snapshot.deck,
+      generateLegalTurns(snapshot.deck, Hand(hand)),
+    );
   }
 
   bool shouldAutoSelectFinisher({
@@ -168,18 +123,11 @@ class GamePlayController {
     if (hasSelectedCards) return false;
     if (hand.isEmpty) return false;
 
-    final updated = _turnRules.tryApplyTurn(
-      snapshot.deck,
-      hand,
-      CardFace.none,
-      hand: hand,
-    );
-    return !updated.turn.isInvalid;
+    return legalTurn(snapshot.deck, getTurn(hand), Hand(hand)) != null;
   }
 
   /// Whether the given turn contains Mah Jong and thus requires a wish input.
-  bool requiresWishInput(TichuTurn turn) =>
-      turn.cards.any((card) => card.face == CardFace.mahJong);
+  bool requiresWishInput(TichuTurn turn) => turn.hand.hasMahJong;
 
   /// The selection after the player taps the card at [tapped], which is not
   /// selected yet.
@@ -204,11 +152,7 @@ class GamePlayController {
   }) {
     final added = {...selected, tapped};
     final trick = snapshot.deck.turn.type;
-    final following =
-        trick != TurnType.none &&
-        trick != TurnType.empty &&
-        trick != TurnType.dog;
-    if (!following ||
+    if (snapshot.deck.isLead ||
         !_isPlayTurnForHuman(snapshot, humanId, schupfAckPending)) {
       return added;
     }
@@ -227,20 +171,17 @@ class GamePlayController {
     late int bestPhoenixes;
     late double bestValue;
     late int bestKept;
-    for (final turn in _turnRules.legalTurns(snapshot.deck, hand)) {
+    for (final turn in generateLegalTurns(
+      snapshot.deck,
+      Hand(hand),
+      everySuit: true,
+    )) {
       if (turn.type != trick) continue;
       final indices = cardIndicesInHand(hand, turn.cards);
-      if (indices.length != turn.cards.length || !indices.contains(tapped)) {
+      if (indices.length != turn.length || !indices.contains(tapped)) {
         continue;
       }
       final cards = [for (final index in indices) hand[index]];
-      final applied = _turnRules.tryApplyTurn(
-        snapshot.deck,
-        cards,
-        CardFace.none,
-        hand: hand,
-      );
-      if (applied.turn.isInvalid) continue;
       final phoenixes = cards
           .where((card) => card.face == CardFace.phoenix)
           .length;
@@ -267,7 +208,7 @@ class GamePlayController {
     final used = <int>{};
     for (final card in cards) {
       for (var i = 0; i < hand.length; i++) {
-        if (!used.contains(i) && _cardsMatchForSelection(hand[i], card)) {
+        if (!used.contains(i) && sameCard(hand[i], card)) {
           indices.add(i);
           used.add(i);
           break;
@@ -277,21 +218,13 @@ class GamePlayController {
     return indices;
   }
 
-  bool _cardsMatchForSelection(Card handCard, Card selectedCard) {
-    if (handCard == selectedCard) {
-      return true;
-    }
-
-    // Suggested phoenix singles carry a dynamic play value, while the hand
-    // stores phoenix at its base value. Match them by identity, not value.
-    return handCard.face == CardFace.phoenix &&
-        selectedCard.face == CardFace.phoenix;
-  }
-
   /// Returns the first bomb in [hand] that can beat the current [deck], or
   /// `null` if none exists.
   TichuTurn? firstPlayableBomb(DeckState deck, List<Card> hand) =>
-      _turnRules.firstPlayableBomb(deck, hand);
+      generateLegalTurns(
+        deck,
+        Hand(hand),
+      ).where((turn) => turn.type == TurnType.bomb).firstOrNull;
 
   bool _isPlayTurnForHuman(
     PlayerSnapshot snapshot,

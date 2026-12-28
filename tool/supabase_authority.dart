@@ -9,7 +9,6 @@ import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/records/file_game_record_store.dart';
@@ -71,7 +70,7 @@ Future<void> main(List<String> args) async {
   );
   final tableService = TableAuthority(
     runtimeFactory: () => LocalMatchRuntime(
-      engine: RecordingGameEngine(GameEngineImpl(), store: recordStore),
+      engine: RecordingGameEngine(store: recordStore),
       agentFactory: bots.build,
     ),
     projectionStore: projectionStore,

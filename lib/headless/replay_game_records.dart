@@ -13,8 +13,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:tichu/agents/nn/feature_encoder.dart';
-import 'package:tichu/game/agent_decisions.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
+import 'package:tichu/game/engine.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/headless/recorded_games.dart';
 
 Future<void> main(List<String> args) async {
@@ -28,55 +28,35 @@ Future<void> main(List<String> args) async {
   var roundsOk = 0;
   var rows = 0;
   var rowsOk = 0;
-  for (final MapEntry(key: episode, value: list) in byEpisode.entries) {
-    final records = [
+  for (final list in byEpisode.values) {
+    final plays = {
       for (final r in list)
-        if (r['game_record'] == true) r,
-    ];
-    final plays = <String, Map<String, dynamic>>{
-      for (final r in list)
-        if (r['step'] != null) '${r['round']}:${r['step']}': r,
+        if (r['step'] != null) (r['round'], r['step']): r,
     };
-    final engine = GameEngineImpl(random: Random(0));
-    final state = engine.createGame(
-      gameId: 'replay_$episode',
-      players: headlessPlayers,
-    );
-    engine.startGame(state);
-    for (var i = 0; i < records.length; i++) {
-      final rec = records[i];
-      dealRecordedRound(engine, state, rec, i);
-      final actions = rec['actions'] as List<dynamic>;
-      for (var k = 0; k < actions.length; k++) {
-        AgentDecisions.next(engine, state);
-        final row = plays['${rec['round']}:$k'];
-        if (row != null) {
+    final engine = GameEngine(random: Random(0));
+    final state = engine.createGame(gameId: 'r', players: headlessPlayers);
+    final records = list.where((r) => r['game_record'] == true);
+    for (final (i, record) in records.indexed) {
+      dealRecordedRound(engine, state, record, i);
+      for (final (step, entry) in (record['actions'] as List).indexed) {
+        final action = decodeRecordedAction(entry as List<dynamic>);
+        if (plays[(record['round'], step)] case final row?) {
           rows++;
-          final action = decodeRecordedAction(actions[k] as List<dynamic>);
           final got = encodeStateFeatures(
-            snapshot: engine.buildSnapshot(state),
-            playerId: action.playerId,
+            snapshot: GameSnapshot.of(state),
+            seat: state.seatOf(action.playerId),
           );
           final want = (row['state_features'] as List<dynamic>).cast<num>();
           var same = got.length == want.length;
           for (var j = 0; same && j < got.length; j++) {
-            if ((got[j] - want[j]).abs() > 1e-6) same = false;
+            same = (got[j] - want[j]).abs() <= 1e-6;
           }
           if (same) rowsOk++;
         }
-        engine.applyAction(
-          state,
-          decodeRecordedAction(actions[k] as List<dynamic>),
-        );
+        engine.applyAction(state, action);
       }
       rounds++;
-      final s = state.scoreTracker.state;
-      final result = rec['result'] as List<dynamic>;
-      if (s.roundComplete &&
-          s.teamOneRound == result[0] &&
-          s.teamTwoRound == result[1]) {
-        roundsOk++;
-      }
+      if (endedAsRecorded(state, record)) roundsOk++;
     }
   }
   stdout.writeln(

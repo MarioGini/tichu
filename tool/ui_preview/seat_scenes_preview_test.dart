@@ -10,7 +10,8 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 
@@ -46,7 +47,7 @@ List<GamePlayer> _table({required bool humanPartner}) => [
   ),
 ];
 
-final _pairOfEights = TichuTurn(TurnType.pair, [
+final TichuTurn _pairOfEights = getTurn([
   Card(CardFace.eight, CardColor.red),
   Card(CardFace.eight, CardColor.green),
 ]);
@@ -77,11 +78,16 @@ void main() {
       lastPlayedTurn: _pairOfEights,
       deck: DeckState(_pairOfEights, CardFace.none),
       trickPoints: 15,
-      scoreState: ScoreState.initial().copyWith(
+      scoreState: const ScoreState().copyWith(
         teamOneTotal: 340,
         teamTwoTotal: 285,
         roundNumber: 4,
-        tichuCalls: const {testOpponentPartnerId: TichuCall.tichu},
+        tichuCalls: const [
+          TichuCall.none,
+          TichuCall.none,
+          TichuCall.tichu,
+          TichuCall.none,
+        ],
       ),
     ),
     // Lena went out first, Bob second; your turn.
@@ -94,18 +100,18 @@ void main() {
         testOpponentPartnerId: 0,
         testOpponentRightId: 0,
       },
-      scoreState: ScoreState.initial().copyWith(
+      scoreState: const ScoreState().copyWith(
         teamOneTotal: 340,
         teamTwoTotal: 285,
         roundNumber: 4,
-        finishOrder: const [testOpponentPartnerId, testOpponentRightId],
-        tichuCalls: const {testOpponentPartnerId: TichuCall.tichu},
-        playerRoundPoints: const {
-          testOpponentPartnerId: 25,
-          testOpponentRightId: 10,
-          testOpponentLeftId: 5,
-          testHumanId: 20,
-        },
+        finishOrder: const [2, 3],
+        tichuCalls: const [
+          TichuCall.none,
+          TichuCall.none,
+          TichuCall.tichu,
+          TichuCall.none,
+        ],
+        playerRoundPoints: const [20, 5, 25, 10],
       ),
     ),
     // Solo game: you went out first, three bots left.
@@ -118,15 +124,17 @@ void main() {
         testOpponentPartnerId: 3,
         testOpponentRightId: 12,
       },
-      scoreState: ScoreState.initial().copyWith(
+      scoreState: const ScoreState().copyWith(
         teamOneTotal: 120,
         teamTwoTotal: 80,
         roundNumber: 2,
-        finishOrder: const [testHumanId],
-        tichuCalls: const {
-          testHumanId: TichuCall.tichu,
-          testOpponentRightId: TichuCall.grandTichu,
-        },
+        finishOrder: const [0],
+        tichuCalls: const [
+          TichuCall.tichu,
+          TichuCall.none,
+          TichuCall.none,
+          TichuCall.grandTichu,
+        ],
       ),
     ),
     // Your own Grand Tichu, on your turn.
@@ -134,8 +142,13 @@ void main() {
       players: _table(humanPartner: false),
       currentPlayerId: testHumanId,
       hand: fullHand,
-      scoreState: ScoreState.initial().copyWith(
-        tichuCalls: const {testHumanId: TichuCall.grandTichu},
+      scoreState: const ScoreState().copyWith(
+        tichuCalls: const [
+          TichuCall.grandTichu,
+          TichuCall.none,
+          TichuCall.none,
+          TichuCall.none,
+        ],
       ),
     ),
     // Round over: the last hand below its player's seat.

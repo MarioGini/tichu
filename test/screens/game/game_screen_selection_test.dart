@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
@@ -50,8 +51,7 @@ PlayerSnapshot _answer(
   lastPlayedTurn: trick,
 );
 
-TichuTurn _single(CardFace face) =>
-    TichuTurn(TurnType.single, [Card(face, CardColor.black)]);
+TichuTurn _single(CardFace face) => getTurn([Card(face, CardColor.black)]);
 
 Set<CardFace> _selected(WidgetTester tester) => {
   for (final card in tester.widgetList<CardWidget>(find.byType(CardWidget)))
@@ -153,7 +153,7 @@ void main() {
     expect(_selected(tester), hasLength(1));
 
     // Someone bombs out of turn; the hand stays as it was.
-    final bomb = TichuTurn(TurnType.bomb, [
+    final bomb = getTurn([
       for (final color in CardColor.values)
         if (color != CardColor.special) Card(CardFace.ten, color),
     ]);

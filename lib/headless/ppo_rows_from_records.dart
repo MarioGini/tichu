@@ -48,228 +48,157 @@
 //     (DefaultTichuCallStrategy.tichuMargin, grandMargin for Grand).
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/bot_turn_rules.dart';
-import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/call_features.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_state.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
-import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/headless/play_options.dart';
 import 'package:tichu/headless/recorded_games.dart';
 
 const int _headerInts = 10;
 const int _headerBytes = 4 + 4 + 56;
 
-int _seatOf(String id) => headlessPlayers.firstWhere((p) => p.id == id).seat;
-
-String _idAt(int seat) => headlessPlayers[seat % 4].id;
-
 /// A decision written once its round is over (the outcome fields follow
 /// from the round's end).
-class _Pending {
+class _Decision {
+  _Decision(
+    GameSnapshot snapshot,
+    this.seat, {
+    required this.kind,
+    required this.n,
+    required this.chosen,
+    required this.features,
+  }) : firstOut = snapshot.scoreState.finishOrder.isEmpty
+           ? -1
+           : (snapshot.scoreState.finishOrder.first - seat) % 4,
+       calls = [
+         for (var k = 0; k < 4; k++)
+           snapshot.scoreState.tichuCalls[(seat + k) % 4].index,
+       ],
+       holders = holdersAround(snapshot.hands, seat);
+
+  final int seat;
   final int kind;
   final int n;
   final int chosen;
-  final int seat;
-  final int number;
   final int firstOut;
   final List<int> calls;
   final List<int> holders;
   final List<double> features;
-
-  _Pending({
-    required this.kind,
-    required this.n,
-    required this.chosen,
-    required this.seat,
-    required this.number,
-    required this.firstOut,
-    required this.calls,
-    required this.holders,
-    required this.features,
-  });
 }
 
 /// Recorded turns the play net has no action for (not written).
 var _unrepresented = 0;
 
-/// The decision of [chosen] in [snapshot], or null when the agent did not
+/// The play [seat] chose in [snapshot], or null when the agent did not
 /// draw it from the play net.
-_Pending? _decision(GameSnapshot snapshot, GameAction chosen, int number) {
-  final id = chosen.playerId;
-  final options = searchableActions(snapshot, id);
-  if (options == null) return null;
-  final (:turns, :canPass) = options;
-  final n = turns.length + (canPass ? 1 : 0);
-  if (n < 2) return null;
+_Decision? _play(GameSnapshot snapshot, int seat, GameAction chosen) {
   if (chosen is! PlayTurnAction && chosen is! PassAction) return null;
-  final index = switch (chosen) {
-    PassAction() => canPass ? turns.length : -1,
-    PlayTurnAction(:final cards) => turnIndexOf(turns, cards),
-    _ => -1,
-  };
+  final searchable = searchableActions(snapshot, seat);
+  if (searchable == null) return null;
+  final options = PlayOptions(searchable.turns, canPass: searchable.canPass);
+  if (options.count < 2) return null;
+  final index = options.indexOf(chosen);
   if (index < 0) {
     _unrepresented++;
     return null;
   }
-  final encoder = FeatureEncoder(snapshot: snapshot, playerId: id);
-  return _pending(
+  final encoder = FeatureEncoder(snapshot: snapshot, seat: seat);
+  return _Decision(
     snapshot,
-    id,
+    seat,
     kind: 0,
-    n: n,
+    n: options.count,
     chosen: index,
-    number: number,
     features: [
-      ...encodeStateFeatures(snapshot: snapshot, playerId: id),
-      for (final t in turns) ...encoder.actionFeatures(t),
-      if (canPass)
-        ...encoder.actionFeatures(
-          TichuTurn(TurnType.none, const <Card>[]),
-          isPass: true,
-        ),
+      ...encoder.stateFeatures,
+      for (final action in options.features(encoder)) ...action,
     ],
   );
 }
 
-/// The Tichu call decision of [chosen]'s player in [snapshot], or null
-/// when BotAgent did not ask it (see the file comment).
-_Pending? _callDecision(GameSnapshot snapshot, GameAction chosen, int number) {
-  final id = chosen.playerId;
-  if (chosen is! CallTichuAction && chosen is! PlayTurnAction) return null;
-  if (!canStillCallTichu(snapshot, id)) return null;
-  final partner = _idAt(_seatOf(id) + 2);
-  if ((snapshot.scoreState.tichuCalls[partner] ?? TichuCall.none) !=
-      TichuCall.none) {
+/// The Tichu call decision before [chosen], or null when BotAgent did not
+/// ask it (see the file comment).
+_Decision? _tichu(GameSnapshot snapshot, int seat, GameAction chosen) {
+  if (chosen is! CallTichuAction && chosen is! PlayTurnAction ||
+      !snapshot.canCallTichu(seat) ||
+      snapshot.scoreState.tichuCalls[(seat + 2) % 4] != TichuCall.none) {
     return null;
   }
-  return _pending(
+  return _Decision(
     snapshot,
-    id,
+    seat,
     kind: 1,
     n: 2,
     chosen: chosen is CallTichuAction ? 1 : 0,
-    number: number,
     features: [
-      ...callFeatures(snapshot, id),
-      const DefaultTichuCallStrategy().tichuMargin(snapshot, id),
+      ...callFeatures(snapshot, seat),
+      const DefaultTichuCallStrategy().tichuMargin(snapshot, seat),
     ],
   );
 }
 
-/// The Grand Tichu decision of [chosen]'s player in [snapshot], or null
-/// when the player does not decide (the partner called Grand Tichu).
-_Pending? _grandDecision(GameSnapshot snapshot, GameAction chosen, int number) {
-  final id = chosen.playerId;
-  if (DefaultTichuCallStrategy.partnerCalledGrand(snapshot, id)) return null;
-  final called = switch (chosen) {
-    GrandTichuDecisionAction(:final call) => call,
-    CallGrandTichuAction() => true,
-    _ => throw StateError('A Grand Tichu request answered with $chosen'),
-  };
-  return _pending(
-    snapshot,
-    id,
-    kind: 2,
-    n: 2,
-    chosen: called ? 1 : 0,
-    number: number,
-    features: [
-      ...callFeatures(snapshot, id),
-      const DefaultTichuCallStrategy().grandMargin(snapshot, id),
-    ],
-  );
-}
-
-/// A decision of [id] in [snapshot] with what the critic reads there.
-_Pending _pending(
+/// The Grand Tichu decision [chosen], or null when the player does not
+/// decide (the partner called Grand Tichu).
+_Decision? _grandTichu(
   GameSnapshot snapshot,
-  String id, {
-  required int kind,
-  required int n,
-  required int chosen,
-  required int number,
-  required List<double> features,
-}) {
-  final seat = _seatOf(id);
-  final holders = List<int>.filled(CardKnowledge.slotCount, -1);
-  for (var k = 0; k < 3; k++) {
-    for (final card in snapshot.hands[_idAt(seat + 1 + k)] ?? const <Card>[]) {
-      holders[cardSlot(card)] = k;
-    }
-  }
-  final out = snapshot.scoreState.finishOrder;
-  return _Pending(
-    kind: kind,
-    n: n,
-    chosen: chosen,
-    seat: seat,
-    number: number,
-    firstOut: out.isEmpty ? -1 : (_seatOf(out.first) - seat) % 4,
-    calls: [
-      for (var k = 0; k < 4; k++)
-        (snapshot.scoreState.tichuCalls[_idAt(seat + k)] ?? TichuCall.none)
-            .index,
-    ],
-    holders: holders,
-    features: features,
-  );
-}
+  int seat,
+  GrandTichuDecisionAction chosen,
+) => DefaultTichuCallStrategy.partnerCalledGrand(snapshot, seat)
+    ? null
+    : _Decision(
+        snapshot,
+        seat,
+        kind: 2,
+        n: 2,
+        chosen: chosen.call ? 1 : 0,
+        features: [
+          ...callFeatures(snapshot, seat),
+          const DefaultTichuCallStrategy().grandMargin(snapshot, seat),
+        ],
+      );
 
-/// The packed row of [d] (see the file comment for the layout).
+/// The packed row of [d], the [number]th decision of its seat (see the file
+/// comment for the layout).
 Uint8List _pack(
-  _Pending d, {
+  _Decision d, {
+  required int number,
   required int match,
   required int round,
   required ScoreState score,
-  required List<int> order,
 }) {
-  final team = d.seat % 2;
-  final last = score.rounds.last;
-  final cardOne = score.teamOneRound - last.teamOneBonusPoints;
-  final cardTwo = score.teamTwoRound - last.teamTwoBonusPoints;
-  final doubleWin = order[0] % 2 == order[1] % 2
-      ? (order[0] % 2 == team ? 0 : 1)
-      : 2;
-  final lastOut = doubleWin != 2
-      ? -1
-      : ([0, 1, 2, 3].firstWhere((x) => !order.take(3).contains(x)) - d.seat) %
-            4;
+  final end = outcomeFor(score, d.seat);
   final data = ByteData(4 * _headerInts + _headerBytes + 4 * d.features.length);
-  final ints = [
+  var at = 0;
+  for (final x in [
     d.kind,
     d.n,
     d.chosen,
     match,
     round,
     d.seat,
-    d.number,
-    if (team == 0) score.teamOneRound else score.teamTwoRound,
-    if (team == 0) score.teamTwoRound else score.teamOneRound,
-    if (team == 0) cardOne - cardTwo else cardTwo - cardOne,
-  ];
-  var at = 0;
-  for (final x in ints) {
+    number,
+    end.us,
+    end.them,
+    end.cardLead,
+  ]) {
     data.setInt32(at, x, Endian.little);
     at += 4;
   }
-  final bytes = [
-    (order[0] - d.seat) % 4,
-    doubleWin,
-    lastOut,
+  for (final x in [
+    end.first,
+    end.doubleWin,
+    end.last,
     d.firstOut,
     ...d.calls,
     ...d.holders,
-  ];
-  for (final x in bytes) {
+  ]) {
     data.setInt8(at++, x);
   }
   for (final x in d.features) {
@@ -296,13 +225,6 @@ Future<void> main(List<String> args) async {
       return;
     }
   }
-  final byEpisode = <int, List<Map<String, dynamic>>>{};
-  await for (final line
-      in stdin.transform(utf8.decoder).transform(const LineSplitter())) {
-    if (!line.contains('"game_record"')) continue;
-    final row = jsonDecode(line) as Map<String, dynamic>;
-    (byEpisode[row['episode'] as int] ??= []).add(row);
-  }
   stdout.writeln(
     jsonEncode({
       's': stateFeatureCount,
@@ -311,94 +233,50 @@ Future<void> main(List<String> args) async {
       'version': 2,
     }),
   );
-  final out = BytesBuilder(copy: false);
-  var rounds = 0;
-  var skipped = 0;
-  var written = 0;
-  for (final MapEntry(key: episode, value: records) in byEpisode.entries) {
-    records.sort((a, b) => (a['round'] as int).compareTo(b['round'] as int));
-    final engine = GameEngineImpl(random: Random(0));
-    final state = engine.createGame(
-      gameId: 'ppo_$episode',
-      players: headlessPlayers,
-    );
-    engine.startGame(state);
-    for (var i = 0; i < records.length; i++) {
-      final rec = records[i];
-      dealRecordedRound(engine, state, rec, i);
-      final ais = rec['ais'] as List<dynamic>?;
-      final learners = learnerAi != null && ais != null
-          ? {
-              for (var s = 0; s < ais.length; s++)
-                if (ais[s] == learnerAi) s,
-            }
-          : seats;
-      final pending = <_Pending>[];
+  final (:rounds, :skipped, :rows) = await convertRecords<_Decision>(
+    collect: (rows, record, state, action) {
+      final request = AgentDecisions.next(state);
+      // The player to move (a bomb out of turn is no decision of theirs).
+      if (request == null || state.seatOf(action.playerId) != request.seat) {
+        return;
+      }
+      final seat = request.seat;
+      final ais = record['ais'] as List<dynamic>?;
+      final learns = learnerAi != null && ais != null
+          ? ais[seat] == learnerAi
+          : seats.contains(seat);
+      if (!learns) return;
+      final snapshot = GameSnapshot.of(state);
+      rows.addAll(
+        switch (request.decision) {
+          Decision.grandTichu => [
+            _grandTichu(snapshot, seat, action as GrandTichuDecisionAction),
+          ],
+          Decision.turn => [
+            _tichu(snapshot, seat, action),
+            _play(snapshot, seat, action),
+          ],
+          _ => const <_Decision?>[],
+        }.nonNulls,
+      );
+    },
+    write: (out, rows, record, round, end) {
       final numbers = List<int>.filled(4, 0);
-      var illegal = false;
-      for (final a in rec['actions'] as List<dynamic>) {
-        final action = decodeRecordedAction(a as List<dynamic>);
-        final request = AgentDecisions.next(engine, state);
-        if (request is GrandTichuRequest &&
-            action.playerId == request.playerId &&
-            learners.contains(_seatOf(action.playerId))) {
-          final seat = _seatOf(action.playerId);
-          final d = _grandDecision(
-            engine.buildSnapshot(state),
-            action,
-            numbers[seat],
-          );
-          if (d != null) {
-            pending.add(d);
-            numbers[seat]++;
-          }
-        }
-        // The player to move (a bomb out of turn is no decision of theirs).
-        if (request is TurnRequest &&
-            action.playerId == request.playerId &&
-            learners.contains(_seatOf(action.playerId))) {
-          final seat = _seatOf(action.playerId);
-          final snapshot = engine.buildSnapshot(state);
-          for (final decide in [_callDecision, _decision]) {
-            final d = decide(snapshot, action, numbers[seat]);
-            if (d != null) {
-              pending.add(d);
-              numbers[seat]++;
-            }
-          }
-        }
-        try {
-          engine.applyAction(state, action);
-        } on IllegalActionException {
-          illegal = true;
-          break;
-        }
+      for (final row in rows) {
+        out.add(
+          _pack(
+            row,
+            number: numbers[row.seat]++,
+            match: record['episode'] as int,
+            round: round,
+            score: end.score,
+          ),
+        );
       }
-      rounds++;
-      if (illegal) {
-        skipped++;
-        break;
-      }
-      final score = state.scoreTracker.state;
-      final result = rec['result'] as List<dynamic>;
-      if (!score.roundComplete ||
-          score.teamOneRound != result[0] ||
-          score.teamTwoRound != result[1]) {
-        skipped++;
-        continue;
-      }
-      final order = [for (final id in score.finishOrder) _seatOf(id)];
-      for (final d in pending) {
-        out.add(_pack(d, match: episode, round: i, score: score, order: order));
-      }
-      written += pending.length;
-      if (out.length >= 1 << 20) stdout.add(out.takeBytes());
-    }
-  }
-  stdout.add(out.takeBytes());
-  await stdout.flush();
+    },
+  );
   stderr.writeln(
-    'rounds=$rounds skipped=$skipped rows=$written '
+    'rounds=$rounds skipped=$skipped rows=$rows '
     'unrepresented=$_unrepresented',
   );
 }

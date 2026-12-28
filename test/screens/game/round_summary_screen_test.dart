@@ -1,26 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
 import 'package:tichu/services/peer/peer_network.dart';
 
 import '../../utils/test_game_fixtures.dart';
 
-const _afterRoundOne = ScoreState(
-  roundNumber: 1,
-  teamOneTotal: 0,
-  teamTwoTotal: 300,
-  teamOneRound: 0,
-  teamTwoRound: 300,
-  playerRoundPoints: {},
-  tichuCalls: {},
-  roundComplete: true,
-  targetScore: 1000,
-  gameComplete: false,
-  winningTeam: null,
-  finishOrder: [],
-  rounds: [],
-);
+const _afterRoundOne = ScoreState(teamTwoTotal: 300, roundComplete: true);
 
 void main() {
   /// The summary on top of a page, as the game screen shows it.

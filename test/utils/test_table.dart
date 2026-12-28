@@ -10,11 +10,12 @@ import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
+import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
+import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/wish_logic.dart';
-import 'package:tichu/game/turn_rules_adapter.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/services/diagnostics/client_log.dart';
@@ -46,10 +47,10 @@ class TablePosition {
 /// Plays [script] in order, then passes when it may and otherwise plays
 /// its first legal move. Never calls Tichu.
 class ScriptedBot extends PlayerAgent {
-  ScriptedBot(this.playerId, [this.script = const []]);
+  ScriptedBot(this.seat, [this.script = const []]);
 
   @override
-  final String playerId;
+  final int seat;
 
   /// Each entry is a play of those cards; an empty one is a pass.
   final List<List<Card>> script;
@@ -63,9 +64,9 @@ class ScriptedBot extends PlayerAgent {
 
   @override
   Future<SchupfAction> selectSchupfCards(GameSnapshot snapshot) async {
-    final hand = snapshot.hands[playerId]!;
+    final hand = snapshot.hands[seat].cards;
     return SchupfAction(
-      playerId: playerId,
+      playerId: snapshot.players[seat].id,
       toLeft: hand[0],
       toPartner: hand[1],
       toRight: hand[2],
@@ -74,65 +75,71 @@ class ScriptedBot extends PlayerAgent {
 
   @override
   Future<GameAction> selectTurn(GameSnapshot snapshot) async {
-    final hand = snapshot.hands[playerId]!;
+    final (:deck, :hands, :players) = (
+      deck: snapshot.deck,
+      hands: snapshot.hands,
+      players: snapshot.players,
+    );
+    final hand = hands[seat];
     final cards = _next < script.length
         ? script[_next++]
-        : _mayPass(snapshot.deck, hand)
+        : mayPass(deck, generateLegalTurns(deck, hand))
         ? const <Card>[]
-        : TurnRulesAdapter().legalTurns(snapshot.deck, hand).first.cards;
+        : generateLegalTurns(deck, hand).first.cards;
+    final id = players[seat].id;
     return cards.isEmpty
-        ? PassAction(playerId: playerId)
-        : PlayTurnAction(playerId: playerId, cards: cards);
+        ? PassAction(playerId: id)
+        : PlayTurnAction(playerId: id, cards: cards);
   }
 
-  bool _mayPass(DeckState deck, List<Card> hand) =>
-      deck.turn.type != TurnType.empty &&
-      deck.turn.type != TurnType.none &&
-      !mahJong(deck, TichuTurn(TurnType.none, const []), hand);
-
   @override
-  int selectDragonGive(GameSnapshot snapshot) => snapshot.players
-      .firstWhere((p) => p.id == snapshot.pendingDragonGiveTargets.first)
-      .seat;
+  int selectDragonGive(GameSnapshot snapshot) => (seat + 1) % 4;
 }
 
 /// The real engine, starting at a [TablePosition] instead of a random deal,
 /// that keeps the moves of seat 0 it accepted.
-class _TestEngine extends GameEngineImpl {
+class _TestEngine extends GameEngine {
   _TestEngine(this._position) : super(random: Random(1));
 
   final TablePosition _position;
   final List<GameAction> personActions = [];
 
   @override
-  void startGame(GameEngineState state) {
-    super.startGame(state);
-    String idAt(int seat) => state.players.firstWhere((p) => p.seat == seat).id;
-    for (final (seat, hand) in _position.hands.indexed) {
-      state.hands[idAt(seat)] = List.of(hand);
-      state.grandTichuDecisions[idAt(seat)] = false;
-    }
-    state.reservedHands.updateAll((_, _) => []);
-    state.phase = GamePhase.play;
-    state.currentPlayerIndex = state.players.indexWhere(
-      (p) => p.seat == _position.toMove,
+  GameEngineState createGame({
+    required String gameId,
+    required List<GamePlayer> players,
+    int targetScore = 1000,
+  }) {
+    final state = super.createGame(
+      gameId: gameId,
+      players: players,
+      targetScore: targetScore,
     );
-    state.deck = DeckState(state.deck.turn, _position.wish);
-    if (_position.trick.isNotEmpty) {
-      final by = idAt(_position.trickBySeat);
-      final turn = getTurn(List.of(_position.trick));
-      state.deck = DeckState(turn, _position.wish)..currentWinner = by;
-      state.currentTrickCards.addAll(_position.trick);
-      state.lastPlayedBy = by;
-      state.lastPlayedTurn = turn;
+    for (var seat = 0; seat < 4; seat++) {
+      state
+        ..hands[seat] = Hand(_position.hands[seat])
+        ..reserved[seat] = Hand.empty
+        ..grandTichuDecisions[seat] = false;
     }
+    state
+      ..phase = GamePhase.play
+      ..currentSeat = _position.toMove
+      ..deck = DeckState.empty(_position.wish);
+    if (_position.trick.isNotEmpty) {
+      final turn = getTurn(_position.trick);
+      state
+        ..deck = DeckState(turn, _position.wish)
+        ..trickPoints = pointsForCards(turn.hand)
+        ..lastPlayedBy = _position.trickBySeat
+        ..lastPlayedTurn = turn;
+    }
+    return state;
   }
 
   @override
   void applyAction(GameEngineState state, GameAction action) {
     super.applyAction(state, action);
-    final seat = state.players.firstWhere((p) => p.id == action.playerId).seat;
-    if (seat == 0) personActions.add(action);
+    if (state.seatOf(action.playerId) == 0) personActions.add(action);
   }
 }
 
@@ -171,7 +178,7 @@ class TestTable {
     final table = TableAuthority(
       runtimeFactory: () => LocalMatchRuntime(
         engine: engine,
-        agentFactory: (id) => ScriptedBot(id, scripts[seatOf[id]] ?? const []),
+        agentFactory: (seat) => ScriptedBot(seat, scripts[seat] ?? const []),
       ),
     );
     final lobby = await table.createLobby(

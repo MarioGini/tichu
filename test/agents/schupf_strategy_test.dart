@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -18,7 +18,7 @@ void main() {
       );
 
       expect(
-        () => strategy.selectSchupfCards(snapshot, aiTestSelfId),
+        () => strategy.selectSchupfCards(snapshot, aiSelf),
         throwsStateError,
       );
     });
@@ -36,7 +36,7 @@ void main() {
         ],
       );
 
-      final action = await strategy.selectSchupfCards(snapshot, aiTestSelfId);
+      final action = await strategy.selectSchupfCards(snapshot, aiSelf);
       final specialFaces = {
         CardFace.dragon,
         CardFace.phoenix,
@@ -57,10 +57,10 @@ void main() {
           Card(CardFace.ace, CardColor.green),
           Card(CardFace.king, CardColor.black),
         ],
-        tichuCalls: {aiTestPartnerId: TichuCall.grandTichu},
+        tichuCalls: {aiPartner: TichuCall.grandTichu},
       );
 
-      final action = await strategy.selectSchupfCards(snapshot, aiTestSelfId);
+      final action = await strategy.selectSchupfCards(snapshot, aiSelf);
       expect(action.toPartner.face, CardFace.ace);
     });
 
@@ -74,10 +74,10 @@ void main() {
             Card(CardFace.king, CardColor.green),
             Card(CardFace.ace, CardColor.black),
           ],
-          tichuCalls: {aiTestSelfId: TichuCall.grandTichu},
+          tichuCalls: {aiSelf: TichuCall.grandTichu},
         );
 
-        final action = await strategy.selectSchupfCards(snapshot, aiTestSelfId);
+        final action = await strategy.selectSchupfCards(snapshot, aiSelf);
         final opponentFaces = [action.toLeft.face, action.toRight.face]
           ..sort((a, b) => Card.getValue(a).compareTo(Card.getValue(b)));
         expect(opponentFaces, [CardFace.two, CardFace.three]);
@@ -93,10 +93,10 @@ void main() {
           Card(CardFace.three, CardColor.blue),
           Card(CardFace.ace, CardColor.green),
         ],
-        tichuCalls: {aiTestPartnerId: TichuCall.grandTichu},
+        tichuCalls: {aiPartner: TichuCall.grandTichu},
       );
 
-      final action = await strategy.selectSchupfCards(snapshot, aiTestSelfId);
+      final action = await strategy.selectSchupfCards(snapshot, aiSelf);
       expect(action.toLeft.face, isNot(CardFace.dog));
       expect(action.toPartner.face, CardFace.ace);
       expect(action.toRight.face, isNot(CardFace.dog));
@@ -110,10 +110,10 @@ void main() {
           Card(CardFace.three, CardColor.blue),
           Card(CardFace.four, CardColor.green),
         ],
-        tichuCalls: {aiTestRightId: TichuCall.grandTichu},
+        tichuCalls: {aiRight: TichuCall.grandTichu},
       );
 
-      final action = await strategy.selectSchupfCards(snapshot, aiTestSelfId);
+      final action = await strategy.selectSchupfCards(snapshot, aiSelf);
       expect(action.toRight.face, CardFace.dog);
     });
 
@@ -127,7 +127,7 @@ void main() {
         ],
       );
 
-      final action = await strategy.selectSchupfCards(snapshot, aiTestSelfId);
+      final action = await strategy.selectSchupfCards(snapshot, aiSelf);
       expect(action.toLeft.face, CardFace.three);
       expect(action.toRight.face, CardFace.three);
     });
@@ -141,7 +141,7 @@ void main() {
         ],
       );
 
-      final action = await strategy.selectSchupfCards(snapshot, aiTestSelfId);
+      final action = await strategy.selectSchupfCards(snapshot, aiSelf);
       expect(action.toPartner.face, CardFace.phoenix);
     });
 
@@ -161,7 +161,7 @@ void main() {
             Card(CardFace.six, CardColor.black),
           ],
         );
-        final action = await strategy.selectSchupfCards(snapshot, aiTestSelfId);
+        final action = await strategy.selectSchupfCards(snapshot, aiSelf);
         expect(action.toPartner.value, lessThanOrEqualTo(6));
       },
     );
@@ -175,9 +175,9 @@ void main() {
           Card(CardFace.four, CardColor.green),
           Card(CardFace.nine, CardColor.black),
         ],
-        tichuCalls: {aiTestPartnerId: TichuCall.tichu},
+        tichuCalls: {aiPartner: TichuCall.tichu},
       );
-      final action = await strategy.selectSchupfCards(snapshot, aiTestSelfId);
+      final action = await strategy.selectSchupfCards(snapshot, aiSelf);
       expect(action.toPartner.face, CardFace.ace);
     });
 
@@ -193,7 +193,7 @@ void main() {
             Card(CardFace.king, CardColor.red),
           ],
         );
-        final action = await strategy.selectSchupfCards(snapshot, aiTestSelfId);
+        final action = await strategy.selectSchupfCards(snapshot, aiSelf);
         expect(action.toLeft.value.toInt().isOdd, isTrue);
         expect(action.toRight.value.toInt().isEven, isTrue);
       },

@@ -7,8 +7,7 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/peer/peer_network.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
-import 'package:tichu/services/transport/dto/match_dto.dart' as match_dto;
-import 'package:tichu/services/transport/dto/session_dto.dart' as session_dto;
+import 'package:tichu/services/transport/session_json.dart';
 
 /// Serves the games this device hosts to the other players' devices.
 ///
@@ -224,16 +223,13 @@ class PeerHost {
       case 'submit-action':
         await _authority.submitAction(
           _string(body, 'matchId'),
-          match_dto.GameActionSubmissionDto.fromJson(_map(body, 'submission'))
-              .toDomain(),
+          submissionFromJson(_map(body, 'submission')),
           accessToken: accessToken,
         );
       case 'acknowledge-round-summary':
         await _authority.acknowledgeRoundSummary(
           _string(body, 'matchId'),
-          match_dto.RoundSummaryAcknowledgementDto.fromJson(
-            _map(body, 'acknowledgement'),
-          ).toDomain(),
+          acknowledgementFromJson(_map(body, 'acknowledgement')),
           accessToken: accessToken,
         );
       case 'leave-match':
@@ -252,9 +248,7 @@ class PeerHost {
     String from,
     Map<String, dynamic> body,
   ) async {
-    final request = session_dto.JoinGameLobbyRequestDto.fromJson(
-      _map(body, 'request'),
-    ).toDomain();
+    final request = joinRequestFromJson(_map(body, 'request'));
     // Only the games this device publishes can be joined from outside.
     if (!_publishedCodes.containsValue(request.joinCode)) return null;
     final handle = await _authority.joinLobbyForAuthUser(
@@ -262,7 +256,7 @@ class PeerHost {
       authUserId: from,
     );
     _peerByAccessToken[handle.accessToken] = from;
-    return session_dto.GameSessionHandleDto.fromDomain(handle).toJson();
+    return sessionHandleToJson(handle);
   }
 
   // ── Watches ──────────────────────────────────────────────────────────────
@@ -279,10 +273,7 @@ class PeerHost {
       'lobby:$lobbyId:$accessToken:$watchId',
       () => _authority
           .watchLobby(lobbyId, accessToken: accessToken)
-          .map(
-            (snapshot) =>
-                session_dto.GameLobbySnapshotDto.fromDomain(snapshot).toJson(),
-          ),
+          .map(lobbyToJson),
     );
   }
 
@@ -298,7 +289,7 @@ class PeerHost {
       'match:$matchId:$accessToken:$watchId',
       () => _authority
           .watchMatch(matchId, accessToken: accessToken)
-          .map((view) => match_dto.GameMatchViewDto.fromDomain(view).toJson()),
+          .map(matchViewToJson),
     );
   }
 
@@ -425,7 +416,7 @@ class PeerHost {
         final listing = jsonEncode([
           info.joinCode,
           listed,
-          session_dto.GameLobbyListEntryDto.fromDomain(info.listing).toJson(),
+          listEntryToJson(info.listing),
         ]);
         if (!refresh && _publishedListings[lobbyId] == listing) continue;
         final previousCode = _publishedCodes[lobbyId];

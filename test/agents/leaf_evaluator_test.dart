@@ -46,18 +46,18 @@ void main() {
       (
         aiSnapshot(
           myHand: aiDefaultHand(),
-          tichuCalls: {aiTestLeftId: TichuCall.tichu},
+          tichuCalls: {aiLeft: TichuCall.tichu},
         ),
-        aiTestSelfId,
+        aiSelf,
       ),
       (
         aiSnapshot(
           myHand: [Card(CardFace.ace, CardColor.red)],
-          currentPlayerId: aiTestPartnerId,
+          currentSeat: aiPartner,
         ),
-        aiTestPartnerId,
+        aiPartner,
       ),
-      (aiSnapshot(myHand: aiDefaultHand()), aiTestRightId),
+      (aiSnapshot(myHand: aiDefaultHand()), aiRight),
     ];
     final batch = evaluator.leads(leaves);
     expect(batch, hasLength(leaves.length));

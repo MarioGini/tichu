@@ -35,23 +35,17 @@ class _TableFlags {
       humanCall == TichuCall.tichu || humanCall == TichuCall.grandTichu;
   bool get humanGrandTichu => humanCall == TichuCall.grandTichu;
   ScoreState? get scoreState => snapshot?.scoreState;
-  Map<String, TichuCall> get tichuCalls =>
-      scoreState?.tichuCalls ?? const <String, TichuCall>{};
 
-  int roundPointsFor(String? playerId) =>
-      playerId == null ? 0 : scoreState?.playerRoundPoints[playerId] ?? 0;
+  TichuCall callOf(int? seat) =>
+      seat == null ? TichuCall.none : scoreState!.tichuCalls[seat];
 
-  int? finishPositionFor(String? playerId) {
-    if (playerId == null) return null;
-    final index = (scoreState?.finishOrder ?? const <String>[]).indexOf(
-      playerId,
-    );
+  int roundPointsOf(int? seat) =>
+      seat == null ? 0 : scoreState!.playerRoundPoints[seat];
+
+  int? finishPositionOf(int? seat) {
+    if (seat == null) return null;
+    final index = scoreState!.finishOrder.indexOf(seat);
     return index == -1 ? null : index + 1;
-  }
-
-  bool isFinished(String? playerId) {
-    final cardsLeft = snapshot?.opponentCardCounts[playerId];
-    return cardsLeft == 0 || finishPositionFor(playerId) != null;
   }
 }
 
@@ -69,7 +63,9 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
           snapshot?.phase == GamePhase.play &&
           !(scoreState?.roundComplete ?? false) &&
           !(scoreState?.gameComplete ?? false),
-      humanCall: scoreState?.tichuCalls[_humanId],
+      humanCall: snapshot == null
+          ? null
+          : scoreState?.tichuCalls[snapshot.seatOf(_humanId)],
       lastHand: snapshot == null ? null : lastHandOf(snapshot, _humanId),
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
@@ -144,7 +145,7 @@ void _dogDisplay() {
     backend.emit(
       buildPlayerSnapshot(
         currentPlayerId: testOpponentPartnerId,
-        lastPlayedTurn: TichuTurn(TurnType.dog, [_dog]),
+        lastPlayedTurn: getTurn([_dog]),
         playedCards: [_dog],
       ),
       revision: 2,
@@ -153,9 +154,7 @@ void _dogDisplay() {
     expect(_trickCard(CardFace.dog), findsOneWidget);
     expect(find.text('Dog: lead to Opponent 2 (Partner)'), findsOneWidget);
 
-    final lead = TichuTurn(TurnType.single, [
-      Card(CardFace.nine, CardColor.red),
-    ]);
+    final lead = getTurn([Card(CardFace.nine, CardColor.red)]);
     backend.emit(
       buildPlayerSnapshot(
         currentPlayerId: testOpponentRightId,
@@ -172,7 +171,7 @@ void _dogDisplay() {
   });
 }
 
-final _bomb = TichuTurn(TurnType.bomb, [
+final TichuTurn _bomb = getTurn([
   Card(CardFace.nine, CardColor.red),
   Card(CardFace.nine, CardColor.blue),
   Card(CardFace.nine, CardColor.green),
@@ -222,7 +221,7 @@ void _bombOverlay() {
     await _play(
       tester,
       playedBy: testOpponentLeftId,
-      turn: TichuTurn(TurnType.single, [Card(CardFace.nine, CardColor.red)]),
+      turn: getTurn([Card(CardFace.nine, CardColor.red)]),
     );
     expect(find.byType(BombOverlay), findsNothing);
   });
@@ -264,7 +263,7 @@ void _aiConfirmation() {
 
     backend.emit(
       buildPlayerSnapshot(
-        deck: DeckState(TichuTurn(TurnType.pair, pendingCards), CardFace.none),
+        deck: DeckState(getTurn(pendingCards), CardFace.none),
         currentPlayerId: testHumanId,
       ),
     );

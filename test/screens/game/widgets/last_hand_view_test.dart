@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
-import 'package:tichu/game/card_identifiers.dart';
+import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/widgets/last_hand_view.dart';
 import 'package:tichu/widgets/card_widget.dart';
@@ -41,7 +41,7 @@ void main() {
   });
 
   testWidgets('a full hand fits a phone', (tester) async {
-    await show(tester, 3, cardIdentifiers.values.take(14).toList());
+    await show(tester, 3, fullDeck.take(14).toList());
     expect(tester.takeException(), isNull);
     expect(find.byType(CardWidget), findsNWidgets(14));
   });

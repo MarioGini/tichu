@@ -7,7 +7,7 @@ part of 'headless.dart';
 /// their action in this list) to find their position again.
 ///
 /// Action codes: `[seat, "g", call]` Grand Tichu decision, `[seat, "t"]`
-/// Tichu, `[seat, "G"]` Grand Tichu call, `[seat, "s", left, partner,
+/// Tichu, `[seat, "s", left, partner,
 /// right]` schupf (card slots), `[seat, "a"]` schupf acknowledged,
 /// `[seat, "p", [slots], wish]` play (wish = CardFace index, 0 none; a
 /// Phoenix standing for a rank adds that rank: `[seat, "p", [slots],
@@ -30,30 +30,24 @@ class _GameRecorder {
   void startRound(GameEngineState state) {
     actions.clear();
     _deal = [
-      for (final p in [...state.players]..sort((a, b) => a.seat - b.seat))
+      for (var seat = 0; seat < 4; seat++)
         [
-          for (final c in [
-            ...state.hands[p.id] ?? const <Card>[],
-            ...state.reservedHands[p.id] ?? const <Card>[],
-          ])
+          for (final c in [...state.hands[seat], ...state.reserved[seat]])
             cardSlot(c),
         ],
     ];
   }
 
-  void add(GameEngineState state, GameAction action) {
-    int seatOf(String id) => state.players.firstWhere((p) => p.id == id).seat;
-    final seat = seatOf(action.playerId);
-    actions.add(encodeRecordedAction(action, seat, seatOf));
-  }
+  void add(GameEngineState state, GameAction action) =>
+      actions.add(encodeRecordedAction(state, action));
 
-  Map<String, Object?> record(int episode, GameSnapshot end) => {
+  Map<String, Object?> record(int episode, ScoreState end) => {
     'episode': episode,
-    'round': end.scoreState.roundNumber,
+    'round': end.roundNumber,
     'game_record': true,
     'deal': _deal,
     'ais': ?ais,
     'actions': actions,
-    'result': [end.scoreState.teamOneRound, end.scoreState.teamTwoRound],
+    'result': [end.teamOneRound, end.teamTwoRound],
   };
 }

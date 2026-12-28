@@ -1,11 +1,10 @@
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_session.dart';
-import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/engine/snapshots.dart';
 import 'package:tichu/services/local/table_authority.dart';
 
 Card card(CardFace face, CardColor color) => Card(face, color);
@@ -24,108 +23,57 @@ class PlayerSeed {
   const PlayerSeed(this.displayName, this.seat);
 }
 
-class StaticMultiplayerEngine implements GameEngine {
-  GameEngineState buildState(
-    String gameId,
-    List<GamePlayer> players,
-    int targetScore,
-  ) {
-    final score = LocalScoreTracker(targetScore: targetScore)
-      ..startNewRound(players);
-    final hands = <String, List<Card>>{};
-    for (final player in players) {
-      hands[player.id] = <Card>[
-        card(CardFace.values[CardFace.two.index + player.seat], CardColor.red),
-      ];
-    }
-    return GameEngineState(
-      gameId: gameId,
-      players: players,
-      hands: hands,
-      reservedHands: {for (final player in players) player.id: <Card>[]},
-      deck: DeckState(TichuTurn(TurnType.empty, const <Card>[]), CardFace.none),
-      currentPlayerIndex: 0,
-      scoreTracker: score,
-      phase: GamePhase.play,
-    );
-  }
-
+/// The play phase with one card per player; any card and any pass goes.
+class StaticMultiplayerEngine extends GameEngine {
   @override
   GameEngineState createGame({
     required String gameId,
     required List<GamePlayer> players,
     int targetScore = 1000,
-  }) => buildState(gameId, players, targetScore);
+  }) => _deal(
+    super.createGame(
+      gameId: gameId,
+      players: players,
+      targetScore: targetScore,
+    ),
+  );
 
   @override
   void startNewRound(GameEngineState state) {
-    state.scoreTracker.startNewRound(state.players);
-    state.currentPlayerIndex = 0;
-    state.consecutivePasses = 0;
-    state.lastPlayedBy = null;
-    state.lastPlayedTurn = null;
-    state.deck = DeckState(
-      TichuTurn(TurnType.empty, const <Card>[]),
-      CardFace.none,
-    );
+    super.startNewRound(state);
+    _deal(state);
+  }
+
+  static GameEngineState _deal(GameEngineState state) {
+    state.phase = GamePhase.play;
+    for (var seat = 0; seat < 4; seat++) {
+      state.reserved[seat] = Hand.empty;
+      state.hands[seat] = Hand([card(CardFace.ranks[seat], CardColor.red)]);
+    }
+    return state;
   }
 
   @override
-  void startGame(GameEngineState state) {}
-
-  @override
   void applyAction(GameEngineState state, GameAction action) {
+    final seat = state.seatOf(action.playerId);
     switch (action) {
       case PlayTurnAction():
-        final hand = state.hands[action.playerId] ?? <Card>[];
-        action.cards.forEach(hand.remove);
-        state.lastPlayedBy = action.playerId;
-        state.lastPlayedTurn = TichuTurn(TurnType.single, action.cards);
-        state.deck = DeckState(state.lastPlayedTurn!, CardFace.none)
-          ..currentWinner = action.playerId;
-        state.currentPlayerIndex =
-            (state.currentPlayerIndex + 1) % state.players.length;
+        state.hands[seat] = state.hands[seat] - Hand(action.cards);
+        final turn = getTurn(action.cards);
+        state
+          ..lastPlayedBy = seat
+          ..lastPlayedTurn = turn
+          ..deck = DeckState(turn, CardFace.none)
+          ..currentSeat = (state.currentSeat + 1) % 4;
       case PassAction():
-        state.lastPlayedBy = action.playerId;
-        state.lastPlayedTurn = TichuTurn(TurnType.none, const <Card>[]);
-        state.currentPlayerIndex =
-            (state.currentPlayerIndex + 1) % state.players.length;
+        state
+          ..lastPlayedBy = seat
+          ..lastPlayedTurn = TichuTurn.invalid
+          ..currentSeat = (state.currentSeat + 1) % 4;
       default:
         break;
     }
   }
-
-  @override
-  GameSnapshot buildSnapshot(
-    GameEngineState state, {
-    String? pendingOpponentPlayerId,
-    List<Card>? pendingOpponentCards,
-    bool pendingOpponentPass = false,
-    bool opponentAwaitingConfirmation = false,
-  }) => buildGameSnapshot(
-    state,
-    pendingOpponentPlayerId: pendingOpponentPlayerId,
-    pendingOpponentCards: pendingOpponentCards,
-    pendingOpponentPass: pendingOpponentPass,
-    opponentAwaitingConfirmation: opponentAwaitingConfirmation,
-  );
-
-  @override
-  PlayerSnapshot buildPlayerSnapshot(GameSnapshot snapshot, String playerId) =>
-      buildPlayerView(snapshot, playerId);
-
-  @override
-  bool hasPendingHumanSchupfReceipts(GameEngineState state) => false;
-
-  @override
-  bool shouldPauseForAutomatedOpponent(GameEngineState state, String actorId) =>
-      false;
-
-  @override
-  List<String> opponentIds(GameEngineState state, String playerId) => <String>[
-    for (final player in state.players)
-      if (player.id != playerId) player.id,
-  ];
 }
 
 Future<List<GameSessionHandle>> createHumanTable(TableAuthority service) async {

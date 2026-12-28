@@ -3,10 +3,9 @@ import 'dart:typed_data';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// Schupf (card passing) feature layout, mirrored by `rl/schupf_calls/schupf_train.py`:
@@ -29,29 +28,22 @@ abstract final class SchupfFeatures {
   static const int size = 232;
 
   /// Call flags `[grand, tichu]` for me, partner, left, right.
-  static List<double> context(GameSnapshot snapshot, String playerId) {
-    final table = TableRelationships(snapshot, playerId);
-    final out = <double>[];
-    for (final id in [
-      playerId,
-      table.partnerId,
-      table.playerBySeat(table.leftSeat()).id,
-      table.playerBySeat(table.rightSeat()).id,
-    ]) {
-      final call = id == null ? null : snapshot.scoreState.tichuCalls[id];
-      out
-        ..add(call == TichuCall.grandTichu ? 1.0 : 0.0)
-        ..add(call == TichuCall.tichu ? 1.0 : 0.0);
-    }
-    return out;
+  static List<double> context(GameSnapshot snapshot, int seat) {
+    final calls = snapshot.scoreState.tichuCalls;
+    return [
+      for (final offset in const [0, 2, 1, 3]) ...[
+        if (calls[(seat + offset) % 4] == TichuCall.grandTichu) 1.0 else 0.0,
+        if (calls[(seat + offset) % 4] == TichuCall.tichu) 1.0 else 0.0,
+      ],
+    ];
   }
 
   /// Bomb-safety convention shared with the heuristic: normal cards with an
   /// odd rank go to the left opponent, even ranks to the right (specials go
   /// anywhere). Partners both follow it, so an opponent never receives two
   /// cards of the same rank from us.
-  static bool allowedLeft(Card c) => !_isNormal(c) || c.value.toInt().isOdd;
-  static bool allowedRight(Card c) => !_isNormal(c) || c.value.toInt().isEven;
+  static bool allowedLeft(Card c) => !c.face.isRank || c.value.toInt().isOdd;
+  static bool allowedRight(Card c) => !c.face.isRank || c.value.toInt().isEven;
 
   /// Strength order for passing: Dog 0, Mahjong 1, 2..A, Phoenix 15,
   /// Dragon 16.
@@ -80,7 +72,7 @@ abstract final class SchupfFeatures {
     final partner = <int>{
       ...order.reversed.take(5),
       ...order.where((i) => hand[i].face == CardFace.dog),
-      if (extended) ...order.where((i) => _isNormal(hand[i])).take(2),
+      if (extended) ...order.where((i) => hand[i].face.isRank).take(2),
     };
     final left = order.where((i) => allowedLeft(hand[i])).take(5);
     final right = order.where((i) => allowedRight(hand[i])).take(5);
@@ -92,12 +84,6 @@ abstract final class SchupfFeatures {
               if (r != p && r != l) (l, p, r),
     ];
   }
-
-  static bool _isNormal(Card c) =>
-      c.face != CardFace.dragon &&
-      c.face != CardFace.phoenix &&
-      c.face != CardFace.dog &&
-      c.face != CardFace.mahJong;
 
   /// Full feature vector (used for logging and tests; inference uses the
   /// incremental path in [NnSchupfStrategy]).
@@ -174,9 +160,9 @@ class NnSchupfStrategy implements SchupfStrategy {
   @override
   Future<SchupfAction> selectSchupfCards(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
   ) async {
-    final hand = List<Card>.from(snapshot.hands[playerId] ?? const <Card>[]);
+    final hand = List<Card>.from(snapshot.hands[seat]);
     if (hand.length < 3) {
       throw StateError('Not enough cards to schupf.');
     }
@@ -185,7 +171,7 @@ class NnSchupfStrategy implements SchupfStrategy {
     for (final c in hand) {
       base[SchupfFeatures.handOffset + cardSlot(c)] = 1;
     }
-    final ctx = SchupfFeatures.context(snapshot, playerId);
+    final ctx = SchupfFeatures.context(snapshot, seat);
     for (var i = 0; i < SchupfFeatures.contextSize; i++) {
       base[SchupfFeatures.contextOffset + i] = ctx[i];
     }
@@ -202,9 +188,7 @@ class NnSchupfStrategy implements SchupfStrategy {
     final values = Float64List(candidates.length);
     _scorer.scoreColumns(pre, columns, 3, candidates.length, values);
 
-    final table = TableRelationships(snapshot, playerId);
-    final calls = snapshot.scoreState.tichuCalls;
-    final partnerCall = calls[table.partnerId] ?? TichuCall.none;
+    final partnerCall = snapshot.scoreState.tichuCalls[(seat + 2) % 4];
     // A partner who called Grand Tichu gets our strongest card (not the
     // Dog), whatever the net prefers: such deals are rare in its training
     // data and it undervalues the high cards for them. It is always a
@@ -229,7 +213,7 @@ class NnSchupfStrategy implements SchupfStrategy {
     }
 
     return SchupfAction(
-      playerId: playerId,
+      playerId: snapshot.players[seat].id,
       toLeft: hand[bestL],
       toPartner: hand[bestP],
       toRight: hand[bestR],

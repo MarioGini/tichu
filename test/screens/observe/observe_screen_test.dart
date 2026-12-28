@@ -28,16 +28,16 @@ void main() {
       expect(find.text(name), findsOneWidget);
     }
     expect(
-      find.textContaining('#${controller.record!.events.length + 1}'),
+      find.textContaining('#${controller.record!.actionCount + 1}'),
       findsOneWidget,
     );
 
-    final before = controller.record!.events.length;
+    final before = controller.record!.actionCount;
     await tester.runAsync(() async {
       await tester.tap(find.text('Continue'));
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pump();
-    expect(controller.record!.events.length, greaterThan(before));
+    expect(controller.record!.actionCount, greaterThan(before));
   });
 }

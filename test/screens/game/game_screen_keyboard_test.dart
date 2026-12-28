@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/widgets/keyboard_help_overlay.dart';
 import 'package:tichu/widgets/card_widget.dart';
@@ -136,7 +137,7 @@ void main() {
     final backend = await _start(
       tester,
       hand: [Card(CardFace.two, CardColor.red)],
-      trick: TichuTurn(TurnType.single, [Card(CardFace.ace, CardColor.green)]),
+      trick: getTurn([Card(CardFace.ace, CardColor.green)]),
     );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.keyP);

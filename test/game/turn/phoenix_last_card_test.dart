@@ -2,10 +2,11 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/agent_decisions.dart';
-import 'package:tichu/game/engine_state.dart';
+import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../../utils/test_bots.dart';
@@ -24,7 +25,7 @@ final _phoenix = Card(CardFace.phoenix, CardColor.special);
 /// trick (Phoenix -25) goes to the player who went out and the next active
 /// player after them leads.
 void main() {
-  final engine = GameEngineImpl(random: Random(4));
+  final engine = GameEngine(random: Random(4));
 
   /// The first lead of a round, with the leader holding only the Phoenix
   /// and the others the cards of [others] (in seat order after it).
@@ -35,24 +36,22 @@ void main() {
       players: _players,
       targetScore: 1000000,
     );
-    engine.startGame(state);
-    final agents = {for (final p in _players) p.id: testBots.build(p.id)};
+    final agents = [for (final p in _players) testBots.build(p.seat)];
     while (true) {
-      final request = AgentDecisions.next(engine, state);
+      final request = AgentDecisions.next(state);
       if (request == null) fail('no pending decision');
-      if (request is TurnRequest) break;
+      if (request.decision == Decision.turn) break;
       final action = await AgentDecisions.resolve(
         request,
-        agents[request.playerId]!,
-        engine.buildSnapshot(state),
-        state,
+        agents[request.seat],
+        GameSnapshot.of(state),
       );
       if (action != null) engine.applyAction(state, action);
     }
-    final leader = state.currentPlayerIndex;
-    state.hands[state.players[leader].id] = [_phoenix];
+    final leader = state.currentSeat;
+    state.hands[leader] = Hand([_phoenix]);
     for (var i = 0; i < 3; i++) {
-      state.hands[state.players[(leader + 1 + i) % 4].id] = others[i];
+      state.hands[(leader + 1 + i) % 4] = Hand(others[i]);
     }
     engine.applyAction(
       state,
@@ -73,23 +72,17 @@ void main() {
         Card(CardFace.king, CardColor.blue),
       ],
     ]);
-    final out = idAt(state, leader);
-    expect(state.finishedPlayers, contains(out));
-    final before = Map.of(state.scoreTracker.state.playerRoundPoints);
+    expect(state.score.finishOrder, [leader]);
+    final before = state.score.playerRoundPoints;
 
     for (var i = 1; i <= 3; i++) {
-      expect(state.currentPlayerIndex, (leader + i) % 4);
+      expect(state.currentSeat, (leader + i) % 4);
       engine.applyAction(state, PassAction(playerId: idAt(state, leader + i)));
     }
 
-    final points = state.scoreTracker.state.playerRoundPoints;
-    expect(points[out], (before[out] ?? 0) - 25);
-    for (var i = 1; i <= 3; i++) {
-      final id = idAt(state, leader + i);
-      expect(points[id] ?? 0, before[id] ?? 0, reason: '$id unchanged');
-    }
+    expect(state.score.playerRoundPoints, [...before]..[leader] -= 25);
     expect(state.deck.turn.type, TurnType.empty);
-    expect(state.currentPlayerIndex, (leader + 1) % 4);
+    expect(state.currentSeat, (leader + 1) % 4);
   });
 
   test('the others may still beat it', () async {
@@ -110,6 +103,6 @@ void main() {
       ),
     );
     expect(state.deck.turn.cards.single.face, CardFace.three);
-    expect(state.currentPlayerIndex, (leader + 2) % 4);
+    expect(state.currentSeat, (leader + 2) % 4);
   });
 }

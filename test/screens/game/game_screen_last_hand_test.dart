@@ -40,7 +40,7 @@ void main() {
         ),
       ),
     );
-    backend.emit(buildPlayerSnapshot(scoreState: ScoreState.initial()));
+    backend.emit(buildPlayerSnapshot(scoreState: const ScoreState()));
     await tester.pump();
     expect(find.byType(LastHandView), findsNothing);
     backend.emit(

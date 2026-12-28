@@ -40,7 +40,6 @@ void main() {
   TableAuthority authority(HeartbeatConfig heartbeat) => TableAuthority(
     runtimeFactory: () =>
         LocalMatchRuntime(agentFactory: testBots.build, engine: engine),
-    projectionEngine: engine,
     heartbeatConfig: heartbeat,
   );
 

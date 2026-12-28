@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu/game/game_session.dart';
-import 'package:tichu/services/transport/dto/session_dto.dart' as session_dto;
+import 'package:tichu/services/transport/session_json.dart';
 
 /// The games this device joined on other devices, kept across app restarts
 /// (a phone browser reloads tabs it put away), so the player finds them in
@@ -47,10 +47,7 @@ class SharedPreferencesJoinedGamesStore implements JoinedGamesStore {
     if (decoded is! List) return const [];
     return [
       for (final item in decoded)
-        if (item is Map)
-          session_dto.GameLobbyListEntryDto.fromJson(
-            Map<String, dynamic>.from(item),
-          ).toDomain(),
+        if (item is Map) listEntryFromJson(Map<String, dynamic>.from(item)),
     ];
   }
 
@@ -59,10 +56,7 @@ class SharedPreferencesJoinedGamesStore implements JoinedGamesStore {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       storageKey,
-      jsonEncode([
-        for (final game in games)
-          session_dto.GameLobbyListEntryDto.fromDomain(game).toJson(),
-      ]),
+      jsonEncode([for (final game in games) listEntryToJson(game)]),
     );
   }
 }

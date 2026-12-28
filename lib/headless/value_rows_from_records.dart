@@ -64,20 +64,18 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:tichu/agents/bot_agent.dart';
 import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/card_knowledge.dart';
-import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/move_encoder.dart';
 import 'package:tichu/game/agent_decisions.dart';
-import 'package:tichu/game/engine.dart';
+import 'package:tichu/game/engine_state.dart';
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/game_exceptions.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/simulation.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
-import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/headless/play_options.dart';
 import 'package:tichu/headless/recorded_games.dart';
 
 /// What a player knows beyond the cards: unseen counts, history, received
@@ -88,8 +86,6 @@ List<double> _view(List<double> f) => [
   ...f.sublist(receivedOffset, stateFeatureCount),
 ];
 
-int _seatOf(String id) => headlessPlayers.firstWhere((p) => p.id == id).seat;
-
 /// Plays [fork] to the round's end on [simulationEngine] with [config]'s
 /// bots, a uniformly random legal play with probability [noise] per turn;
 /// returns team one's minus team two's points without the call bonuses.
@@ -99,40 +95,64 @@ Future<int> _playOut(
   double noise,
   Random random,
 ) async {
-  final agents = <String, BotAgent>{
-    for (final p in headlessPlayers) p.id: config.build(p.id),
-  };
-  while (!fork.scoreTracker.state.roundComplete) {
-    final request = AgentDecisions.next(simulationEngine, fork)!;
-    final snapshot = simulationEngine.buildSnapshot(fork);
-    final GameAction? action;
-    if (request is TurnRequest && random.nextDouble() < noise) {
-      final hand = List<Card>.from(snapshot.hands[request.playerId]!);
-      final turns = LegalPlayGuard.filterMoveGeneratorTurns(
-        deck: snapshot.deck,
-        hand: hand,
-        moveGeneratorTurns: generateLegalTurns(snapshot.deck, hand),
-      );
-      final pass = LegalPlayGuard.canPass(deck: snapshot.deck, hand: hand);
-      final i = random.nextInt(turns.length + (pass ? 1 : 0));
-      final agent = agents[request.playerId]!;
-      action = i < turns.length
-          ? agent.playActionFor(snapshot, turns[i])
-          : PassAction(playerId: request.playerId);
+  final agents = [for (var seat = 0; seat < 4; seat++) config.build(seat)];
+  while (!fork.score.roundComplete) {
+    final request = AgentDecisions.next(fork)!;
+    final snapshot = GameSnapshot.of(fork);
+    final agent = agents[request.seat];
+    final GameAction action;
+    if (request.decision == Decision.turn && random.nextDouble() < noise) {
+      final options = PlayOptions.legal(snapshot, request.seat);
+      final i = random.nextInt(options.count);
+      action = i < options.turns.length
+          ? agent.playActionFor(snapshot, options.turns[i])
+          : PassAction(playerId: fork.players[request.seat].id);
     } else {
-      action = await AgentDecisions.resolve(
-        request,
-        agents[request.playerId]!,
-        snapshot,
-        fork,
-      );
+      action = (await AgentDecisions.resolve(request, agent, snapshot))!;
     }
-    if (action != null) simulationEngine.applyAction(fork, action);
+    simulationEngine.applyAction(fork, action);
   }
-  final score = fork.scoreTracker.state;
-  final last = score.rounds.last;
-  return (score.teamOneRound - last.teamOneBonusPoints) -
-      (score.teamTwoRound - last.teamTwoBonusPoints);
+  return outcomeFor(fork.score, 0).cardLead;
+}
+
+/// The team (0 = even seats) that scored each card slot in the recorded
+/// round that ended in [end]; -1 for the Dog, and for every card after a
+/// double victory.
+List<int> _scoredBy(GameRecordRow record, GameEngineState end) {
+  final teams = List<int>.filled(CardKnowledge.slotCount, -1);
+  final order = end.score.finishOrder;
+  if (end.score.rounds.last.isMatch) return teams;
+  void award(Iterable<Card> cards, int team) {
+    for (final card in cards) {
+      teams[cardSlot(card)] = team;
+    }
+  }
+
+  award(end.hands[order.last], 1 - order.last % 2);
+  final plays = [
+    for (final entry in end.roundLog)
+      if (!entry.isPass) entry,
+  ];
+  var trick = Hand.empty;
+  for (final (i, play) in plays.indexed) {
+    final cards = Hand(play.cards);
+    if (cards.hasDog) continue;
+    trick |= cards;
+    if (i + 1 < plays.length && plays[i + 1].trickWinner != null) continue;
+    // The trick ends here. The Dragon's goes to who it was given to, the
+    // last player's to the first one out.
+    var winner = play.seat;
+    if (cards.length == 1 && cards.hasDragon) {
+      winner =
+          (record['actions'] as List).cast<List<dynamic>>().firstWhere(
+                (action) => action[1] == 'd',
+              )[2]
+              as int;
+    }
+    award(trick, (winner == order.last ? order.first : winner) % 2);
+    trick = Hand.empty;
+  }
+  return teams;
 }
 
 final Map<int, (int, int)> _memo = {};
@@ -246,23 +266,14 @@ final Map<int, (int, int)> _memo = {};
 
 /// [_minPlays] of a hand as [plays, singles], counting Dog and Dragon as
 /// singles of their own.
-List<int> _handPlays(List<Card> hand) {
+List<int> _handPlays(Hand hand) {
   final counts = List<int>.filled(15, 0);
-  var phoenix = false;
-  var extra = 0;
-  for (final card in hand) {
-    final slot = cardSlot(card);
-    if (slot < 52) {
-      counts[2 + slot % 13]++;
-    } else if (slot == CardKnowledge.mahJongSlot) {
-      counts[1]++;
-    } else if (slot == CardKnowledge.phoenixSlot) {
-      phoenix = true;
-    } else {
-      extra++; // Dog, Dragon
-    }
+  for (var r = 2; r <= 14; r++) {
+    counts[r] = bitCount(hand.colorsOf(r));
   }
-  final (plays, singles) = _minPlays(counts, phoenix: phoenix);
+  counts[1] = hand.count(CardFace.mahJong);
+  final extra = hand.count(CardFace.dog) + hand.count(CardFace.dragon);
+  final (plays, singles) = _minPlays(counts, phoenix: hand.hasPhoenix);
   return [plays + extra, singles + extra];
 }
 
@@ -273,8 +284,18 @@ const int _viewLength =
     stateFeatureCount -
     receivedOffset;
 
-/// Packs rows (the layout in the header comment) and writes them to stdout
-/// in blocks.
+/// A sampled turn of the player at `seat`.
+typedef _Position = ({
+  int seat,
+  List<double> features,
+  List<int> holders,
+  List<int> plays,
+  List<double> views,
+  MoveSequence? moves,
+  double? average,
+});
+
+/// Packs rows (the layout in the header comment).
 class _RowWriter {
   _RowWriter({
     required this.views,
@@ -296,7 +317,6 @@ class _RowWriter {
   final bool views;
   final bool moves;
   final bool playouts;
-  final _buffer = BytesBuilder(copy: false);
   final _row = ByteData(
     8 * (stateFeatureCount + 3 * _viewLength) + _moveColumns + 256,
   );
@@ -314,45 +334,49 @@ class _RowWriter {
 
   void _i8(int x) => _row.setInt8(_at++, x);
 
-  void add({
-    required List<double> s,
-    required List<int> h,
-    required List<int> y,
-    required int f,
-    required int d,
-    required int k,
-    required int e,
-    required int l,
-    required int v,
-    required List<int> c,
-    required List<int> m,
-    required List<double> o,
-    required MoveSequence? moves,
-    required double? a,
+  /// Adds the row of [p] to [out]: [end] is how the round ended for the
+  /// player, [scoredBy] the team that scored each card slot.
+  void add(
+    BytesBuilder out,
+    _Position p,
+    RoundOutcome end,
+    List<int> scoredBy, {
+    required bool last,
   }) {
     _at = 0;
-    s.forEach(_f64);
-    h.forEach(_i8);
-    y.forEach(_i32);
-    [f, d, k, e, l].forEach(_i8);
-    _i32(v);
-    c.forEach(_i8);
-    m.forEach(_i8);
-    if (views) o.forEach(_f64);
-    if (moves != null) {
-      moves.playedAt.forEach(_i8);
+    final team = p.seat % 2;
+    p.features.forEach(_f64);
+    p.holders.forEach(_i8);
+    _i32(end.us);
+    _i32(end.them);
+    _i8(end.first);
+    _i8(end.doubleWin);
+    _i8(team);
+    _i8(last ? 1 : 0);
+    _i8(end.last);
+    _i32(end.cardLead);
+    for (final scorer in scoredBy) {
+      _i8(
+        scorer < 0
+            ? -1
+            : scorer == team
+            ? 1
+            : 0,
+      );
+    }
+    p.plays.forEach(_i8);
+    if (views) p.views.forEach(_f64);
+    if (p.moves case final sequence?) {
+      sequence.playedAt.forEach(_i8);
       for (var i = 0; i < moveLimit; i++) {
         for (var j = 0; j < moveFieldCount; j++) {
-          _i8(i < moves.moves.length ? moves.moves[i][j] : -1);
+          _i8(i < sequence.moves.length ? sequence.moves[i][j] : -1);
         }
       }
     }
-    if (playouts) _f64(a!);
-    _buffer.add(Uint8List.fromList(_row.buffer.asUint8List(0, _at)));
-    if (_buffer.length >= 1 << 20) flush();
+    if (playouts) _f64(p.average!);
+    out.add(Uint8List.fromList(_row.buffer.asUint8List(0, _at)));
   }
-
-  void flush() => stdout.add(_buffer.takeBytes());
 }
 
 Future<void> main(List<String> args) async {
@@ -400,177 +424,58 @@ Future<void> main(List<String> args) async {
     return;
   }
   final random = Random(seed);
-  final byEpisode = <int, List<Map<String, dynamic>>>{};
-  await for (final line
-      in stdin.transform(utf8.decoder).transform(const LineSplitter())) {
-    if (!line.contains('"game_record"')) continue;
-    final row = jsonDecode(line) as Map<String, dynamic>;
-    (byEpisode[row['episode'] as int] ??= []).add(row);
-  }
-  final rows = _RowWriter(views: views, moves: moves, playouts: playouts > 0);
-  var rounds = 0;
-  var skipped = 0;
-  var written = 0;
-  for (final MapEntry(key: episode, value: records) in byEpisode.entries) {
-    records.sort((a, b) => (a['round'] as int).compareTo(b['round'] as int));
-    final engine = GameEngineImpl(random: Random(0));
-    final state = engine.createGame(
-      gameId: 'value_$episode',
-      players: headlessPlayers,
-    );
-    engine.startGame(state);
-    for (var i = 0; i < records.length; i++) {
-      final rec = records[i];
-      dealRecordedRound(engine, state, rec, i);
-      // (state features, holders, seat, ...) of the sampled turns.
-      final pending =
-          <
-            (
-              List<double>,
-              List<int>,
-              int,
-              List<double>,
-              List<int>,
-              MoveSequence?,
-              double?,
-            )
-          >[];
-      var illegal = false;
-      for (final a in rec['actions'] as List<dynamic>) {
-        final request = AgentDecisions.next(engine, state);
-        final left = request is TurnRequest
-            ? state.hands.values.fold<int>(0, (n, h) => n + h.length)
-            : 0;
-        final p = left <= endCards ? endRate : rate;
-        if (request is TurnRequest && random.nextDouble() < p) {
-          final seat = _seatOf(request.playerId);
-          final holders = List<int>.filled(CardKnowledge.slotCount, -1);
-          for (var k = 0; k < 3; k++) {
-            final id = headlessPlayers[(seat + 1 + k) % 4].id;
-            for (final card in state.hands[id] ?? const <Card>[]) {
-              holders[cardSlot(card)] = k;
-            }
-          }
-          final snapshot = engine.buildSnapshot(state);
-          double? average;
-          if (playouts > 0) {
-            var sum = 0;
-            for (var r = 0; r < playouts; r++) {
-              sum += await _playOut(state.copy(), bots!, noise, random);
-            }
-            average = (seat.isEven ? sum : -sum) / playouts;
-          }
-          pending.add((
-            encodeStateFeatures(snapshot: snapshot, playerId: request.playerId),
-            holders,
-            seat,
-            [
-              if (views)
-                for (var k = 1; k <= 3; k++)
-                  ..._view(
-                    encodeStateFeatures(
-                      snapshot: snapshot,
-                      playerId: headlessPlayers[(seat + k) % 4].id,
-                    ),
-                  ),
-            ],
-            [
-              for (var k = 0; k < 4; k++)
-                ..._handPlays(
-                  state.hands[headlessPlayers[(seat + k) % 4].id] ??
-                      const <Card>[],
-                ),
-            ],
-            moves ? encodeMoves(snapshot, request.playerId) : null,
-            average,
-          ));
+  final writer = _RowWriter(views: views, moves: moves, playouts: playouts > 0);
+  final (:rounds, :skipped, :rows) = await convertRecords<_Position>(
+    collect: (rows, record, state, _) async {
+      final request = AgentDecisions.next(state);
+      if (request?.decision != Decision.turn) return;
+      final left = state.hands.fold<int>(0, (n, hand) => n + hand.length);
+      if (random.nextDouble() >= (left <= endCards ? endRate : rate)) return;
+      final seat = request!.seat;
+      final snapshot = GameSnapshot.of(state);
+      double? average;
+      if (playouts > 0) {
+        var sum = 0;
+        for (var r = 0; r < playouts; r++) {
+          sum += await _playOut(state.copy(), bots!, noise, random);
         }
-        try {
-          engine.applyAction(state, decodeRecordedAction(a as List<dynamic>));
-        } on IllegalActionException {
-          // Recorded before a rule fix (e.g. #45): the rest of the match
-          // no longer replays.
-          illegal = true;
-          break;
-        }
+        average = (seat.isEven ? sum : -sum) / playouts;
       }
-      rounds++;
-      if (illegal) {
-        skipped++;
-        break;
-      }
-      final score = state.scoreTracker.state;
-      final result = rec['result'] as List<dynamic>;
-      if (!score.roundComplete ||
-          score.teamOneRound != result[0] ||
-          score.teamTwoRound != result[1]) {
-        skipped++;
-        continue;
-      }
-      final order = [for (final id in score.finishOrder) _seatOf(id)];
-      final last = score.rounds.last;
-      final cardOne = score.teamOneRound - last.teamOneBonusPoints;
-      final cardTwo = score.teamTwoRound - last.teamTwoBonusPoints;
-      // Team (0 = even seats) that scored each card slot; null after a double victory.
-      final doubleVictory = order.length >= 2 && order[0] % 2 == order[1] % 2;
-      final fate = List<int>.filled(CardKnowledge.slotCount, -1);
-      if (!doubleVictory) {
-        final tracker = state.scoreTracker.toJson(cardSlot);
-        final lastSeat = order.last;
-        for (final MapEntry(:key, :value)
-            in (tracker['captured']! as Map<String, Object?>).entries) {
-          final winner = _seatOf(key);
-          final team = winner == lastSeat ? order.first % 2 : winner % 2;
-          for (final slot in value! as List<Object?>) {
-            fate[slot! as int] = team;
-          }
-        }
-        for (final card
-            in state.hands[headlessPlayers[lastSeat].id] ?? const <Card>[]) {
-          fate[cardSlot(card)] = 1 - lastSeat % 2;
-        }
-      }
-      for (final (i, (s, h, seat, other, plays, log, average))
-          in pending.indexed) {
-        final ours = seat % 2;
-        final team = seat % 2;
-        final us = team == 0 ? score.teamOneRound : score.teamTwoRound;
-        final them = team == 0 ? score.teamTwoRound : score.teamOneRound;
-        final doubleWin = order.length >= 2 && order[0] % 2 == order[1] % 2
-            ? (order[0] % 2 == team ? 0 : 1)
-            : 2;
-        rows.add(
-          s: s,
-          h: h,
-          y: [us, them],
-          f: order.isEmpty ? 0 : (order[0] - seat) % 4,
-          d: doubleWin,
-          k: team,
-          e: i == pending.length - 1 ? 1 : 0,
-          l: doubleWin != 2
-              ? -1
-              : ([0, 1, 2, 3].firstWhere((x) => !order.take(3).contains(x)) -
-                        seat) %
-                    4,
-          v: team == 0 ? cardOne - cardTwo : cardTwo - cardOne,
-          c: [
-            for (final t in fate)
-              if (t < 0) -1 else if (t == ours) 1 else 0,
-          ],
-          m: plays,
-          o: other,
-          moves: log,
-          a: average,
+      rows.add((
+        seat: seat,
+        features: encodeStateFeatures(snapshot: snapshot, seat: seat),
+        holders: holdersAround(state.hands, seat),
+        plays: [
+          for (var k = 0; k < 4; k++)
+            ..._handPlays(state.hands[(seat + k) % 4]),
+        ],
+        views: [
+          if (views)
+            for (var k = 1; k <= 3; k++)
+              ..._view(
+                encodeStateFeatures(snapshot: snapshot, seat: (seat + k) % 4),
+              ),
+        ],
+        moves: moves ? encodeMoves(snapshot, seat) : null,
+        average: average,
+      ));
+    },
+    write: (out, rows, record, _, end) {
+      final scoredBy = _scoredBy(record, end);
+      for (final row in rows) {
+        writer.add(
+          out,
+          row,
+          outcomeFor(end.score, row.seat),
+          scoredBy,
+          last: identical(row, rows.last),
         );
-        written++;
       }
-    }
-  }
-  rows.flush();
-  await stdout.flush();
+    },
+  );
   stderr.writeln(
     'rounds: $rounds replayed, $skipped skipped (illegal under the '
     'current rules or result differs); '
-    '$written rows',
+    '$rows rows',
   );
 }

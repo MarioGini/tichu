@@ -17,14 +17,14 @@ import 'package:tichu/game/game_snapshot.dart';
 /// right opponent holds it, from the decider's state features.
 class BeliefModel {
   /// Its raw outputs for a player of a snapshot.
-  final List<double> Function(GameSnapshot snapshot, String playerId) _outputs;
+  final List<double> Function(GameSnapshot snapshot, int seat) _outputs;
   final int _outputCount;
 
   /// Deals the cards a player of a snapshot cannot see as whole hands, for
   /// `WorldSampler.hands`; null when the net has no [HandHead].
   final HandDealer Function(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
     UnseenCards unseen,
   )?
   handDealer;
@@ -32,8 +32,8 @@ class BeliefModel {
   BeliefModel(Mlp network)
     : _outputCount = network.layerSizes.last,
       handDealer = null,
-      _outputs = ((snapshot, playerId) => network.predictAll(
-        encodeStateFeatures(snapshot: snapshot, playerId: playerId),
+      _outputs = ((snapshot, seat) => network.predictAll(
+        encodeStateFeatures(snapshot: snapshot, seat: seat),
       )) {
     if (network.inputSize != stateFeatureCount) {
       throw ArgumentError.value(
@@ -48,16 +48,16 @@ class BeliefModel {
     : _outputCount = _marginals + net.structureCount,
       handDealer = hands == null
           ? null
-          : ((snapshot, playerId, unseen) => hands.dealer(
+          : ((snapshot, seat, unseen) => hands.dealer(
               net.run(
-                encodeStateFeatures(snapshot: snapshot, playerId: playerId),
-                encodeMoves(snapshot, playerId),
+                encodeStateFeatures(snapshot: snapshot, seat: seat),
+                encodeMoves(snapshot, seat),
               ),
               unseen,
             )),
-      _outputs = ((snapshot, playerId) => net.outputs(
-        encodeStateFeatures(snapshot: snapshot, playerId: playerId),
-        encodeMoves(snapshot, playerId),
+      _outputs = ((snapshot, seat) => net.outputs(
+        encodeStateFeatures(snapshot: snapshot, seat: seat),
+        encodeMoves(snapshot, seat),
       ));
 
   /// The belief net in [bytes], an MLP or a transformer, whose encoder
@@ -85,17 +85,15 @@ class BeliefModel {
 
   /// `p[slot][k]` for card slot 0..55 and k = 0 left opponent, 1 partner,
   /// 2 right opponent (softmax of the net's 56 x 3 logits).
-  List<List<double>> holderProbabilities(
-    GameSnapshot snapshot,
-    String playerId,
-  ) => predict(snapshot, playerId).$1;
+  List<List<double>> holderProbabilities(GameSnapshot snapshot, int seat) =>
+      predict(snapshot, seat).$1;
 
   /// [holderProbabilities] and, when the net has them, the structure heads.
   (List<List<double>>, BeliefStructure?) predict(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
   ) {
-    final out = _outputs(snapshot, playerId);
+    final out = _outputs(snapshot, seat);
     final holders = [
       for (var slot = 0; slot < CardKnowledge.slotCount; slot++)
         _softmax([out[slot * 3], out[slot * 3 + 1], out[slot * 3 + 2]]),

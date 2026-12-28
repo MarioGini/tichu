@@ -1,7 +1,7 @@
-import 'package:tichu/game/card_identifiers.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 const testHumanId = 'player-0';
@@ -49,7 +49,6 @@ PlayerSnapshot buildPlayerSnapshot({
   bool hasBombInHand = false,
   bool canBomb = false,
   Map<String, int>? opponentCardCounts,
-  CardFace activeWish = CardFace.none,
   int trickPoints = 0,
   int consecutivePasses = 0,
   String? lastPlayedBy,
@@ -83,9 +82,8 @@ PlayerSnapshot buildPlayerSnapshot({
     players: players ?? testPlayers,
     hand: myHand,
     opponentCardCounts: counts,
-    deck: deck ?? DeckState(TichuTurn(TurnType.empty, const []), CardFace.none),
+    deck: deck ?? DeckState.empty(),
     trickPoints: trickPoints,
-    activeWish: activeWish,
     currentPlayerId: currentPlayerId ?? testOpponentLeftId,
     consecutivePasses: consecutivePasses,
     lastPlayedBy: lastPlayedBy,
@@ -97,7 +95,7 @@ PlayerSnapshot buildPlayerSnapshot({
     pendingOpponentPlayerId: pendingOpponentPlayerId,
     pendingOpponentCards: pendingOpponentCards ?? const [],
     pendingOpponentPass: pendingOpponentPass,
-    scoreState: scoreState ?? ScoreState.initial(),
+    scoreState: scoreState ?? const ScoreState(),
     opponentAwaitingConfirmation: opponentAwaitingConfirmation,
     phase: phase,
     canCallTichu: canCallTichu,
@@ -118,7 +116,7 @@ List<Card> _leftOverCards(List<Card> hand, Map<String, int> counts) {
   final mine = {for (final c in hand) (c.face, c.color)};
   final held = counts.values.fold<int>(hand.length, (a, b) => a + b);
   return [
-    for (final c in cardIdentifiers.values)
+    for (final c in fullDeck)
       if (!mine.contains((c.face, c.color))) c,
   ].take(56 - held).toList();
 }
@@ -141,23 +139,22 @@ PlayerSnapshot buildRoundEndSnapshot({
   final lastHand = cards ?? testLastHand;
   // Around the table, so that no team goes out first and second.
   final lastSeat = testPlayers.indexWhere((player) => player.id == last);
-  final order = [
-    for (var i = 1; i <= 4; i++) testPlayers[(lastSeat + i) % 4].id,
-  ];
+  final order = [for (var i = 1; i <= 4; i++) (lastSeat + i) % 4];
   return buildPlayerSnapshot(
     hand: last == testHumanId ? lastHand : const [],
     opponentCardCounts: {
-      for (final id in order)
-        if (id != testHumanId) id: id == last ? lastHand.length : 0,
+      for (final player in testPlayers.skip(1))
+        player.id: player.id == last ? lastHand.length : 0,
     },
     playedCards: [
-      for (final card in cardIdentifiers.values)
+      for (final card in fullDeck)
         if (!lastHand.contains(card)) card,
     ],
-    scoreState: ScoreState.initial().copyWith(
+    scoreState: ScoreState(
       roundComplete: true,
       gameComplete: gameComplete,
-      winningTeam: gameComplete ? 0 : null,
+      teamOneTotal: gameComplete ? 1050 : 50,
+      teamTwoTotal: 50,
       finishOrder: order,
       rounds: [
         RoundScore(

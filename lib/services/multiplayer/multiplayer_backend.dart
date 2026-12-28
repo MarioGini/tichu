@@ -3,7 +3,6 @@ import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/records/default_game_record_store.dart';
 
@@ -32,7 +31,6 @@ class LocalMultiplayerBackend implements MultiplayerBackend {
            TableAuthority(
              runtimeFactory: () => AppBots.matchRuntime(
                engine: RecordingGameEngine(
-                 GameEngineImpl(),
                  store: recordStore ?? createDefaultGameRecordStore(),
                  botDescription: AppBots.describe,
                ),

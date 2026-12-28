@@ -6,7 +6,8 @@ import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
 
-Card _c(CardFace f, [CardColor c = CardColor.black]) => Card(f, c);
+Card _c(CardFace f, [CardColor c = CardColor.black]) =>
+    Card(f, f.isRank ? c : CardColor.special);
 
 void main() {
   group('NnSchupfStrategy, partner called Grand Tichu', () {
@@ -28,7 +29,7 @@ void main() {
       _c(CardFace.seven, CardColor.green),
       _c(CardFace.king, CardColor.red),
     ];
-    const grand = {aiTestPartnerId: TichuCall.grandTichu};
+    const grand = {aiPartner: TichuCall.grandTichu};
 
     test('any net passes the strongest card, never the Dog', () async {
       final withDragon = [...hand.take(13), _c(CardFace.dragon)];
@@ -39,7 +40,7 @@ void main() {
         );
         final pass = await NnSchupfStrategy(network: network).selectSchupfCards(
           aiSnapshot(myHand: withDragon, tichuCalls: grand),
-          aiTestSelfId,
+          aiSelf,
         );
         expect(pass.toPartner.face, CardFace.dragon, reason: 'seed $seed');
         expect({pass.toLeft, pass.toPartner, pass.toRight}, hasLength(3));

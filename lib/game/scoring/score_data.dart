@@ -1,34 +1,9 @@
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// Point values per card face. Only non-zero entries listed.
-const Map<CardFace, int> cardPoints = {
-  CardFace.five: 5,
-  CardFace.ten: 10,
-  CardFace.king: 10,
-  CardFace.dragon: 25,
-  CardFace.phoenix: -25,
-};
-
-int pointsForCards(Iterable<Card> cards) {
-  var total = 0;
-  if (cards is List<Card>) {
-    // Indexed: a for-in over a list of unknown class goes through an
-    // iterator object.
-    for (var i = 0; i < cards.length; i++) {
-      total += _facePoints(cards[i].face);
-    }
-    return total;
-  }
-  for (final c in cards) {
-    total += _facePoints(c.face);
-  }
-  return total;
-}
-
-/// [cardPoints] by face index (a map lookup per card is a hot spot of the
-/// simulations).
-int _facePoints(CardFace face) => _pointsByFace[face.index];
-
-final List<int> _pointsByFace = [
-  for (final face in CardFace.values) cardPoints[face] ?? 0,
-];
+/// The points of [cards], for whoever wins them.
+int pointsForCards(Hand cards) =>
+    5 * cards.count(CardFace.five) +
+    10 * (cards.count(CardFace.ten) + cards.count(CardFace.king)) +
+    (cards.hasDragon ? 25 : 0) -
+    (cards.hasPhoenix ? 25 : 0);

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/services/peer/peer_network.dart';
@@ -223,9 +224,7 @@ void _moveOnItsWay() {
 }
 
 PlayerSnapshot _toAnswerSeven(String currentPlayerId) {
-  final seven = TichuTurn(TurnType.single, [
-    Card(CardFace.seven, CardColor.red),
-  ]);
+  final seven = getTurn([Card(CardFace.seven, CardColor.red)]);
   return buildPlayerSnapshot(
     currentPlayerId: currentPlayerId,
     hand: [

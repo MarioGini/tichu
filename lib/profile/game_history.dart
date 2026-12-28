@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 
 /// One finished round of a [GameHistoryEntry], seen from the local player.
 @immutable
@@ -104,8 +104,6 @@ class GameHistoryEntry {
     final me = _playerById(players, selfId);
     if (me == null) return null;
     final ourTeam = me.seat % 2;
-    bool ours(String id) =>
-        _playerById(players, id)?.seat.isEven == (ourTeam == 0);
     final at = (now ?? DateTime.now()).toUtc();
     final rounds = [...?previous?.rounds];
     final roundScore = score.rounds.isEmpty ? null : score.rounds.last;
@@ -124,12 +122,10 @@ class GameHistoryEntry {
           theirPoints: teamOne
               ? roundScore.teamTwoPoints
               : roundScore.teamOnePoints,
-          myCall: score.tichuCalls[selfId] ?? TichuCall.none,
-          wentOutFirst: finish.isNotEmpty && finish.first == selfId,
-          ourDoubleWin:
-              roundScore.isMatch && finish.isNotEmpty && ours(finish.first),
-          theirDoubleWin:
-              roundScore.isMatch && finish.isNotEmpty && !ours(finish.first),
+          myCall: score.tichuCalls[me.seat],
+          wentOutFirst: finish.first == me.seat,
+          ourDoubleWin: roundScore.isMatch && finish.first % 2 == ourTeam,
+          theirDoubleWin: roundScore.isMatch && finish.first % 2 != ourTeam,
         ),
       );
     }

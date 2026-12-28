@@ -7,14 +7,12 @@ extension _AuthorityHandlers on SupabaseAuthorityServer {
     String? authUserId,
   }) async {
     final resolvedAuthUserId = _requireAuthUserId(authUserId);
-    final request = session_dto.CreateGameLobbyRequestDto.fromJson(
-      _requireMap(body, 'request'),
-    ).toDomain();
+    final request = createRequestFromJson(_requireMap(body, 'request'));
     final handle = await _tableService.createLobbyForAuthUser(
       request,
       authUserId: resolvedAuthUserId,
     );
-    return session_dto.GameSessionHandleDto.fromDomain(handle).toJson();
+    return sessionHandleToJson(handle);
   }
 
   Future<Map<String, dynamic>> _joinLobby(
@@ -22,22 +20,19 @@ extension _AuthorityHandlers on SupabaseAuthorityServer {
     String? authUserId,
   }) async {
     final resolvedAuthUserId = _requireAuthUserId(authUserId);
-    final request = session_dto.JoinGameLobbyRequestDto.fromJson(
-      _requireMap(body, 'request'),
-    ).toDomain();
+    final request = joinRequestFromJson(_requireMap(body, 'request'));
     final handle = await _tableService.joinLobbyForAuthUser(
       request,
       authUserId: resolvedAuthUserId,
     );
-    return session_dto.GameSessionHandleDto.fromDomain(handle).toJson();
+    return sessionHandleToJson(handle);
   }
 
   Future<Map<String, dynamic>> _listGames() async {
     final entries = await _tableService.listGames();
     return <String, dynamic>{
       'games': <Map<String, dynamic>>[
-        for (final entry in entries)
-          session_dto.GameLobbyListEntryDto.fromDomain(entry).toJson(),
+        for (final entry in entries) listEntryToJson(entry),
       ],
     };
   }
@@ -49,7 +44,7 @@ extension _AuthorityHandlers on SupabaseAuthorityServer {
           accessToken: _requireString(body, 'accessToken'),
         )
         .first;
-    return session_dto.GameLobbySnapshotDto.fromDomain(snapshot).toJson();
+    return lobbyToJson(snapshot);
   }
 
   Future<void> _claimSeat(Map<String, dynamic> body) {
@@ -89,7 +84,7 @@ extension _AuthorityHandlers on SupabaseAuthorityServer {
           accessToken: _requireString(body, 'accessToken'),
         )
         .first;
-    return match_dto.GameMatchViewDto.fromDomain(view).toJson();
+    return matchViewToJson(view);
   }
 
   Future<Map<String, dynamic>> _getMatchConnection(
@@ -101,14 +96,11 @@ extension _AuthorityHandlers on SupabaseAuthorityServer {
           accessToken: _requireString(body, 'accessToken'),
         )
         .first;
-    return match_dto.GameMatchConnectionSnapshotDto.fromDomain(snapshot)
-        .toJson();
+    return connectionToJson(snapshot);
   }
 
   Future<void> _submitAction(Map<String, dynamic> body) {
-    final submission = match_dto.GameActionSubmissionDto.fromJson(
-      _requireMap(body, 'submission'),
-    ).toDomain();
+    final submission = submissionFromJson(_requireMap(body, 'submission'));
     return _tableService.submitAction(
       _requireString(body, 'matchId'),
       submission,
@@ -117,9 +109,9 @@ extension _AuthorityHandlers on SupabaseAuthorityServer {
   }
 
   Future<void> _acknowledgeRoundSummary(Map<String, dynamic> body) {
-    final acknowledgement = match_dto.RoundSummaryAcknowledgementDto.fromJson(
+    final acknowledgement = acknowledgementFromJson(
       _requireMap(body, 'acknowledgement'),
-    ).toDomain();
+    );
     return _tableService.acknowledgeRoundSummary(
       _requireString(body, 'matchId'),
       acknowledgement,

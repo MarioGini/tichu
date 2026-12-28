@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/game/turn/hand.dart';
 
 /// What the playouts of one search have in common, so that no bot is asked
 /// the same question twice.
@@ -12,9 +12,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// that gets there asks it, the later ones read the answer.
 ///
 /// One open-addressing table of integers holds both the tree (node, action
-/// -> node) and the answers (node, hand -> action). Keys are exact, the
-/// order of the cards included (the move generator's order follows the
-/// hand's). There is one table per isolate, kept between searches: every
+/// -> node) and the answers (node, hand -> action). Keys are exact. There is one table per isolate, kept between searches: every
 /// [root] is a node of its own, so nothing has to be cleared until the table
 /// is half full.
 class PlayoutTable {
@@ -24,10 +22,10 @@ class PlayoutTable {
 
   static final PlayoutTable instance = PlayoutTable._(1 << 15);
 
-  /// Integers of a key: the node, up to 14 cards at six bits each, and the
-  /// kind of the entry with what else belongs to it. Node 0 marks an empty
+  /// Integers of a key: the node, the cards ([Hand.key1], [Hand.key2])
+  /// and the kind of the entry with what else belongs to it. Node 0 marks an empty
   /// slot.
-  static const int _width = 5;
+  static const int _width = 4;
 
   Int32List _keys;
   Int32List _values;
@@ -42,7 +40,6 @@ class PlayoutTable {
   int _node = 0;
   int _a = 0;
   int _b = 0;
-  int _c = 0;
   int _kind = 0;
 
   static const int _answer = 1;
@@ -68,7 +65,7 @@ class PlayoutTable {
 
   /// Index of the answer at [node] of the player to act holding [hand], for
   /// [action] and [next]; -1 when nobody asked yet.
-  int find(int node, List<Card> hand) {
+  int find(int node, Hand hand) {
     _setKey(node, hand, _answer);
     final slot = _find();
     return _keys[slot * _width] == 0 ? -1 : _values[slot];
@@ -81,7 +78,7 @@ class PlayoutTable {
 
   /// Keeps [action] as the answer at [node] for [hand], which has none yet;
   /// returns the node [after] it.
-  int add(int node, List<Card> hand, GameAction action) {
+  int add(int node, Hand hand, GameAction action) {
     final next = after(node, action);
     _setKey(node, hand, _answer);
     _insert(_find(), _answers.length);
@@ -93,21 +90,16 @@ class PlayoutTable {
   /// The node after [action] at [node].
   int after(int node, GameAction action) {
     switch (action) {
-      case PlayTurnAction(:final cards, :final inputWish):
+      case PlayTurnAction(:final turn, :final inputWish):
         // The Phoenix's value is part of the play (halves, at most 15).
-        var phoenix = 0;
-        for (var i = 0; i < cards.length; i++) {
-          if (cards[i].face == CardFace.phoenix) {
-            phoenix = 2 + (cards[i].value * 2).round();
-          }
-        }
-        _setKey(node, cards, _play + inputWish.index * 8 + phoenix * 256);
+        final phoenix = (turn.phoenix * 2).round();
+        _setKey(node, turn.hand, _play + inputWish.index * 8 + phoenix * 256);
       case PassAction():
-        _setKey(node, const [], _pass);
+        _setKey(node, Hand.empty, _pass);
       case CallTichuAction():
-        _setKey(node, const [], _call);
+        _setKey(node, Hand.empty, _call);
       case GiveDragonAction(:final targetPlayerId):
-        _setKey(node, const [], _gift + 8 * _number(targetPlayerId));
+        _setKey(node, Hand.empty, _gift + 8 * _number(targetPlayerId));
       default:
         throw ArgumentError.value(action, 'action', 'not made in a playout');
     }
@@ -115,7 +107,7 @@ class PlayoutTable {
   }
 
   /// The node of a whole position: [node] with the cards of every hand.
-  int position(int node, Iterable<List<Card>> hands) {
+  int position(int node, List<Hand> hands) {
     var at = node;
     for (final hand in hands) {
       _setKey(at, hand, _hand);
@@ -142,36 +134,11 @@ class PlayoutTable {
     return _ids.length - 1;
   }
 
-  void _setKey(int node, List<Card> cards, int kind) {
+  void _setKey(int node, Hand cards, int kind) {
     _node = node;
+    _a = cards.key1;
+    _b = cards.key2;
     _kind = kind;
-    var a = 0;
-    var b = 0;
-    var c = 0;
-    for (var i = 0; i < cards.length; i++) {
-      final code = _code(cards[i]);
-      if (i < 5) {
-        a = a << 6 | code;
-      } else if (i < 10) {
-        b = b << 6 | code;
-      } else {
-        c = c << 6 | code;
-      }
-    }
-    _a = a;
-    _b = b;
-    _c = c;
-  }
-
-  /// 1 to 60, a number per card of the deck.
-  static int _code(Card card) {
-    final face = card.face.index;
-    if (face >= CardFace.two.index && face <= CardFace.ace.index) {
-      return card.color.index * 14 + face;
-    }
-    return face == CardFace.mahJong.index
-        ? 57
-        : 58 + face - CardFace.dragon.index;
   }
 
   /// The slot of the key, or the empty one it goes to.
@@ -181,7 +148,7 @@ class PlayoutTable {
     // Products stay below 2^53 and bit operations within 32 bits (dart2js).
     var h = (_node * 40503 + _a * 30011 + _kind * 92821) % 4294967296;
     h ^= h ~/ 65536;
-    h = (h * 48271 + _b * 69621 + _c * 16807) % 4294967296;
+    h = (h * 48271 + _b * 69621) % 4294967296;
     h ^= h ~/ 32768;
     var slot = h & mask;
     while (true) {
@@ -191,8 +158,7 @@ class PlayoutTable {
           (node == _node &&
               keys[at + 1] == _a &&
               keys[at + 2] == _b &&
-              keys[at + 3] == _c &&
-              keys[at + 4] == _kind)) {
+              keys[at + 3] == _kind)) {
         return slot;
       }
       slot = (slot + 1) & mask;
@@ -204,8 +170,7 @@ class PlayoutTable {
     _keys[at] = _node;
     _keys[at + 1] = _a;
     _keys[at + 2] = _b;
-    _keys[at + 3] = _c;
-    _keys[at + 4] = _kind;
+    _keys[at + 3] = _kind;
     _values[slot] = value;
     if (++_entries > _values.length >> 1) _grow();
   }
@@ -222,8 +187,7 @@ class PlayoutTable {
       _node = keys[at];
       _a = keys[at + 1];
       _b = keys[at + 2];
-      _c = keys[at + 3];
-      _kind = keys[at + 4];
+      _kind = keys[at + 3];
       final slot = _find();
       _keys.setRange(slot * _width, (slot + 1) * _width, keys, at);
       _values[slot] = values[i];

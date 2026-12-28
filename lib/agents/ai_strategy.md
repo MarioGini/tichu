@@ -33,7 +33,7 @@ policy chooses only among what is left, and a search only among
 
 - Nothing beats the trick, or the hand is empty: pass.
 - A turn that violates an active wish is never offered
-  ([../game/turn/wish_logic.dart](../game/turn/wish_logic.dart)).
+  ([../game/turn/rules.dart](../game/turn/rules.dart)).
 - When a turn plays out the whole hand, only the finishing turns are
   offered (no pass).
 - The partner called (Grand) Tichu, has cards left and nobody is out yet:
@@ -83,8 +83,8 @@ partner's promise ([partner_convention.dart](partner_convention.dart)).
 - Prefer giving Dragon to opponent without Tichu call.
 - If symmetric, give to opponent with more cards.
 
-Partner and opponents are parity-based seat relationships
-([table_relationships.dart](table_relationships.dart)).
+The partner sits at `(seat + 2) % 4`, the opponents at `+ 1` (left) and
+`+ 3` (right).
 
 ---
 

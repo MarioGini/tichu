@@ -187,19 +187,19 @@ class BotConfig {
       ? RuleSchupfStrategy.convention
       : PartnerConvention.none;
 
-  /// Build the agent for [playerId].
-  BotAgent build(String playerId) {
+  /// Build the agent for [seat].
+  BotAgent build(int seat) {
     final play = this.play;
     final schupf = this.schupf;
     final schupfNet = this.schupfNet;
     final convention = this.convention;
     return BotAgent(
-      playerId,
+      seat,
       endgameSearch: convention == PartnerConvention.none
           ? endgameSearch
           : endgameSearch?.copyWith(partnerConvention: convention),
       playPolicy: NnPlaySelectionStrategy(
-        playerId: playerId,
+        seat: seat,
         network: play.network,
         simd: simdInference,
         scorerFactory: playScorer,

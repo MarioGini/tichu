@@ -35,13 +35,9 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
   }) async* {
     final lobby = _requireLobby(lobbyId);
     final participant = _requireParticipant(lobby, accessToken);
-    yield _roundTripLobbySnapshot(
-      _buildLobbySnapshot(lobby, participant.playerId),
-    );
+    yield _buildLobbySnapshot(lobby, participant.playerId);
     yield* lobby.lobbyEvents.stream.map(
-      (_) => _roundTripLobbySnapshot(
-        _buildLobbySnapshot(lobby, participant.playerId),
-      ),
+      (_) => _buildLobbySnapshot(lobby, participant.playerId),
     );
   }
 

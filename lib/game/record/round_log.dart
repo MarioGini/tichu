@@ -61,24 +61,25 @@ class RoundLog {
   /// Actions recorded so far (as [replayRoundLog] counts them).
   int get actionCount => actionSeats.length;
 
-  void addGrandTichu(int seat) => addCall(seat, grand: true);
+  void addGrandTichu(int seat) => _addCall('^', seat);
 
-  /// A call before the play phase (Grand Tichu, or Tichu at 14 cards).
-  void addCall(int seat, {required bool grand}) {
-    _calls.write('${grand ? '^' : '*'}$seat');
-    // Calls before the schupf replay before it.
-    actionSeats.insert(actionSeats.length - _schupfCount, seat);
-  }
-
-  /// A Tichu call during the play phase.
-  void addTichuDuringPlay(int seat) {
+  void addTichu(int seat) {
+    if (_schupfCount < 4) return _addCall('*', seat);
     _moves.write('*$seat');
     _lastWasPlay = false;
     actionSeats.add(seat);
   }
 
-  void addSchupf(int seat, Card toLeft, Card toPartner, Card toRight) {
-    _schupf[seat] = [toLeft, toPartner, toRight];
+  void _addCall(String mark, int seat) {
+    _calls.write('$mark$seat');
+    // Calls before the schupf replay before it.
+    actionSeats.insert(actionSeats.length - _schupfCount, seat);
+  }
+
+  /// [cards]: to the left, partner and right.
+  void addSchupf(int seat, List<Card> cards) {
+    if (_schupf[seat] != null) return;
+    _schupf[seat] = cards;
     _schupfCount++;
     actionSeats.add(seat);
     if (_schupfCount == 4) {
@@ -103,8 +104,7 @@ class RoundLog {
     for (final c in cards) {
       _moves.write(cardChar(c, inCombination: combination));
     }
-    final w = _rankChars[wish];
-    if (w != null) _moves.write('=$w');
+    if (wish.isRank) _moves.write('=${_rankChar(wish)}');
     _lastWasPlay = true;
     actionSeats.add(seat);
   }
@@ -159,10 +159,13 @@ const List<CardColor> _colors = [
 ];
 
 /// One-character ranks of the log: `2`..`9`, `T`, `J`, `Q`, `K`, `A`.
-final Map<CardFace, String> _rankChars = {
-  for (final face in CardFace.ranks)
-    face: face == CardFace.ten ? 'T' : rankLabel(face),
-};
+String _rankChar(CardFace face) => face == CardFace.ten ? 'T' : rankLabel(face);
+
+/// The rank written [char]; [what] names it in the error when none is.
+CardFace _rankOf(String char, String what) => CardFace.ranks.firstWhere(
+  (face) => _rankChar(face) == char,
+  orElse: () => throw FormatException('bad $what "$char"'),
+);
 
 const int _mahJong = 52;
 const int _dog = 53;
@@ -185,7 +188,7 @@ String cardChar(Card card, {bool inCombination = false}) {
   if (card.face == CardFace.phoenix && inCombination) {
     final v = card.value;
     if (v == v.roundToDouble() && v >= 2 && v <= 14) {
-      return '~${_rankChars[CardFace.ranks[v.toInt() - 2]]}';
+      return '~${_rankChar(CardFace.values[v.toInt()])}';
     }
   }
   return _cardAlphabet[cardIndex(card)];
@@ -341,7 +344,7 @@ List<RoundLogStep> replayRoundLog(String log, List<String> names) {
     );
   }
 
-  // Play, mirroring the engine's turn order (trick_resolution.dart).
+  // Play, mirroring the engine's turn order (`GameEngine`).
   final out = <int>[];
   bool isOut(int seat) => out.contains(seat);
   int nextActive(int from) {
@@ -401,12 +404,7 @@ List<RoundLogStep> replayRoundLog(String log, List<String> names) {
       if (!r.done && r.peek == '=') {
         r.next();
         final rank = r.next();
-        wish = _rankChars.entries
-            .firstWhere(
-              (e) => e.value == rank,
-              orElse: () => throw FormatException('bad wish "$rank"'),
-            )
-            .key;
+        wish = _rankOf(rank, 'wish');
         wishText = ', wishes $rank';
       }
       take(seat, cards);
@@ -463,13 +461,7 @@ class _Reader {
   int card() {
     final c = next();
     if (c == '~') {
-      final rank = next();
-      phoenixAs = _rankChars.entries
-          .firstWhere(
-            (e) => e.value == rank,
-            orElse: () => throw FormatException('bad Phoenix rank "$rank"'),
-          )
-          .key;
+      phoenixAs = _rankOf(next(), 'Phoenix rank');
       return _phoenix;
     }
     final index = _cardAlphabet.indexOf(c);

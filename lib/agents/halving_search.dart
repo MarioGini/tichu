@@ -45,9 +45,9 @@ class HalvingResult {
   /// The action to play (the incumbent unless a challenger beat it).
   final int pick;
 
-  /// Mean value of each action over the worlds it was evaluated in (null:
-  /// never evaluated or dropped because a playout got stuck).
-  final List<double?> means;
+  /// Mean value of each action over the worlds it was evaluated in, 0 when
+  /// it was in none ([samples]).
+  final List<double> means;
 
   /// Worlds each action was evaluated in.
   final List<int> samples;
@@ -70,12 +70,12 @@ class HalvingResult {
   });
 }
 
-/// `values[i][j]`: the value of `actions[j]` in world `worlds[i]` (null =
-/// stuck). Every action sees the same worlds, so their difference is free
-/// of the luck of the deal (paired, as tichuengine.com's "paired
-/// per-universe diff vs incumbent"). One call per halving round, so a
-/// driver can spread the worlds over workers.
-typedef WorldEvaluator = Future<List<List<double?>>> Function(
+/// `values[i][j]`: the value of `actions[j]` in world `worlds[i]`. Every
+/// action sees the same worlds, so their difference is free of the luck of
+/// the deal (paired, as tichuengine.com's "paired per-universe diff vs
+/// incumbent"). One call per halving round, so a driver can spread the
+/// worlds over workers.
+typedef WorldEvaluator = Future<List<List<double>>> Function(
   List<int> worlds,
   List<int> actions,
 );
@@ -118,35 +118,17 @@ Future<HalvingResult> sequentialHalving({
   var world = 0;
   var spent = 0;
 
-  // Plays [worlds] new worlds for every survivor; drops actions that got
-  // stuck (the incumbent never is, or the comparison is off).
+  // Plays [worlds] new worlds for every survivor.
   Future<void> sample(int worlds) async {
-    final asked = List.of(alive);
     final rows = await evaluate([
       for (var w = 0; w < worlds; w++) world + w,
-    ], asked);
-    spent += worlds * asked.length;
+    ], List.of(alive));
+    spent += worlds * alive.length;
+    world += worlds;
     for (final row in rows) {
-      final stuck = <int>[];
-      for (var i = 0; i < asked.length; i++) {
-        // Dropped earlier in this batch.
-        if (!alive.contains(asked[i])) continue;
-        final v = row[i];
-        if (v == null) {
-          stuck.add(asked[i]);
-        } else {
-          values[asked[i]].add(v);
-        }
+      for (final (i, a) in alive.indexed) {
+        values[a].add(row[i]);
       }
-      world++;
-      if (stuck.contains(incumbent)) {
-        // No paired comparison without the incumbent: keep it alone.
-        alive.removeWhere((a) => a != incumbent);
-        return;
-      }
-      // A survivor has a value for every world so far, so all survivors
-      // stay paired world by world.
-      alive.removeWhere(stuck.contains);
     }
   }
 
@@ -176,10 +158,7 @@ Future<HalvingResult> sequentialHalving({
     await sample((budget - spent) ~/ 2);
   }
 
-  final means = <double?>[
-    for (var a = 0; a < count; a++)
-      if (values[a].isEmpty) null else mean(a),
-  ];
+  final means = [for (var a = 0; a < count; a++) mean(a)];
   final samples = [for (final v in values) v.length];
   var pick = incumbent;
   var advantage = 0.0;

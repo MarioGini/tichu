@@ -6,8 +6,10 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/linear.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/simd_encoder.dart';
-import 'package:tichu/agents/table_relationships.dart';
+import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/game/game_snapshot.dart';
+import 'package:tichu/game/scoring/score_data.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// Rank-token value transformer (`rl/value/value_transformer.py` with
@@ -123,14 +125,14 @@ class ValueTransformer {
     );
   }
 
-  /// The round's outcome for [playerId] in [snapshot], whose hands are all
+  /// The round's outcome for [seat] in [snapshot], whose hands are all
   /// known (a world of the search).
-  RoundOutcome estimate(GameSnapshot snapshot, String playerId) =>
-      estimateAll([(snapshot, playerId)]).single;
+  RoundOutcome estimate(GameSnapshot snapshot, int seat) =>
+      estimateAll([(snapshot, seat)]).single;
 
   /// [estimate] of every (snapshot, player) of [positions], with the
   /// encoder run on them as one batch.
-  List<RoundOutcome> estimateAll(List<(GameSnapshot, String)> positions) {
+  List<RoundOutcome> estimateAll(List<(GameSnapshot, int)> positions) {
     _encodePositions(positions);
     return [for (var i = 0; i < positions.length; i++) outcome(_heads[i])];
   }
@@ -138,7 +140,7 @@ class ValueTransformer {
   /// [estimateAll] without new lists: [read] gets each position's index and
   /// outcome, which is valid only within that call.
   void readEstimates(
-    List<(GameSnapshot, String)> positions,
+    List<(GameSnapshot, int)> positions,
     void Function(int i, RoundOutcome outcome) read,
   ) {
     _encodePositions(positions);
@@ -153,17 +155,17 @@ class ValueTransformer {
   );
 
   /// The head's outputs for [positions] in [_heads].
-  void _encodePositions(List<(GameSnapshot, String)> positions) {
+  void _encodePositions(List<(GameSnapshot, int)> positions) {
     final n = positions.length;
     _growPool(n);
     for (var i = 0; i < n; i++) {
-      final (snapshot, id) = positions[i];
+      final (snapshot, seat) = positions[i];
       final s = FeatureEncoder(
         snapshot: snapshot,
-        playerId: id,
+        seat: seat,
         stateBuffer: _leafState,
       ).valueStateFeatures();
-      _writeTokens(s, _holdersOf(snapshot, id, _leafHolders), _pool[i]);
+      _writeTokens(s, _holdersOf(snapshot, seat, _leafHolders), _pool[i]);
     }
     _run(n);
   }
@@ -419,16 +421,11 @@ const int _ranks = 13;
 const int _suits = 4;
 const int _locations = 5;
 const int _specials = 52;
-const int _mahjong = 52;
-const int _dog = 53;
-const int _phoenix = 54;
-const int _dragon = 55;
 const int _tokens = 1 + 4 + _ranks + 1;
 const int _trick = 129;
 const int _seats = 149;
 const int _self = 176;
 const int _publicCount = 20 + 27 + 15 + settlementCount;
-const int _straight = 5;
 
 /// Features per hand of its structure, of the settlement and of the endgame
 /// context.
@@ -436,27 +433,22 @@ const int handStructureCount = 28;
 const int settlementCount = 19;
 const int endgameContextCount = 10;
 
-/// The transformer's inputs for [playerId] in [snapshot]: the state
+/// The transformer's inputs for [seat] in [snapshot]: the state
 /// features and who holds each card slot (-1 the player or nobody, 0 left
 /// opponent, 1 partner, 2 right opponent).
 (Float64List, Int32List) encodeTransformerInputs(
   GameSnapshot snapshot,
-  String playerId,
+  int seat,
 ) {
-  final h = _holdersOf(snapshot, playerId, Int32List(CardKnowledge.slotCount));
-  return (encodeStateFeatures(snapshot: snapshot, playerId: playerId), h);
+  final h = _holdersOf(snapshot, seat, Int32List(CardKnowledge.slotCount));
+  return (encodeStateFeatures(snapshot: snapshot, seat: seat), h);
 }
 
 /// Who holds each card slot, into [h] ([encodeTransformerInputs]).
-Int32List _holdersOf(GameSnapshot snapshot, String playerId, Int32List h) {
+Int32List _holdersOf(GameSnapshot snapshot, int seat, Int32List h) {
   h.fillRange(0, h.length, -1);
-  final players = snapshot.players;
-  final mySeat = TableRelationships(snapshot, playerId).mySeat;
-  for (var p = 0; p < players.length; p++) {
-    final player = players[p];
-    if (player.seat == mySeat) continue;
-    final cards = snapshot.hands[player.id] ?? const <Card>[];
-    final k = (player.seat - mySeat + 4) % 4 - 1;
+  for (var k = 0; k < 3; k++) {
+    final cards = snapshot.hands[(seat + 1 + k) % 4].cards;
     for (var i = 0; i < cards.length; i++) {
       final slot = cardSlot(cards[i]);
       if (slot >= 0) h[slot] = k;
@@ -466,133 +458,49 @@ Int32List _holdersOf(GameSnapshot snapshot, String playerId, Int32List h) {
 }
 
 /// `value_inputs.hand_structure` of one hand (56-slot bitmap) into [out].
-void _writeHandStructure(Float64List hand, Float64List out) {
-  final counts = _structureCounts..fillRange(0, _ranks, 0);
-  for (var suit = 0; suit < _suits; suit++) {
-    for (var r = 0; r < _ranks; r++) {
-      counts[r] += hand[suit * _ranks + r];
-    }
-  }
-  final phoenix = hand[_phoenix];
+void _writeHandStructure(Float64List slots, Float64List out) {
+  final hand = Hand([
+    for (var c = 0; c < _cards; c++)
+      if (slots[c] != 0) cardOfSlot(c),
+  ]);
+  final ranks = hand.atLeast(1);
+  final pairs = hand.atLeast(2);
+  final triples = hand.atLeast(3);
   // The Mah Jong counts as rank 1 in a straight.
-  final ranks = _structureRanks;
-  ranks[0] = hand[_mahjong];
-  for (var r = 0; r < _ranks; r++) {
-    ranks[r + 1] = _flag(counts[r] > 0);
-  }
-  final through = _runsThrough(ranks);
-  var flush = 0.0;
-  for (var suit = 0; suit < _suits; suit++) {
-    final run = _longestRun(hand, suit * _ranks, (suit + 1) * _ranks);
-    if (run > flush) flush = run;
-  }
-  final pairs = _structurePairs;
-  var pairCount = 0.0;
-  var singles = 0.0;
-  var top = 0.0;
-  var triples = 0.0;
-  var quads = 0.0;
-  for (var r = 0; r < _ranks; r++) {
-    pairs[r] = _flag(counts[r] >= 2);
-    pairCount += pairs[r];
-    if (counts[r] == 1 && through[r + 1] < _straight) singles++;
-    if (counts[r] > 0) top = r + 2.0;
-    if (counts[r] >= 3) triples++;
-    if (counts[r] == 4) quads++;
-  }
-  if (through[0] < _straight) singles += hand[_mahjong];
-  singles += hand[_dog] + hand[_dragon];
-  var cards = 0.0;
-  for (var c = 0; c < _cards; c++) {
-    cards += hand[c];
-  }
+  final held = ranks | (hand.holds(CardFace.mahJong) ? 2 : 0);
+  var straights = Hand.runsOfFive(held);
+  straights |= straights << 1 | straights << 2;
+  straights |= straights << 2;
+  final singles =
+      bitCount(held & ~pairs & ~straights) +
+      hand.count(CardFace.dog) +
+      hand.count(CardFace.dragon);
   var at = 0;
-  for (var r = 0; r < _ranks; r++) {
-    out[at++] = counts[r] / 4;
+  for (final face in CardFace.ranks) {
+    out[at++] = hand.count(face) / 4;
   }
   for (var c = _specials; c < _cards; c++) {
-    out[at++] = hand[c];
+    out[at++] = slots[c];
   }
-  out[at++] = cards / 14;
-  out[at++] = pairCount / 7;
-  out[at++] = triples / 4;
-  out[at++] = quads;
-  out[at++] = _flag(flush >= _straight);
-  out[at++] = _longestRunWithWild(ranks, phoenix) / 14;
-  out[at++] = _longestRun(pairs, 0, _ranks) / 7;
-  out[at++] = _flag(triples > 0 && pairCount >= 2);
+  out[at++] = hand.length / 14;
+  out[at++] = bitCount(pairs) / 7;
+  out[at++] = bitCount(triples) / 4;
+  out[at++] = bitCount(hand.atLeast(4)).toDouble();
+  out[at++] = _flag(hand.hasFlush);
+  out[at++] = Hand.longestRun(held, hand.hasPhoenix ? 0x7ffe : 0) / 14;
+  out[at++] = Hand.longestRun(pairs) / 7;
+  out[at++] = _flag(triples != 0 && bitCount(pairs) >= 2);
   out[at++] = singles / 14;
-  out[at++] = (counts[12] + phoenix + hand[_dragon]) / 6;
-  out[at++] = top / 14;
+  out[at++] = PartnerConvention.highCards(hand) / 6;
+  out[at++] = ranks == 0 ? 0 : (ranks.bitLength - 1) / 14;
 }
-
-/// [_writeHandStructure]'s scratch: rank counts, ranks present (index 0 = the
-/// Mah Jong), pairs present, and the runs through each rank.
-final Float64List _structureCounts = Float64List(_ranks);
-final Float64List _structureRanks = Float64List(_ranks + 1);
-final Float64List _structurePairs = Float64List(_ranks);
-final Float64List _structureForward = Float64List(_ranks + 1);
-final Float64List _structureThrough = Float64List(_ranks + 1);
 
 double _flag(bool b) => b ? 1 : 0;
 
-/// The longest run of [present] in `from..to - 1`.
-double _longestRun(Float64List present, int from, int to) {
-  var run = 0.0;
-  var best = 0.0;
-  for (var i = from; i < to; i++) {
-    run = (run + 1) * present[i];
-    if (run > best) best = run;
-  }
-  return best;
-}
-
-/// The length of the run through each rank of [present] (0 where absent),
-/// in [_structureThrough].
-Float64List _runsThrough(Float64List present) {
-  final n = present.length;
-  final fwd = _structureForward;
-  final through = _structureThrough;
-  var run = 0.0;
-  for (var i = 0; i < n; i++) {
-    fwd[i] = run = (run + 1) * present[i];
-  }
-  run = 0;
-  for (var i = n - 1; i >= 0; i--) {
-    final bwd = run = (run + 1) * present[i];
-    final length = fwd[i] + bwd - 1;
-    through[i] = (length > 0 ? length : 0.0) * present[i];
-  }
-  return through;
-}
-
-double _longestRunWithWild(Float64List present, double wild) {
-  var plain = 0.0;
-  var filled = 0.0;
-  var best = 0.0;
-  for (var i = 0; i < present.length; i++) {
-    final p = present[i];
-    filled = p > 0 ? filled + 1 : (plain + 1) * wild;
-    plain = (plain + 1) * p;
-    if (plain > best) best = plain;
-    if (filled > best) best = filled;
-  }
-  return best;
-}
-
 /// The card points of every slot.
 final Float64List _cardPoints = Float64List.fromList([
-  for (var suit = 0; suit < _suits; suit++)
-    for (var rank = 2; rank < 2 + _ranks; rank++)
-      switch (rank) {
-        5 => 5,
-        10 || 13 => 10,
-        _ => 0,
-      },
-  0, // Mah Jong
-  0, // Dog
-  -25, // Phoenix
-  25, // Dragon
+  for (var c = 0; c < _cards; c++)
+    pointsForCards(Hand([cardOfSlot(c)])).toDouble(),
 ]);
 
 /// Scratch of [_writeSettlement] and [_writeEndgameContext], by relative seat.

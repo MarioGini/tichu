@@ -96,22 +96,22 @@ void main() {
   });
 
   test('inputs: state features and the true holders by relative seat', () {
-    final snap = fxSnapshot(
-      mine: [c(CardFace.two), c(CardFace.ace)],
-      others: {
-        aiTestLeftId: [c(CardFace.king, CardColor.red)],
-        aiTestPartnerId: [c(CardFace.dragon)],
-        aiTestRightId: [c(CardFace.five, CardColor.green), c(CardFace.dog)],
+    final snap = aiSnapshot(
+      myHand: [c(CardFace.two), c(CardFace.ace)],
+      otherHands: {
+        aiLeft: [c(CardFace.king, CardColor.red)],
+        aiPartner: [c(CardFace.dragon)],
+        aiRight: [c(CardFace.five, CardColor.green), c(CardFace.dog)],
       },
     );
-    final (s, h) = encodeTransformerInputs(snap, aiTestSelfId);
-    final value = encodeValueFeatures(snap, aiTestSelfId);
+    final (s, h) = encodeTransformerInputs(snap, aiSelf);
+    final value = encodeValueFeatures(snap, aiSelf);
     expect(s, value.sublist(0, s.length));
     for (var slot = 0; slot < h.length; slot++) {
       final k = [0, 1, 2].where((k) => value[s.length + slot * 3 + k] == 1);
       expect(h[slot], k.isEmpty ? -1 : k.single, reason: 'slot $slot');
     }
     expect(h.where((k) => k >= 0), hasLength(4));
-    expect(net.estimate(snap, aiTestSelfId).diff.isFinite, isTrue);
+    expect(net.estimate(snap, aiSelf).diff.isFinite, isTrue);
   });
 }

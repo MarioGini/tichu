@@ -6,11 +6,10 @@ import 'package:tichu/game/bot_names.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/record/game_record.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
-import 'package:tichu/services/local/ai_turn_runner.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 
 /// What the observer can do next.
@@ -46,7 +45,6 @@ class ObserveController extends ChangeNotifier {
   final Duration phaseDelay;
 
   late final RecordingGameEngine _engine = RecordingGameEngine(
-    GameEngineImpl(),
     store: store,
     botDescription: AppBots.describe,
     onSaved: (_, _) => _notify(),
@@ -84,7 +82,7 @@ class ObserveController extends ChangeNotifier {
     if (s == null || _busy) return ObserveStep.working;
     if (s.scoreState.gameComplete) return ObserveStep.gameOver;
     if (s.scoreState.roundComplete) return ObserveStep.roundOver;
-    if (s.opponentAwaitingConfirmation && s.pendingOpponentPlayerId != null) {
+    if (s.opponentAwaitingConfirmation && s.pendingOpponentSeat != null) {
       return ObserveStep.move;
     }
     return ObserveStep.working;
@@ -127,7 +125,9 @@ class ObserveController extends ChangeNotifier {
     await _guard(
       () => _runtime.submitAction(
         gameId,
-        ConfirmOpponentTurnAction(playerId: s.pendingOpponentPlayerId!),
+        ConfirmOpponentTurnAction(
+          playerId: s.players[s.pendingOpponentSeat!].id,
+        ),
       ),
     );
   }

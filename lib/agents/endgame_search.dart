@@ -17,11 +17,9 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/playout_table.dart';
-import 'package:tichu/game/refill.dart';
-import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/engine/snapshots.dart';
 
 export 'package:tichu/agents/matched_dealer.dart'
     show
@@ -154,7 +152,7 @@ class EndgameSearch {
       'beliefWorlds: $beliefWorlds, sampler: ${sampler.name})';
 }
 
-/// The other players' hands with the cards [actorId] cannot see in [state]
+/// The other players' hands with the cards [seat] cannot see in [state]
 /// dealt anew: every hand size stays, and so do the cards the actor passed
 /// in this round's schupf that the receiver still holds; the other unseen
 /// cards are dealt uniformly at random. They are put in a fixed order
@@ -169,7 +167,7 @@ class EndgameSearch {
 /// instead.
 Deal dealUnseen(
   GameEngineState state,
-  String actorId,
+  int seat,
   Random random, {
   List<List<double>>? holders,
   WorldDealer? dealer,
@@ -183,73 +181,52 @@ Deal dealUnseen(
     if (tries < 1) throw ArgumentError.value(tries, 'tries', 'at least 1');
     late Deal deal;
     for (var t = 0; t < tries; t++) {
-      deal = dealUnseen(
-        state,
-        actorId,
-        random,
-        holders: holders,
-        dealer: dealer,
-      );
+      deal = dealUnseen(state, seat, random, holders: holders, dealer: dealer);
       if (accept(deal)) return deal;
     }
     return deal;
   }
   if (dealer != null) return dealer.deal(random);
-  final unseen = UnseenCards.of(state, actorId);
-  final others = unseen.others;
-  final pinned = unseen.pinned;
+  final unseen = UnseenCards.of(state, seat);
   final pool = unseen.pool..shuffle(random);
-  if (holders != null) {
-    final room = {...unseen.room};
-    final rel = unseen.relative;
-    final dealt = <String, List<Card>>{
-      for (final id in others) id: [...?pinned[id]],
-    };
-    for (final card in pool) {
-      final slot = cardSlot(card);
-      var total = 0.0;
-      final w = <String, double>{};
-      for (final id in others) {
-        final r = room[id]!;
-        if (r <= 0) continue;
-        final p = slot >= 0 ? holders[slot][rel[id]!] : 1.0;
-        // Room in the hand keeps the deal feasible; the belief tilts it.
-        w[id] = (p + 1e-3) * r;
-        total += w[id]!;
-      }
-      var x = random.nextDouble() * total;
-      var pick = w.keys.last;
-      for (final e in w.entries) {
-        x -= e.value;
-        if (x <= 0) {
-          pick = e.key;
-          break;
-        }
-      }
-      dealt[pick]!.add(card);
-      room[pick] = room[pick]! - 1;
+  final dealt = [for (var s = 0; s < 4; s++) <Card>[]];
+  if (holders == null) {
+    var next = 0;
+    for (final other in unseen.others) {
+      dealt[other].addAll(pool.getRange(next, next += unseen.room[other]));
     }
-    return dealt;
+    return unseen.dealTo(dealt);
   }
-  var next = 0;
-  final result = <String, List<Card>>{};
-  for (final id in others) {
-    final size = state.hands[id]!.length;
-    final keep = pinned[id] ?? const <Card>[];
-    final hand = [...keep];
-    while (hand.length < size) {
-      hand.add(pool[next++]);
+  final room = [...unseen.room];
+  for (final card in pool) {
+    final odds = holders[cardSlot(card)];
+    // Room in the hand keeps the deal feasible; the belief tilts it.
+    double weight(int other) =>
+        (odds[unseen.relative(other)] + 1e-3) * room[other];
+    final open = [
+      for (final other in unseen.others)
+        if (room[other] > 0) other,
+    ];
+    var total = 0.0;
+    for (final other in open) {
+      total += weight(other);
     }
-    result[id] = hand;
+    var x = random.nextDouble() * total;
+    final pick = open.firstWhere(
+      (other) => (x -= weight(other)) <= 0,
+      orElse: () => open.last,
+    );
+    dealt[pick].add(card);
+    room[pick]--;
   }
-  return result;
+  return unseen.dealTo(dealt);
 }
 
 /// The deals that keep the partner's high-card promise under [convention]
 /// (null when there is none to keep): the partner's high cards after the
 /// schupf, i.e. those in their hand in the deal and those they played this
-/// round, minus the ones [actorId] passed them, must match what the card
-/// they passed [actorId] promised.
+/// round, minus the ones [seat] passed them, must match what the card
+/// they passed [seat] promised.
 ///
 /// High cards the opponents passed the partner are unknown and counted as
 /// the partner's own. When the cards the partner already played break an
@@ -259,37 +236,27 @@ Deal dealUnseen(
 /// promises nothing.
 bool Function(Deal deal)? conventionAccept(
   GameEngineState state,
-  String actorId,
+  int seat,
   PartnerConvention convention,
 ) {
   if (convention == PartnerConvention.none) return null;
-  final actor = state.players.firstWhere((p) => p.id == actorId);
-  final partner = state.players.firstWhere(
-    (p) => p.seat == (actor.seat + 2) % 4,
-  );
-  if (partner.type != PlayerType.automated) return null;
-  final calls = state.scoreTracker.state.tichuCalls;
-  if (!convention.appliesTo(
-    calls[partner.id] ?? TichuCall.none,
-    calls[actorId] ?? TichuCall.none,
-  )) {
-    return null;
-  }
-  final received = state.completedSchupfSelections[partner.id]?.toPartner;
+  final partner = (seat + 2) % 4;
+  if (state.players[partner].type != PlayerType.automated) return null;
+  final calls = state.score.tichuCalls;
+  if (!convention.appliesTo(calls[partner], calls[seat])) return null;
+  final received = state.schupf[partner]?.toPartner;
   if (received == null) return null;
   final promise = convention.promise(received);
   final played = PartnerConvention.highCards([
     for (final e in state.roundLog)
-      if (e.playerId == partner.id) ...e.cards,
+      if (e.seat == partner) ...e.cards,
   ]);
-  final given = state.completedSchupfSelections[actorId]?.toPartner;
+  final given = state.schupf[seat]?.toPartner;
   final gift = given != null && PartnerConvention.isHighCard(given) ? 1 : 0;
   if (!PartnerConvention.keepsSoFar(promise, played - gift)) return null;
   return (deal) => PartnerConvention.keeps(
     promise,
-    PartnerConvention.highCards(deal[partner.id] ?? const <Card>[]) +
-        played -
-        gift,
+    PartnerConvention.highCards(deal[partner]) + played - gift,
   );
 }
 
@@ -302,11 +269,10 @@ abstract interface class RolloutWorkers {
   /// batches; the pool hands each to its least busy worker.
   int get size;
 
-  Future<List<List<(double, double)?>>> rollOut(
+  Future<List<List<double>>> rollOut(
     GameEngineState base,
     List<Deal> deals,
-    Map<int, GameAction> actions,
-    int count, {
+    List<GameAction> actions, {
     int? leafAfter,
   });
 }
@@ -327,8 +293,8 @@ abstract interface class RolloutWorkers {
 /// Random seeded from what the decider knows, so the search is
 /// deterministic.
 class EndgameSearcher implements DecisionSearch {
-  /// Fresh agents for the rollouts, by player id and seat.
-  final PlayerAgent Function(String playerId, int seat) rolloutAgent;
+  /// Fresh agents for the rollouts, by seat.
+  final AgentFactory rolloutAgent;
 
   /// Whether a [rolloutAgent] draws its moves at random: then every playout
   /// asks it anew instead of reading [PlayoutTable].
@@ -385,20 +351,18 @@ class EndgameSearcher implements DecisionSearch {
     final config = agent.endgameSearch;
     if (config == null) return chosen;
     if (chosen is! PlayTurnAction && chosen is! PassAction) return chosen;
-    final playerId = agent.playerId;
-    if (chosen.playerId != playerId) return chosen;
-    final current = state.players[state.currentPlayerIndex];
-    if (current.id != playerId) return chosen;
+    final seat = agent.seat;
+    if (state.currentSeat != seat) return chosen;
     final maxSolve = min(config.solveMaxCards, 23);
     if (config.solveOneOnOne &&
-        EndgameTable.applies(state, playerId, maxCards: maxSolve)) {
+        EndgameTable.applies(state, seat, maxCards: maxSolve)) {
       stopwatch.start();
       try {
         // Among the best actions the policy's own, else the longest play.
         final solved = EndgameTable(
           maxCards: maxSolve,
           nodeBudget: config.solveBudget,
-        ).best(state, playerId, prefer: (a) => _sameAction(a, chosen));
+        ).best(state, seat, prefer: (a) => _sameAction(a, chosen));
         if (solved != null) {
           solves++;
           if (!_sameAction(solved.action, chosen)) {
@@ -412,11 +376,10 @@ class EndgameSearcher implements DecisionSearch {
         stopwatch.stop();
       }
     }
-    final hand = state.hands[playerId] ?? const <Card>[];
-    if (hand.isEmpty || hand.length > config.maxCards) return chosen;
+    if (state.hands[seat].length > config.maxCards) return chosen;
 
-    final snapshot = simulationEngine.buildSnapshot(state);
-    final options = searchableActions(snapshot, playerId);
+    final snapshot = GameSnapshot.of(state);
+    final options = searchableActions(snapshot, seat);
     if (options == null) return chosen;
     final turns = options.turns;
     final count = turns.length + (options.canPass ? 1 : 0);
@@ -426,10 +389,8 @@ class EndgameSearcher implements DecisionSearch {
     if (chosen is PassAction) {
       if (options.canPass) chosenIndex = turns.length;
     } else if (chosen is PlayTurnAction) {
-      final key = slotKey(chosen.cards);
-      for (var i = 0; i < turns.length && chosenIndex < 0; i++) {
-        if (slotKey(turns[i].cards) == key) chosenIndex = i;
-      }
+      final cards = chosen.turn.hand;
+      chosenIndex = turns.indexWhere((turn) => turn.hand == cards);
     }
     if (chosenIndex < 0) return chosen;
 
@@ -475,47 +436,37 @@ class EndgameSearcher implements DecisionSearch {
     required int chosenIndex,
     required GameAction chosen,
   }) async {
-    final playerId = agent.playerId;
-    final team = state.players[state.currentPlayerIndex].seat % 2;
+    final seat = agent.seat;
     final actions = [
       for (final i in indices)
         if (i == chosenIndex)
           chosen
         else if (i >= turns.length)
-          PassAction(playerId: playerId)
+          PassAction(playerId: snapshot.players[seat].id)
         else
           agent.playActionFor(snapshot, turns[i]),
     ];
     final q = agent.playPolicy.pointValues(snapshot, turns, canPass: canPass);
-    final random = Random(searchSeed(state, playerId));
+    final random = Random(searchSeed(state, seat));
     final (:holders, :dealer, :accept) = _dealing(
       state,
       snapshot,
-      playerId,
+      seat,
       config,
       random,
     );
     final deals = <Deal>[];
-    final value = this.value;
-    final leafAfter = config.leafAfter;
-    if (leafAfter != null && value == null) {
-      throw StateError('leafAfter needs a value net');
-    }
 
-    /// Round points (team one, team two) as this team's lead.
-    double valueOf((double, double) points) =>
-        team == 0 ? points.$1 - points.$2 : points.$2 - points.$1;
-
-    Future<List<List<double?>>> evaluate(
+    /// Values as this team's lead.
+    Future<List<List<double>>> evaluate(
       List<int> worlds,
       List<int> which,
     ) async {
-      final last = worlds.isEmpty ? -1 : worlds.reduce(max);
-      while (deals.length <= last) {
+      while (deals.length <= worlds.last) {
         deals.add(
           dealUnseen(
             state,
-            playerId,
+            seat,
             random,
             holders: holders,
             dealer: dealer,
@@ -524,20 +475,17 @@ class EndgameSearcher implements DecisionSearch {
         );
       }
       rollouts += worlds.length * which.length;
-      final points = await _rollOutWorlds(
+      final leads = await _rollOutWorlds(
         state,
         [for (final w in worlds) deals[w]],
-        {for (final k in which) k: actions[k]},
-        actions.length,
-        leafAfter: leafAfter,
+        [for (final k in which) actions[k]],
+        leafAfter: config.leafAfter,
       );
-      return [
-        for (final row in points)
-          [
-            for (final k in which)
-              if (row[k] case final p?) valueOf(p) else null,
-          ],
-      ];
+      return seat.isEven
+          ? leads
+          : [
+              for (final row in leads) [for (final lead in row) -lead],
+            ];
     }
 
     final result = await sequentialHalving(
@@ -557,11 +505,10 @@ class EndgameSearcher implements DecisionSearch {
   }
 
   /// [rollOutWorlds] here or, with [workers], split over them.
-  Future<List<List<(double, double)?>>> _rollOutWorlds(
+  Future<List<List<double>>> _rollOutWorlds(
     GameEngineState base,
     List<Deal> deals,
-    Map<int, GameAction> actions,
-    int count, {
+    List<GameAction> actions, {
     int? leafAfter,
   }) async {
     final pool = workers;
@@ -570,7 +517,6 @@ class EndgameSearcher implements DecisionSearch {
         base,
         deals,
         actions,
-        count,
         rolloutAgent,
         randomAgents: randomRollouts,
         leafAfter: leafAfter,
@@ -587,7 +533,6 @@ class EndgameSearcher implements DecisionSearch {
           base,
           [for (var w = b; w < deals.length; w += batches) deals[w]],
           actions,
-          count,
           leafAfter: leafAfter,
         ),
     ]);
@@ -596,36 +541,20 @@ class EndgameSearcher implements DecisionSearch {
     ];
   }
 
-  /// [rollOutWorlds]' round points as [team]'s lead (its points minus
-  /// the other team's).
-  static List<List<double?>> teamLeads(
-    List<List<(double, double)?>> points,
-    int team,
-  ) => [
-    for (final row in points)
-      [
-        for (final p in row)
-          if (p == null) null else if (team == 0) p.$1 - p.$2 else p.$2 - p.$1,
-      ],
-  ];
-
-  /// Plays each of [actions] (by action index) out in [base] with each of
-  /// [deals] (the other players' hands) with bots from [agentFor], one per
-  /// player for all the playouts (each starts in this round's play phase, so
-  /// a bot has nothing to carry from one to the next):
-  /// `points[world][action]`, the round points (team one, team two), null
-  /// where not rolled out or stuck. With [value] they are the match's
-  /// instead: ([MatchChance.lead] of team one, 0). With [leafAfter], a
+  /// Plays each of [actions] out in [base] with each of [deals] with bots
+  /// from [agentFor], one per seat for all the playouts (each starts in this
+  /// round's play phase, so a bot has nothing to carry from one to the
+  /// next): `leads[world][action]`, team one's round points minus team
+  /// two's or, with [value], its [MatchChance.lead]. With [leafAfter], a
   /// rollout stops at the first turn after that many actions and [value]
   /// estimates the round from there (all leaves in one batch). Unless they
   /// are [randomAgents], a bot is asked once for the same hand after the
   /// same actions ([PlayoutTable]).
-  static Future<List<List<(double, double)?>>> rollOutWorlds(
+  static Future<List<List<double>>> rollOutWorlds(
     GameEngineState base,
     List<Deal> deals,
-    Map<int, GameAction> actions,
-    int count,
-    PlayerAgent Function(String playerId, int seat) agentFor, {
+    List<GameAction> actions,
+    AgentFactory agentFor, {
     bool randomAgents = false,
     int? leafAfter,
     LeafEvaluator? value,
@@ -634,72 +563,66 @@ class EndgameSearcher implements DecisionSearch {
     if (leafAfter != null && value == null) {
       throw ArgumentError.value(value, 'value', 'leafAfter needs a value net');
     }
-    final points = [
-      for (final _ in deals) List<(double, double)?>.filled(count, null),
+    final leads = [
+      for (final _ in deals) List<double>.filled(actions.length, 0),
     ];
-    final chance = value == null
-        ? null
-        : MatchChance.of(base.scoreTracker.state, 0);
-    final agents = {for (final p in base.players) p.id: agentFor(p.id, p.seat)};
-    final leaves = <(int, int, GameEngineState, String)>[];
+    final chance = value == null ? null : MatchChance.of(base.score, 0);
+    final agents = [for (var seat = 0; seat < 4; seat++) agentFor(seat)];
     final table = PlayoutTable.instance;
     final root = table.root();
-    final starts = {
-      for (final MapEntry(key: k, value: action) in actions.entries)
-        k: table.after(root, action),
-    };
+    final starts = [for (final action in actions) table.after(root, action)];
     // Playouts that end in the same position share an estimate: by the
     // position's node, its place among [distinct].
     final places = <int, int>{};
-    final distinct = <int>[];
-    final placeOf = <int>[];
+    final distinct = <GameEngineState>[];
+    final leaves = <({int world, int action, int place})>[];
+    final forks = <GameEngineState>[];
     for (final (w, deal) in deals.indexed) {
-      for (final MapEntry(key: k, value: action) in actions.entries) {
+      for (final (k, action) in actions.indexed) {
         final fork = _fork(base, deal);
+        forks.add(fork);
         simulationEngine.applyAction(fork, action);
-        final playout = await playOutToLeaf(
+        final node = await playOutToLeaf(
           fork,
           agents,
           leafAfter: leafAfter,
           table: table,
           reuse: !randomAgents,
-          node: starts[k]!,
+          node: starts[k],
         );
         if (yieldBetweenRollouts) await Future<void>.delayed(Duration.zero);
-        switch (playout) {
-          case null:
-            _forks.add(fork);
-          case PlayoutEnd(:final teamOne, :final teamTwo):
-            points[w][k] = chance == null
-                ? (teamOne, teamTwo)
-                : (chance.lead(teamOne, teamTwo), 0);
-            _forks.add(fork);
-          case PlayoutLeaf(:final playerId, :final node):
-            final position = table.position(node, fork.hands.values);
-            var place = places[position];
-            if (place == null) {
-              place = places[position] = distinct.length;
-              distinct.add(leaves.length);
-            }
-            placeOf.add(place);
-            leaves.add((w, k, fork, playerId));
+        final score = fork.score;
+        if (score.roundComplete) {
+          final (one, two) = (score.teamOneRound, score.teamTwoRound);
+          leads[w][k] =
+              chance?.lead(one.toDouble(), two.toDouble()) ??
+              (one - two).toDouble();
+          _forks.add(forks.removeLast());
+        } else {
+          final place = places.putIfAbsent(
+            table.position(node, fork.hands),
+            () {
+              distinct.add(fork);
+              return distinct.length - 1;
+            },
+          );
+          leaves.add((world: w, action: k, place: place));
         }
       }
     }
     if (leaves.isNotEmpty) {
       final estimates = value!.leads([
-        for (final i in distinct)
-          if (leaves[i] case (_, _, final fork, final id))
-            (viewGameSnapshot(fork), id),
+        for (final fork in distinct) (GameSnapshot.of(fork), fork.currentSeat),
       ]);
-      for (final (i, (w, k, fork, id)) in leaves.indexed) {
-        final seat = fork.players.firstWhere((p) => p.id == id).seat;
-        final estimate = estimates[placeOf[i]];
-        points[w][k] = (seat.isEven ? estimate : -estimate, 0);
-        _forks.add(fork);
+      for (final leaf in leaves) {
+        final estimate = estimates[leaf.place];
+        leads[leaf.world][leaf.action] = distinct[leaf.place].currentSeat.isEven
+            ? estimate
+            : -estimate;
       }
     }
-    return points;
+    _forks.addAll(forks);
+    return leads;
   }
 
   /// States of finished playouts, for the next ones to reuse. A playout
@@ -712,20 +635,18 @@ class EndgameSearcher implements DecisionSearch {
     if (_forks.isNotEmpty && !_sameGame(_forks.last, base)) _forks.clear();
     final fork = _forks.isEmpty ? base.copy() : _forks.removeLast()
       ..copyFrom(base);
-    deal.forEach((id, hand) {
-      refill(fork.hands[id]!, hand);
-    });
+    for (var seat = 0; seat < 4; seat++) {
+      fork.hands[seat] = deal[seat];
+    }
     return fork;
   }
 
   /// Whether a state of [a]'s game may become a copy of [b]
   /// ([GameEngineState.copyFrom] leaves the game and its players alone).
   static bool _sameGame(GameEngineState a, GameEngineState b) {
-    if (a.gameId != b.gameId || a.players.length != b.players.length) {
-      return false;
-    }
-    for (var i = 0; i < a.players.length; i++) {
-      if (!identical(a.players[i], b.players[i])) return false;
+    if (a.gameId != b.gameId) return false;
+    for (var seat = 0; seat < 4; seat++) {
+      if (!identical(a.players[seat], b.players[seat])) return false;
     }
     return true;
   }
@@ -743,28 +664,28 @@ class EndgameSearcher implements DecisionSearch {
   _dealing(
     GameEngineState state,
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
     EndgameSearch config,
     Random random,
   ) {
-    final promise = conventionAccept(state, playerId, config.partnerConvention);
+    final promise = conventionAccept(state, seat, config.partnerConvention);
     final belief = this.belief;
     if (!config.beliefWorlds || belief == null) {
       return (holders: null, dealer: null, accept: promise);
     }
     if (config.sampler == WorldSampler.hands) {
-      final unseen = UnseenCards.of(state, playerId);
+      final unseen = UnseenCards.of(state, seat);
       return (
         holders: null,
-        dealer: belief.handDealer!(snapshot, playerId, unseen),
+        dealer: belief.handDealer!(snapshot, seat, unseen),
         accept: promise,
       );
     }
-    final (holders, structure) = belief.predict(snapshot, playerId);
+    final (holders, structure) = belief.predict(snapshot, seat);
     if (config.sampler == WorldSampler.sequential) {
       return (holders: holders, dealer: null, accept: promise);
     }
-    final dealer = MatchedDealer(state, playerId, holders);
+    final dealer = MatchedDealer(state, seat, holders);
     if (config.sampler == WorldSampler.matched || structure == null) {
       return (holders: holders, dealer: dealer, accept: promise);
     }
@@ -803,15 +724,13 @@ class EndgameSearcher implements DecisionSearch {
     return keep.toList()..sort();
   }
 
-  /// Seed for the worlds of a decision, from what [actorId] knows: their
+  /// Seed for the worlds of a decision, from what [seat] knows: their
   /// hand, the round's public record, hand sizes and the score. 30-bit
   /// arithmetic, so the web build (doubles) gives the same seed.
-  static int searchSeed(GameEngineState state, String actorId) {
+  static int searchSeed(GameEngineState state, int seat) {
     var h = 17;
     void mix(int x) => h = (h * 31 + x + 1) & 0x3FFFFFFF;
-    final hand = [
-      for (final c in state.hands[actorId] ?? const <Card>[]) cardSlot(c),
-    ]..sort();
+    final hand = [for (final c in state.hands[seat]) cardSlot(c)]..sort();
     hand.forEach(mix);
     mix(state.roundLog.length);
     for (final entry in state.roundLog) {
@@ -820,21 +739,15 @@ class EndgameSearcher implements DecisionSearch {
         mix(cardSlot(c));
       }
     }
-    for (final p in state.players) {
-      mix(p.seat);
-      mix(state.hands[p.id]?.length ?? 0);
+    for (var other = 0; other < 4; other++) {
+      mix(other);
+      mix(state.hands[other].length);
     }
-    final score = state.scoreTracker.state;
+    final score = state.score;
     mix(score.roundNumber);
     mix(score.teamOneTotal & 0xFFFF);
     mix(score.teamTwoTotal & 0xFFFF);
     return h;
-  }
-
-  /// Order-independent key of a set of cards.
-  static String slotKey(List<Card> cards) {
-    final slots = [for (final c in cards) cardSlot(c)]..sort();
-    return slots.join(',');
   }
 
   /// The Dragon gift to play instead of [chosen] (the rule's choice of
@@ -851,7 +764,7 @@ class EndgameSearcher implements DecisionSearch {
     if (agent is! BotAgent) return chosen;
     final config = agent.endgameSearch;
     if (config == null || !config.solveOneOnOne) return chosen;
-    final gift = EndgameTable.dragonGift(state, agent.playerId);
+    final gift = EndgameTable.dragonGift(state, agent.seat);
     if (gift == null) return chosen;
     solves++;
     if (_sameAction(gift, chosen)) return chosen;
@@ -865,7 +778,7 @@ class EndgameSearcher implements DecisionSearch {
     }
     if (a is PassAction && b is PassAction) return true;
     if (a is PlayTurnAction && b is PlayTurnAction) {
-      return slotKey(a.cards) == slotKey(b.cards) && a.inputWish == b.inputWish;
+      return Hand(a.cards) == Hand(b.cards) && a.inputWish == b.inputWish;
     }
     return false;
   }

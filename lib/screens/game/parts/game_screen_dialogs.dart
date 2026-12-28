@@ -75,15 +75,21 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
   /// the points stay theirs, while the other opponent's tricks come to us
   /// if they finish last.
   String? _finishedDragonGiveTarget(PlayerSnapshot snapshot) {
-    final finishOrder = snapshot.scoreState.finishOrder;
-    final finished = snapshot.pendingDragonGiveTargets
-        .where(finishOrder.contains)
-        .toList();
+    final finished = [
+      for (final id in snapshot.pendingDragonGiveTargets)
+        if (snapshot.scoreState.finishOrder.contains(snapshot.seatOf(id))) id,
+    ];
     return finished.length == 1 ? finished.single : null;
   }
 
   Future<String?> _askDragonGiveTarget(PlayerSnapshot snapshot) {
-    final targetIds = _orderDragonGiveTargetsForDisplay(snapshot);
+    // As they sit at the table: the left opponent (the seat after ours) is
+    // the right button.
+    final self = snapshot.seatOf(_humanId);
+    final targets = [
+      snapshot.players[(self + 3) % 4],
+      snapshot.players[(self + 1) % 4],
+    ];
     return showDialog<String>(
       context: context,
       barrierDismissible: false,
@@ -91,56 +97,20 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
         title: const Text('Who receives the dragon?'),
         content: const Text('The trick goes to an opponent.'),
         actionsAlignment: MainAxisAlignment.center,
-        actions: targetIds.map((targetId) {
-          final name = snapshot.players
-              .firstWhere((player) => player.id == targetId)
-              .name;
-          return TextButton(
-            onPressed: () => Navigator.of(context).pop(targetId),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(110, 44),
-              shape: const StadiumBorder(),
-              backgroundColor: Colors.white.withValues(alpha: 0.08),
+        actions: [
+          for (final target in targets)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(target.id),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(110, 44),
+                shape: const StadiumBorder(),
+                backgroundColor: Colors.white.withValues(alpha: 0.08),
+              ),
+              child: Text(target.name),
             ),
-            child: Text(name),
-          );
-        }).toList(),
+        ],
       ),
     );
-  }
-
-  List<String> _orderDragonGiveTargetsForDisplay(PlayerSnapshot snapshot) {
-    final targetIds = List<String>.from(snapshot.pendingDragonGiveTargets);
-    final seatById = {
-      for (final player in snapshot.players) player.id: player.seat,
-    };
-    final humanSeat = seatById[_humanId];
-    final playerCount = snapshot.players.length;
-    if (humanSeat == null || playerCount <= 0) {
-      return targetIds;
-    }
-
-    int displayPriority(String playerId) {
-      final seat = seatById[playerId];
-      if (seat == null) return 3;
-      final relativeSeat = (seat - humanSeat + playerCount) % playerCount;
-      if (relativeSeat == playerCount - 1) return 0;
-      if (relativeSeat == 1) return 1;
-      return 2;
-    }
-
-    targetIds.sort((a, b) {
-      final priorityComparison = displayPriority(a)
-          .compareTo(displayPriority(b));
-      if (priorityComparison != 0) {
-        return priorityComparison;
-      }
-      final seatA = seatById[a] ?? playerCount;
-      final seatB = seatById[b] ?? playerCount;
-      return seatA.compareTo(seatB);
-    });
-
-    return targetIds;
   }
 
   @override
@@ -148,9 +118,8 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
     if (snapshot.phase != GamePhase.grandTichu) return false;
     if (snapshot.currentPlayerId != _humanId) return false;
     if (snapshot.grandTichuDecisions.containsKey(_humanId)) return false;
-    final humanCall = snapshot.scoreState.tichuCalls[_humanId];
-    if (humanCall != null && humanCall != TichuCall.none) return false;
-    return true;
+    final calls = snapshot.scoreState.tichuCalls;
+    return calls[snapshot.seatOf(_humanId)] == TichuCall.none;
   }
 
   @override
@@ -207,12 +176,6 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
       return;
     }
 
-    final wishDefault = defaultWishFaceFromSchupf(
-      toLeft: toLeft,
-      toPartner: toPartner,
-      toRight: toRight,
-    );
-
     try {
       await _submitGameAction(
         SchupfAction(
@@ -225,7 +188,8 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
       if (!mounted) return;
       setState(() {
         _schupfSentCards = <Card>[toLeft, toPartner, toRight];
-        _defaultWishFaceFromSchupf = wishDefault;
+        // The left opponent plays next.
+        _defaultWishFaceFromSchupf = toLeft.face;
         _defaultWishRoundNumber = snapshot.scoreState.roundNumber;
         _selectedIndexes.clear();
         _schupf = const SchupfSelection();

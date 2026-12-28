@@ -7,6 +7,7 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/belief_transformer.dart';
 import 'package:tichu/agents/nn/linear.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// Deals whole hands from the belief net's tokens, card by card from the
@@ -120,8 +121,6 @@ class HandHead {
       ],
       Int8List.fromList(known),
       room,
-      const [],
-      const [],
     )._walk((slot, odds) {
       final holder = holders[slot];
       nats -= log(odds[holder]);
@@ -135,13 +134,11 @@ class HandHead {
     final cards = List<Card?>.filled(CardKnowledge.slotCount, null);
     final pinned = Int8List(CardKnowledge.slotCount);
     pinned.fillRange(0, pinned.length, -1);
-    final ids = List<String?>.filled(3, null);
     final room = Int32List(3);
-    unseen.relative.forEach((id, k) => ids[k] = id);
-    for (final id in unseen.others) {
-      final k = unseen.relative[id]!;
-      room[k] = unseen.room[id]!;
-      for (final card in unseen.pinned[id] ?? const <Card>[]) {
+    for (final seat in unseen.others) {
+      final k = unseen.relative(seat);
+      room[k] = unseen.room[seat];
+      for (final card in unseen.known[seat]) {
         cards[cardSlot(card)] = card;
         pinned[cardSlot(card)] = k;
         room[k]++;
@@ -159,8 +156,7 @@ class HandHead {
       ],
       pinned,
       room,
-      cards,
-      ids,
+      cardsOf: (cards: cards, unseen: unseen),
     );
   }
 }
@@ -171,8 +167,10 @@ class HandDealer implements WorldDealer {
   final List<int> _slots;
   final Int8List _pinned;
   final Int32List _room;
-  final List<Card?> _cards;
-  final List<String?> _ids;
+
+  /// The cards by slot and whose they may be; null when only [HandHead.nats]
+  /// walks the slots.
+  final ({List<Card?> cards, UnseenCards unseen})? cardsOf;
 
   final Float64List _start;
 
@@ -190,14 +188,13 @@ class HandDealer implements WorldDealer {
     BeliefTokens belief,
     this._slots,
     this._pinned,
-    this._room,
-    this._cards,
-    this._ids,
-  ) : _start = Float64List(_head._hidden),
-      _base = Float64List(_slots.length * 3),
-      _read = Float64List(_slots.length * 3 * _head._hidden),
-      _near = Float64List(_slots.length * 3 * HandHead._near),
-      _mix = Float64List(_slots.length * HandHead._mixed) {
+    this._room, {
+    this.cardsOf,
+  }) : _start = Float64List(_head._hidden),
+       _base = Float64List(_slots.length * 3),
+       _read = Float64List(_slots.length * 3 * _head._hidden),
+       _near = Float64List(_slots.length * 3 * HandHead._near),
+       _mix = Float64List(_slots.length * HandHead._mixed) {
     final h = _head._hidden;
     const near = HandHead._near;
     const mixed = HandHead._mixed;
@@ -403,13 +400,17 @@ class HandDealer implements WorldDealer {
       }
       return holders[slot] = holder;
     });
+    final (:cards, :unseen) = cardsOf!;
     final hands = [for (var k = 0; k < 3; k++) <Card>[]];
     for (final slot in _slots) {
-      hands[holders[slot]].add(_cards[slot]!);
+      hands[holders[slot]].add(cards[slot]!);
     }
-    return {
-      for (var k = 0; k < 3; k++)
-        if (_ids[k] case final id? when _room[k] > 0) id: hands[k],
-    };
+    return [
+      for (var s = 0; s < 4; s++)
+        if (s == unseen.seat)
+          unseen.known[s]
+        else
+          Hand(hands[unseen.relative(s)]),
+    ];
   }
 }

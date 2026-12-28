@@ -13,7 +13,8 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/theme/app_theme.dart';
@@ -88,23 +89,28 @@ void main() {
         testOpponentRightId: 11,
       },
       lastPlayedBy: testOpponentRightId,
-      lastPlayedTurn: TichuTurn(TurnType.pair, [
+      lastPlayedTurn: getTurn([
         Card(CardFace.eight, CardColor.red),
         Card(CardFace.eight, CardColor.green),
       ]),
       deck: DeckState(
-        TichuTurn(TurnType.pair, [
+        getTurn([
           Card(CardFace.eight, CardColor.red),
           Card(CardFace.eight, CardColor.green),
         ]),
         CardFace.none,
       ),
       trickPoints: 15,
-      scoreState: ScoreState.initial().copyWith(
+      scoreState: const ScoreState().copyWith(
         teamOneTotal: 340,
         teamTwoTotal: 285,
         roundNumber: 4,
-        tichuCalls: const {testOpponentPartnerId: TichuCall.tichu},
+        tichuCalls: const [
+          TichuCall.none,
+          TichuCall.none,
+          TichuCall.tichu,
+          TichuCall.none,
+        ],
       ),
     ),
     'schupf': () => buildPlayerSnapshot(

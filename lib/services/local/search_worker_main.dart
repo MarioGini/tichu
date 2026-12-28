@@ -3,7 +3,7 @@
 // (`search_workers_web.dart`). Messages: an init array [init, play net
 // bytes, wasm kernel bytes or null, value net bytes or null, transformer
 // kernel bytes or null, Tichu call actor bytes], answered with 'ready'; then JSON requests
-// {id, base, deals, actions, count, leafAfter}, answered with {id, points}.
+// {id, base, deals, actions, leafAfter}, answered with {id, leads}.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
@@ -15,7 +15,8 @@ import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/wasm_mlp_kernel.dart';
 import 'package:tichu/agents/nn/wasm_transformer_kernel.dart';
 import 'package:tichu/agents/shipped_bots.dart';
-import 'package:tichu/game/engine_state_codec.dart';
+import 'package:tichu/services/local/engine_state_json.dart';
+import 'package:tichu/services/transport/game_json.dart';
 
 @JS('self')
 external _Scope get _self;
@@ -52,31 +53,18 @@ void main() {
       );
       return;
     }
-    final request =
-        jsonDecode((data! as JSString).toDart) as Map<String, Object?>;
+    final request = jsonDecode((data! as JSString).toDart) as Json;
     queue = queue.then((_) async {
       final (config, value) = await bots.future;
-      final points = await EndgameSearcher.rollOutWorlds(
-        decodeEngineState(request['base']! as Map<String, Object?>),
-        [for (final d in request['deals']! as List) decodeDeal(d)],
-        {
-          for (final a in request['actions']! as List)
-            (a as List)[0]! as int: decodeSearchAction(a[1]),
-        },
-        request['count']! as int,
-        (id, _) => config.build(id),
+      final leads = await EndgameSearcher.rollOutWorlds(
+        engineStateFromJson(request['base'] as Json),
+        listFromJson(request['deals'], handsFromJson),
+        listFromJson(request['actions'], actionFromJson),
+        config.build,
         leafAfter: request['leafAfter'] as int?,
         value: value,
       );
-      _self.postMessage(
-        jsonEncode({
-          'id': request['id'],
-          'points': [
-            for (final row in points)
-              [for (final p in row) encodeRoundPoints(p)],
-          ],
-        }).toJS,
-      );
+      _self.postMessage(jsonEncode({'id': request['id'], 'leads': leads}).toJS);
     });
   }
 

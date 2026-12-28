@@ -1,20 +1,12 @@
 import 'package:tichu/agents/card_knowledge.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/wish_logic.dart';
 
 abstract interface class WishStrategy {
-  /// The face [playerId] wishes when playing the Mah Jong; [passed] is the
+  /// The face [seat] wishes when playing the Mah Jong; [passed] is the
   /// player's own schupf this round, if known.
-  CardFace selectWish(
-    GameSnapshot snapshot,
-    String playerId,
-    List<Card> hand,
-    DeckState deck, {
-    SchupfAction? passed,
-  });
+  CardFace selectWish(GameSnapshot snapshot, int seat, {SchupfAction? passed});
 }
 
 /// Wishes only a face that binds someone else: one the own hand lacks and
@@ -39,59 +31,40 @@ abstract interface class WishStrategy {
 class DefaultWishStrategy implements WishStrategy {
   const DefaultWishStrategy();
 
-  static const List<CardFace> _byRankDescending = [
-    CardFace.ace,
-    CardFace.king,
-    CardFace.queen,
-    CardFace.jack,
-    CardFace.ten,
-    CardFace.nine,
-    CardFace.eight,
-    CardFace.seven,
-    CardFace.six,
-    CardFace.five,
-    CardFace.four,
-    CardFace.three,
-    CardFace.two,
-  ];
-
   @override
-  CardFace selectWish(
-    GameSnapshot snapshot,
-    String playerId,
-    List<Card> hand,
-    DeckState deck, {
-    SchupfAction? passed,
-  }) {
-    final table = TableRelationships(snapshot, playerId);
-    bool inRound(String id) => (snapshot.hands[id] ?? const []).isNotEmpty;
-    final opponentsIn = table.opponents.where((p) => inRound(p.id)).length;
+  CardFace selectWish(GameSnapshot snapshot, int seat, {SchupfAction? passed}) {
+    final hands = snapshot.hands;
+    final hand = hands[seat];
+    final opponentsIn = [
+      hands[(seat + 1) % 4],
+      hands[(seat + 3) % 4],
+    ].where((hand) => hand.isNotEmpty).length;
     if (opponentsIn == 0) return CardFace.none;
-    final partnerId = table.partnerId;
-    final partnerIn = partnerId != null && inRound(partnerId);
+    final partnerIn = hands[(seat + 2) % 4].isNotEmpty;
 
-    final knowledge = CardKnowledge.of(snapshot, playerId);
+    final knowledge = CardKnowledge.of(snapshot, seat);
     final toPartner = passed?.toPartner;
-    final partnerFace = toPartner != null && knowledge.isUnseen(toPartner)
+    final partnerFace =
+        toPartner != null && knowledge.unseen.contains(toPartner)
         ? toPartner.face
         : null;
 
     bool bindsOthers(CardFace face) =>
-        isWishableFace(face) &&
+        face.isRank &&
         face != partnerFace &&
-        !hand.any((c) => c.face == face) &&
-        knowledge.unseenCount(face) > 0;
+        !hand.holds(face) &&
+        knowledge.unseen.holds(face);
 
     if (passed != null) {
       for (final card in [passed.toLeft, passed.toRight]) {
-        if (knowledge.isUnseen(card) && bindsOthers(card.face)) {
+        if (knowledge.unseen.contains(card) && bindsOthers(card.face)) {
           return card.face;
         }
       }
     }
 
     if (partnerIn && opponentsIn < 2) return CardFace.none;
-    for (final face in _byRankDescending) {
+    for (final face in CardFace.ranks.reversed) {
       if (bindsOthers(face)) return face;
     }
     return CardFace.none;

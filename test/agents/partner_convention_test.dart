@@ -4,11 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_state.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
+import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/test_bots.dart';
@@ -64,7 +67,7 @@ void main() {
   });
 
   test('search worlds keep the partner promise', () async {
-    final engine = GameEngineImpl(random: Random(5));
+    final engine = GameEngine(random: Random(5));
     const players = [
       GamePlayer(id: 'p1', name: 'P1', seat: 0, type: PlayerType.automated),
       GamePlayer(id: 'p2', name: 'P2', seat: 1, type: PlayerType.automated),
@@ -72,56 +75,54 @@ void main() {
       GamePlayer(id: 'p4', name: 'P4', seat: 3, type: PlayerType.automated),
     ];
     final state = engine.createGame(gameId: 'conv', players: players);
-    engine.startGame(state);
-    final agents = {for (final p in players) p.id: testBots.build(p.id)};
+    final agents = [for (final p in players) testBots.build(p.seat)];
     while (true) {
-      final request = AgentDecisions.next(engine, state)!;
-      if (request is TurnRequest) break;
+      final request = AgentDecisions.next(state)!;
+      if (request.decision == Decision.turn) break;
       final action = await AgentDecisions.resolve(
         request,
-        agents[request.playerId]!,
-        engine.buildSnapshot(state),
-        state,
+        agents[request.seat],
+        GameSnapshot.of(state),
       );
       if (action != null) engine.applyAction(state, action);
     }
     // A player whose team called no Grand Tichu (the convention is off
     // otherwise); their partner passed them an odd card: 2+ high cards.
-    final calls = state.scoreTracker.state.tichuCalls;
-    bool grand(String id) => calls[id] == TichuCall.grandTichu;
+    final calls = state.score.tichuCalls;
+    bool grand(int seat) => calls[seat] == TichuCall.grandTichu;
     final actor = players.firstWhere(
-      (p) => !grand(p.id) && !grand(players[(p.seat + 2) % 4].id),
+      (p) => !grand(p.seat) && !grand((p.seat + 2) % 4),
     );
-    final partner = players[(actor.seat + 2) % 4].id;
-    final real = state.completedSchupfSelections[partner]!;
-    state.completedSchupfSelections[partner] = SchupfAction(
-      playerId: partner,
+    final partner = (actor.seat + 2) % 4;
+    final real = state.schupf[partner]!;
+    state.schupf[partner] = SchupfAction(
+      playerId: players[partner].id,
       toLeft: real.toLeft,
       toPartner: _c(CardFace.three, CardColor.green),
       toRight: real.toRight,
     );
-    final accept = conventionAccept(state, actor.id, _convention)!;
+    final accept = conventionAccept(state, actor.seat, _convention)!;
     final gift = PartnerConvention.isHighCard(
-      state.completedSchupfSelections[actor.id]!.toPartner,
+      state.schupf[actor.seat]!.toPartner,
     );
     final random = Random(1);
     var kept = 0;
     for (var i = 0; i < 40; i++) {
-      final deal = dealUnseen(state, actor.id, random, accept: accept);
-      final high = PartnerConvention.highCards(deal[partner]!) - (gift ? 1 : 0);
+      final deal = dealUnseen(state, actor.seat, random, accept: accept);
+      final high = PartnerConvention.highCards(deal[partner]) - (gift ? 1 : 0);
       expect(accept(deal), high >= 2);
       if (high >= 2) kept++;
     }
     // Rejection sampling almost always finds such a deal.
     expect(kept, greaterThan(36));
     expect(
-      () => dealUnseen(state, actor.id, random, accept: accept, tries: 0),
+      () => dealUnseen(state, actor.seat, random, accept: accept, tries: 0),
       throwsArgumentError,
     );
     // Partner promised 0 high cards but already played one (an opponent
     // passed it): the promise cannot be read, so no filter.
-    state.completedSchupfSelections[partner] = SchupfAction(
-      playerId: partner,
+    state.schupf[partner] = SchupfAction(
+      playerId: players[partner].id,
       toLeft: real.toLeft,
       toPartner: _c(CardFace.two, CardColor.green),
       toRight: real.toRight,
@@ -129,39 +130,37 @@ void main() {
     final roundLog = state.roundLog;
     roundLog.add(
       RoundLogEntry(
-        playerId: partner,
-        cards: [_c(CardFace.ace, CardColor.blue)],
-        trickType: TurnType.empty,
-        trickValue: 0,
-        trickWinner: '',
+        seat: partner,
+        turn: getTurn([_c(CardFace.ace, CardColor.blue)]),
+        trick: TichuTurn.of(TurnType.empty, Hand.empty, 0),
+        trickWinner: null,
       ),
     );
-    expect(conventionAccept(state, actor.id, _convention), isNull);
+    expect(conventionAccept(state, actor.seat, _convention), isNull);
     roundLog.removeLast();
     // An even card promises none: the worlds give the partner none (bar
     // the one the actor passed them).
-    final none = conventionAccept(state, actor.id, _convention)!;
+    final none = conventionAccept(state, actor.seat, _convention)!;
     var noneKept = 0;
     for (var i = 0; i < 40; i++) {
-      final deal = dealUnseen(state, actor.id, random, accept: none);
-      final high = PartnerConvention.highCards(deal[partner]!) - (gift ? 1 : 0);
+      final deal = dealUnseen(state, actor.seat, random, accept: none);
+      final high = PartnerConvention.highCards(deal[partner]) - (gift ? 1 : 0);
       if (high == 0) noneKept++;
     }
     expect(noneKept, greaterThan(36));
     // A human partner does not know the convention: no promise.
     final withHuman = state.copy();
-    final seat = withHuman.players.indexWhere((p) => p.id == partner);
-    final bot = withHuman.players[seat];
-    withHuman.players[seat] = GamePlayer(
+    final bot = withHuman.players[partner];
+    withHuman.players[partner] = GamePlayer(
       id: bot.id,
       name: bot.name,
       seat: bot.seat,
       type: PlayerType.human,
     );
-    expect(conventionAccept(withHuman, actor.id, _convention), isNull);
+    expect(conventionAccept(withHuman, actor.seat, _convention), isNull);
     // A Grand Tichu call in the team switches the convention off.
-    calls[partner] = TichuCall.grandTichu;
-    expect(conventionAccept(state, actor.id, _convention), isNull);
-    expect(conventionAccept(state, actor.id, PartnerConvention.none), isNull);
+    state.score = state.score.withCall(partner, TichuCall.grandTichu);
+    expect(conventionAccept(state, actor.seat, _convention), isNull);
+    expect(conventionAccept(state, actor.seat, PartnerConvention.none), isNull);
   });
 }

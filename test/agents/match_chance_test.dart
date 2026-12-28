@@ -39,7 +39,7 @@ void main() {
 
   test('another target counts by the distance to it', () {
     ScoreState score(int target, int one, int two) =>
-        ScoreState.initial(targetScore: target)
+        ScoreState(targetScore: target)
             .copyWith(teamOneTotal: one, teamTwoTotal: two);
     final short = MatchChance.of(score(500, 400, 100), 0);
     final long = MatchChance.of(score(1000, 900, 600), 0);

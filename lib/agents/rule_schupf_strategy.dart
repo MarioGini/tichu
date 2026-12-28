@@ -1,12 +1,13 @@
+import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
+import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
 /// A hand-written schupf (no net) that follows tichuengine.com's
 /// conventions, so a partner bot can read the pass
@@ -52,38 +53,30 @@ class RuleSchupfStrategy implements SchupfStrategy {
   @override
   Future<SchupfAction> selectSchupfCards(
     GameSnapshot snapshot,
-    String playerId,
+    int seat,
   ) async {
-    final hand = List<Card>.of(snapshot.hands[playerId] ?? const <Card>[]);
+    final hand = snapshot.hands[seat];
     if (hand.length < 3) {
       throw StateError('Not enough cards to schupf.');
     }
-    final table = TableRelationships(snapshot, playerId);
-    final seat = table.mySeat;
-    String idAt(int offset) =>
-        snapshot.players.firstWhere((p) => p.seat == (seat + offset) % 4).id;
-    final leftId = idAt(1);
-    final partner = snapshot.players.firstWhere(
-      (p) => p.seat == (seat + 2) % 4,
-    );
-    final rightId = idAt(3);
-    final tichuCalls = snapshot.scoreState.tichuCalls;
-    TichuCall call(String id) => tichuCalls[id] ?? TichuCall.none;
+    final left = (seat + 1) % 4;
+    final partner = (seat + 2) % 4;
+    final right = (seat + 3) % 4;
+    final calls = snapshot.scoreState.tichuCalls;
 
-    final bombCards = <Card>{
-      for (final bomb in getBombs(List<Card>.of(hand))) ...bomb.cards,
-    };
+    final bombCards = bombsOf(hand)
+        .fold(Hand.empty, (all, bomb) => all | bomb.hand);
     final remaining = List<Card>.of(hand);
 
     // The Dog to an opponent who called, unless the partner called too.
     Card? dogTo;
-    String? dogTarget;
+    int? dogTarget;
     final dog = remaining.where((c) => c.face == CardFace.dog).firstOrNull;
-    if (dog != null && call(partner.id) == TichuCall.none) {
-      for (final id in [leftId, rightId]) {
-        if (call(id) != TichuCall.none) {
+    if (dog != null && calls[partner] == TichuCall.none) {
+      for (final opponent in [left, right]) {
+        if (calls[opponent] != TichuCall.none) {
           dogTo = dog;
-          dogTarget = id;
+          dogTarget = opponent;
           remaining.remove(dog);
           break;
         }
@@ -94,8 +87,8 @@ class RuleSchupfStrategy implements SchupfStrategy {
       hand: hand,
       remaining: remaining,
       bombCards: bombCards,
-      ownCall: call(playerId),
-      partnerCall: call(partner.id),
+      ownCall: calls[seat],
+      partnerCall: calls[partner],
     );
     remaining.remove(toPartner);
 
@@ -103,14 +96,14 @@ class RuleSchupfStrategy implements SchupfStrategy {
     final Card toLeft;
     final Card toRight;
     if (dogTo != null) {
-      (toLeft, toRight) = dogTarget == leftId
+      (toLeft, toRight) = dogTarget == left
           ? (dogTo, junk.single)
           : (junk.single, dogTo);
     } else {
       (toLeft, toRight) = leftRight(junk[0], junk[1]);
     }
     return SchupfAction(
-      playerId: playerId,
+      playerId: snapshot.players[seat].id,
       toLeft: toLeft,
       toPartner: toPartner,
       toRight: toRight,
@@ -156,9 +149,9 @@ class RuleSchupfStrategy implements SchupfStrategy {
   }
 
   Card _partnerCard({
-    required List<Card> hand,
+    required Hand hand,
     required List<Card> remaining,
-    required Set<Card> bombCards,
+    required Hand bombCards,
     required TichuCall ownCall,
     required TichuCall partnerCall,
   }) {
@@ -175,13 +168,21 @@ class RuleSchupfStrategy implements SchupfStrategy {
     // The weakest card that leaves the two lowest for the opponents.
     final low = pool.length > 2
         ? pool[2]
-        : (remaining.toList()
-                ..sort((a, b) => _strength(a).compareTo(_strength(b))))
+        : (remaining.toList()..sort(
+                (a, b) =>
+                    SchupfFeatures.passStrength(a)
+                        .compareTo(SchupfFeatures.passStrength(b)),
+              ))
               .first;
     final goingOut = ownCall != TichuCall.none || calls.isTichuHand(hand);
 
     if (partnerCall == TichuCall.grandTichu) {
-      return remaining.reduce((a, b) => _strength(b) > _strength(a) ? b : a);
+      return remaining.reduce(
+        (a, b) =>
+            SchupfFeatures.passStrength(b) > SchupfFeatures.passStrength(a)
+            ? b
+            : a,
+      );
     }
     // The caller keeps the strength.
     if (ownCall == TichuCall.grandTichu) return low;
@@ -215,11 +216,7 @@ class RuleSchupfStrategy implements SchupfStrategy {
 
   /// The [count] lowest normal cards of [cards] for the opponents: not of
   /// a bomb if possible, a rank held once before one held more often.
-  static List<Card> _lowestNormal(
-    List<Card> cards,
-    Set<Card> bombCards,
-    int count,
-  ) {
+  static List<Card> _lowestNormal(List<Card> cards, Hand bombCards, int count) {
     int held(Card c) => cards.where((o) => o.face == c.face).length;
     int byRank(Card a, Card b) {
       final v = a.value.compareTo(b.value);
@@ -248,24 +245,15 @@ class RuleSchupfStrategy implements SchupfStrategy {
     if (order.length < count) {
       // Only high cards left (a hand of specials and Aces).
       order.addAll(
-        cards.where(PartnerConvention.isHighCard).toList()
-          ..sort((a, b) => _strength(a).compareTo(_strength(b))),
+        cards.where(PartnerConvention.isHighCard).toList()..sort(
+          (a, b) =>
+              SchupfFeatures.passStrength(a)
+                  .compareTo(SchupfFeatures.passStrength(b)),
+        ),
       );
     }
     return order.take(count).toList();
   }
 
-  static bool _isNormal(Card c) =>
-      c.face != CardFace.dog &&
-      c.face != CardFace.mahJong &&
-      !PartnerConvention.isHighCard(c);
-
-  /// Card strength for passing: Dog < Mah Jong < 2 .. A < Phoenix < Dragon.
-  static int _strength(Card c) => switch (c.face) {
-    CardFace.dog => 0,
-    CardFace.mahJong => 1,
-    CardFace.phoenix => 15,
-    CardFace.dragon => 16,
-    _ => c.value.toInt(),
-  };
+  static bool _isNormal(Card c) => c.face.isRank && c.face != CardFace.ace;
 }

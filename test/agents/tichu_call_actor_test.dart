@@ -47,18 +47,18 @@ void main() {
     final strategy = PolicyTichuCallStrategy(tichuActor: _actor());
     for (final s in [strong, weak]) {
       expect(
-        await strategy.shouldCallTichu(s, aiTestSelfId),
-        await heuristic.shouldCallTichu(s, aiTestSelfId),
+        await strategy.shouldCallTichu(s, aiSelf),
+        await heuristic.shouldCallTichu(s, aiSelf),
       );
     }
-    expect(await strategy.shouldCallTichu(strong, aiTestSelfId), isTrue);
-    expect(await strategy.shouldCallTichu(weak, aiTestSelfId), isFalse);
+    expect(await strategy.shouldCallTichu(strong, aiSelf), isTrue);
+    expect(await strategy.shouldCallTichu(weak, aiSelf), isFalse);
   });
 
   test('the logit is the weighted margin plus the correction', () {
-    final margin = heuristic.tichuMargin(strong, aiTestSelfId);
+    final margin = heuristic.tichuMargin(strong, aiSelf);
     expect(
-      _actor(bias: -3, weight: 2).logit(strong, aiTestSelfId, margin),
+      _actor(bias: -3, weight: 2).logit(strong, aiSelf, margin),
       closeTo(2 * margin - 3, 1e-6),
     );
   });
@@ -69,20 +69,20 @@ void main() {
       random: Random(1),
     );
     for (var i = 0; i < 20; i++) {
-      expect(await strategy.shouldCallTichu(strong, aiTestSelfId), isFalse);
+      expect(await strategy.shouldCallTichu(strong, aiSelf), isFalse);
     }
   });
 
   test('drawn calls follow sigmoid(logit)', () async {
     // Correction that puts the strong hand's logit at 0: half the draws call.
-    final margin = heuristic.tichuMargin(strong, aiTestSelfId);
+    final margin = heuristic.tichuMargin(strong, aiSelf);
     final strategy = PolicyTichuCallStrategy(
       tichuActor: _actor(bias: -10 * margin),
       random: Random(7),
     );
     var calls = 0;
     for (var i = 0; i < 2000; i++) {
-      if (await strategy.shouldCallTichu(strong, aiTestSelfId)) calls++;
+      if (await strategy.shouldCallTichu(strong, aiSelf)) calls++;
     }
     expect(calls / 2000, closeTo(0.5, 0.05));
   });
@@ -119,25 +119,16 @@ void main() {
       final strategy = PolicyTichuCallStrategy(grandActor: _actor());
       for (final s in [grandStrong, grandWeak]) {
         expect(
-          await strategy.shouldCallGrandTichu(s, aiTestSelfId),
-          await heuristic.shouldCallGrandTichu(s, aiTestSelfId),
+          await strategy.shouldCallGrandTichu(s, aiSelf),
+          await heuristic.shouldCallGrandTichu(s, aiSelf),
         );
       }
-      expect(
-        await strategy.shouldCallGrandTichu(grandStrong, aiTestSelfId),
-        isTrue,
-      );
-      expect(
-        await strategy.shouldCallGrandTichu(grandWeak, aiTestSelfId),
-        isFalse,
-      );
+      expect(await strategy.shouldCallGrandTichu(grandStrong, aiSelf), isTrue);
+      expect(await strategy.shouldCallGrandTichu(grandWeak, aiSelf), isFalse);
       // Its correction moves Grand Tichu only: Tichu stays the heuristic's.
       final never = PolicyTichuCallStrategy(grandActor: _actor(bias: -1000));
-      expect(
-        await never.shouldCallGrandTichu(grandStrong, aiTestSelfId),
-        isFalse,
-      );
-      expect(await never.shouldCallTichu(strong, aiTestSelfId), isTrue);
+      expect(await never.shouldCallGrandTichu(grandStrong, aiSelf), isFalse);
+      expect(await never.shouldCallTichu(strong, aiSelf), isTrue);
     },
   );
 }

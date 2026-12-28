@@ -17,9 +17,8 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/last_hand.dart';
 import 'package:tichu/game/player_view_hands.dart';
 import 'package:tichu/game/record/game_record.dart' show cardLabels;
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/wish_logic.dart';
 import 'package:tichu/profile/game_history.dart';
 import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/profile/game_options.dart';
@@ -112,8 +111,6 @@ class _GameScreenState extends _GameScreenStateBase
     _sessionHandle = widget._sessionHandle;
     _humanId = _sessionHandle.playerId;
     _selfSeat = _sessionHandle.seat;
-    // Move hints come from the same bot the app plays against.
-    _suggestionAgent = AppBots.bots.build(_humanId);
     _options = widget.options;
     _optionsStore =
         widget.optionsStore ?? const SharedPreferencesGameOptionsStore();

@@ -14,8 +14,8 @@ class _RoundEndingEngine extends StaticMultiplayerEngine {
   @override
   void applyAction(GameEngineState state, GameAction action) {
     super.applyAction(state, action);
-    if (state.hands[action.playerId]?.isEmpty ?? false) {
-      state.scoreTracker.finalizeRound(state.hands);
+    if (state.hands[state.seatOf(action.playerId)].isEmpty) {
+      state.score = state.score.withRoundEnd(state.hands);
     }
   }
 }
@@ -68,7 +68,6 @@ void main() {
     service = TableAuthority(
       runtimeFactory: () =>
           LocalMatchRuntime(agentFactory: testBots.build, engine: engine),
-      projectionEngine: engine,
       heartbeatConfig: heartbeatConfig,
     );
     handles = await createHumanTable(service);

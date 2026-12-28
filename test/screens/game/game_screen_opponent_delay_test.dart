@@ -4,6 +4,7 @@ import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
@@ -94,7 +95,7 @@ void main() {
           Card(CardFace.king, CardColor.green),
         ],
         deck: DeckState(
-          TichuTurn(TurnType.single, [Card(CardFace.ace, CardColor.red)]),
+          getTurn([Card(CardFace.ace, CardColor.red)]),
           CardFace.none,
         ),
         lastPlayedBy: testOpponentRightId,

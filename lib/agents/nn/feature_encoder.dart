@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
@@ -8,9 +9,9 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_data.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/wish_logic.dart';
 
 export 'package:tichu/agents/card_knowledge.dart' show cardSlot, faceRank;
 export 'package:tichu/agents/hand_shape.dart';
@@ -93,34 +94,31 @@ const int actionBeatOffset = actionClaimOffset + 3; // 54
 const int stateFeatureCount = actionOffset;
 const int totalFeatureCount = stateFeatureCount + actionFeatureCount; // 434
 
-/// Encode the state prefix for [playerId].
+/// Encode the state prefix for [seat].
 Float64List encodeStateFeatures({
   required GameSnapshot snapshot,
-  required String playerId,
-}) => FeatureEncoder(snapshot: snapshot, playerId: playerId).stateFeatures;
+  required int seat,
+}) => FeatureEncoder(snapshot: snapshot, seat: seat).stateFeatures;
 
 /// Per-decision feature encoder. Analyses the snapshot once; state features
 /// are computed lazily and cached, action features are computed per call.
 class FeatureEncoder {
   final GameSnapshot snapshot;
-  final String playerId;
+  final int seat;
 
-  final int _mySeat;
-  final List<Card> _hand;
-
-  /// The cards in my hand.
-  final CardMasks _handCards;
+  /// My hand.
+  final Hand _hand;
 
   /// Shared, cached card knowledge (played / unseen cards).
   final CardKnowledge _k;
 
-  late final HandShape _handShape = HandShape.fromMasks(_handCards);
+  late final HandShape _handShape = HandShape(_hand);
 
   late final ClaimSolver _claimSolver = ClaimSolver.of(_k);
 
   /// Claim analysis of my current hand (its score is also the after-pass
   /// value), see [ClaimResult.writeScore].
-  late final ClaimHand _claimHand = _claimSolver.handOf(_handCards);
+  late final ClaimHand _claimHand = _claimSolver.handOf(_hand);
   int get _handClaim => _claimHand.score;
 
   /// Where [stateFeatures] are written (null: a new list): a caller that
@@ -129,12 +127,10 @@ class FeatureEncoder {
 
   FeatureEncoder({
     required this.snapshot,
-    required this.playerId,
+    required this.seat,
     this._stateBuffer,
-  }) : _mySeat = _seatOf(snapshot, playerId),
-       _hand = snapshot.hands[playerId] ?? const <Card>[],
-       _handCards = _masksOf(snapshot.hands[playerId] ?? const <Card>[]),
-       _k = CardKnowledge.of(snapshot, playerId);
+  }) : _hand = snapshot.hands[seat],
+       _k = CardKnowledge.of(snapshot, seat);
 
   // ── State ────────────────────────────────────────────────────────────────
 
@@ -175,7 +171,7 @@ class FeatureEncoder {
     for (var i = 0; i < actionFeatureCount; i++) {
       out[offset + i] = 0.0;
     }
-    final pass = isPass || play.type == TurnType.none || play.cards.isEmpty;
+    final pass = isPass || play.hand.isEmpty;
     if (pass) {
       out[offset + 0] = 1.0;
       out[offset + 40] = _hand.length / 14.0;
@@ -184,10 +180,10 @@ class FeatureEncoder {
       return;
     }
 
+    final cards = play.hand;
     final deck = snapshot.deck;
-    final lead = _isLead(deck);
-    final isDog =
-        play.cards.length == 1 && play.cards.first.face == CardFace.dog;
+    final lead = deck.isLead;
+    final isDog = play.length == 1 && cards.hasDog;
     switch (play.type) {
       case TurnType.single:
         out[offset + (isDog ? 8 : 1)] = 1.0;
@@ -210,72 +206,55 @@ class FeatureEncoder {
     }
 
     out[offset + 9] = _signedUnit(play.value / 25.0);
-    out[offset + 10] = play.cards.length / 14.0;
+    out[offset + 10] = play.length / 14.0;
     if (!lead) {
       out[offset + 11] = _signedUnit((play.value - deck.turn.value) / 25.0);
     }
 
-    var maxRank = 0.0;
-    var minRank = double.infinity;
-    final remaining = _remaining..copy(_handCards);
-    var left = _hand.length;
-    final cards = play.cards;
-    for (var i = 0; i < cards.length; i++) {
-      final card = cards[i];
-      final slot = cardSlot(card);
-      if (slot >= 0 && remaining.has(slot)) {
-        remaining.toggle(slot);
-        left--;
-      }
-      final hist = _histIndex(card);
-      if (hist >= 0) {
-        out[offset + 23 + hist] += hist < 13 ? 0.25 : 1.0;
-      }
-      final r = _effectiveRank(card);
-      if (r > maxRank) maxRank = r;
-      if (r < minRank) minRank = r;
-      switch (card.face) {
-        case CardFace.phoenix:
-          out[offset + 12] = 1.0;
-        case CardFace.dragon:
-          out[offset + 13] = 1.0;
-        case CardFace.mahJong:
-          out[offset + 14] = 1.0;
-        case _:
-          break;
-      }
+    for (var v = 2; v <= 14; v++) {
+      out[offset + 21 + v] = bitCount(cards.colorsOf(v)) / 4;
+    }
+    if (cards.hasMahJong) out[offset + 14] = out[offset + 36] = 1.0;
+    if (cards.hasDog) out[offset + 37] = 1.0;
+    if (cards.hasPhoenix) out[offset + 12] = out[offset + 38] = 1.0;
+    if (cards.hasDragon) out[offset + 13] = out[offset + 39] = 1.0;
+    // The Dog counts as rank 0, the Mah Jong as 1, the Dragon as 15.
+    final ranks =
+        cards.atLeast(1) |
+        (cards.hasDog ? 1 : 0) |
+        (cards.hasMahJong ? 2 : 0) |
+        (cards.hasDragon ? 1 << 15 : 0);
+    var maxRank = play.phoenix;
+    var minRank = play.phoenix;
+    if (ranks != 0) {
+      maxRank = max(maxRank, ranks.bitLength - 1);
+      final low = (ranks & -ranks).bitLength - 1.0;
+      minRank = cards.hasPhoenix ? min(minRank, low) : low;
     }
     out[offset + 15] = maxRank / 15.0;
-    out[offset + 16] = (minRank.isFinite ? minRank : 0.0) / 15.0;
-    out[offset + 17] = _signedUnit(pointsForCards(play.cards) / 25.0);
+    out[offset + 16] = minRank / 15.0;
+    out[offset + 17] = _signedUnit(pointsForCards(cards) / 25.0);
 
-    if (!lead && deck.currentWinner.isNotEmpty) {
-      out[offset + 18] = _relativeSeat(deck.currentWinner) == 2 ? 1.0 : 0.0;
-    }
-    final wish = snapshot.activeWish;
-    if (wish != CardFace.none) {
-      for (var i = 0; i < cards.length; i++) {
-        if (cards[i].face == wish) {
-          out[offset + 19] = 1.0;
-          break;
-        }
-      }
-    }
+    final remaining = _hand - cards;
+    final left = remaining.length;
+    if (snapshot.trickWinner == (seat + 2) % 4) out[offset + 18] = 1.0;
+    final wish = deck.wish;
+    if (cards.holds(wish)) out[offset + 19] = 1.0;
 
     out[offset + 20] = left == 0 ? 1.0 : 0.0;
 
     // Bombs are ignored on purpose: the bomb threat always exists and is
     // rare, so "unbeatable" means no non-bomb play can beat it.
-    out[offset + 21] = _k.isUnbeatable(play) ? 1.0 : 0.0;
+    out[offset + 21] = _k.canBeBeaten(play) ? 0.0 : 1.0;
 
-    final after = _after..load(remaining);
+    final after = HandShape(remaining);
     if (play.type != TurnType.bomb && after.bombs < _handShape.bombs) {
       out[offset + 22] = 1.0;
     }
     out[offset + 40] = left / 14.0;
     after.writeTo(out, offset + 41);
     ClaimResult.writeScore(
-      _claimSolver.after(_claimHand, play.cards, remaining),
+      _claimSolver.after(_claimHand, cards, remaining),
       out,
       offset + actionClaimOffset,
     );
@@ -284,99 +263,53 @@ class FeatureEncoder {
     // this one; for a single the share of unseen cards that beat it (the
     // chance a one-card opponent's last card does); whether the left /
     // right opponent still holds enough cards to answer it.
-    final beaters = _k.beaterCount(play);
+    final beaters = _k.isTracking ? _k.beaterCount(play) : 0;
     if (beaters > 0) {
       final o = offset + actionBeatOffset;
       out[o] = _unit(beaters / (play.type == TurnType.single ? 16.0 : 13.0));
       if (play.type == TurnType.single) {
-        final total = _k.unseenTotal;
-        if (total > 0) out[o + 1] = _unit(beaters / total);
+        out[o + 1] = _unit(beaters / _k.unseen.length);
       }
-      if (_leftCount >= play.cards.length) out[o + 2] = 1.0;
-      if (_rightCount >= play.cards.length) out[o + 3] = 1.0;
+      if (_leftCount >= play.length) out[o + 2] = 1.0;
+      if (_rightCount >= play.length) out[o + 3] = 1.0;
     }
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────
 
-  /// Cards held by the opponent to the left / right (0 if no such seat).
-  late final int _leftCount = _handCountAtSeat((_mySeat + 1) % 4);
-  late final int _rightCount = _handCountAtSeat((_mySeat + 3) % 4);
+  /// Cards held by the opponent to the left / right .
+  late final int _leftCount = snapshot.hands[(seat + 1) % 4].length;
+  late final int _rightCount = snapshot.hands[(seat + 3) % 4].length;
 
-  int _handCountAtSeat(int seat) {
-    final p = _playerAtSeat(seat);
-    return p == null ? 0 : (snapshot.hands[p.id]?.length ?? 0);
-  }
-
-  /// The seat of [otherId] seen from mine (0 me, 1 left, 2 partner, 3
-  /// right), -1 for nobody's id.
-  int _relativeSeat(String otherId) {
-    final players = snapshot.players;
-    // Nearly always the very string of the player list: no comparison of
-    // characters then.
-    for (var i = 0; i < players.length; i++) {
-      final p = players[i];
-      if (identical(p.id, otherId)) return (p.seat - _mySeat + 4) % 4;
-    }
-    for (var i = 0; i < players.length; i++) {
-      final p = players[i];
-      if (p.id == otherId) return (p.seat - _mySeat + 4) % 4;
-    }
-    return -1;
-  }
-
-  GamePlayer? _playerAtSeat(int seat) {
-    final players = snapshot.players;
-    for (var i = 0; i < players.length; i++) {
-      if (players[i].seat == seat) return players[i];
-    }
-    return null;
-  }
+  /// [other] seen from my seat: 0 me, 1 left, 2 partner, 3 right.
+  int _relativeSeat(int other) => (other - seat) % 4;
 }
 
 /// [x] clamped to 0..1 / -1..1 (as `clamp`, which boxes its result).
 double _unit(double x) => x < 0.0 ? 0.0 : (x > 1.0 ? 1.0 : x);
 double _signedUnit(double x) => x < -1.0 ? -1.0 : (x > 1.0 ? 1.0 : x);
 
-bool _isLead(DeckState deck) =>
-    deck.turn.type == TurnType.empty ||
-    deck.turn.type == TurnType.none ||
-    deck.turn.type == TurnType.dog;
-
-int _seatOf(GameSnapshot snapshot, String playerId) {
-  final players = snapshot.players;
-  for (var i = 0; i < players.length; i++) {
-    if (players[i].id == playerId) return players[i].seat;
+/// Sets the slots ([cardSlot]) of the cards of [hand] from [offset] on.
+void _writeCards(Float64List f, int offset, Hand hand) {
+  for (var color = 0; color < 4; color++) {
+    final suit = hand.suit(color);
+    final o = offset + color * 13 - 2;
+    for (var rank = 2; rank <= 14; rank++) {
+      if (suit & (1 << rank) != 0) f[o + rank] = 1.0;
+    }
   }
-  return 0;
+  for (var i = 0; i < 4; i++) {
+    if (hand.holds(_specials[i])) f[offset + 52 + i] = 1.0;
+  }
 }
 
-CardMasks _masksOf(List<Card> cards) {
-  final masks = CardMasks();
-  for (var i = 0; i < cards.length; i++) {
-    final slot = cardSlot(cards[i]);
-    if (slot >= 0) masks.toggle(slot);
-  }
-  return masks;
-}
-
-/// The hand after a play (scratch of [FeatureEncoder.writeActionFeatures]).
-final CardMasks _remaining = CardMasks();
-final HandShape _after = HandShape();
-
-/// Rank used for highest/lowest-rank features. A played phoenix takes its
-/// assigned value; dragon = 15, mahjong = 1, dog = 0.
-double _effectiveRank(Card card) => switch (card.face) {
-  CardFace.dragon => 15,
-  CardFace.dog || CardFace.none => 0,
-  CardFace.phoenix =>
-    card.value < 0.0
-        ? 0.0
-        : card.value > 15.0
-        ? 15.0
-        : card.value,
-  _ => faceRank(card.face).toDouble(),
-};
+/// The faces of the slots 52 to 55.
+const List<CardFace> _specials = [
+  CardFace.mahJong,
+  CardFace.dog,
+  CardFace.phoenix,
+  CardFace.dragon,
+];
 
 /// Index into the 17-wide rank histogram (r2..rA, mahjong, dog, phoenix,
 /// dragon) or -1.

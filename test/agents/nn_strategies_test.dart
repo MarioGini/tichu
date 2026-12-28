@@ -7,6 +7,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -21,14 +22,14 @@ void main() {
     test('a belief-input net needs the belief model, and vice versa', () {
       expect(
         () => NnPlaySelectionStrategy(
-          playerId: aiTestSelfId,
+          seat: aiSelf,
           network: Mlp(layerSizes: [withBelief, 1], seed: 1),
         ),
         throwsArgumentError,
       );
       expect(
         () => NnPlaySelectionStrategy(
-          playerId: aiTestSelfId,
+          seat: aiSelf,
           network: Mlp(layerSizes: [totalFeatureCount, 1], seed: 1),
           belief: belief,
         ),
@@ -43,21 +44,19 @@ void main() {
           Card(CardFace.two, CardColor.red),
           Card(CardFace.king, CardColor.green),
         ],
-        otherHands: const {},
       );
       final plays = [
-        for (final c in snap.hands[aiTestSelfId]!)
-          TichuTurn(TurnType.single, [c]),
+        for (final c in snap.hands[aiSelf]) getTurn([c]),
       ];
       final strategy = NnPlaySelectionStrategy(
-        playerId: aiTestSelfId,
+        seat: aiSelf,
         network: Mlp(layerSizes: [withBelief, 1], seed: 2),
         belief: belief,
       );
       final q = strategy.pointValues(snap, plays, canPass: false);
       expect(q, hasLength(2));
       expect(q.every((v) => v.isFinite), isTrue);
-      final p = belief.holderProbabilities(snap, aiTestSelfId);
+      final p = belief.holderProbabilities(snap, aiSelf);
       expect(p, hasLength(56));
     });
   });
@@ -69,7 +68,7 @@ void main() {
     final play = LoadedNet.fromBytes(bytes);
     expect(play.network.inputSize, totalFeatureCount + 56 * 3);
     expect(play.belief!.layerSizes, [stateFeatureCount, 4, 56 * 3]);
-    final agent = BotConfig(play: play).build(aiTestSelfId);
+    final agent = BotConfig(play: play).build(aiSelf);
     final strategy = agent.playPolicy as NnPlaySelectionStrategy;
     expect(strategy.belief, isNotNull);
     // A net without belief inputs carries none.
@@ -85,7 +84,7 @@ void main() {
     for (final size in [431, 320]) {
       expect(
         () => NnPlaySelectionStrategy(
-          playerId: aiTestSelfId,
+          seat: aiSelf,
           network: Mlp(layerSizes: [size, 1], seed: 1),
         ),
         throwsArgumentError,
@@ -99,7 +98,7 @@ void main() {
     Card(CardFace.king, CardColor.green),
   ];
   final plays = [
-    for (final c in hand) TichuTurn(TurnType.single, [c]),
+    for (final c in hand) getTurn([c]),
   ];
 
   group('NnPlaySelectionStrategy.selectTurnOrPass', () {
@@ -107,15 +106,13 @@ void main() {
       test('returns a legal play, never pass when pass is illegal '
           '(seed $seed)', () {
         final strategy = NnPlaySelectionStrategy(
-          playerId: aiTestSelfId,
+          seat: aiSelf,
           network: Mlp(layerSizes: [totalFeatureCount, 8, 1], seed: seed),
         );
         final snapshot = aiSnapshot(myHand: hand);
         final selected = strategy.selectTurnOrPass(
           snapshot,
           plays,
-          snapshot.deck,
-          hand,
           canPass: false,
         );
         expect(selected, isNotNull);
@@ -125,18 +122,12 @@ void main() {
 
     test('passes when no plays are legal and pass is allowed', () {
       final strategy = NnPlaySelectionStrategy(
-        playerId: aiTestSelfId,
+        seat: aiSelf,
         network: Mlp(layerSizes: [totalFeatureCount, 1], seed: 1),
       );
       final snapshot = aiSnapshot(myHand: hand);
       expect(
-        strategy.selectTurnOrPass(
-          snapshot,
-          const [],
-          snapshot.deck,
-          hand,
-          canPass: true,
-        ),
+        strategy.selectTurnOrPass(snapshot, const [], canPass: true),
         isNull,
       );
     });

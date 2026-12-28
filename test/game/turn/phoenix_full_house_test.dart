@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/game/game_play_controller.dart';
+import 'package:tichu/agents/bot_plays.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
-import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/screens/game/game_play_controller.dart';
 import 'package:tichu/screens/game/widgets/phoenix_full_house_dialog.dart';
 
 import '../../utils/test_game_fixtures.dart';
@@ -36,7 +36,7 @@ void main() {
   test('bots get only the higher reading of two pairs and the Phoenix', () {
     final nine1 = Card(CardFace.nine, CardColor.black);
     final nine2 = Card(CardFace.nine, CardColor.red);
-    final turns = generateLegalTurns(
+    final turns = botPlays(
       DeckState(TichuTurn.empty, CardFace.none),
       Hand([k1, k2, f1, f2, nine1, nine2, phoenix]),
     ).where((t) => t.type == TurnType.fullHouse).toList();

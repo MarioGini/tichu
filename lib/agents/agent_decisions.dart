@@ -1,43 +1,21 @@
 import 'dart:async';
 
+import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/game/engine_state.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/player_agent.dart';
+import 'package:tichu/game/pending_decision.dart';
 
-/// A decision the engine is waiting for from one player.
+export 'package:tichu/game/pending_decision.dart';
+
+/// Asks [PlayerAgent]s for the decisions a game waits for.
 ///
-/// Shared by every driver of [PlayerAgent]s (the app's `AiTurnRunner`, the
-/// headless training simulator, the playouts), so bots behave identically
-/// in the app and in training. Drivers add their own concerns around it.
-enum Decision {
-  /// Acknowledge the cards received in the schupf.
-  schupfReceipt,
-
-  /// Call Grand Tichu or not (8 cards seen).
-  grandTichu,
-
-  /// Before anyone passes cards: call Tichu now, so the partner can react in
-  /// the exchange? Only asked when the driver tracks these decisions.
-  preSchupfTichu,
-
-  /// Choose the three cards to pass.
-  schupf,
-
-  /// Give away the trick won with the Dragon.
-  dragonGive,
-
-  /// Play, pass or call Tichu.
-  turn,
-}
-
-/// `decision` is up to the player at `seat`.
-typedef DecisionRequest = ({Decision decision, int seat});
-
+/// Shared by every driver of agents (the app's `AiTurnRunner`, the headless
+/// training simulator, the playouts), so bots behave identically in the app
+/// and in training. Drivers add their own concerns around it.
 abstract final class AgentDecisions {
-  /// The next pending decision among players accepted by [include] (all
-  /// players when null), or null when none of them has to act.
+  /// The next [pendingDecision] among players accepted by [include].
   ///
   /// When [preSchupfDecided] is given, every seat not in it (and without a
   /// call yet) is first asked for a [Decision.preSchupfTichu] in the schupf
@@ -50,38 +28,19 @@ abstract final class AgentDecisions {
     bool Function(GamePlayer player)? include,
     Set<int>? preSchupfDecided,
   }) {
-    bool asks(int seat) => include == null || include(state.players[seat]);
-    for (var seat = 0; seat < 4; seat++) {
-      if (state.schupfUnread[seat] && asks(seat)) {
-        return (decision: Decision.schupfReceipt, seat: seat);
+    final request = pendingDecision(state, include: include);
+    if (preSchupfDecided == null || request?.decision != Decision.schupf) {
+      return request;
+    }
+    for (final GamePlayer(:seat) in state.players) {
+      if (!preSchupfDecided.contains(seat) &&
+          state.schupf[seat] == null &&
+          state.canCallTichu(seat) &&
+          (include == null || include(state.players[seat]))) {
+        return (decision: Decision.preSchupfTichu, seat: seat);
       }
     }
-    if (state.phase == GamePhase.schupf) {
-      if (preSchupfDecided != null) {
-        for (var seat = 0; seat < 4; seat++) {
-          if (!preSchupfDecided.contains(seat) &&
-              state.schupf[seat] == null &&
-              state.canCallTichu(seat) &&
-              asks(seat)) {
-            return (decision: Decision.preSchupfTichu, seat: seat);
-          }
-        }
-      }
-      for (var seat = 0; seat < 4; seat++) {
-        if (state.schupf[seat] == null && asks(seat)) {
-          return (decision: Decision.schupf, seat: seat);
-        }
-      }
-      return null;
-    }
-    final seat = state.pendingDragonGiveBy ?? state.currentSeat;
-    if (!asks(seat)) return null;
-    final decision = state.phase == GamePhase.grandTichu
-        ? Decision.grandTichu
-        : state.pendingDragonGiveBy == null
-        ? Decision.turn
-        : Decision.dragonGive;
-    return (decision: decision, seat: seat);
+    return request;
   }
 
   /// Ask [agent] for its answer to [request] and return it as an action.

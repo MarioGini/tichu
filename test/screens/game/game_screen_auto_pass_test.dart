@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
-import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/profile/auto_pass.dart';
 import 'package:tichu/screens/game/widgets/player_hand_area.dart';
 import 'package:tichu/services/diagnostics/client_log.dart';
 

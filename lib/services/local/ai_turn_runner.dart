@@ -1,13 +1,13 @@
 import 'dart:async';
 
+import 'package:tichu/agents/agent_decisions.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
-import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/services/local/local_game_state.dart';
 
 /// What the bots' search runs with: the card-location model (null: uniform

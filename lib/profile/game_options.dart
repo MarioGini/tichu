@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu/agents/bot_schupf.dart';
-import 'package:tichu/game/auto_pass.dart';
+import 'package:tichu/profile/auto_pass.dart';
 
 /// The player's in-game options, set in the game's options dialog and kept
 /// on the device for the next game.

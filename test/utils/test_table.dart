@@ -2,20 +2,19 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
-import 'package:tichu/game/auto_pass.dart';
+import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
-import 'package:tichu/game/turn/move_generator.dart';
-import 'package:tichu/game/turn/rules.dart';
+import 'package:tichu/game/turn/legal_plays.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/profile/auto_pass.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/services/diagnostics/client_log.dart';
@@ -83,9 +82,9 @@ class ScriptedBot extends PlayerAgent {
     final hand = hands[seat];
     final cards = _next < script.length
         ? script[_next++]
-        : mayPass(deck, generateLegalTurns(deck, hand))
+        : mayPass(deck, hand)
         ? const <Card>[]
-        : generateLegalTurns(deck, hand).first.cards;
+        : legalPlays(deck, hand).first.cards;
     final id = players[seat].id;
     return cards.isEmpty
         ? PassAction(playerId: id)

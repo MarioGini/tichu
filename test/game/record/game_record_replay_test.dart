@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/simulation.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/game_record_replay.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/round_log.dart';
 import 'package:tichu/game/scoring/score_state.dart';
-import 'package:tichu/game/simulation.dart';
 import 'package:tichu/screens/observe/observe_controller.dart';
 
 void main() {

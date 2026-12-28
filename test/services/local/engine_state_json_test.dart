@@ -2,13 +2,13 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/agent_decisions.dart';
 import 'package:tichu/agents/bot_agent.dart';
-import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/agents/simulation.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/simulation.dart';
 import 'package:tichu/services/local/engine_state_json.dart';
 import 'package:tichu/services/transport/game_json.dart';
 

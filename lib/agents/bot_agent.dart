@@ -4,12 +4,12 @@ import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/dragon_give_strategy.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/play_policy.dart';
+import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/agents/wish_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// A bot: each decision comes from its own component, so any of them can

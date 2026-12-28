@@ -34,7 +34,7 @@
 ## Architecture rules
 
 - Simulations (endgame search, solver, rollouts, training labels) play out
-  forks on `simulationEngine` (`lib/game/simulation.dart`), never on the
+  forks on `simulationEngine` (`lib/agents/simulation.dart`), never on the
   engine of the game being played, which may record or publish moves.
 - Only moves from outside (a person, a network client) can be illegal: the
   engine throws `IllegalActionException` and the authority server answers
@@ -42,3 +42,7 @@
   an illegal move or "no legal move" is a bug: never caught, no null/enum
   fallback. Refused lobby/match requests throw `RequestRejectedException`.
   `Error`s (`StateError`, ...) are bugs and are never caught.
+- `lib/game` holds the rules and nothing about how to play well: it never
+  imports `lib/agents` (`test/game/layers_test.dart`). `legalPlays` lists
+  every legal play; the shortlist bots choose from is `botPlays` in
+  `lib/agents/bot_plays.dart`.

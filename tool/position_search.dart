@@ -24,13 +24,13 @@ import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/shipped_bots.dart';
+import 'package:tichu/agents/simulation.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/game_record_replay.dart';
 import 'package:tichu/game/record/round_log.dart';
 import 'package:tichu/game/scoring/score_state.dart';
-import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 

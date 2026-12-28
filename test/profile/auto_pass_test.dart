@@ -1,9 +1,9 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/profile/auto_pass.dart';
 
 TichuTurn _same(TurnType type, CardFace face, int count) =>
     getTurn([for (var i = 0; i < count; i++) Card(face, CardColor.values[i])]);

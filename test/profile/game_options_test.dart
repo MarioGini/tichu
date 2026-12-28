@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu/agents/bot_schupf.dart';
-import 'package:tichu/game/auto_pass.dart';
+import 'package:tichu/profile/auto_pass.dart';
 import 'package:tichu/profile/game_options.dart';
 
 void main() {

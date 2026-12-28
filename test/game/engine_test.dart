@@ -306,14 +306,14 @@ void main() {
       expect(state.schupf, [null, null, null, null]);
     });
 
-    test('allow one Grand Tichu per team', () {
+    test('let both partners call Grand Tichu', () {
       final state = start();
       decide(state, testHumanId, call: true);
       decide(state, testOpponentLeftId, call: false);
       decide(state, testOpponentPartnerId, call: true);
 
-      expect(state.grandTichuDecisions, [true, false, false, null]);
-      expect(state.score.tichuCalls[2], TichuCall.none);
+      expect(state.grandTichuDecisions, [true, false, true, null]);
+      expect(state.score.tichuCalls[2], TichuCall.grandTichu);
     });
   });
 

@@ -1,10 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:tichu/agents/bot_plays.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/turn/move_generator.dart';
-import 'package:tichu/game/turn/rules.dart';
+import 'package:tichu/game/turn/legal_plays.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// What a player may do at their turn, in the order the play net scores it:
@@ -12,11 +12,11 @@ import 'package:tichu/game/turn/tichu_data.dart';
 class PlayOptions {
   const PlayOptions(this.turns, {required this.canPass});
 
-  /// Every legal action of the player at [seat].
+  /// Every action a bot considers for the player at [seat].
   factory PlayOptions.legal(GameSnapshot snapshot, int seat) {
     final hand = snapshot.hands[seat];
-    final turns = generateLegalTurns(snapshot.deck, hand);
-    return PlayOptions(turns, canPass: mayPass(snapshot.deck, turns));
+    final turns = botPlays(snapshot.deck, hand);
+    return PlayOptions(turns, canPass: mayPass(snapshot.deck, hand));
   }
 
   final List<TichuTurn> turns;

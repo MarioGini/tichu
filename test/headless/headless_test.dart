@@ -3,8 +3,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/agent_decisions.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
-import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/headless/headless.dart' as headless;
 import 'package:tichu/headless/recorded_games.dart';

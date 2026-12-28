@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/simulation.dart';
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/headless/play_options.dart';

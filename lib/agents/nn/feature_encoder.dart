@@ -183,10 +183,11 @@ class FeatureEncoder {
     final cards = play.hand;
     final deck = snapshot.deck;
     final lead = deck.isLead;
-    final isDog = play.length == 1 && cards.hasDog;
+    // The nets learned the Dog as a play of value -2.
+    final value = play.type == TurnType.dog ? -2.0 : play.value;
     switch (play.type) {
       case TurnType.single:
-        out[offset + (isDog ? 8 : 1)] = 1.0;
+        out[offset + 1] = 1.0;
       case TurnType.pair:
         out[offset + 2] = 1.0;
       case TurnType.triplet:
@@ -205,10 +206,10 @@ class FeatureEncoder {
         break;
     }
 
-    out[offset + 9] = _signedUnit(play.value / 25.0);
+    out[offset + 9] = _signedUnit(value / 25.0);
     out[offset + 10] = play.length / 14.0;
     if (!lead) {
-      out[offset + 11] = _signedUnit((play.value - deck.turn.value) / 25.0);
+      out[offset + 11] = _signedUnit((value - deck.turn.value) / 25.0);
     }
 
     for (var v = 2; v <= 14; v++) {

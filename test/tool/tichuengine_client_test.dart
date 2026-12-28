@@ -2,12 +2,12 @@ import 'dart:collection';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/game/agent_decisions.dart';
+import 'package:tichu/agents/agent_decisions.dart';
+import 'package:tichu/agents/bot_plays.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/turn/move_generator.dart';
-import 'package:tichu/game/turn/rules.dart';
+import 'package:tichu/game/turn/legal_plays.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../../tool/external/tichuengine_client.dart';
@@ -341,8 +341,8 @@ void _playRound(Random random) {
         }
         final deck = state.deck;
         final hand = state.hands[seat];
-        final legal = generateLegalTurns(deck, hand);
-        final canPass = mayPass(deck, legal);
+        final legal = botPlays(deck, hand);
+        final canPass = mayPass(deck, hand);
         if (canPass && (legal.isEmpty || random.nextInt(3) == 0)) {
           move(seat, 0, const [], 0);
           engine.applyAction(state, PassAction(playerId: id));

@@ -2,23 +2,15 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/agents/bot_plays.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/claim_analysis.dart';
-import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/hand.dart';
-import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/cards.dart';
 import 'ai_test_fixtures.dart';
-
-const List<CardColor> _suits = [
-  CardColor.black,
-  CardColor.green,
-  CardColor.red,
-  CardColor.blue,
-];
 
 /// Every card but the Phoenix, the Dragon and the Dog.
 final Hand _ranks = Hand.empty.rest - hand('Ph Dr Dog');
@@ -30,7 +22,6 @@ final Hand _ranks = Hand.empty.rest - hand('Ph Dr Dog');
 /// the Dog counts as beatable. The memo is shared between calls.
 int Function(Hand) referenceClaim(CardKnowledge k) {
   final memo = <Hand, int>{};
-  final deck = DeckState(TichuTurn.empty, CardFace.none);
   int order(Card card) => switch (card.face) {
     CardFace.phoenix => 99,
     CardFace.dragon => 50,
@@ -46,10 +37,7 @@ int Function(Hand) referenceClaim(CardKnowledge k) {
       if (order(card) < order(low)) low = card;
     }
     var best = 1 << 20;
-    for (final turn in [
-      ...generateLegalTurns(deck, rest),
-      ...straightFlushRuns(rest),
-    ]) {
+    for (final turn in claimPlays(rest)) {
       if (!turn.hand.contains(low)) continue;
       final isDog =
           turn.cards.length == 1 && turn.cards.first.face == CardFace.dog;
@@ -63,23 +51,15 @@ int Function(Hand) referenceClaim(CardKnowledge k) {
   return solve;
 }
 
-/// Every run of >= 5 consecutive cards of one colour in [cards], as bombs
-/// (the generator lists only the longest run per colour).
-List<TichuTurn> straightFlushRuns(Hand cards) => [
-  for (final color in _suits)
-    for (var lo = 2; lo <= 10; lo++)
-      for (var hi = lo + 4; hi <= 14; hi++)
-        if ([
-          for (var r = lo; r <= hi; r++)
-            cards.any((x) => x.color == color && faceRank(x.face) == r),
-        ].every((held) => held))
-          getTurn([
-            for (final x in cards)
-              if (x.color == color &&
-                  faceRank(x.face) >= lo &&
-                  faceRank(x.face) <= hi)
-                x,
-          ]),
+/// The plays of [hand] the claim counts: a Phoenix in more than three cards
+/// only stands for a card the hand lacks, as the nets learned it.
+List<TichuTurn> claimPlays(Hand hand) => [
+  for (final turn in botPlays(DeckState.empty(), hand))
+    if (turn.length < 4 ||
+        turn.phoenix == 0 ||
+        hand.count(CardFace.values[turn.phoenix.toInt()]) <=
+            turn.hand.count(CardFace.values[turn.phoenix.toInt()]))
+      turn,
 ];
 
 extension on ClaimSolver {
@@ -163,7 +143,7 @@ void main() {
       final turns =
           trial % 4 ==
               0 // the brute force is slow
-          ? generateLegalTurns(DeckState.empty(), mineHand)
+          ? claimPlays(mineHand)
           : const <TichuTurn>[];
       for (final turn in turns) {
         final remaining = mineHand - turn.hand;

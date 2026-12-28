@@ -1,3 +1,4 @@
+import 'package:tichu/agents/hand_plays.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/turn/full_deck.dart';
@@ -66,19 +67,18 @@ class CardKnowledge {
   bool canBeBeaten(TichuTurn play) {
     if (!isTracking || play.hand.isEmpty) return true;
     if (play.type != TurnType.fullHouse) return beaterCount(play) > 0;
-    return unseen.valuesOf(play.type, 5) & Hand.ranksAbove(play.value) != 0;
+    return unseen.valuesOf(play.type, 5) & ranksAbove(play.value) != 0;
   }
 
   /// How many distinct non-bomb plays of the unseen cards beat [play]: for
   /// a single the unseen higher cards (Phoenix and Dragon included), for
-  /// other types the higher values the unseen cards can form ([Hand.valuesOf]).
+  /// other types the higher values the unseen cards can form ([HandPlays.valuesOf]).
   /// A graded [canBeBeaten] (0 = unbeatable), except that a full house
   /// counts higher triplets without checking for a pair to go with them.
   int beaterCount(TichuTurn play) {
-    final above = Hand.ranksAbove(play.value);
+    final above = ranksAbove(play.value);
     switch (play.type) {
       case TurnType.single:
-        if (play.hand.hasDog) return 0;
         var n = play.hand.hasDragon
             ? 0
             : (unseen.hasDragon ? 1 : 0) + (unseen.hasPhoenix ? 1 : 0);

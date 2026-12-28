@@ -26,9 +26,7 @@ class DefaultDragonGiveStrategy implements DragonGiveStrategy {
     final leftCards = snapshot.hands[leftSeat].length;
     final rightCards = snapshot.hands[rightSeat].length;
 
-    if (leftCards >= rightCards) {
-      return leftSeat;
-    }
-    return rightSeat;
+    // The right one on a tie: better in playouts (rl/FINDINGS.md).
+    return leftCards > rightCards ? leftSeat : rightSeat;
   }
 }

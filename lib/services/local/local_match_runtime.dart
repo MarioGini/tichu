@@ -1,11 +1,11 @@
 import 'dart:async';
 
+import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/record/game_record.dart';
 import 'package:tichu/services/local/ai_turn_runner.dart';
 import 'package:tichu/services/local/local_game_state.dart';

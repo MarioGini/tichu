@@ -2,15 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:tichu/agents/agent_decisions.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/tichu_ai.dart';
-import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
-import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/legal_plays.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
@@ -220,7 +220,7 @@ class _ExternalPlayer implements AiPlayer {
     Hand hand,
   ) {
     if (answer['pass'] == true) {
-      if (!mayPass(deck, generateLegalTurns(deck, hand))) {
+      if (!mayPass(deck, hand)) {
         throw const ExternalBotException('passed where it must play');
       }
       return PassAction(playerId: playerId);

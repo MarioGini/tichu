@@ -1,8 +1,8 @@
-import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/pending_decision.dart';
 import 'package:tichu/game/record/round_log.dart';
 import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/hand.dart';
@@ -97,7 +97,7 @@ void _callGrandTichu(
   String text,
 ) {
   while (true) {
-    final request = AgentDecisions.next(state);
+    final request = pendingDecision(state);
     if (request?.decision != Decision.grandTichu) {
       throw FormatException('no Grand Tichu decision left for: $text');
     }
@@ -115,7 +115,7 @@ void _callGrandTichu(
 /// decisions (a call for the players in [grand]) and schupf receipts.
 void _answerUnlogged(GameEngine engine, GameEngineState state, Set<int> grand) {
   while (true) {
-    final request = AgentDecisions.next(state);
+    final request = pendingDecision(state);
     if (request == null) return;
     final (:decision, :seat) = request;
     final id = state.players[seat].id;

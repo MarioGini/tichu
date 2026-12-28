@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
@@ -26,8 +27,8 @@ List<GamePlayer> _players({bool bot = false}) => [
       player,
 ];
 
-final _nine = TichuTurn(TurnType.single, [Card(CardFace.nine, CardColor.red)]);
-final _ten = TichuTurn(TurnType.single, [Card(CardFace.ten, CardColor.red)]);
+final TichuTurn _nine = getTurn([Card(CardFace.nine, CardColor.red)]);
+final TichuTurn _ten = getTurn([Card(CardFace.ten, CardColor.red)]);
 
 /// Joana holds [cards] cards and has just played [played], if any.
 PlayerSnapshot _table({required int cards, TichuTurn? played}) =>

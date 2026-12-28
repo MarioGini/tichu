@@ -256,7 +256,7 @@ class EndgameTable {
 class _BudgetExceeded implements Exception {}
 
 /// The wishes the Mah Jong may set: none and every rank 2..A.
-const List<CardFace> _wishOptions = [CardFace.none, ...CardFace.ranks];
+final List<CardFace> _wishOptions = [CardFace.none, ...CardFace.ranks];
 
 /// The rank (2..14) of [wish], 0 for none.
 int _wishRank(CardFace wish) =>

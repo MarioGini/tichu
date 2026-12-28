@@ -2,13 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/auto_pass.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/widgets/player_hand_area.dart';
 import 'package:tichu/services/diagnostics/client_log.dart';
 
 import '../../utils/test_table.dart';
 
-final _straight = TichuTurn(TurnType.straight, [
+final TichuTurn _straight = getTurn([
   for (final face in CardFace.ranks.take(5)) Card(face, CardColor.red),
 ]);
 
@@ -54,7 +55,7 @@ void main() {
       final backend = await _start(
         tester,
         hand: [Card(CardFace.two, CardColor.green)],
-        trick: TichuTurn(TurnType.single, [Card(CardFace.ace, CardColor.red)]),
+        trick: getTurn([Card(CardFace.ace, CardColor.red)]),
       );
 
       await tester.pump(Duration.zero);
@@ -100,7 +101,7 @@ void main() {
     final backend = await _start(
       tester,
       hand: [Card(CardFace.ace, CardColor.green)],
-      trick: TichuTurn(TurnType.single, [Card(CardFace.two, CardColor.red)]),
+      trick: getTurn([Card(CardFace.two, CardColor.red)]),
     );
 
     await tester.pump(const Duration(seconds: 2));
@@ -128,7 +129,7 @@ void main() {
     final backend = await _start(
       tester,
       hand: [Card(CardFace.two, CardColor.green)],
-      trick: TichuTurn(TurnType.single, [Card(CardFace.ace, CardColor.red)]),
+      trick: getTurn([Card(CardFace.ace, CardColor.red)]),
     );
     bool handActive() =>
         tester.widget<PlayerHandArea>(find.byType(PlayerHandArea)).isActive;

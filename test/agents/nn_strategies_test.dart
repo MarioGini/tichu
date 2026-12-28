@@ -7,6 +7,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/shipped_bots.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -45,7 +46,7 @@ void main() {
         ],
       );
       final plays = [
-        for (final c in snap.hands[aiSelf]) TichuTurn(TurnType.single, [c]),
+        for (final c in snap.hands[aiSelf]) getTurn([c]),
       ];
       final strategy = NnPlaySelectionStrategy(
         seat: aiSelf,
@@ -97,7 +98,7 @@ void main() {
     Card(CardFace.king, CardColor.green),
   ];
   final plays = [
-    for (final c in hand) TichuTurn(TurnType.single, [c]),
+    for (final c in hand) getTurn([c]),
   ];
 
   group('NnPlaySelectionStrategy.selectTurnOrPass', () {

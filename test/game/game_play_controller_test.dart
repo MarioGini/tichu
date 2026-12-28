@@ -48,7 +48,7 @@ void main() {
         schupfAckPending: false,
       );
 
-      final lowPair = TichuTurn(TurnType.pair, [
+      final lowPair = getTurn([
         c(CardFace.four, CardColor.black),
         c(CardFace.four, CardColor.red),
       ]);
@@ -60,7 +60,7 @@ void main() {
           c(CardFace.king, CardColor.green),
         ];
         final snapshot = following(
-          TichuTurn(TurnType.single, [c(CardFace.four, CardColor.black)]),
+          getTurn([c(CardFace.four, CardColor.black)]),
           hand,
         );
 
@@ -77,7 +77,7 @@ void main() {
           c(CardFace.jack, CardColor.black),
         ];
         final snapshot = following(
-          TichuTurn(TurnType.pair, [
+          getTurn([
             c(CardFace.four, CardColor.black),
             c(CardFace.four, CardColor.red),
           ]),
@@ -97,7 +97,7 @@ void main() {
           phoenix,
         ];
         final snapshot = following(
-          TichuTurn(TurnType.pair, [
+          getTurn([
             c(CardFace.four, CardColor.black),
             c(CardFace.four, CardColor.red),
           ]),
@@ -116,7 +116,7 @@ void main() {
           c(CardFace.queen, CardColor.green),
         ];
         final snapshot = following(
-          TichuTurn(TurnType.pair, [
+          getTurn([
             c(CardFace.four, CardColor.black),
             c(CardFace.four, CardColor.red),
           ]),
@@ -136,7 +136,7 @@ void main() {
           c(CardFace.queen, CardColor.black),
         ];
         final snapshot = following(
-          TichuTurn(TurnType.pair, [
+          getTurn([
             c(CardFace.four, CardColor.black),
             c(CardFace.four, CardColor.red),
           ]),
@@ -193,7 +193,7 @@ void main() {
           c(CardFace.nine, CardColor.blue),
           c(CardFace.nine, CardColor.green),
         ];
-        final snapshot = following(TichuTurn(TurnType.empty, const []), hand);
+        final snapshot = following(TichuTurn.empty, hand);
 
         expect(tap(snapshot, hand, {}, 0), {0});
       });
@@ -222,7 +222,7 @@ void main() {
           c(CardFace.eight, CardColor.blue),
         ];
         final snapshot = following(
-          TichuTurn(TurnType.straight, [
+          getTurn([
             c(CardFace.two, CardColor.red),
             c(CardFace.three, CardColor.blue),
             c(CardFace.four, CardColor.green),
@@ -247,7 +247,7 @@ void main() {
           c(CardFace.nine, CardColor.green),
         ];
         final snapshot = following(
-          TichuTurn(TurnType.fullHouse, [
+          getTurn([
             c(CardFace.two, CardColor.red),
             c(CardFace.two, CardColor.blue),
             c(CardFace.two, CardColor.green),
@@ -279,7 +279,7 @@ void main() {
       final snapshot = buildPlayerSnapshot(
         currentPlayerId: testHumanId,
         hand: [card],
-        deck: DeckState(TichuTurn(TurnType.empty, const []), CardFace.none),
+        deck: DeckState(TichuTurn.empty, CardFace.none),
       );
 
       final resolved = controller.resolveSelectedTurn(
@@ -315,7 +315,7 @@ void main() {
       final snapshot = buildPlayerSnapshot(
         currentPlayerId: testHumanId,
         hand: [card],
-        deck: DeckState(TichuTurn(TurnType.empty, const []), CardFace.none),
+        deck: DeckState(TichuTurn.empty, CardFace.none),
       );
 
       final canPlay = controller.canPlaySelected(
@@ -334,9 +334,7 @@ void main() {
         currentPlayerId: testHumanId,
         hand: [Card(CardFace.two, CardColor.green)],
         deck: DeckState(
-          TichuTurn(TurnType.single, [
-            Card(CardFace.dragon, CardColor.special),
-          ]),
+          getTurn([Card(CardFace.dragon, CardColor.special)]),
           CardFace.none,
         ),
       );
@@ -357,7 +355,7 @@ void main() {
         currentPlayerId: testHumanId,
         hand: [ace],
         deck: DeckState(
-          TichuTurn(TurnType.single, [Card(CardFace.king, CardColor.red)]),
+          getTurn([Card(CardFace.king, CardColor.red)]),
           CardFace.ace,
         ),
       );
@@ -378,9 +376,7 @@ void main() {
         currentPlayerId: testHumanId,
         hand: [ace],
         deck: DeckState(
-          TichuTurn(TurnType.single, [
-            Card(CardFace.dragon, CardColor.special),
-          ]),
+          getTurn([Card(CardFace.dragon, CardColor.special)]),
           CardFace.ace,
         ),
       );
@@ -406,7 +402,7 @@ void main() {
       final snapshot = buildPlayerSnapshot(
         currentPlayerId: testHumanId,
         hand: fullHouseHand,
-        deck: DeckState(TichuTurn(TurnType.empty, const []), CardFace.none),
+        deck: DeckState(TichuTurn.empty, CardFace.none),
       );
 
       final shouldAutoSelect = controller.shouldAutoSelectFinisher(

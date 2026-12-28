@@ -2,6 +2,7 @@ import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/local/table_authority.dart';
@@ -58,7 +59,7 @@ class StaticMultiplayerEngine extends GameEngine {
     switch (action) {
       case PlayTurnAction():
         state.hands[seat] = state.hands[seat] - Hand(action.cards);
-        final turn = TichuTurn(TurnType.single, action.cards);
+        final turn = getTurn(action.cards);
         state
           ..lastPlayedBy = seat
           ..lastPlayedTurn = turn
@@ -67,7 +68,7 @@ class StaticMultiplayerEngine extends GameEngine {
       case PassAction():
         state
           ..lastPlayedBy = seat
-          ..lastPlayedTurn = TichuTurn(TurnType.none, const [])
+          ..lastPlayedTurn = TichuTurn.invalid
           ..currentSeat = (state.currentSeat + 1) % 4;
       default:
         break;

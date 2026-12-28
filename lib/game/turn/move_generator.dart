@@ -51,10 +51,10 @@ class _Plays {
   int _key2 = 0;
   int _wild = 0;
 
-  /// Takes the cards of rank [v] in [colors].
+  /// Takes the cards of rank [v] in [colors], or puts back those taken.
   void _take(int v, int colors) {
-    _key1 |= (colors & 1 | (colors & 2) << 12) << (v - 2);
-    _key2 |= (colors >> 2 & 1 | (colors & 8) << 10) << (v - 2);
+    _key1 ^= (colors & 1 | (colors & 2) << 12) << (v - 2);
+    _key2 ^= (colors >> 2 & 1 | (colors & 8) << 10) << (v - 2);
   }
 
   /// Takes the [n] highest-coloured cards of rank [v] (1: the Mah Jong), the
@@ -89,31 +89,23 @@ class _Plays {
 
   List<TichuTurn> on(TichuTurn top) {
     const any = double.negativeInfinity;
-    final above = top.value;
-    final length = top.length;
-    switch (top.type) {
-      case TurnType.none || TurnType.empty || TurnType.dog:
-        _singles(any, top);
-        _sets(2, any);
-        _sets(3, any);
-        for (var n = 5; _straights(n, any); n++) {}
-        for (var n = 2; _pairStraights(n, any); n++) {}
-        _fullHouses(any);
-      case TurnType.single:
-        _singles(above, top);
-      case TurnType.pair:
-        _sets(2, above);
-      case TurnType.triplet:
-        _sets(3, above);
-      case TurnType.straight:
-        _straights(length, above);
-      case TurnType.pairStraight:
-        _pairStraights(length ~/ 2, above);
-      case TurnType.fullHouse:
-        _fullHouses(above);
-      case TurnType.bomb:
+    final lead = top.hand.isEmpty || top.type == TurnType.dog;
+    final above = lead ? any : top.value;
+    final type = top.type;
+
+    if (lead || type == TurnType.single) _singles(above, top);
+    if (lead || type == TurnType.pair) _sets(2, above);
+    if (lead || type == TurnType.triplet) _sets(3, above);
+    if (lead) {
+      for (var n = 5; _straights(TurnType.straight, 1, n, any); n++) {}
+      for (var n = 2; _straights(TurnType.pairStraight, 2, n, any); n++) {}
+    } else if (type == TurnType.straight) {
+      _straights(type, 1, top.length, above);
+    } else if (type == TurnType.pairStraight) {
+      _straights(type, 2, top.length ~/ 2, above);
     }
-    _bombs(top.type == TurnType.bomb ? above : any);
+    if (lead || type == TurnType.fullHouse) _fullHouses(above);
+    _bombs(type == TurnType.bomb ? above : any);
     return turns;
   }
 
@@ -150,15 +142,12 @@ class _Plays {
         turns.add(rankTurn(v, colors | phoenix));
         continue;
       }
-      if (!hand.hasFlush) {
-        best = colors;
-        break;
-      }
-      final kept = _flushCardsWithout(v, colors);
+      final kept = hand.hasFlush ? _flushCardsWithout(v, colors) : 0;
       if (kept > bestKept) {
         best = colors;
         bestKept = kept;
       }
+      if (!hand.hasFlush) break;
     }
     if (best != 0) turns.add(rankTurn(v, best | phoenix));
   }
@@ -175,46 +164,26 @@ class _Plays {
     return kept;
   }
 
-  /// Straights take the highest-coloured card of each rank. One that is all
-  /// in one suit (a bomb) takes another card of its lowest rank that has one,
-  /// and is left out when none has. Whether there are any straights of
-  /// [length], and so perhaps longer ones.
-  bool _straights(int length, double above) {
-    final all = hand.valuesOf(TurnType.straight, length);
+  /// The straights ([size] 1) or pair straights (2) of so many [ranks], each
+  /// of the highest-coloured cards. A straight all in one suit (a bomb)
+  /// takes another card of its lowest rank that has one, and is left out when
+  /// none has. Whether there are any on a lead, and so perhaps longer ones.
+  bool _straights(TurnType type, int size, int ranks, double above) {
+    final all = hand.valuesOf(type, size * ranks);
     var tops = all & Hand.ranksAbove(above);
     for (; tops != 0; tops ^= 1 << tops.bitLength - 1) {
       final top = tops.bitLength - 1;
-      var suit = 15;
-      for (var v = top; v > top - length; v--) {
-        suit &= _takeHighest(v, 1);
+      var suit = size == 1 ? 15 : 0;
+      for (var v = top; v > top - ranks; v--) {
+        suit &= _takeHighest(v, size);
       }
-      for (var v = top - length + 1; suit != 0; v++) {
-        if (v > top) {
-          _clear();
-          break;
-        }
+      for (var v = top - ranks + 1; suit != 0 && v <= top; v++) {
         final others = hand.colorsOf(v) & ~suit;
         if (others == 0) continue;
-        _clear();
-        for (var w = top; w > top - length; w--) {
-          _take(w, w == v ? others & -others : suit);
-        }
+        _take(v, suit | others & -others);
         suit = 0;
       }
-      if (_key1 | _key2 != 0) _play(TurnType.straight, top.toDouble());
-    }
-    return all != 0;
-  }
-
-  bool _pairStraights(int pairs, double above) {
-    final all = hand.valuesOf(TurnType.pairStraight, 2 * pairs);
-    var tops = all & Hand.ranksAbove(above);
-    for (; tops != 0; tops ^= 1 << tops.bitLength - 1) {
-      final top = tops.bitLength - 1;
-      for (var v = top; v > top - pairs; v--) {
-        _takeHighest(v, 2);
-      }
-      _play(TurnType.pairStraight, top.toDouble());
+      suit == 0 ? _play(type, top.toDouble()) : _clear();
     }
     return all != 0;
   }
@@ -277,15 +246,17 @@ final List<TichuTurn?> _rankTurns = List.filled(18 * 32, null);
 /// [colors] (bit 4: the special colour, see [cardOf]). Each is made once:
 /// most turns of a playout are one of them.
 TichuTurn rankTurn(int v, int colors) =>
-    _rankTurns[v * 32 + colors] ??= TichuTurn(
-      switch (bitCount(colors)) {
-        1 => TurnType.single,
-        2 => TurnType.pair,
-        3 => TurnType.triplet,
-        _ => TurnType.bomb,
-      },
-      List.unmodifiable([
-        for (var color = 4; color >= 0; color--)
-          if (colors & (1 << color) != 0) cardOf(v, color),
+    _rankTurns[v * 32 + colors] ??= TichuTurn.of(
+      const [
+        TurnType.single,
+        TurnType.pair,
+        TurnType.triplet,
+        TurnType.bomb,
+      ][bitCount(colors) - 1],
+      Hand([
+        for (var color = 0; color < 5; color++)
+          if (colors & 1 << color != 0) cardOf(v, color),
       ]),
+      Card.getValue(CardFace.values[v]),
+      colors & _phoenixSet != 0 && CardFace.values[v].isRank ? v.toDouble() : 0,
     );

@@ -22,21 +22,7 @@ enum CardFace {
   dog;
 
   /// The thirteen ranks, two to ace.
-  static const List<CardFace> ranks = [
-    two,
-    three,
-    four,
-    five,
-    six,
-    seven,
-    eight,
-    nine,
-    ten,
-    jack,
-    queen,
-    king,
-    ace,
-  ];
+  static final List<CardFace> ranks = values.sublist(two.index, dragon.index);
 
   /// One of [ranks].
   bool get isRank => index >= two.index && index <= ace.index;
@@ -85,40 +71,22 @@ class Card {
   int get hashCode => face.index + 5 * color.index + value.toInt() * 17;
 }
 
-// Cards are sorted based on their value. This sorts in descending order.
+/// From high to low by value, then by colour.
 int compareCards(Card a, Card b) {
-  final valueComparison = b.value.compareTo(a.value);
-  if (valueComparison != 0) {
-    return valueComparison;
-  }
-
-  final colorComparison = b.color.index.compareTo(a.color.index);
-  if (colorComparison != 0) {
-    return colorComparison;
-  }
-
-  return b.face.index.compareTo(a.face.index);
+  final byValue = b.value.compareTo(a.value);
+  return byValue != 0 ? byValue : b.color.index - a.color.index;
 }
 
-/// Display rank for hand ordering — specials get fixed positions so the
-/// player sees them in a consistent, intuitive spot (dragon/phoenix high,
-/// mahjong low, dog lowest).
-int displayRank(Card card) => switch (card.face) {
-  CardFace.dragon => 1000,
-  CardFace.phoenix => 900,
-  CardFace.mahJong => 0,
-  CardFace.dog => -100,
-  _ => 100 + Card.getValue(card.face).toInt(),
-};
-
-/// Sort comparator for hand display (descending by display rank, then color,
-/// then face). Use with [List.sort].
+/// The order of a hand on the screen: the Dragon, the Phoenix, the ranks
+/// from high to low, the Mah Jong and the Dog.
 int compareCardsForDisplay(Card a, Card b) {
-  final rankCmp = displayRank(b).compareTo(displayRank(a));
-  if (rankCmp != 0) return rankCmp;
-  final colorCmp = b.color.index.compareTo(a.color.index);
-  if (colorCmp != 0) return colorCmp;
-  return b.face.index.compareTo(a.face.index);
+  int place(Card card) => switch (card.face) {
+    CardFace.dog => 0,
+    CardFace.dragon => CardFace.values.length,
+    final face => face.index,
+  };
+  final byPlace = place(b) - place(a);
+  return byPlace != 0 ? byPlace : b.color.index - a.color.index;
 }
 
 enum TurnType {
@@ -137,25 +105,15 @@ enum TurnType {
 /// A play: what the cards of [hand] make.
 @immutable
 class TichuTurn {
-  /// [cards] as a play of [type], which they must make.
-  factory TichuTurn(TurnType type, List<Card> cards) {
-    final values = [for (final card in cards) card.value]..sort();
-    return TichuTurn.of(type, Hand(cards), switch (type) {
-      TurnType.none => 0,
-      TurnType.empty || TurnType.dog => 1,
-      TurnType.bomb => bombValue(cards.length, values.last),
-      // The third of five in order is one of the triplet.
-      TurnType.fullHouse => values[2],
-      _ => values.last,
-    }, phoenixValueIn(cards) ?? 0);
-  }
-
   /// The play of [value] that [hand] makes as [type], its Phoenix, if any,
   /// standing for [phoenix].
   TichuTurn.of(this.type, this.hand, this.value, [this.phoenix = 0]);
 
-  /// No turn: cards that make no play, or an empty trick.
+  /// No turn: a pass, or cards that make no play.
   static final TichuTurn invalid = TichuTurn.of(TurnType.none, Hand.empty, 0);
+
+  /// The top of a trick without plays.
+  static final TichuTurn empty = TichuTurn.of(TurnType.empty, Hand.empty, 1);
 
   final TurnType type;
   final Hand hand;
@@ -173,22 +131,15 @@ class TichuTurn {
   /// The cards from high to low ([compareCards]), a full house's triplet
   /// first, the Phoenix with its value. Listed when first asked for: most
   /// plays only get compared.
-  late final List<Card> cards = List.unmodifiable(_listed());
-
-  Iterable<Card> _listed() {
-    if (!hand.hasPhoenix && type != TurnType.fullHouse) {
-      return hand.cards.reversed;
-    }
-    final all = [
+  late final List<Card> cards = List.unmodifiable(
+    <Card>[
       for (final card in hand.cards)
         if (card.face == CardFace.phoenix) Card.phoenix(phoenix) else card,
-    ]..sort(compareCards);
-    if (type != TurnType.fullHouse) return all;
-    return [
-      ...all.where((card) => card.value == value),
-      ...all.where((card) => card.value != value),
-    ];
-  }
+    ]..sort((a, b) {
+      final triplet = type == TurnType.fullHouse && a.value != b.value;
+      return triplet ? (a.value == value ? -1 : 1) : compareCards(a, b);
+    }),
+  );
 
   /// A bomb's value: four of a kind its rank, a straight flush 20 per card
   /// beyond four plus its top card, so a longer one beats a shorter one and
@@ -200,20 +151,11 @@ class TichuTurn {
   bool operator ==(Object other) =>
       other is TichuTurn &&
       type == other.type &&
-      value == other.value &&
       phoenix == other.phoenix &&
       hand == other.hand;
 
   @override
-  int get hashCode => Object.hash(type, value, hand);
-}
-
-/// The value of the Phoenix among [cards], or null.
-double? phoenixValueIn(List<Card> cards) {
-  for (final card in cards) {
-    if (card.face == CardFace.phoenix) return card.value;
-  }
-  return null;
+  int get hashCode => Object.hash(type, phoenix, hand);
 }
 
 /// The top play of the trick and the wish in force.
@@ -225,14 +167,8 @@ class DeckState {
   const DeckState(this.turn, this.wish);
 
   /// No play yet: the next player leads.
-  DeckState.empty([this.wish = CardFace.none]) : turn = _emptyTurn;
-
-  static final TichuTurn _emptyTurn = TichuTurn.of(
-    TurnType.empty,
-    Hand.empty,
-    1,
-  );
+  DeckState.empty([this.wish = CardFace.none]) : turn = TichuTurn.empty;
 
   /// Whether the next player leads: anything may be played, but not passed.
-  bool get isLead => turn.type == TurnType.empty || turn.type == TurnType.none;
+  bool get isLead => turn.hand.isEmpty;
 }

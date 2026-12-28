@@ -1,19 +1,17 @@
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// The 56 cards of the game.
+/// The 56 cards of the game, in the order that seeded shuffles start from.
 final List<Card> fullDeck = List.unmodifiable([
-  for (final color in const [
-    CardColor.green,
-    CardColor.blue,
-    CardColor.black,
-    CardColor.red,
-  ]) ...[
-    Card(CardFace.ace, color),
-    for (final face in CardFace.ranks)
-      if (face != CardFace.ace) Card(face, color),
+  for (final color in const [1, 3, 0, 2]) ...[
+    cardOf(CardFace.ace.index, color),
+    for (final face in CardFace.ranks.take(12)) cardOf(face.index, color),
   ],
-  Card(CardFace.mahJong, CardColor.special),
-  Card(CardFace.phoenix, CardColor.special),
-  Card(CardFace.dog, CardColor.special),
-  Card(CardFace.dragon, CardColor.special),
+  for (final face in const [
+    CardFace.mahJong,
+    CardFace.phoenix,
+    CardFace.dog,
+    CardFace.dragon,
+  ])
+    cardOf(face.index, 4),
 ]);

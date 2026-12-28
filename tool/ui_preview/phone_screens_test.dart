@@ -14,6 +14,7 @@ import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/theme/app_theme.dart';
@@ -88,12 +89,12 @@ void main() {
         testOpponentRightId: 11,
       },
       lastPlayedBy: testOpponentRightId,
-      lastPlayedTurn: TichuTurn(TurnType.pair, [
+      lastPlayedTurn: getTurn([
         Card(CardFace.eight, CardColor.red),
         Card(CardFace.eight, CardColor.green),
       ]),
       deck: DeckState(
-        TichuTurn(TurnType.pair, [
+        getTurn([
           Card(CardFace.eight, CardColor.red),
           Card(CardFace.eight, CardColor.green),
         ]),

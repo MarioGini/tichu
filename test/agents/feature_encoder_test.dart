@@ -24,7 +24,7 @@ void main() {
     final enc = FeatureEncoder(snapshot: snap, seat: aiSelf);
     expect(enc.stateFeatures.length, stateFeatureCount);
     expect(
-      enc.actionFeatures(TichuTurn(TurnType.single, [c(CardFace.two)])).length,
+      enc.actionFeatures(getTurn([c(CardFace.two)])).length,
       actionFeatureCount,
     );
   });
@@ -99,36 +99,29 @@ void main() {
     );
     final enc = FeatureEncoder(snapshot: snap, seat: aiSelf);
 
-    final pairOfSevens = enc.actionFeatures(
-      TichuTurn(TurnType.pair, [mine[0], mine[1]]),
-    );
+    final pairOfSevens = enc.actionFeatures(getTurn([mine[0], mine[1]]));
     expect(pairOfSevens[2], 1.0); // type_pair
     expect(pairOfSevens[22], 1.0); // breaks_bomb
     expect(pairOfSevens[23 + 5], 0.5); // two sevens in histogram
     expect(pairOfSevens[40], 3 / 14); // three cards left
 
-    final three = enc.actionFeatures(TichuTurn(TurnType.single, [mine[4]]));
+    final three = enc.actionFeatures(getTurn([mine[4]]));
     expect(three[22], 0.0); // bomb intact
     expect(three[21], 0.0); // ace of left beats a three
     expect(three[41 + 3], 0.5); // one bomb remains (bombs / 2)
 
-    final bomb = enc.actionFeatures(
-      TichuTurn(TurnType.bomb, mine.sublist(0, 4)),
-    );
+    final bomb = enc.actionFeatures(getTurn(mine.sublist(0, 4)));
     expect(bomb[7], 1.0);
     expect(bomb[22], 0.0);
 
-    final pass = enc.actionFeatures(
-      TichuTurn(TurnType.none, const []),
-      isPass: true,
-    );
+    final pass = enc.actionFeatures(TichuTurn.invalid, isPass: true);
     expect(pass[0], 1.0);
     expect(pass[40], 5 / 14);
   });
 
   test('action: unbeatable single and overtaking partner', () {
     final deck = DeckState(
-      TichuTurn(TurnType.single, [c(CardFace.ten, CardColor.green)]),
+      getTurn([c(CardFace.ten, CardColor.green)]),
       CardFace.none,
     );
     final mine = [c(CardFace.ace, CardColor.red), c(CardFace.jack)];
@@ -149,10 +142,10 @@ void main() {
     expect(f[slot('trick', 10)], 0.2); // 10 points
     expect(f[slot('trick', 13)], 1.0); // partner is winning
 
-    final ace = enc.actionFeatures(TichuTurn(TurnType.single, [mine[0]]));
+    final ace = enc.actionFeatures(getTurn([mine[0]]));
     expect(ace[18], 1.0); // overtakes partner
     expect(ace[21], 1.0); // nothing unseen beats it (no dragon/phoenix out)
-    final jack = enc.actionFeatures(TichuTurn(TurnType.single, [mine[1]]));
+    final jack = enc.actionFeatures(getTurn([mine[1]]));
     expect(jack[21], 0.0); // king of left beats it
   });
 
@@ -172,17 +165,17 @@ void main() {
     );
     final enc = FeatureEncoder(snapshot: snap, seat: aiSelf);
     // Unseen: K, 2, 2, 4. Only the king beats the jack.
-    final jack = enc.actionFeatures(TichuTurn(TurnType.single, [mine[1]]));
+    final jack = enc.actionFeatures(getTurn([mine[1]]));
     expect(jack[actionBeatOffset], closeTo(1 / 16, 1e-9));
     expect(jack[actionBeatOffset + 1], closeTo(1 / 4, 1e-9));
     expect(jack[actionBeatOffset + 2], 1.0); // left holds 2 cards
     expect(jack[actionBeatOffset + 3], 1.0); // right holds 1 card
     // K, 4 beat the three (the twos do not).
-    final three = enc.actionFeatures(TichuTurn(TurnType.single, [mine[2]]));
+    final three = enc.actionFeatures(getTurn([mine[2]]));
     expect(three[actionBeatOffset], closeTo(2 / 16, 1e-9));
     expect(three[actionBeatOffset + 1], closeTo(2 / 4, 1e-9));
     // Nothing beats the ace: all four zero.
-    final ace = enc.actionFeatures(TichuTurn(TurnType.single, [mine[0]]));
+    final ace = enc.actionFeatures(getTurn([mine[0]]));
     expect(ace.sublist(actionBeatOffset), [0.0, 0.0, 0.0, 0.0]);
   });
 
@@ -214,7 +207,7 @@ void main() {
           aiPartner: [c(CardFace.two)],
           aiRight: [c(CardFace.three)],
         },
-      ).actionFeatures(TichuTurn(TurnType.single, [ace]));
+      ).actionFeatures(getTurn([ace]));
       expect(withDragon[21], 0.0);
 
       final withPhoenix = encoderFor(
@@ -224,13 +217,13 @@ void main() {
           aiPartner: [c(CardFace.two)],
           aiRight: [c(CardFace.three)],
         },
-      ).actionFeatures(TichuTurn(TurnType.single, [ace]));
+      ).actionFeatures(getTurn([ace]));
       expect(withPhoenix[21], 0.0);
     });
 
     test('pair of kings: beaten by two unseen aces or ace + phoenix', () {
       final kings = [c(CardFace.king), c(CardFace.king, CardColor.red)];
-      final play = TichuTurn(TurnType.pair, kings);
+      final play = getTurn(kings);
 
       final oneAce = encoderFor(kings, {
         aiLeft: [c(CardFace.ace)],
@@ -267,7 +260,7 @@ void main() {
         },
       );
       final enc = FeatureEncoder(snapshot: snap, seat: aiSelf);
-      expect(enc.actionFeatures(TichuTurn(TurnType.single, [dragon]))[21], 1.0);
+      expect(enc.actionFeatures(getTurn([dragon]))[21], 1.0);
       expect(enc.stateFeatures[slot('self', 14)], 1.0); // bomb possible
     });
   });
@@ -511,18 +504,13 @@ void main() {
 
     const o = actionClaimOffset;
     // Playing the five leaves KK: no beatable combination left.
-    final afterFive = enc.actionFeatures(TichuTurn(TurnType.single, [five]));
+    final afterFive = enc.actionFeatures(getTurn([five]));
     expect(afterFive.sublist(o, o + 3), [0.0, 1 / 7, 1.0]);
     // Breaking the kings leaves K + 5: two beatable singles.
-    final afterKing = enc.actionFeatures(
-      TichuTurn(TurnType.single, [kings.first]),
-    );
+    final afterKing = enc.actionFeatures(getTurn([kings.first]));
     expect(afterKing.sublist(o, o + 3), [0.5, 0.0, 0.0]);
     // Pass: the hand as it is.
-    final pass = enc.actionFeatures(
-      TichuTurn(TurnType.none, const []),
-      isPass: true,
-    );
+    final pass = enc.actionFeatures(TichuTurn.invalid, isPass: true);
     expect(pass.sublist(o, o + 3), [0.25, 1 / 7, 1.0]);
   });
 }

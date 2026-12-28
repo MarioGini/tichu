@@ -6,6 +6,7 @@ import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -74,7 +75,7 @@ class _FixedSchupf implements SchupfStrategy {
 }
 
 DeckState _single(CardFace face, {CardFace wish = CardFace.none}) =>
-    DeckState(TichuTurn(TurnType.single, [Card(face, CardColor.black)]), wish);
+    DeckState(getTurn([Card(face, CardColor.black)]), wish);
 
 void main() {
   late _FirstTurnPolicy policy;

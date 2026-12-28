@@ -36,8 +36,8 @@ class GameEngineState {
   GamePhase phase;
   int currentSeat;
 
-  /// The trick: its top play, who made it, the points of its cards and the passes
-  /// since. The top play and its player stay after the trick is won.
+  /// The trick: its top play, who made it, the points of its cards and the
+  /// passes since. The top play and its player stay after the trick is won.
   DeckState deck = DeckState.empty();
   int? lastPlayedBy;
   TichuTurn? lastPlayedTurn;
@@ -87,14 +87,9 @@ class GameEngineState {
       !hasPlayed[seat] && score.tichuCalls[seat] == TichuCall.none;
 
   /// Whether a person has yet to acknowledge the cards passed to them.
-  bool get awaitsPerson {
-    for (var seat = 0; seat < 4; seat++) {
-      if (schupfUnread[seat] && players[seat].type == PlayerType.human) {
-        return true;
-      }
-    }
-    return false;
-  }
+  bool get awaitsPerson => players.any(
+    (player) => player.type == PlayerType.human && schupfUnread[player.seat],
+  );
 
   /// Independent copy of the whole state (cards, turns, actions and the
   /// score are immutable and shared).

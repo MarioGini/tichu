@@ -2,6 +2,7 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// The wire format of the game: what the table sends its players and they
@@ -55,10 +56,9 @@ Json turnToJson(TichuTurn turn) => {
 
 TichuTurn turnFromJson(Object? json) {
   final turn = json! as Map;
-  return TichuTurn(
-    enumByName(TurnType.values, turn['type']),
-    cardsFromJson(turn['cards']),
-  );
+  return turn['type'] == TurnType.empty.name
+      ? TichuTurn.empty
+      : getTurn(cardsFromJson(turn['cards']));
 }
 
 DeckState deckFromJson(Object? json) {

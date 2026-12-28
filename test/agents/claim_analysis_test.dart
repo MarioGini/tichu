@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/claim_analysis.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/move_generator.dart';
@@ -29,7 +30,7 @@ final Hand _ranks = Hand.empty.rest - hand('Ph Dr Dog');
 /// the Dog counts as beatable. The memo is shared between calls.
 int Function(Hand) referenceClaim(CardKnowledge k) {
   final memo = <Hand, int>{};
-  final deck = DeckState(TichuTurn(TurnType.empty, const []), CardFace.none);
+  final deck = DeckState(TichuTurn.empty, CardFace.none);
   int order(Card card) => switch (card.face) {
     CardFace.phoenix => 99,
     CardFace.dragon => 50,
@@ -72,7 +73,7 @@ List<TichuTurn> straightFlushRuns(Hand cards) => [
           for (var r = lo; r <= hi; r++)
             cards.any((x) => x.color == color && faceRank(x.face) == r),
         ].every((held) => held))
-          TichuTurn(TurnType.bomb, [
+          getTurn([
             for (final x in cards)
               if (x.color == color &&
                   faceRank(x.face) >= lo &&

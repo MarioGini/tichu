@@ -51,9 +51,9 @@ void main() {
     final red = Card(CardFace.nine, CardColor.red);
     final blue = Card(CardFace.nine, CardColor.blue);
     final turns = [
-      TichuTurn(TurnType.single, [Card(CardFace.three, CardColor.red)]),
-      TichuTurn(TurnType.single, [red]),
-      TichuTurn(TurnType.single, [Card(CardFace.king, CardColor.green)]),
+      getTurn([Card(CardFace.three, CardColor.red)]),
+      getTurn([red]),
+      getTurn([Card(CardFace.king, CardColor.green)]),
     ];
     expect(turnIndexOf(turns, getTurn([red])), 1);
     // The move generator offers one nine; the other suit is the same action.

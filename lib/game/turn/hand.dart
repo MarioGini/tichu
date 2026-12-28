@@ -68,7 +68,7 @@ class Hand extends Iterable<Card> {
       element is Card && containsAll(Hand([element]));
 
   bool holds(CardFace face) =>
-      key1 & _faces1[face.index] | key2 & _faces2[face.index] != 0;
+      key1 & _faces[face.index].key1 | key2 & _faces[face.index].key2 != 0;
 
   bool get hasPhoenix => key1 & 1 << 27 != 0;
   bool get hasDragon => key1 & 1 << 26 != 0;
@@ -106,8 +106,8 @@ class Hand extends Iterable<Card> {
 
   /// The number of cards of [face].
   int count(CardFace face) =>
-      bitCount(key1 & _faces1[face.index]) +
-      bitCount(key2 & _faces2[face.index]);
+      bitCount(key1 & _faces[face.index].key1) +
+      bitCount(key2 & _faces[face.index].key2);
 
   /// The values of the plays of [type] with [length] cards this hand can
   /// make of its ranks and the Phoenix, one bit each (a straight's is its top
@@ -205,32 +205,31 @@ class Hand extends Iterable<Card> {
 
 const int _allBits = 0xfffffff;
 
-/// The bit of each card (28 on: in [Hand.key2]) by face * 5 + colour; 63 for
-/// what is no card of the deck.
+/// The cards of the deck by their bits: those of [Hand.key1], then those of
+/// [Hand.key2].
+final List<Card> _deck = [
+  for (final (colors, specials) in const [
+    ([0, 1], [CardFace.dragon, CardFace.phoenix]),
+    ([2, 3], [CardFace.dog, CardFace.mahJong]),
+  ]) ...[
+    for (final color in colors)
+      for (final face in CardFace.ranks) cardOf(face.index, color),
+    for (final face in specials) cardOf(face.index, 4),
+  ],
+];
+
+/// The place in [_deck] by face * 5 + colour; 63 for what is no card of it.
 final List<int> _bits = [
   for (final face in CardFace.values)
     for (final color in CardColor.values)
-      if (face.isRank && color != CardColor.special)
-        (color.index ~/ 2) * 28 + (color.index % 2) * 13 + face.index - 2
-      else if (color == CardColor.special)
-        switch (face) {
-          CardFace.dragon => 26,
-          CardFace.phoenix => 27,
-          CardFace.dog => 54,
-          CardFace.mahJong => 55,
-          _ => 63,
-        }
-      else
-        63,
+      _deck.indexWhere((c) => c.face == face && c.color == color) & 63,
 ];
 
-/// The bits of the cards of each face in the two keys.
-final List<int> _faces1 = [for (final face in CardFace.values) _face(face, 0)];
-final List<int> _faces2 = [for (final face in CardFace.values) _face(face, 28)];
-
-int _face(CardFace face, int key) => [
-  for (var color = 0; color < 5; color++) _bits[face.index * 5 + color] - key,
-].where((bit) => bit >= 0 && bit < 28).fold(0, (mask, bit) => mask | 1 << bit);
+/// The cards of each face.
+final List<Hand> _faces = [
+  for (final face in CardFace.values)
+    Hand(_deck.where((card) => card.face == face)),
+];
 
 /// The number of bits of [mask], at most 28 bits long: summed in pairs, in
 /// fours, in bytes and then all, below 2^53.

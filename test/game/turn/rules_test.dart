@@ -9,21 +9,17 @@ Card _card(CardFace face, CardColor color) => Card(face, color);
 void main() {
   group('beats', () {
     test('the Dragon beats a single', () {
-      final deckTurn = TichuTurn(TurnType.single, [
-        Card(CardFace.ten, CardColor.red),
-      ]);
-      final currentTurn = TichuTurn(TurnType.single, [
-        Card(CardFace.dragon, CardColor.special),
-      ]);
+      final deckTurn = getTurn([Card(CardFace.ten, CardColor.red)]);
+      final currentTurn = getTurn([Card(CardFace.dragon, CardColor.special)]);
 
       expect(beats(currentTurn, deckTurn), isTrue);
     });
     test('a bomb beats a pair', () {
-      final deckTurn = TichuTurn(TurnType.pair, [
+      final deckTurn = getTurn([
         Card(CardFace.ten, CardColor.red),
         Card(CardFace.ten, CardColor.blue),
       ]);
-      final currentTurn = TichuTurn(TurnType.bomb, [
+      final currentTurn = getTurn([
         Card(CardFace.eight, CardColor.red),
         Card(CardFace.eight, CardColor.black),
         Card(CardFace.eight, CardColor.green),
@@ -52,9 +48,7 @@ void main() {
   });
 
   group('legalTurn and the wish', () {
-    final four = TichuTurn(TurnType.single, [
-      _card(CardFace.four, CardColor.blue),
-    ]);
+    final four = getTurn([_card(CardFace.four, CardColor.blue)]);
     final king = _card(CardFace.king, CardColor.black);
     final ace = _card(CardFace.ace, CardColor.red);
     final six = _card(CardFace.six, CardColor.green);
@@ -86,7 +80,7 @@ void main() {
     });
 
     test('any play goes when the wished card does not beat the trick', () {
-      final deck = DeckState(TichuTurn(TurnType.single, [king]), CardFace.four);
+      final deck = DeckState(getTurn([king]), CardFace.four);
       expect(
         legalTurn(
           deck,
@@ -100,7 +94,7 @@ void main() {
 
   test('a single Phoenix beats the Ace by half a rank', () {
     final deck = DeckState(
-      TichuTurn(TurnType.single, [_card(CardFace.ace, CardColor.blue)]),
+      getTurn([_card(CardFace.ace, CardColor.blue)]),
       CardFace.none,
     );
     final phoenix = [_card(CardFace.phoenix, CardColor.special)];
@@ -161,13 +155,13 @@ void main() {
 
     test('a single takes its value from the trick', () {
       final nine = DeckState(
-        TichuTurn(TurnType.single, [c(CardFace.nine, CardColor.red)]),
+        getTurn([c(CardFace.nine, CardColor.red)]),
         CardFace.none,
       );
       expect(play(nine, [const Card.phoenix(20)])?.value, 9.5);
       expect(play(lead, [const Card.phoenix(20)])?.value, 1.5);
       final dragon = DeckState(
-        TichuTurn(TurnType.single, [Card(CardFace.dragon, CardColor.special)]),
+        getTurn([Card(CardFace.dragon, CardColor.special)]),
         CardFace.none,
       );
       expect(play(dragon, [const Card.phoenix(30)]), isNull);
@@ -196,16 +190,14 @@ void main() {
     ];
     test('quartet wish bomb', () {
       const wish = CardFace.eight;
-      final turn = TichuTurn(TurnType.single, [
-        Card(CardFace.ten, CardColor.blue),
-      ]);
+      final turn = getTurn([Card(CardFace.ten, CardColor.blue)]);
       final deck = DeckState(turn, wish);
 
       expect(mustPlayWish(deck, Hand(cards)), true);
     });
     test('no wish bomb', () {
       const wish = CardFace.eight;
-      final turn = TichuTurn(TurnType.bomb, [
+      final turn = getTurn([
         Card(CardFace.nine, CardColor.black),
         Card(CardFace.nine, CardColor.green),
         Card(CardFace.nine, CardColor.red),
@@ -223,9 +215,7 @@ void main() {
       Card(CardFace.seven, CardColor.red),
       Card(CardFace.nine, CardColor.black),
     ];
-    final turn = TichuTurn(TurnType.single, [
-      Card(CardFace.five, CardColor.black),
-    ]);
+    final turn = getTurn([Card(CardFace.five, CardColor.black)]);
     test('cannot play', () {
       const wish = CardFace.four;
       final deck = DeckState(turn, wish);
@@ -245,17 +235,13 @@ void main() {
     const wish = CardFace.nine;
     final cards = <Card>[Card(CardFace.nine, CardColor.red)];
     test('play wish on dragon', () {
-      final turn = TichuTurn(TurnType.single, [
-        Card(CardFace.dragon, CardColor.special),
-      ]);
+      final turn = getTurn([Card(CardFace.dragon, CardColor.special)]);
       final deck = DeckState(turn, wish);
 
       expect(mustPlayWish(deck, Hand(cards)), false);
     });
     test('play wish on dog', () {
-      final turn = TichuTurn(TurnType.dog, [
-        Card(CardFace.dog, CardColor.special),
-      ]);
+      final turn = getTurn([Card(CardFace.dog, CardColor.special)]);
       final deck = DeckState(turn, wish);
 
       expect(mustPlayWish(deck, Hand(cards)), true);
@@ -269,7 +255,7 @@ void main() {
       Card(CardFace.king, CardColor.black),
       Card(CardFace.king, CardColor.green),
     ];
-    final turn = TichuTurn(TurnType.pair, [
+    final turn = getTurn([
       Card(CardFace.five, CardColor.red),
       Card(CardFace.five, CardColor.black),
     ]);
@@ -310,7 +296,7 @@ void main() {
       Card(CardFace.king, CardColor.green),
       Card(CardFace.king, CardColor.red),
     ];
-    final turn = TichuTurn(TurnType.triplet, [
+    final turn = getTurn([
       Card(CardFace.seven, CardColor.red),
       Card(CardFace.seven, CardColor.black),
       Card(CardFace.seven, CardColor.green),
@@ -346,7 +332,7 @@ void main() {
       Card(CardFace.nine, CardColor.red),
       Card(CardFace.queen, CardColor.red),
     ];
-    final turn = TichuTurn(TurnType.straight, [
+    final turn = getTurn([
       Card(CardFace.mahJong, CardColor.special),
       Card(CardFace.two, CardColor.blue),
       Card(CardFace.three, CardColor.blue),
@@ -361,7 +347,7 @@ void main() {
     });
     test('can play with phoenix gap', () {
       const wish = CardFace.seven;
-      final deckTurn = TichuTurn(TurnType.straight, [
+      final deckTurn = getTurn([
         Card(CardFace.three, CardColor.red),
         Card(CardFace.four, CardColor.green),
         Card(CardFace.five, CardColor.blue),
@@ -387,7 +373,7 @@ void main() {
     });
   });
   group('wish on PairStraight', () {
-    final turn = TichuTurn(TurnType.pairStraight, [
+    final turn = getTurn([
       Card(CardFace.five, CardColor.red),
       Card(CardFace.five, CardColor.black),
       Card(CardFace.six, CardColor.black),
@@ -408,7 +394,7 @@ void main() {
   });
   group('wish on FullHouse', () {
     const wish = CardFace.nine;
-    final turn = TichuTurn(TurnType.fullHouse, [
+    final turn = getTurn([
       Card(CardFace.seven, CardColor.red),
       Card(CardFace.seven, CardColor.black),
       Card(CardFace.seven, CardColor.green),

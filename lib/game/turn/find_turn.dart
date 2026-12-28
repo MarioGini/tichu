@@ -13,7 +13,7 @@ TichuTurn getTurn(List<Card> cards) {
   if (hand.length != cards.length || hand.isEmpty) return TichuTurn.invalid;
   if (cards.length == 1) return singleTurn(cards.single);
   if (!hand.hasPhoenix) return combinationOf(hand, 0) ?? TichuTurn.invalid;
-  final given = phoenixValueIn(cards)!;
+  final given = cards.firstWhere((c) => c.face == CardFace.phoenix).value;
   if (given >= 2 && given <= 14 && given == given.floorToDouble()) {
     if (combinationOf(hand, given.toInt()) case final turn?) return turn;
   }

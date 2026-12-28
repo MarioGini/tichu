@@ -11,6 +11,7 @@ import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 
@@ -46,7 +47,7 @@ List<GamePlayer> _table({required bool humanPartner}) => [
   ),
 ];
 
-final _pairOfEights = TichuTurn(TurnType.pair, [
+final TichuTurn _pairOfEights = getTurn([
   Card(CardFace.eight, CardColor.red),
   Card(CardFace.eight, CardColor.green),
 ]);

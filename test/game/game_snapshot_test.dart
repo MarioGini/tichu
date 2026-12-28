@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/test_game_fixtures.dart';
@@ -40,7 +41,7 @@ void main() {
             ),
           ).viewOf(of);
       final trick = DeckState(
-        TichuTurn(TurnType.single, [fxCard(CardFace.six, CardColor.red)]),
+        getTurn([fxCard(CardFace.six, CardColor.red)]),
         CardFace.none,
       );
 

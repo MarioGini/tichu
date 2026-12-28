@@ -100,7 +100,7 @@ void main() {
           if (turn == null || turn.isInvalid || !beats(turn, deck.turn)) {
             continue;
           }
-          if (at >= 0 && chosen.length > 1 && phoenixValueIn(turn.cards) != v) {
+          if (at >= 0 && chosen.length > 1 && turn.phoenix != v) {
             continue;
           }
           if (turn.type == TurnType.fullHouse &&

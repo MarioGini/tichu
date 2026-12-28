@@ -5,6 +5,7 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -47,7 +48,7 @@ void main() {
       Card(CardFace.king, CardColor.green),
     ];
     final plays = [
-      for (final c in hand) TichuTurn(TurnType.single, [c]),
+      for (final c in hand) getTurn([c]),
     ];
     final network = Mlp(layerSizes: [totalFeatureCount, 8, 1], seed: 4);
     final argmax = NnPlaySelectionStrategy(seat: aiSelf, network: network);

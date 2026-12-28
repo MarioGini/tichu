@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/game/widgets/schupf_panel.dart';
@@ -163,7 +164,7 @@ void main() {
           currentPlayerId: testHumanId,
           hand: _fullHand,
           hasBombInHand: true,
-          deck: DeckState(TichuTurn(TurnType.straight, trick), CardFace.king),
+          deck: DeckState(getTurn(trick), CardFace.king),
           lastPlayedBy: testOpponentLeftId,
           trickPoints: 25,
           pendingOpponentPlayerId: testOpponentPartnerId,

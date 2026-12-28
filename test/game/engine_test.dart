@@ -8,6 +8,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -132,7 +133,7 @@ void main() {
       final state = fxState(
         phase: GamePhase.play,
         deck: DeckState(
-          TichuTurn(TurnType.single, [fxCard(CardFace.five, CardColor.black)]),
+          getTurn([fxCard(CardFace.five, CardColor.black)]),
           CardFace.none,
         ),
       );
@@ -184,7 +185,7 @@ void main() {
       final state = fxState(
         phase: GamePhase.play,
         deck: DeckState(
-          TichuTurn(TurnType.single, [fxCard(CardFace.five, CardColor.black)]),
+          getTurn([fxCard(CardFace.five, CardColor.black)]),
           CardFace.none,
         ),
         hands: [
@@ -572,7 +573,7 @@ void main() {
       final bound = start(
         [five, two],
         deck: DeckState(
-          TichuTurn(TurnType.single, [fxCard(CardFace.four, CardColor.black)]),
+          getTurn([fxCard(CardFace.four, CardColor.black)]),
           CardFace.five,
         ),
       )..lastPlayedBy = 1;
@@ -597,7 +598,7 @@ void main() {
 
     /// Seat 1 to answer the trick seat 0 leads with [card].
     GameEngineState trick(Card card, {required List<int> out}) {
-      final turn = TichuTurn(TurnType.single, [card]);
+      final turn = getTurn([card]);
       final state =
           fxState(
               phase: GamePhase.play,
@@ -733,7 +734,7 @@ void main() {
     final five = fxCard(CardFace.five, CardColor.black);
     final state = fxState(
       phase: GamePhase.play,
-      deck: DeckState(TichuTurn(TurnType.single, [five]), CardFace.none),
+      deck: DeckState(getTurn([five]), CardFace.none),
       hands: [
         [
           fxCard(CardFace.six, CardColor.red),
@@ -785,9 +786,7 @@ void main() {
       final state = fxState(phase: GamePhase.play)
         ..consecutivePasses = 2
         ..lastPlayedBy = 0
-        ..lastPlayedTurn = TichuTurn(TurnType.single, [
-          fxCard(CardFace.five, CardColor.red),
-        ])
+        ..lastPlayedTurn = getTurn([fxCard(CardFace.five, CardColor.red)])
         ..pendingDragonGiveBy = 0
         ..trickPoints = 10
         ..hasPlayed[0] = true;

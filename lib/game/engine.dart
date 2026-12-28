@@ -40,11 +40,10 @@ class GameEngine {
 
   /// Deals the next round of [state].
   void startNewRound(GameEngineState state) {
-    if (state.score.gameComplete) {
-      throw const IllegalActionException(
-        'Game has ended. Start a new game to play again.',
-      );
-    }
+    _refuseIf(
+      state.score.gameComplete,
+      'Game has ended. Start a new game to play again.',
+    );
     state.copyFrom(_deal(state.gameId, state.players, state.score.newRound()));
   }
 
@@ -77,53 +76,52 @@ class GameEngine {
       state.schupfUnread[seat] = false;
       return;
     }
-    if (state.schupfUnread[seat] &&
-        state.players[seat].type == PlayerType.human) {
-      throw const IllegalActionException(
-        'Accept schupf before continuing play.',
-      );
-    }
-    if (state.score.roundComplete) {
-      throw const IllegalActionException(
-        'Round has ended. Start a new round to continue.',
-      );
-    }
-    switch (state.phase) {
-      case GamePhase.grandTichu:
+    _refuseIf(
+      state.schupfUnread[seat] && state.players[seat].type == PlayerType.human,
+      'Accept schupf before continuing play.',
+    );
+    _refuseIf(
+      state.score.roundComplete,
+      'Round has ended. Start a new round to continue.',
+    );
+    switch ((state.phase, action)) {
+      case (GamePhase.grandTichu, _):
         _decideGrandTichu(state, seat, action);
-      case GamePhase.schupf:
-        switch (action) {
-          case SchupfAction():
-            _schupf(state, seat, action);
-          case CallTichuAction():
-            _callTichu(state, seat);
-          default:
-            throw const IllegalActionException(
-              'Schupfen required before play.',
-            );
-        }
-      case GamePhase.play:
-        _act(state, seat, action);
+      case (_, CallTichuAction()):
+        _callTichu(state, seat);
+      case (GamePhase.schupf, final SchupfAction schupf):
+        _schupf(state, seat, schupf);
+      case (GamePhase.schupf, _):
+        _refuse('Schupfen required before play.');
+      case (_, GiveDragonAction(:final targetPlayerId))
+          when state.pendingDragonGiveBy == seat:
+        _giveDragon(state, seat, state.seatOf(targetPlayerId));
+      case _ when state.pendingDragonGiveBy != null:
+        _refuse('Dragon give required before continuing play.');
+      case (_, final PlayTurnAction play):
+        _play(state, seat, play);
+      case (_, PassAction()):
+        _pass(state, seat);
+      case _:
+        _refuse('Play or pass.');
     }
   }
 
   /// Tichu may be called at any time before the player's first card, not
   /// only on their own turn.
   void _callTichu(GameEngineState state, int seat) {
-    if (!state.canCallTichu(seat)) {
-      throw const IllegalActionException(
-        'Tichu can only be called before playing your first card.',
-      );
-    }
+    _refuseIf(
+      !state.canCallTichu(seat),
+      'Tichu can only be called before playing your first card.',
+    );
     state.score = state.score.withCall(seat, TichuCall.tichu);
   }
 
   void _decideGrandTichu(GameEngineState state, int seat, GameAction action) {
-    if (seat != state.currentSeat) {
-      throw const IllegalActionException(
-        'Grand tichu decisions must be made in turn order.',
-      );
-    }
+    _refuseIf(
+      seat != state.currentSeat,
+      'Grand tichu decisions must be made in turn order.',
+    );
     var grand = false;
     switch (action) {
       case GrandTichuDecisionAction(:final call):
@@ -133,9 +131,7 @@ class GameEngine {
       case CallTichuAction():
         _callTichu(state, seat);
       default:
-        throw const IllegalActionException(
-          'Grand tichu decision required before play.',
-        );
+        _refuse('Grand tichu decision required before play.');
     }
     if (grand) state.score = state.score.withCall(seat, TichuCall.grandTichu);
     state.grandTichuDecisions[seat] = grand;
@@ -153,9 +149,10 @@ class GameEngine {
   void _schupf(GameEngineState state, int seat, SchupfAction action) {
     if (state.schupf[seat] != null) return;
     final passed = Hand(action.cards);
-    if (passed.length != 3 || !state.hands[seat].containsAll(passed)) {
-      throw const IllegalActionException('The cards are not in hand.');
-    }
+    _refuseIf(
+      passed.length != 3 || !state.hands[seat].containsAll(passed),
+      'The cards are not in hand.',
+    );
     state.schupf[seat] = action;
     if (state.schupf.contains(null)) return;
 
@@ -173,41 +170,21 @@ class GameEngine {
     );
   }
 
-  void _act(GameEngineState state, int seat, GameAction action) {
-    if (action is CallTichuAction) return _callTichu(state, seat);
-    if (state.pendingDragonGiveBy case final winner?) {
-      if (action is! GiveDragonAction || seat != winner) {
-        throw const IllegalActionException(
-          'Dragon give required before continuing play.',
-        );
-      }
-      return _giveDragon(state, seat, state.seatOf(action.targetPlayerId));
-    }
-    switch (action) {
-      case PlayTurnAction():
-        _play(state, seat, action);
-      case PassAction():
-        _pass(state, seat);
-      default:
-        throw const IllegalActionException('Play or pass.');
-    }
-  }
-
   void _play(GameEngineState state, int seat, PlayTurnAction action) {
     final hand = state.hands[seat];
     final turn = legalTurn(state.deck, action.turn, hand);
-    if (turn == null) throw const IllegalActionException('Invalid turn.');
+    if (turn == null) _refuse('Invalid turn.');
     // Out of turn only a bomb, on a trick.
-    if (seat != state.currentSeat &&
-        (turn.type != TurnType.bomb || state.deck.isLead)) {
-      throw const IllegalActionException("Not this player's turn.");
-    }
+    _refuseIf(
+      seat != state.currentSeat &&
+          (turn.type != TurnType.bomb || state.deck.isLead),
+      "Not this player's turn.",
+    );
     final wishes = action.inputWish != CardFace.none;
-    if (wishes && !(action.inputWish.isRank && turn.hand.hasMahJong)) {
-      throw const IllegalActionException(
-        'Only the Mah Jong wishes, and only for a rank.',
-      );
-    }
+    _refuseIf(
+      wishes && !(action.inputWish.isRank && turn.hand.hasMahJong),
+      'Only the Mah Jong wishes, and only for a rank.',
+    );
 
     _log(state, seat, turn);
     final rest = hand - turn.hand;
@@ -236,17 +213,12 @@ class GameEngine {
   }
 
   void _pass(GameEngineState state, int seat) {
-    if (seat != state.currentSeat) {
-      throw const IllegalActionException("Not this player's turn.");
-    }
-    if (state.deck.isLead) {
-      throw const IllegalActionException('Cannot pass on an empty trick.');
-    }
-    if (mustPlayWish(state.deck, state.hands[seat])) {
-      throw const IllegalActionException(
-        'Wish must be fulfilled when possible.',
-      );
-    }
+    _refuseIf(seat != state.currentSeat, "Not this player's turn.");
+    _refuseIf(state.deck.isLead, 'Cannot pass on an empty trick.');
+    _refuseIf(
+      mustPlayWish(state.deck, state.hands[seat]),
+      'Wish must be fulfilled when possible.',
+    );
     _log(state, seat, TichuTurn.invalid);
     state.consecutivePasses++;
     state.currentSeat = state.seatAfter(seat);
@@ -281,11 +253,10 @@ class GameEngine {
   }
 
   void _giveDragon(GameEngineState state, int seat, int target) {
-    if (target.isEven == seat.isEven) {
-      throw const IllegalActionException(
-        'Dragon trick must be given to an opponent.',
-      );
-    }
+    _refuseIf(
+      target.isEven == seat.isEven,
+      'Dragon trick must be given to an opponent.',
+    );
     _takeTrick(state, target);
     state.lastDragonGiveBy = seat;
     state.lastDragonGiveTo = target;
@@ -325,3 +296,9 @@ class GameEngine {
     );
   }
 }
+
+void _refuseIf(bool illegal, String why) {
+  if (illegal) _refuse(why);
+}
+
+Never _refuse(String why) => throw IllegalActionException(why);

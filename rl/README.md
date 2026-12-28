@@ -145,7 +145,7 @@ rl/.venv/bin/python -m rl.play.clone_train --rows=outputs/clone/rows \
 ```
 
 From 667k rounds at rate 0.1 (1.95M decisions with at least two legal
-actions; 170 short straight-flush bombs have no action of the play net):
+actions; 170 short straight-flush bombs had no action of the play net then):
 held-out agreement with TichuBot's move 82.8 % (nll 0.531) after 3 epochs,
 from v10's 68.3 %.
 

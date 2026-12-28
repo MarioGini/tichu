@@ -22,16 +22,32 @@ void main() {
       final snapshot = aiSnapshot(
         myHand: [Card(CardFace.dragon, CardColor.special)],
         otherHands: {
-          aiLeft: List.generate(9, (_) => Card(CardFace.two, CardColor.red)),
+          aiLeft: [
+            for (final face in CardFace.ranks.take(9))
+              Card(face, CardColor.red),
+          ],
           aiPartner: aiDefaultHand(),
-          aiRight: List.generate(
-            3,
-            (_) => Card(CardFace.three, CardColor.blue),
-          ),
+          aiRight: [
+            for (final face in CardFace.ranks.take(3))
+              Card(face, CardColor.blue),
+          ],
         },
       );
 
       expect(strategy.selectDragonGive(snapshot, aiSelf), 1);
+    });
+
+    test('gives to the right opponent when both hold as many cards', () {
+      final snapshot = aiSnapshot(
+        myHand: [Card(CardFace.dragon, CardColor.special)],
+        otherHands: {
+          aiLeft: [Card(CardFace.two, CardColor.red)],
+          aiPartner: aiDefaultHand(),
+          aiRight: [Card(CardFace.three, CardColor.blue)],
+        },
+      );
+
+      expect(strategy.selectDragonGive(snapshot, aiSelf), 3);
     });
   });
 }

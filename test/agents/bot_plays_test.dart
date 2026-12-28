@@ -36,6 +36,27 @@ void main() {
     ('2b 3g 4u 5u 6b', '6g 7g 8g 8r 9g 10g', ['10 9 8 7 6', '10 9 8 7 6']),
     ('Dog', '5r 10u', ['5', '10']),
     ('5b', '3r 8u Kg', ['8', 'K']),
+    // The Phoenix may spare any card of a straight.
+    (
+      '2b 3g 4u 5u 6b',
+      '5r 6u 7g 8b 9r Ph',
+      [
+        'Ph10 9 8 7 6',
+        '9 8 7 6 5',
+        'Ph9 8 7 6 5',
+        '9 Ph8 7 6 5',
+        '9 8 Ph7 6 5',
+        '9 8 7 Ph6 5',
+        '9 8 7 6 Ph5',
+        '8 7 6 5 Ph4',
+      ],
+    ),
+    // The bombs inside a longer one too.
+    (
+      '9r 9u 9g 9b',
+      '2r 3r 4r 5r 6r 7r',
+      ['7 6 5 4 3 2', '7 6 5 4 3', '6 5 4 3 2'],
+    ),
     ('Ab', '3r Ph', ['Ph14.5']),
     ('Dr', '3r Ph', <String>[]),
     ('Dr', '3r 2b 2g 2u 2r', ['2 2 2 2']),
@@ -46,7 +67,11 @@ void main() {
     ('4r 5u 6g 7b 8r', '5r 6u 7g 8b 9r 10u', ['10 9 8 7 6', '9 8 7 6 5']),
     ('4r 5u 6g 7b 8r', 'Jb Qg Kg Au Ph', ['A K Q J Ph10']),
     ('5r 5u 4r 4u', '6r 6u 7r 7u 8r', ['7 7 6 6']),
-    ('5r 5u 4r 4u', '6r 6u 7r 7u 8r Ph', ['Ph8 8 7 7', '7 7 6 6']),
+    (
+      '5r 5u 4r 4u',
+      '6r 6u 7r 7u 8r Ph',
+      ['Ph8 8 7 7', '7 7 6 6', 'Ph7 7 6 6', '7 7 Ph6 6'],
+    ),
     ('2r 2u 3r 3u', '1 Ph 2g 2b 3g', <String>[]),
     ('5r 5u 5g 7r 7u', '6r 6u 6g 9r 9u', ['6 6 6 9 9']),
     ('5r 5u 5g 7r 7u', '6r 6u 6g 9r Ph', ['6 6 6 Ph9 9']),
@@ -79,9 +104,8 @@ void main() {
   });
 
   group('every subset of the hand that beats the trick is offered', () {
-    // By shape. Left out on purpose: the lower triplet of two pairs and the
-    // Phoenix, a Phoenix in more than three cards that stands for one the
-    // hand has, and the straight flushes inside a longer one.
+    // By shape. Left out on purpose: the full houses of the lower triplet of
+    // two pairs and the Phoenix, and of a Phoenix for a card the hand has.
     Set<String> subsets(List<Card> held, DeckState deck) {
       final shapes = <String>{};
       final inHand = Hand(held);
@@ -109,19 +133,10 @@ void main() {
             continue;
           }
           if (at >= 0 &&
-              turn.cards.length > 3 &&
+              turn.type == TurnType.fullHouse &&
               inHand.count(CardFace.values[v.toInt()]) >=
                   turn.cards.where((c) => c.value == v).length) {
             continue;
-          }
-          if (turn.type == TurnType.bomb && turn.cards.length > 4) {
-            bool goesOn(int step, Card end) =>
-                end.face.index + step >= 2 &&
-                end.face.index + step <= 14 &&
-                inHand.contains(cardOf(end.face.index + step, end.color.index));
-            if (goesOn(1, turn.cards.first) || goesOn(-1, turn.cards.last)) {
-              continue;
-            }
           }
           shapes.add(_shape(turn));
         }
@@ -148,11 +163,9 @@ void main() {
             DeckState.empty(),
             DeckState(leads[random.nextInt(leads.length)], CardFace.none),
           ]) {
-            final shapes = [
-              for (final turn in botPlays(deck, Hand(held))) _shape(turn),
-            ];
-            expect(shapes.toSet(), hasLength(shapes.length));
-            expect(shapes.toSet(), subsets(held, deck));
+            final turns = botPlays(deck, Hand(held));
+            expect(turns.toSet(), hasLength(turns.length));
+            expect(turns.map(_shape).toSet(), subsets(held, deck));
           }
         }
       });
@@ -189,6 +202,12 @@ void main() {
       expect(colors(held, 'Ph5 5'), isNot(contains(' b')));
       expect(colors(held, 'Ph5 5 5'), [' ur']);
       expect(colors(held, '5 5 5'), ['urb']);
+    });
+
+    test('a straight also comes without the cards of the bomb', () {
+      const held = '3u 4u 5u 6u 7u 8u 8r 9r 10g Jg';
+      expect(colors(held, 'J 10 9 8 7'), ['ggruu', 'ggrru']);
+      expect(colors('3b 4b 5b 6b 7b 8r 9g', '9 8 7 6 5'), hasLength(1));
     });
 
     test('with every eight in a straight flush, the one that keeps a bomb', () {

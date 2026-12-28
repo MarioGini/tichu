@@ -27,20 +27,17 @@ import 'package:tichu/game/turn/tichu_data.dart';
 ///    (`botPlays` on an empty table) for the cards still in the
 ///    partition, taken from the lowest rank up: singles, pairs, triplets,
 ///    full houses, straights (the Mah Jong counts as 1), pair straights,
-///    four-of-a-kind and straight-flush bombs. The generator's Phoenix rules
-///    are kept: it pairs with any rank, makes a triplet of a pair, completes
+///    four-of-a-kind and straight-flush bombs. The Phoenix rules
+///    are those the nets learned: it pairs with any rank, makes a triplet of a pair, completes
 ///    a full house only with a rank held once (pair) or twice (triplet),
 ///    fills one missing rank of a straight (at the top, inside, or below a
 ///    run that ends at the ace, never a rank the hand holds) and one card of
 ///    one pair of a pair straight; never in a bomb. Combinations are found
 ///    from rank counts, not by calling the generator;
 ///    `test/agents/claim_analysis_test.dart` compares the result with a
-///    brute force over the generator's leads. (One generator quirk is not
+///    brute force over the generator's leads by these rules. (One generator quirk is not
 ///    copied: it pads a pair straight of twos with Mah Jong + Phoenix.)
-///    Straight flushes: every run of five or more in one colour is a bomb
-///    (the generator lists only the longest run per colour; the shorter
-///    ones are bombs by the rules and can matter when the rest of the run
-///    is needed elsewhere).
+///    Straight flushes: every run of five or more in one colour is a bomb.
 ///  * Beatable = [CardKnowledge.canBeBeaten] (unseen cards, bombs ignored),
 ///    computed as one threshold per combination type and length; bombs and
 ///    the Dragon count as unbeatable.

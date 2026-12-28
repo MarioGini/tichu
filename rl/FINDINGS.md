@@ -43,6 +43,8 @@ error). Nets and bots are described in [README.md](README.md).
 | Value net v2 (`tichu_value_v2`): v1 trained on over 4.6 M and 16.7 M positions of current games without search, then 3 passes over 1.6 M positions of v12's games with its search | RMSE on games with search 62.5 -> **62.0** points, all of it from the search games but 0.2 (65.6 -> 66.5 on games without); v12 with it vs v12, both with belief v7: 51.4, 51.5, together **51.5 % ± 0.9, +22 ± 12** (800 deals x 2) |
 | The search plays for the match (`MatchChance`): rollouts scored by the chance of winning the match at the totals, not by round points | v12 with it vs v12, both with belief v7: 51.2, 50.9, together **51.1 % ± 0.9, -22 ± 10** points a match (800 deals x 2); with the value net v2 too 52.8 % ± 0.9, 0 ± 11 (800 x 2) |
 | What the belief nets are worth in v12's search | v12 vs v12 dealing its worlds without one **62.3 % ± 1.5, +190 ± 20** (300 deals x 2); with the 2+HC Odd rule v4 loses to v2, which learned from that rule's games: 44.8 % ± 2.0, -56 ± 22 (200 x 2) |
+| Bots also choose from the straight flushes inside longer ones, straights and pair straights in which the Phoenix stands for a rank they hold, and those that spare a straight flush (`botPlays`); not a duel but the round played out by the play nets with either move, same nets | where the move changes: play net alone **+32 ± 6** points (754 moves in 59.5 k rounds), v12 with its search **+31 ± 12** (251 in 10.4 k); about +0.4 to +0.8 a round over all four seats |
+| Dragon gift to the right opponent instead of the left when both hold as many cards, measured the same way | **+7.5 ± 3.2** points a gift on fresh deals (1290, about 6 in 100 rounds) |
 
 The play net sits at the fixed point of its training signal (rollout policy iteration's; PPO moved past it). Gains came
 from new information, from component nets retrained on the current play,
@@ -120,6 +122,12 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
 - **Also without gain**: stakes-weighted label sampling, out-of-turn bombs,
   more worlds per label, three-player exact solving, lead rollouts, a
   Tichu rule before the schupf.
+- **Hand-written rules against their alternatives**, played out by the play
+  nets (30 k rounds): no wish -15.6 ± 1.0 points, always the highest rank
+  -2.7 ± 0.9; not going out when the net would rather not -22 ± 1; going out
+  before a partner who called Tichu -29 ± 6; the Dragon to the opponent with
+  fewer cards -3.3 ± 0.7. The full house with the lower triplet of two pairs
+  and the Phoenix: -4 ± 3, so bots are not offered it.
 
 - **A scale-free search prior** (`prior=z`, Dec 2026). The halving prior
   read as points leans on a PPO net about twice as hard as on v10 (median

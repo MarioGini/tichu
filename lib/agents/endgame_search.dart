@@ -18,7 +18,6 @@ import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 export 'package:tichu/agents/matched_dealer.dart'
@@ -778,7 +777,11 @@ class EndgameSearcher implements DecisionSearch {
     }
     if (a is PassAction && b is PassAction) return true;
     if (a is PlayTurnAction && b is PlayTurnAction) {
-      return Hand(a.cards) == Hand(b.cards) && a.inputWish == b.inputWish;
+      // The same cards can be two plays: 6 7 8 9 and the Phoenix. Alone, its
+      // value follows the trick.
+      return a.turn.hand == b.turn.hand &&
+          (a.turn.length == 1 || a.turn.phoenix == b.turn.phoenix) &&
+          a.inputWish == b.inputWish;
     }
     return false;
   }

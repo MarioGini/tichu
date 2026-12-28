@@ -83,7 +83,7 @@ partner's promise ([partner_convention.dart](partner_convention.dart)).
 
 ### R4 — Dragon gift (`DefaultDragonGiveStrategy`)
 - Prefer giving Dragon to opponent without Tichu call.
-- If symmetric, give to opponent with more cards.
+- If symmetric, give to the opponent with more cards; the right one on a tie.
 
 The partner sits at `(seat + 2) % 4`, the opponents at `+ 1` (left) and
 `+ 3` (right).

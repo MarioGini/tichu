@@ -7,7 +7,7 @@
 # score in Dart and search on the page's thread (several times slower).
 #
 #   tool/build_web.sh            # worker only
-#   tool/build_web.sh build ...  # worker, then `flutter build web ...`
+#   tool/build_web.sh build ...  # worker, then `flutter build web --wasm ...`
 set -euo pipefail
 cd "$(dirname "$0")/.."
 kernels/build_web.sh
@@ -16,5 +16,5 @@ dart compile js -O4 lib/services/local/search_worker_main.dart \
 rm -f web/search_worker.js.deps web/search_worker.js.map
 if [[ "${1:-}" == build ]]; then
   shift
-  flutter build web "$@"
+  flutter build web --wasm "$@"
 fi

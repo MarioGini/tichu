@@ -18,8 +18,8 @@ import 'package:tichu/services/local/ai_turn_runner.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/search_workers.dart';
 
-/// The bots the app plays with ([ShippedBots]). [load] starts at startup,
-/// in the background (the home screen does not wait for it), and
+/// The bots the app plays with ([ShippedBots]). [load] starts once
+/// the home screen shows, in the background, and
 /// everything that plays with the bots awaits it first: there are no bots
 /// before it is done.
 abstract final class AppBots {

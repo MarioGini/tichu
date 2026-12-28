@@ -54,7 +54,7 @@ class _TrickPanel extends StatelessWidget {
     final next = pendingId == null
         ? null
         : '#${record.events.length + 1}  '
-              '${record.nameOf(pendingId)} → ${_pendingText(snapshot)}';
+              '${record.nameOf(pendingId)} ${_pendingText(snapshot)}';
     final wish = snapshot.activeWish;
     return DecoratedBox(
       decoration: BoxDecoration(

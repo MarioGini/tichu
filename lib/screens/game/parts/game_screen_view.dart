@@ -92,70 +92,75 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            SafeArea(
-              child: GameBoard(
-                expandHand:
-                    snapshot?.phase == GamePhase.schupf ||
-                    flags.pendingReceipts,
-                topBarLeading: TopBarButton(
-                  tooltip: 'Leave table',
-                  icon: Icons.arrow_back_rounded,
-                  onPressed: () => Navigator.of(context).maybePop(),
+            // Its own layer: the overlays animate above it without
+            // repainting the table.
+            RepaintBoundary(
+              child: SafeArea(
+                child: GameBoard(
+                  expandHand:
+                      snapshot?.phase == GamePhase.schupf ||
+                      flags.pendingReceipts,
+                  topBarLeading: TopBarButton(
+                    tooltip: 'Leave table',
+                    icon: Icons.arrow_back_rounded,
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                  topBarCenter: scoreState == null
+                      ? const SizedBox.shrink()
+                      : ScoreBar(
+                          scoreState: scoreState,
+                          isTeamOne: _localTeam(snapshot) == 0,
+                        ),
+                  topBarTrailing: TopBarButton(
+                    tooltip: 'Options',
+                    icon: Icons.settings,
+                    onPressed: _showOptionsDialog,
+                  ),
+                  reserveTopPendingSlot: showPending,
+                  reserveSidePendingSlots: showPending,
+                  lastHand: _seatLastHand(flags),
+                  topOpponent: _buildOpponent(
+                    flags,
+                    player: partnerPlayer,
+                    fallbackName: 'Partner',
+                    isOurTeam: true,
+                    pill: landscape,
+                  ),
+                  topPendingSlot: _buildPendingSlot(
+                    playerId: partnerPlayer?.id,
+                    showPending: showPending,
+                    label: landscape ? partnerPlayer?.name : null,
+                  ),
+                  leftOpponent: _buildOpponent(
+                    flags,
+                    player: leftPlayer,
+                    fallbackName: 'Left Opponent',
+                    isOurTeam: false,
+                    pill: landscape,
+                  ),
+                  leftPendingSlot: _buildPendingSlot(
+                    playerId: leftPlayer?.id,
+                    showPending: showPending,
+                  ),
+                  rightPendingSlot: _buildPendingSlot(
+                    playerId: rightPlayer?.id,
+                    showPending: showPending,
+                  ),
+                  rightOpponent: _buildOpponent(
+                    flags,
+                    player: rightPlayer,
+                    fallbackName: 'Right Opponent',
+                    isOurTeam: false,
+                    pill: landscape,
+                  ),
+                  // Nothing is played before the play phase: no empty box.
+                  trickArea: snapshot?.phase == GamePhase.play
+                      ? _buildTrickArea(flags)
+                      : const SizedBox.shrink(),
+                  // Selecting a card animates only the hand.
+                  handArea: RepaintBoundary(child: _buildHandArea(flags)),
+                  actionBar: _buildActionBar(flags),
                 ),
-                topBarCenter: scoreState == null
-                    ? const SizedBox.shrink()
-                    : ScoreBar(
-                        scoreState: scoreState,
-                        isTeamOne: _localTeam(snapshot) == 0,
-                      ),
-                topBarTrailing: TopBarButton(
-                  tooltip: 'Options',
-                  icon: Icons.settings,
-                  onPressed: _showOptionsDialog,
-                ),
-                reserveTopPendingSlot: showPending,
-                reserveSidePendingSlots: showPending,
-                lastHand: _seatLastHand(flags),
-                topOpponent: _buildOpponent(
-                  flags,
-                  player: partnerPlayer,
-                  fallbackName: 'Partner',
-                  isOurTeam: true,
-                  pill: landscape,
-                ),
-                topPendingSlot: _buildPendingSlot(
-                  playerId: partnerPlayer?.id,
-                  showPending: showPending,
-                  label: landscape ? partnerPlayer?.name : null,
-                ),
-                leftOpponent: _buildOpponent(
-                  flags,
-                  player: leftPlayer,
-                  fallbackName: 'Left Opponent',
-                  isOurTeam: false,
-                  pill: landscape,
-                ),
-                leftPendingSlot: _buildPendingSlot(
-                  playerId: leftPlayer?.id,
-                  showPending: showPending,
-                ),
-                rightPendingSlot: _buildPendingSlot(
-                  playerId: rightPlayer?.id,
-                  showPending: showPending,
-                ),
-                rightOpponent: _buildOpponent(
-                  flags,
-                  player: rightPlayer,
-                  fallbackName: 'Right Opponent',
-                  isOurTeam: false,
-                  pill: landscape,
-                ),
-                // Nothing is played before the play phase: no empty box.
-                trickArea: snapshot?.phase == GamePhase.play
-                    ? _buildTrickArea(flags)
-                    : const SizedBox.shrink(),
-                handArea: _buildHandArea(flags),
-                actionBar: _buildActionBar(flags),
               ),
             ),
             if (_bombShowing)

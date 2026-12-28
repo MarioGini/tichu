@@ -18,7 +18,7 @@ hand-written one:
 To add a learned component: implement its interface, then give
 `BotConfig` a field for it and choose it in `BotConfig.build`.
 
-The app waits for its nets: `AppBots.load` starts at startup and
+The app waits for its nets: `AppBots.load` starts once the home screen shows and
 everything that plays with the bots awaits it (`HomeScreen.loadBots`).
 Tests play with `testBots` (the shipped play net, `test/utils/test_bots.dart`).
 

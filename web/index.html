@@ -18,16 +18,45 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png" />
 
-  <!-- Start the app's download before flutter_bootstrap.js asks for it. -->
-  <link rel="preload" href="main.dart.js" as="script">
+  <!-- What the first frame needs besides the engine and the app: the app
+       only asks for it once both are running. -->
+  <link rel="preload" href="assets/FontManifest.json" as="fetch" crossorigin>
+  <link rel="preload" href="assets/AssetManifest.bin.json" as="fetch" crossorigin>
+  <link rel="preload" href="assets/fonts/MaterialIcons-Regular.otf" as="fetch" crossorigin>
+  <link rel="preload" href="assets/assets/fonts/Roboto-Regular.ttf" as="fetch" crossorigin>
+  <link rel="preload" href="assets/assets/fonts/Roboto-Medium.ttf" as="fetch" crossorigin>
+  <link rel="preload" href="assets/assets/fonts/Roboto-Bold.ttf" as="fetch" crossorigin>
+  <link rel="preload" href="assets/assets/fonts/Roboto-Black.ttf" as="fetch" crossorigin>
 
   <title>Tichu</title>
   <link rel="manifest" href="manifest.json">
 
+  <style>
+    #loading {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 24px;
+      font: 900 32px Roboto, Arial, sans-serif; letter-spacing: 6px;
+      color: #fff;
+      background: radial-gradient(circle at 50% 35%, #1c7a50, #0f5d3d 55%, #07301f);
+    }
+    #loading div {
+      width: 140px; height: 3px; border-radius: 2px; overflow: hidden;
+      background: rgba(255, 255, 255, .18);
+    }
+    /* Only transform moves: it keeps going while the app starts. */
+    #loading div::after {
+      content: ''; display: block; width: 40%; height: 100%;
+      background: #f2c94c; animation: loading 1.2s ease-in-out infinite;
+    }
+    @keyframes loading {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(250%); }
+    }
+  </style>
 </head>
 
 <body style="margin:0; background:#0d3b2c;">
-  <div id="loading" style="position:fixed; inset:0; display:flex; align-items:center; justify-content:center; font-family: Roboto, Arial, sans-serif; letter-spacing:6px; font-weight:900; font-size:32px; color:#ffffff; background:radial-gradient(circle at 50% 35%, #1c7a50, #0f5d3d 55%, #07301f);">TICHU</div>
+  <div id="loading">TICHU<div></div></div>
   <script>
     window.addEventListener('flutter-first-frame', function () {
       var loading = document.getElementById('loading');
@@ -45,7 +74,14 @@
       }
     });
   </script>
-  <script src="flutter_bootstrap.js" async></script>
+  <!-- flutter_bootstrap.js inlined (`flutter build web` fills it in): its
+       round trip would hold back the engine's and the app's downloads. The
+       loader picks their builds for this browser. -->
+  <script>
+    {{flutter_js}}
+    {{flutter_build_config}}
+    _flutter.loader.load();
+  </script>
 </body>
 
 </html>

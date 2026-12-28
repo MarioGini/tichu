@@ -51,7 +51,7 @@ class _TrickPanel extends StatelessWidget {
     final next = pendingSeat == null
         ? null
         : '#${record.actionCount + 1}  '
-              '${name(pendingSeat)} → ${_pendingText(snapshot)}';
+              '${name(pendingSeat)} ${_pendingText(snapshot)}';
     final wish = snapshot.deck.wish;
     return DecoratedBox(
       decoration: BoxDecoration(

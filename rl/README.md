@@ -330,6 +330,9 @@ Duels are duplicate: every deal is played with both seatings. The result is
 the share of matches won and the margin per match, each with its standard
 error. Ship rule: the new bot wins 60–70 % against the shipped one.
 
+Ship a net in float16: `rl/.venv/bin/python -m rl.common.half_net assets/bots/NET.safetensors`
+halves the web app's download (the shipped nets are; the four MLPs then differed in 2 of 47,725 decisions).
+
 AI names are in `lib/headless/ai_specs.dart`; external bots are described in
 [tool/external/README.md](../tool/external/README.md). `rl.eval.style_report`
 profiles how a bot plays.

@@ -24,6 +24,13 @@ class Hand extends Iterable<Card> {
   @override
   final int length;
 
+  /// Not by the iterator, which would list the [cards].
+  @override
+  bool get isEmpty => length == 0;
+
+  @override
+  bool get isNotEmpty => length != 0;
+
   /// The cards of the colour of index [color], 4 for the special cards.
   int suit(int color) => _suits[color];
 

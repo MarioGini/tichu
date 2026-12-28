@@ -58,7 +58,9 @@ tool/build_web.sh build     # build/web, includes the step above
 The Linux app needs the whole `bundle` folder, not just the executable. The
 web build is static files for any web server. To serve it from a
 subdirectory, add `--base-href /tichu/`; `tool/build_web.sh build` passes
-extra options on to `flutter build web`.
+extra options on to `flutter build web`. It builds the app twice: as
+WebAssembly for Chrome and Edge, where it starts faster, and as JavaScript for
+the other browsers.
 
 ### Online games
 

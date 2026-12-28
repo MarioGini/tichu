@@ -18,18 +18,19 @@ Future<void> main() async {
   if (const bool.fromEnvironment('TICHU_SEMANTICS')) {
     SemanticsBinding.instance.ensureSemantics();
   }
-  // In the background: the home screen shows at once, and what plays with
-  // the bots awaits them (HomeScreen). Awaited here, the nets' download
-  // kept a phone on the loading screen for seconds. A failed download is
-  // retried when a game opens, which reports it.
-  unawaited(AppBots.load().onError<BotLoadException>((error, stackTrace) {}));
-
   try {
     final multiplayerBackend = await createConfiguredMultiplayerBackend();
     runApp(MyApp(multiplayerBackend: multiplayerBackend));
   } on Exception catch (error) {
     runApp(_BootstrapErrorApp(error: error));
   }
+
+  // In the background, and only once the home screen shows: on a phone the
+  // nets' download and parsing would delay it. What plays with the bots
+  // awaits them (HomeScreen). A failed download is retried when a game
+  // opens, which reports it.
+  await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+  unawaited(AppBots.load().onError<BotLoadException>((error, stackTrace) {}));
 }
 
 /// The bundled font's license, for the licenses page.

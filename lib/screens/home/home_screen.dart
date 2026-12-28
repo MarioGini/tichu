@@ -48,7 +48,7 @@ class HomeScreen extends StatefulWidget {
   final Uri? pageUrl;
 
   /// Awaited before a game opens: the bots that may play in it. Defaults
-  /// to [AppBots.load], started at startup and usually done by now.
+  /// to [AppBots.load], started once home shows and usually done by now.
   final Future<void> Function() loadBots;
 
   @override
@@ -109,11 +109,13 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     // The cards load while the player is on home, so the first deal (a
-    // game or Watch AI) shows them at once. precacheImage reads
-    // MediaQuery, which initState may not use yet.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(CardWidget.precacheCardAssets(context));
-    });
+    // game or Watch AI) shows them at once; not before home itself shows,
+    // which decoding them would delay.
+    unawaited(
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized.then((_) {
+        if (mounted) unawaited(CardWidget.precacheCardAssets(context));
+      }),
+    );
     // Only while home is on top, not under a running lobby or game.
     _refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (ModalRoute.of(context)?.isCurrent ?? true) unawaited(_refreshGames());

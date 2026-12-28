@@ -41,7 +41,10 @@ flutter:
 
   # The app's one text font, bundled so every platform (web included, which
   # otherwise downloads it) and the widget tests (test/flutter_test_config.dart)
-  # draw text with the same metrics.
+  # draw text with the same metrics. The files are Roboto without its TrueType
+  # hinting, which the web engine ignores (a third of the size):
+  # pyftsubset Roboto-X.ttf --unicodes='*' --glyphs='*' --layout-features='*'
+  #   --name-IDs='*' --notdef-outline --no-hinting
   fonts:
     - family: Roboto
       fonts:

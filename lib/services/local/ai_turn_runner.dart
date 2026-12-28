@@ -10,49 +10,57 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/services/local/local_game_state.dart';
 
+/// What the bots' search runs with: the card-location model (null: uniform
+/// worlds), the value net of its truncated rollouts, and the workers that
+/// roll out its worlds with the same bots as the runner's factory (null: on
+/// this isolate).
+typedef SearchResources = ({
+  BeliefModel? belief,
+  LeafEvaluator? value,
+  RolloutWorkers? workers,
+});
+
 /// Plays the bots of local games: asks each for the decisions the engine
 /// waits for and applies them, turns only once they are confirmed.
 class AiTurnRunner {
   AiTurnRunner({
     required this._engine,
     required this._agentFactory,
-    this._belief,
-    this._value,
-    this._searchWorkers,
+    this._search = _plainSearch,
   });
+
+  static SearchResources? _plainSearch() =>
+      (belief: null, value: null, workers: null);
 
   /// The engine of the games this runner plays bots in (the runtime's).
   final GameEngine _engine;
   final AgentFactory _agentFactory;
-  final BeliefModel? _belief;
 
-  /// Values the search's truncated rollouts (`AppBots.value`).
-  final LeafEvaluator? _value;
+  /// Looked up at every move, as its parts may get ready after the match
+  /// started (`AppBots.search`). While it returns null the bots play their
+  /// policy's moves as they are.
+  final SearchResources? Function() _search;
 
-  /// The workers that roll out the search's worlds with the same bots as
-  /// [_agentFactory] (`AppBots.searchWorkers`), looked up at every search:
-  /// they may get ready after the match started. Null (or returning null)
-  /// = on this isolate.
-  final RolloutWorkers? Function()? _searchWorkers;
-
+  SearchResources? _searcherResources;
   EndgameSearcher? _searcher;
 
   /// Endgame search of bots configured with one (see `AppBots`). Rollouts
   /// use fresh bots from the factory for every seat (humans included).
-  /// Rebuilt when the workers change (once, when they get ready: its
-  /// one-on-one solvers start over).
-  EndgameSearcher get _endgameSearcher {
-    final workers = _searchWorkers?.call();
-    final searcher = _searcher;
-    if (searcher != null && identical(searcher.workers, workers)) {
+  /// Rebuilt when its resources change (when they get ready: its
+  /// one-on-one solvers start over); null while there are none.
+  EndgameSearcher? get _endgameSearcher {
+    final resources = _search();
+    if (resources == null) return null;
+    if (_searcher case final searcher? when resources == _searcherResources) {
       return searcher;
     }
+    _searcherResources = resources;
     return _searcher = EndgameSearcher(
       rolloutAgent: _agentFactory,
       yieldBetweenRollouts: true,
-      belief: _belief,
-      value: _value,
-      workers: workers,
+      belief: resources.belief,
+      value: resources.value,
+      workers: resources.workers,
     );
   }
 
@@ -124,17 +132,19 @@ class AiTurnRunner {
         await _delay();
         game.pending = null;
       case Decision.turn:
-        return _endgameSearcher.refine(
-          state: game.engineState,
-          agent: agent,
-          chosen: action!,
-        );
+        return await _endgameSearcher?.refine(
+              state: game.engineState,
+              agent: agent,
+              chosen: action!,
+            ) ??
+            action;
       case Decision.dragonGive:
-        return _endgameSearcher.refineDragonGift(
-          state: game.engineState,
-          agent: agent,
-          chosen: action! as GiveDragonAction,
-        );
+        return await _endgameSearcher?.refineDragonGift(
+              state: game.engineState,
+              agent: agent,
+              chosen: action! as GiveDragonAction,
+            ) ??
+            action;
       case Decision.grandTichu || Decision.preSchupfTichu:
     }
     return action;

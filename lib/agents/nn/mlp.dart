@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:tichu/agents/nn/safetensors.dart';
+
 /// High-performance MLP for inference-only Q-value estimation.
 ///
 /// Uses [Float64List] (typed arrays backed by contiguous memory) for all
@@ -383,10 +385,7 @@ class Mlp {
 
   /// Load weights from a safetensors binary file.
   ///
-  /// The safetensors format (https://huggingface.co/docs/safetensors):
-  ///   - 8 bytes: little-endian uint64 header length N
-  ///   - N bytes: UTF-8 JSON header with tensor descriptors + __metadata__
-  ///   - remaining: raw tensor data
+  /// The weights in float32 or float16 ([Safetensors]).
   ///
   /// Returns `(mlp, targetMean, targetStd)`. With [prefix] the net the
   /// file carries under it (tensors `{prefix}layer.*`, metadata
@@ -395,65 +394,25 @@ class Mlp {
     Uint8List bytes, {
     String prefix = '',
   }) {
-    final (header, dataOffset) = _header(bytes);
-
-    // Extract metadata.
-    final meta = header['__metadata__'] as Map<String, dynamic>? ?? {};
+    final file = Safetensors.parse(bytes);
     final layerSizes = (jsonDecode(
-      meta['${prefix}layer_sizes'] as String? ?? '[]',
+      file.metadata['${prefix}layer_sizes'] ?? '[]',
     ) as List).cast<int>();
-    final targetMean =
-        double.tryParse(meta['${prefix}target_mean']?.toString() ?? '') ?? 0.0;
-    final targetStd =
-        double.tryParse(meta['${prefix}target_std']?.toString() ?? '') ?? 1.0;
+    double number(String key, double fallback) =>
+        double.tryParse(file.metadata['$prefix$key'] ?? '') ?? fallback;
+    final targetMean = number('target_mean', 0);
+    final targetStd = number('target_std', 1);
 
     if (layerSizes.length < 2) {
       throw StateError('Invalid safetensors: ${prefix}layer_sizes=$layerSizes');
     }
 
-    final numLinearLayers = layerSizes.length - 1;
     final weights = <Float64List>[];
     final biases = <Float64List>[];
-
-    for (var l = 0; l < numLinearLayers; l++) {
-      // Read weight tensor: "layer.{l}.weight" — float32, shape (out, in).
-      final wInfo = header['${prefix}layer.$l.weight'] as Map<String, dynamic>;
-      final wOffsets = (wInfo['data_offsets'] as List).cast<int>();
-      final wBytes = bytes.sublist(
-        dataOffset + wOffsets[0],
-        dataOffset + wOffsets[1],
-      );
-      final wFloat32 = Float32List.sublistView(
-        wBytes.buffer
-            .asByteData(wBytes.offsetInBytes, wBytes.length)
-            .buffer
-            .asUint8List(wBytes.offsetInBytes, wBytes.length),
-      );
-      // Convert float32 → float64 into a contiguous Float64List.
-      final w = Float64List(wFloat32.length);
-      for (var i = 0; i < wFloat32.length; i++) {
-        w[i] = wFloat32[i];
-      }
-      weights.add(w);
-
-      // Read bias tensor: "layer.{l}.bias" — float32, shape (out,).
-      final bInfo = header['${prefix}layer.$l.bias'] as Map<String, dynamic>;
-      final bOffsets = (bInfo['data_offsets'] as List).cast<int>();
-      final bBytes = bytes.sublist(
-        dataOffset + bOffsets[0],
-        dataOffset + bOffsets[1],
-      );
-      final bFloat32 = Float32List.sublistView(
-        bBytes.buffer
-            .asByteData(bBytes.offsetInBytes, bBytes.length)
-            .buffer
-            .asUint8List(bBytes.offsetInBytes, bBytes.length),
-      );
-      final b = Float64List(bFloat32.length);
-      for (var i = 0; i < bFloat32.length; i++) {
-        b[i] = bFloat32[i];
-      }
-      biases.add(b);
+    for (var l = 0; l < layerSizes.length - 1; l++) {
+      final [inputs, outputs] = layerSizes.sublist(l, l + 2);
+      weights.add(file.tensor('${prefix}layer.$l.weight', [outputs, inputs]));
+      biases.add(file.tensor('${prefix}layer.$l.bias', [outputs]));
     }
 
     return (

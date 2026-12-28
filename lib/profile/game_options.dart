@@ -102,9 +102,7 @@ abstract interface class GameOptionsStore {
 }
 
 class InMemoryGameOptionsStore implements GameOptionsStore {
-  InMemoryGameOptionsStore([this._options = const GameOptions()]);
-
-  GameOptions _options;
+  GameOptions _options = const GameOptions();
 
   @override
   Future<GameOptions> load() async => _options;

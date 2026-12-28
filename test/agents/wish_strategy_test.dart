@@ -42,7 +42,7 @@ SchupfAction _passed({
 );
 
 void main() {
-  const strategy = DefaultWishStrategy();
+  const strategy = WishStrategy();
   final mahJong = [Card(CardFace.mahJong, CardColor.special)];
 
   CardFace wish(
@@ -61,7 +61,7 @@ void main() {
     toRight: Card(CardFace.four, CardColor.blue),
   );
 
-  group('DefaultWishStrategy', () {
+  group('WishStrategy', () {
     test('wishes the card passed to the next opponent', () {
       expect(wish(mahJong, passed: sevenToLeft), CardFace.seven);
     });

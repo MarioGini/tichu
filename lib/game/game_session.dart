@@ -1,7 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:tichu/game/game_types.dart';
 
-enum GameLobbyState { assembling, starting, active, finished, closed }
+enum GameLobbyState { assembling, active, finished, closed }
 
 enum GameLobbySeatState { open, occupied, locked }
 
@@ -49,16 +49,10 @@ class GameSessionHandle {
     this.matchId,
   });
 
-  GameSessionHandle copyWith({
-    String? lobbyId,
-    String? playerId,
-    String? accessToken,
-    int? seat,
-    String? matchId,
-  }) => GameSessionHandle(
-    lobbyId: lobbyId ?? this.lobbyId,
-    playerId: playerId ?? this.playerId,
-    accessToken: accessToken ?? this.accessToken,
+  GameSessionHandle copyWith({int? seat, String? matchId}) => GameSessionHandle(
+    lobbyId: lobbyId,
+    playerId: playerId,
+    accessToken: accessToken,
     seat: seat ?? this.seat,
     matchId: matchId ?? this.matchId,
   );
@@ -187,6 +181,4 @@ abstract interface class GameSessionService {
   Future<void> startMatch(String lobbyId, {required String accessToken});
 
   Future<void> leaveLobby(String lobbyId, {required String accessToken});
-
-  Future<void> sendHeartbeat(String lobbyId, {required String accessToken});
 }

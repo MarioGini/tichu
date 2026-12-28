@@ -27,13 +27,13 @@ import 'package:tichu/game/turn/tichu_data.dart';
 ///
 /// Round points are not stored: they follow from the replay.
 class RoundLog {
-  RoundLog({required this.round, String? id}) : id = id ?? generateUuidV4();
+  RoundLog({required this.round});
 
   final int round;
 
   /// Id of this round (`tichu_round_records.id`); the first 8 characters
   /// (`short_id`) are enough to look it up.
-  final String id;
+  final String id = generateUuidV4();
 
   /// Round points of each team, set when the round is over.
   int? teamOnePoints;

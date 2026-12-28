@@ -28,8 +28,8 @@ class SupabaseAuthorityServer {
     return server;
   }
 
-  Future<void> close({bool force = false}) async {
-    await _server?.close(force: force);
+  Future<void> close() async {
+    await _server?.close(force: true);
     _server = null;
   }
 

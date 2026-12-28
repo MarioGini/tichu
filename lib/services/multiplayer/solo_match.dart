@@ -11,14 +11,12 @@ import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 Future<GameSessionHandle> startSoloMatch(
   MultiplayerBackend backend, {
   required String displayName,
-  int targetScore = 1000,
 }) async {
   final service = backend.sessionService;
   final handle = await service.createLobby(
     CreateGameLobbyRequest(
       displayName: displayName,
       gameName: '$displayName vs Bots',
-      targetScore: targetScore,
       visibility: GameLobbyVisibility.private,
     ),
   );

@@ -9,7 +9,7 @@ void main() {
   const strategy = DefaultSchupfStrategy();
 
   group('DefaultSchupfStrategy', () {
-    test('throws when fewer than 3 cards', () async {
+    test('throws when fewer than 3 cards', () {
       final snapshot = aiSnapshot(
         myHand: [
           Card(CardFace.two, CardColor.red),

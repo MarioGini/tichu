@@ -42,7 +42,7 @@ class FileGameRecordStore implements GameRecordStore {
     await tmp.rename(file.path);
   }
 
-  @override
+  /// The stored JSON of record [id], or null when there is none.
   Future<Map<String, Object?>?> load(String id) async {
     final file = _file(id);
     if (!file.existsSync()) return null;

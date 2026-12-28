@@ -90,16 +90,6 @@ class FakeGameMatchService
   }
 
   @override
-  Stream<GameMatchConnectionSnapshot> watchConnection(
-    String matchId, {
-    required String accessToken,
-  }) async* {
-    yield const GameMatchConnectionSnapshot(
-      state: GameMatchConnectionState.live,
-    );
-  }
-
-  @override
   Future<void> submitAction(
     String matchId,
     GameActionSubmission submission, {

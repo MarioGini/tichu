@@ -325,7 +325,6 @@ void main() {
   test('the rule schupf makes the search read the promise', () {
     final play = LoadedNet(
       Mlp(layerSizes: [totalFeatureCount, 4, 1], seed: 1),
-      0,
       1,
     );
     const search = EndgameSearch(maxCards: 14, halvingBudget: 8);

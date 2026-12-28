@@ -3,30 +3,23 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/turn/tichu_data.dart';
 
 class CardValueChip extends StatelessWidget {
-  const CardValueChip({
-    super.key,
-    required this.text,
-    this.scale = 1.0,
-    this.textColor = Colors.orangeAccent,
-  });
+  const CardValueChip({super.key, required this.text});
 
   final String text;
-  final double scale;
-  final Color textColor;
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.symmetric(horizontal: 6 * scale, vertical: 2 * scale),
+    padding: const EdgeInsets.symmetric(horizontal: 6.3, vertical: 2.1),
     decoration: BoxDecoration(
       color: Colors.black.withValues(alpha: 0.7),
-      borderRadius: BorderRadius.circular(6 * scale),
+      borderRadius: BorderRadius.circular(6.3),
     ),
     child: Text(
       text,
-      style: TextStyle(
-        color: textColor,
+      style: const TextStyle(
+        color: Colors.amber,
         fontWeight: FontWeight.bold,
-        fontSize: 13 * scale,
+        fontSize: 13.65,
       ),
     ),
   );

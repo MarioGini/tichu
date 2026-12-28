@@ -12,7 +12,7 @@ import 'local_match_runtime_fakes.dart';
 
 void main() {
   group('LocalMatchRuntime', () {
-    test('throws for unknown game id operations', () async {
+    test('throws for unknown game id operations', () {
       final backend = LocalMatchRuntime(
         agentFactory: testBots.build,
         engine: SetUpEngine(playPhase),

@@ -210,7 +210,7 @@ class _WishPill extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 6),
-        CardValueChip(text: label, scale: 1.05, textColor: Colors.amber),
+        CardValueChip(text: label),
       ],
     ),
   );

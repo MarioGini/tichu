@@ -1,4 +1,3 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tichu/game/record/game_record.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/services/supabase/supabase_app_client.dart';
@@ -9,13 +8,8 @@ import 'package:tichu/services/supabase/supabase_app_client.dart';
 /// per round, looked up by its id). Rows are owned by that user (row-level
 /// security).
 class SupabaseGameRecordStore implements GameRecordStore {
-  SupabaseGameRecordStore({Future<SupabaseClient> Function()? client})
-    : _client = client ?? appSupabaseClient;
-
   static const table = 'tichu_game_records';
   static const roundTable = 'tichu_round_records';
-
-  final Future<SupabaseClient> Function() _client;
 
   /// Error of the last upload, null once an upload succeeded.
   Object? lastError;
@@ -28,7 +22,7 @@ class SupabaseGameRecordStore implements GameRecordStore {
   @override
   Future<void> save(GameRecord record) async {
     try {
-      final client = await _client();
+      final client = await appSupabaseClient();
       await client.from(table).upsert({
         'id': record.id,
         'mode': record.mode,
@@ -69,18 +63,6 @@ class SupabaseGameRecordStore implements GameRecordStore {
       lastError = error;
       rethrow;
     }
-  }
-
-  @override
-  Future<Map<String, Object?>?> load(String id) async {
-    final client = await _client();
-    final row = await client
-        .from(table)
-        .select('record')
-        .eq('id', id)
-        .maybeSingle();
-    final record = row?['record'];
-    return record == null ? null : Map<String, Object?>.from(record as Map);
   }
 
   static String _signature(Map<String, Object?> row) =>

@@ -13,7 +13,6 @@ import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/agents/playout_table.dart';
 import 'package:tichu/agents/simulation.dart';
-import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -110,12 +109,6 @@ class EndgameSearch {
 
   EndgameSearch copyWith({
     int? maxCards,
-    double? margin,
-    int? maxActions,
-    bool? solveOneOnOne,
-    int? solveBudget,
-    int? solveMaxCards,
-    bool? beliefWorlds,
     WorldSampler? sampler,
     int? halvingBudget,
     double? priorWeight,
@@ -131,12 +124,12 @@ class EndgameSearch {
     minZ: minZ ?? this.minZ,
     leafAfter: leafAfter ?? this.leafAfter,
     maxCards: maxCards ?? this.maxCards,
-    margin: margin ?? this.margin,
-    maxActions: maxActions ?? this.maxActions,
-    solveOneOnOne: solveOneOnOne ?? this.solveOneOnOne,
-    solveBudget: solveBudget ?? this.solveBudget,
-    solveMaxCards: solveMaxCards ?? this.solveMaxCards,
-    beliefWorlds: beliefWorlds ?? this.beliefWorlds,
+    margin: margin,
+    maxActions: maxActions,
+    solveOneOnOne: solveOneOnOne,
+    solveBudget: solveBudget,
+    solveMaxCards: solveMaxCards,
+    beliefWorlds: beliefWorlds,
     sampler: sampler ?? this.sampler,
   );
 
@@ -291,7 +284,7 @@ abstract interface class RolloutWorkers {
 /// rollout bots play plain and the search cannot recurse. The worlds use a
 /// Random seeded from what the decider knows, so the search is
 /// deterministic.
-class EndgameSearcher implements DecisionSearch {
+class EndgameSearcher {
   /// Fresh agents for the rollouts, by seat.
   final AgentFactory rolloutAgent;
 
@@ -303,16 +296,12 @@ class EndgameSearcher implements DecisionSearch {
   /// responsive while a bot thinks).
   final bool yieldBetweenRollouts;
 
-  /// Decisions searched, moves changed, and time spent searching.
+  /// Decisions searched, and time spent searching.
   int searches = 0;
-  int switches = 0;
   int rollouts = 0;
 
-  /// One-on-one endgames solved exactly, moves changed by the solver, and
-  /// solver give-ups (tree too large).
+  /// One-on-one endgames solved exactly.
   int solves = 0;
-  int solveSwitches = 0;
-  int solveGiveUps = 0;
 
   final Stopwatch stopwatch = Stopwatch();
 
@@ -340,7 +329,6 @@ class EndgameSearcher implements DecisionSearch {
   /// The action to play instead of [chosen] (which [agent] picked in
   /// [state]); [chosen] itself when the search does not apply or finds
   /// nothing clearly better.
-  @override
   Future<GameAction> refine({
     required GameEngineState state,
     required PlayerAgent agent,
@@ -364,13 +352,8 @@ class EndgameSearcher implements DecisionSearch {
         ).best(state, seat, prefer: (a) => _sameAction(a, chosen));
         if (solved != null) {
           solves++;
-          if (!_sameAction(solved.action, chosen)) {
-            solveSwitches++;
-            return solved.action;
-          }
-          return chosen;
+          return _sameAction(solved.action, chosen) ? chosen : solved.action;
         }
-        solveGiveUps++;
       } finally {
         stopwatch.stop();
       }
@@ -499,7 +482,6 @@ class EndgameSearcher implements DecisionSearch {
       minZ: config.minZ,
     );
     if (result.pick == indices.indexOf(chosenIndex)) return chosen;
-    switches++;
     return actions[result.pick];
   }
 
@@ -754,7 +736,6 @@ class EndgameSearcher implements DecisionSearch {
   /// the opponent still holding cards ([EndgameTable.dragonGift]). Who gets
   /// the trick matters there: the last player's tricks go to the first
   /// player out.
-  @override
   Future<GameAction> refineDragonGift({
     required GameEngineState state,
     required PlayerAgent agent,
@@ -766,9 +747,7 @@ class EndgameSearcher implements DecisionSearch {
     final gift = EndgameTable.dragonGift(state, agent.seat);
     if (gift == null) return chosen;
     solves++;
-    if (_sameAction(gift, chosen)) return chosen;
-    solveSwitches++;
-    return gift;
+    return _sameAction(gift, chosen) ? chosen : gift;
   }
 
   static bool _sameAction(GameAction a, GameAction b) {

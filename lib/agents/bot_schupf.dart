@@ -27,7 +27,7 @@ enum BotSchupf {
         'card.',
   );
 
-  const BotSchupf(this.label, this.description);
+  BotSchupf(this.label, this.description);
 
   final String label;
   final String description;

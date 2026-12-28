@@ -21,7 +21,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   late final GameMatchService _matchService;
   late final GameSessionHandle _sessionHandle;
   final GamePlayController _playController = const GamePlayController();
-  late final GameHistoryStore _historyStore;
+  final GameHistoryStore _historyStore = SharedPreferencesGameHistoryStore();
   late final ClientLog _clientLog;
 
   /// The last auto-pass log entry, so repeated views of one decision are

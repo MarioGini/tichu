@@ -4,7 +4,6 @@ import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
@@ -31,9 +30,7 @@ class PeerMultiplayerBackend implements MultiplayerBackend {
   PeerMultiplayerBackend({
     required Future<PeerConnection> Function() connect,
     TableAuthority? authority,
-    GameRecordStore? recordStore,
     JoinedGamesStore? joinedGames,
-    Duration heartbeatInterval = const Duration(seconds: 10),
     Duration publishDelay = const Duration(seconds: 2),
     Duration requestTimeout = const Duration(seconds: 10),
   }) : _tables = _PeerTables(
@@ -44,24 +41,17 @@ class PeerMultiplayerBackend implements MultiplayerBackend {
                heartbeatConfig: const HeartbeatConfig(enabled: true),
                runtimeFactory: () => AppBots.matchRuntime(
                  engine: RecordingGameEngine(
-                   store: recordStore ?? createDefaultGameRecordStore(),
+                   store: createDefaultGameRecordStore(),
                    botDescription: AppBots.describe,
                  ),
                ),
              ),
          joinedGames: joinedGames ?? InMemoryJoinedGamesStore(),
-         heartbeatInterval: heartbeatInterval,
          publishDelay: publishDelay,
          requestTimeout: requestTimeout,
        );
 
   final _PeerTables _tables;
-
-  @override
-  String get id => 'peer';
-
-  @override
-  String get displayName => 'Online';
 
   @override
   bool get supportsAutomatedSeats => true;
@@ -84,7 +74,6 @@ final class _PeerTables
     required this._connect,
     required this._authority,
     required this._joinedGames,
-    required this._heartbeatInterval,
     required this._publishDelay,
     required this._requestTimeout,
   });
@@ -92,7 +81,7 @@ final class _PeerTables
   final Future<PeerConnection> Function() _connect;
   final TableAuthority _authority;
   final JoinedGamesStore _joinedGames;
-  final Duration _heartbeatInterval;
+  static const _heartbeatInterval = Duration(seconds: 10);
   final Duration _publishDelay;
   final Duration _requestTimeout;
   Future<_Online>? _online;
@@ -384,16 +373,6 @@ final class _PeerTables
     if (code != null) await _forgetJoined(code);
   }
 
-  @override
-  Future<void> sendHeartbeat(String lobbyId, {required String accessToken}) {
-    final host = _hostByLobby[lobbyId];
-    if (host == null) {
-      return _authority.sendHeartbeat(lobbyId, accessToken: accessToken);
-    }
-    // Watching the lobby renews it, which is the heartbeat.
-    return Future<void>.value();
-  }
-
   // ── Match ────────────────────────────────────────────────────────────────
 
   @override
@@ -414,20 +393,6 @@ final class _PeerTables
       action: 'watch-match',
       body: {'matchId': matchId, 'accessToken': accessToken},
     ).map(matchViewFromJson);
-  }
-
-  @override
-  Stream<GameMatchConnectionSnapshot> watchConnection(
-    String matchId, {
-    required String accessToken,
-  }) {
-    if (!_hostByMatch.containsKey(matchId)) {
-      return _authority.watchConnection(matchId, accessToken: accessToken);
-    }
-    // The remote match view stream reports a host that stops answering.
-    return Stream.value(
-      const GameMatchConnectionSnapshot(state: GameMatchConnectionState.live),
-    );
   }
 
   @override

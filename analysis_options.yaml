@@ -51,7 +51,9 @@ linter:
     prefer_int_literals: true
     prefer_null_aware_method_calls: true
     prefer_single_quotes: true
+    unnecessary_async: true
     unnecessary_breaks: true
+    unnecessary_const_in_enum_constructor: true
     unnecessary_lambdas: true
     unnecessary_library_directive: true
     unnecessary_null_checks: true

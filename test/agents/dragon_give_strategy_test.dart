@@ -6,9 +6,9 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import 'ai_test_fixtures.dart';
 
 void main() {
-  const strategy = DefaultDragonGiveStrategy();
+  const strategy = DragonGiveStrategy();
 
-  group('DefaultDragonGiveStrategy', () {
+  group('DragonGiveStrategy', () {
     test('avoids left opponent who called tichu', () {
       final snapshot = aiSnapshot(
         myHand: [Card(CardFace.dragon, CardColor.special)],

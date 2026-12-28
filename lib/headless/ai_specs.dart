@@ -25,6 +25,8 @@ import 'package:tichu/headless/external_ai.dart';
 ///   `belief=PATH`, `value=PATH` (a value transformer or an MLP value net);
 /// - `schupf=rule`: the 2+HC Odd passes ([BotSchupf.twoHighCardsOdd]), whose
 ///   promise the search reads;
+/// - `search=off`: the nets alone, no search and no endgame solver (`cards=0`
+///   still solves one-on-one endgames, which takes most of its time);
 /// - other search settings ([EndgameSearch]): `budget=N` rollouts per play
 ///   (1: none, the nets alone), `leaf=N` actions per rollout, `cards=N`: only
 ///   the last N cards, `sampler=sequential|matched|structured|hands`,
@@ -46,7 +48,7 @@ import 'package:tichu/headless/external_ai.dart';
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'v12[:net=PATH][,schupf-net=PATH][,tichu-actor=PATH][,grand-actor=PATH]'
-    '[,belief=PATH][,value=PATH][,schupf=rule][,budget=N]'
+    '[,belief=PATH][,value=PATH][,schupf=rule][,search=off][,budget=N]'
     '[,leaf=N][,cards=N]'
     '[,sampler=sequential|matched|structured|hands]'
     '[,prior=points|z][,pw=W] | '
@@ -151,6 +153,7 @@ TichuAi _v12(
     'belief',
     'value',
     'schupf',
+    'search',
     'budget',
     'leaf',
     'cards',
@@ -201,6 +204,23 @@ TichuAi _v12(
     read('schupf', (t) => t == 'rule' ? BotSchupf.twoHighCardsOdd : null) ??
         BotSchupf.learned,
   );
+  if (read('search', (t) => t == 'off' ? true : null) ?? false) {
+    const ofSearch = {
+      'belief',
+      'value',
+      'budget',
+      'leaf',
+      'cards',
+      'sampler',
+      'prior',
+      'pw',
+    };
+    final unused = options.keys.where(ofSearch.contains);
+    if (unused.isNotEmpty) {
+      throw FormatException('$spec: search=off has no ${unused.join(', ')}');
+    }
+    return BotAi(spec, bot.withEndgameSearch(null));
+  }
   return BotAi(
     spec,
     bot,

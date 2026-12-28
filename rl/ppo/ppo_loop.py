@@ -132,7 +132,7 @@ def _call_args(args: argparse.Namespace, paths: tuple[Path, Path], *, sample: bo
 
 def _pool_ai(net: Path) -> str:
     """Return the AI spec of a pool member: the shipped bot without search, around its play net."""
-    return f"v12:cards=0,net={net}"
+    return f"v12:search=off,net={net}"
 
 
 def _join_pool(args: argparse.Namespace, out: Path, chunk: int) -> None:

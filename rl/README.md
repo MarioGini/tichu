@@ -181,7 +181,7 @@ Each chunk:
    used once; no gate.
 
 The update runs on the GPU when torch sees one (`rl/.venv-rocm`, see Setup), else
-on the CPU; the replay runs in `--shards` processes.
+on the CPU (the critic's values in bf16, fast with AMX or AVX-512 BF16); the replay runs in `--shards` processes.
 
 Every `--eval-every` chunks the greedy actor duels the starting actor. A
 stopped loop resumes from `state.pt`. The trainer and Dart must use the
@@ -222,9 +222,9 @@ rl/.venv/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo --reward=match -
   --temperature=5 --actor-lr=1e-4 --epochs=2 --batch=2048 --critic-warmup=0 --critic-fraction=0.1 \
   --chunks=40 --chunk-matches=2000 --eval-every=0 --shards=4 \
   --gen-args="--schupf-net=$N/tichu_schupf_net.safetensors --tichu-actor=$N/tichu_call_v12.safetensors --grand-actor=$N/tichu_grand_v12.safetensors"
-# the play nets alone, both sides with v12's schupf and calls (cards=0: no search)
-rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12:cards=0,net=rl/outputs/ppo/actor.safetensors" \
-  --b="--opponent-ai=v12:cards=0" --deals=2500 --shards=4
+# the play nets alone, both sides with v12's schupf and calls (search=off: no search, no endgame solver)
+rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12:search=off,net=rl/outputs/ppo/actor.safetensors" \
+  --b="--opponent-ai=v12:search=off" --deals=2500 --shards=4
 ```
 
 ## Value net

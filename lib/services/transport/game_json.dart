@@ -143,8 +143,6 @@ ScoreState scoreFromJson(Object? json, List<GamePlayer> players) {
     roundNumber: number(score, 'roundNumber'),
     teamOneTotal: number(score, 'teamOneTotal'),
     teamTwoTotal: number(score, 'teamTwoTotal'),
-    teamOneRound: number(score, 'teamOneRound'),
-    teamTwoRound: number(score, 'teamTwoRound'),
     playerRoundPoints: [
       for (final player in players) (points[player.id] as num? ?? 0).toInt(),
     ],

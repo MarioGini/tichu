@@ -512,8 +512,8 @@ class Shadow {
     if (pick.isEmpty || theirs.isEmpty) return;
     final c = pick[random.nextInt(pick.length)];
     final d = theirs[random.nextInt(theirs.length)];
-    state.hands[seat] = hand.minus([c]).plus([d]);
-    state.hands[y] = state.hands[y].minus([d]).plus([c]);
+    state.hands[seat] = hand - Hand([c]) | Hand([d]);
+    state.hands[y] = state.hands[y] - Hand([d]) | Hand([c]);
   }
 }
 

@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
@@ -10,7 +11,6 @@ import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/hand.dart';
-import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 export 'package:tichu/agents/card_knowledge.dart' show cardSlot, faceRank;
@@ -171,7 +171,7 @@ class FeatureEncoder {
     for (var i = 0; i < actionFeatureCount; i++) {
       out[offset + i] = 0.0;
     }
-    final pass = isPass || play.type == TurnType.none || play.cards.isEmpty;
+    final pass = isPass || play.hand.isEmpty;
     if (pass) {
       out[offset + 0] = 1.0;
       out[offset + 40] = _hand.length / 14.0;
@@ -180,10 +180,10 @@ class FeatureEncoder {
       return;
     }
 
+    final cards = play.hand;
     final deck = snapshot.deck;
     final lead = deck.isLead;
-    final isDog =
-        play.cards.length == 1 && play.cards.first.face == CardFace.dog;
+    final isDog = play.length == 1 && cards.hasDog;
     switch (play.type) {
       case TurnType.single:
         out[offset + (isDog ? 8 : 1)] = 1.0;
@@ -206,50 +206,40 @@ class FeatureEncoder {
     }
 
     out[offset + 9] = _signedUnit(play.value / 25.0);
-    out[offset + 10] = play.cards.length / 14.0;
+    out[offset + 10] = play.length / 14.0;
     if (!lead) {
       out[offset + 11] = _signedUnit((play.value - deck.turn.value) / 25.0);
     }
 
-    var maxRank = 0.0;
-    var minRank = double.infinity;
-    final cards = play.cards;
-    final remaining = _hand.minus(cards);
-    final left = remaining.length;
-    for (var i = 0; i < cards.length; i++) {
-      final card = cards[i];
-      final hist = _histIndex(card);
-      if (hist >= 0) {
-        out[offset + 23 + hist] += hist < 13 ? 0.25 : 1.0;
-      }
-      final r = _effectiveRank(card);
-      if (r > maxRank) maxRank = r;
-      if (r < minRank) minRank = r;
-      switch (card.face) {
-        case CardFace.phoenix:
-          out[offset + 12] = 1.0;
-        case CardFace.dragon:
-          out[offset + 13] = 1.0;
-        case CardFace.mahJong:
-          out[offset + 14] = 1.0;
-        case _:
-          break;
-      }
+    for (var v = 2; v <= 14; v++) {
+      out[offset + 21 + v] = bitCount(cards.colorsOf(v)) / 4;
+    }
+    if (cards.hasMahJong) out[offset + 14] = out[offset + 36] = 1.0;
+    if (cards.hasDog) out[offset + 37] = 1.0;
+    if (cards.hasPhoenix) out[offset + 12] = out[offset + 38] = 1.0;
+    if (cards.hasDragon) out[offset + 13] = out[offset + 39] = 1.0;
+    // The Dog counts as rank 0, the Mah Jong as 1, the Dragon as 15.
+    final ranks =
+        cards.atLeast(1) |
+        (cards.hasDog ? 1 : 0) |
+        (cards.hasMahJong ? 2 : 0) |
+        (cards.hasDragon ? 1 << 15 : 0);
+    var maxRank = play.phoenix;
+    var minRank = play.phoenix;
+    if (ranks != 0) {
+      maxRank = max(maxRank, ranks.bitLength - 1);
+      final low = (ranks & -ranks).bitLength - 1.0;
+      minRank = cards.hasPhoenix ? min(minRank, low) : low;
     }
     out[offset + 15] = maxRank / 15.0;
-    out[offset + 16] = (minRank.isFinite ? minRank : 0.0) / 15.0;
-    out[offset + 17] = _signedUnit(pointsForCards(play.cards) / 25.0);
+    out[offset + 16] = minRank / 15.0;
+    out[offset + 17] = _signedUnit(pointsForCards(cards) / 25.0);
 
+    final remaining = _hand - cards;
+    final left = remaining.length;
     if (snapshot.trickWinner == (seat + 2) % 4) out[offset + 18] = 1.0;
     final wish = deck.wish;
-    if (wish != CardFace.none) {
-      for (var i = 0; i < cards.length; i++) {
-        if (cards[i].face == wish) {
-          out[offset + 19] = 1.0;
-          break;
-        }
-      }
-    }
+    if (cards.holds(wish)) out[offset + 19] = 1.0;
 
     out[offset + 20] = left == 0 ? 1.0 : 0.0;
 
@@ -264,7 +254,7 @@ class FeatureEncoder {
     out[offset + 40] = left / 14.0;
     after.writeTo(out, offset + 41);
     ClaimResult.writeScore(
-      _claimSolver.after(_claimHand, play.cards, remaining),
+      _claimSolver.after(_claimHand, cards, remaining),
       out,
       offset + actionClaimOffset,
     );
@@ -280,8 +270,8 @@ class FeatureEncoder {
       if (play.type == TurnType.single) {
         out[o + 1] = _unit(beaters / _k.unseen.length);
       }
-      if (_leftCount >= play.cards.length) out[o + 2] = 1.0;
-      if (_rightCount >= play.cards.length) out[o + 3] = 1.0;
+      if (_leftCount >= play.length) out[o + 2] = 1.0;
+      if (_rightCount >= play.length) out[o + 3] = 1.0;
     }
   }
 
@@ -320,20 +310,6 @@ const List<CardFace> _specials = [
   CardFace.phoenix,
   CardFace.dragon,
 ];
-
-/// Rank used for highest/lowest-rank features. A played phoenix takes its
-/// assigned value; dragon = 15, mahjong = 1, dog = 0.
-double _effectiveRank(Card card) => switch (card.face) {
-  CardFace.dragon => 15,
-  CardFace.dog || CardFace.none => 0,
-  CardFace.phoenix =>
-    card.value < 0.0
-        ? 0.0
-        : card.value > 15.0
-        ? 15.0
-        : card.value,
-  _ => faceRank(card.face).toDouble(),
-};
 
 /// Index into the 17-wide rank histogram (r2..rA, mahjong, dog, phoenix,
 /// dragon) or -1.

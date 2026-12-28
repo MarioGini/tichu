@@ -13,7 +13,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// Throws [StateError] when the unseen cards do not match the opponents'
 /// card counts.
 List<Hand> handsFromPlayerView(PlayerSnapshot view, int seat, List<Card> hand) {
-  final seen = Hand(hand).plus(view.playedCards!);
+  final seen = Hand(hand) | Hand(view.playedCards!);
   final unseen = [
     for (final card in fullDeck)
       if (!seen.contains(card)) card,

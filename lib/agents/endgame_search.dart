@@ -389,8 +389,8 @@ class EndgameSearcher implements DecisionSearch {
     if (chosen is PassAction) {
       if (options.canPass) chosenIndex = turns.length;
     } else if (chosen is PlayTurnAction) {
-      final cards = Hand(chosen.cards);
-      chosenIndex = turns.indexWhere((turn) => Hand(turn.cards) == cards);
+      final cards = chosen.turn.hand;
+      chosenIndex = turns.indexWhere((turn) => turn.hand == cards);
     }
     if (chosenIndex < 0) return chosen;
 

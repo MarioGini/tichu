@@ -200,4 +200,4 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   }
 }
 
-final TichuTurn _pass = TichuTurn.invalid();
+final TichuTurn _pass = TichuTurn.invalid;

@@ -8,6 +8,7 @@ import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/rules.dart';
@@ -229,9 +230,9 @@ class _ExternalPlayer implements AiPlayer {
       throw ExternalBotException('no cards in $answer');
     }
     final turn = _legalTurn(cards.cast(), deck, hand);
-    return PlayTurnAction(
+    return PlayTurnAction.of(
+      turn,
       playerId: playerId,
-      cards: turn.cards,
       inputWish: _wish(answer['wish'], turn),
     );
   }
@@ -239,7 +240,7 @@ class _ExternalPlayer implements AiPlayer {
   /// The wish of a play: none, or a rank 2..14 named with the Mah Jong.
   CardFace _wish(Object? wish, TichuTurn turn) {
     if (wish == null) return CardFace.none;
-    if (!holdsFace(turn.cards, CardFace.mahJong)) {
+    if (!turn.hand.hasMahJong) {
       throw ExternalBotException('wished $wish without the Mah Jong');
     }
     final face = wish is int
@@ -262,7 +263,7 @@ class _ExternalPlayer implements AiPlayer {
   /// The cards [wanted] as a legal turn.
   TichuTurn _legalTurn(List<int> wanted, DeckState deck, Hand hand) {
     final cards = [for (final i in wanted) _cardFrom(hand, i)];
-    final turn = legalTurn(deck, cards, hand);
+    final turn = legalTurn(deck, getTurn(cards), hand);
     if (turn == null) {
       throw ExternalBotException(
         'played $wanted, not legal here (trick ${deck.turn.type.name} '

@@ -26,9 +26,9 @@ void main() {
     'gains and loses cards; taking one it does not hold changes nothing',
     () {
       final before = hand('5b 5u 10g');
-      expect(before.plus(cards('Dr')), hand('5b 5u 10g Dr'));
-      expect(before.minus(cards('5b')), hand('5u 10g'));
-      expect(before.minus(cards('5r')), before);
+      expect(before | hand('Dr'), hand('5b 5u 10g Dr'));
+      expect(before - hand('5b'), hand('5u 10g'));
+      expect(before - hand('5r'), before);
       expect(before, hand('5b 5u 10g'));
     },
   );
@@ -36,7 +36,7 @@ void main() {
   test('knows the Phoenix whatever it stands for', () {
     final phoenix = hand('Ph1.5 10g');
     expect(phoenix.contains(card('Ph6.5')), isTrue);
-    expect(phoenix.minus(cards('Ph9')), hand('10g'));
+    expect(phoenix - hand('Ph9'), hand('10g'));
     expect(phoenix, hand('Ph 10g'));
   });
 

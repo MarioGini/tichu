@@ -1,4 +1,5 @@
 import 'package:meta/meta.dart';
+import 'package:tichu/game/turn/hand.dart';
 
 enum CardFace {
   none,
@@ -99,17 +100,6 @@ int compareCards(Card a, Card b) {
   return b.face.index.compareTo(a.face.index);
 }
 
-/// [cards] in the order of [compareCards]: the list itself when it already
-/// is, as nearly every generated turn's, else a sorted copy.
-List<Card> inOrder(List<Card> cards) {
-  for (var i = 1; i < cards.length; i++) {
-    if (compareCards(cards[i - 1], cards[i]) > 0) {
-      return [...cards]..sort(compareCards);
-    }
-  }
-  return cards;
-}
-
 /// Display rank for hand ordering — specials get fixed positions so the
 /// player sees them in a consistent, intuitive spot (dragon/phoenix high,
 /// mahjong low, dog lowest).
@@ -144,23 +134,61 @@ enum TurnType {
   bomb, // Either four of a kind or a straight bomb
 }
 
-// Describes a turn action.
+/// A play: what the cards of [hand] make.
 @immutable
 class TichuTurn {
+  /// [cards] as a play of [type], which they must make.
+  factory TichuTurn(TurnType type, List<Card> cards) {
+    final values = [for (final card in cards) card.value]..sort();
+    return TichuTurn.of(type, Hand(cards), switch (type) {
+      TurnType.none => 0,
+      TurnType.empty || TurnType.dog => 1,
+      TurnType.bomb => bombValue(cards.length, values.last),
+      // The third of five in order is one of the triplet.
+      TurnType.fullHouse => values[2],
+      _ => values.last,
+    }, phoenixValueIn(cards) ?? 0);
+  }
+
+  /// The play of [value] that [hand] makes as [type], its Phoenix, if any,
+  /// standing for [phoenix].
+  TichuTurn.of(this.type, this.hand, this.value, [this.phoenix = 0]);
+
+  /// No turn: cards that make no play, or an empty trick.
+  static final TichuTurn invalid = TichuTurn.of(TurnType.none, Hand.empty, 0);
+
   final TurnType type;
-  final List<Card> cards;
+  final Hand hand;
+
+  /// The highest value of its cards; a full house has its triplet's, a bomb
+  /// its [bombValue].
   final double value;
 
-  // NOTE: The user is responsible that the type and cards do match together.
+  /// The value of its Phoenix, 0 without one.
+  final double phoenix;
 
-  TichuTurn(this.type, this.cards) : value = getValue(type, cards);
+  int get length => hand.length;
+  bool get isInvalid => type == TurnType.none;
 
-  /// No turn: an empty trick (type [TurnType.none]).
-  TichuTurn.invalid() : this(TurnType.none, const []);
+  /// The cards from high to low ([compareCards]), a full house's triplet
+  /// first, the Phoenix with its value. Listed when first asked for: most
+  /// plays only get compared.
+  late final List<Card> cards = List.unmodifiable(_listed());
 
-  /// Whether this is [TichuTurn.invalid] (cards that make no play, an empty
-  /// trick), without comparing card lists.
-  bool get isInvalid => type == TurnType.none && cards.isEmpty;
+  Iterable<Card> _listed() {
+    if (!hand.hasPhoenix && type != TurnType.fullHouse) {
+      return hand.cards.reversed;
+    }
+    final all = [
+      for (final card in hand.cards)
+        if (card.face == CardFace.phoenix) Card.phoenix(phoenix) else card,
+    ]..sort(compareCards);
+    if (type != TurnType.fullHouse) return all;
+    return [
+      ...all.where((card) => card.value == value),
+      ...all.where((card) => card.value != value),
+    ];
+  }
 
   /// A bomb's value: four of a kind its rank, a straight flush 20 per card
   /// beyond four plus its top card, so a longer one beats a shorter one and
@@ -168,63 +196,24 @@ class TichuTurn {
   static double bombValue(int length, double top) =>
       length == 4 ? top : 20.0 * (length - 4) + top;
 
-  /// The turn's rank value: the highest card value (a full house takes its
-  /// triplet's value, a bomb its [bombValue]).
-  static double getValue(TurnType type, List<Card> cards) {
-    switch (type) {
-      case TurnType.empty || TurnType.dog:
-        return 1;
-      case TurnType.none:
-        return 0;
-      case _:
-    }
-    var high = cards.first.value;
-    var low = high;
-    for (var i = 1; i < cards.length; i++) {
-      final v = cards[i].value;
-      if (v > high) high = v;
-      if (v < low) low = v;
-    }
-    switch (type) {
-      case TurnType.bomb:
-        return bombValue(cards.length, high);
-      case TurnType.fullHouse:
-        var atHigh = 0;
-        for (final card in cards) {
-          if (card.value == high) atHigh++;
-        }
-        return atHigh == 3 ? high : low;
-      case _:
-        return high;
-    }
-  }
+  @override
+  bool operator ==(Object other) =>
+      other is TichuTurn &&
+      type == other.type &&
+      value == other.value &&
+      phoenix == other.phoenix &&
+      hand == other.hand;
 
   @override
-  bool operator ==(Object other) {
-    if (other is! TichuTurn ||
-        value != other.value ||
-        type != other.type ||
-        cards.length != other.cards.length) {
-      return false;
-    }
-
-    final sortedCards = inOrder(cards);
-    final sortedOtherCards = inOrder(other.cards);
-
-    return _listEquals(sortedCards, sortedOtherCards);
-  }
-
-  @override
-  int get hashCode => type.index + value.toInt() * 10;
+  int get hashCode => Object.hash(type, value, hand);
 }
 
-bool _listEquals<T>(List<T> a, List<T> b) {
-  if (identical(a, b)) return true;
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) return false;
+/// The value of the Phoenix among [cards], or null.
+double? phoenixValueIn(List<Card> cards) {
+  for (final card in cards) {
+    if (card.face == CardFace.phoenix) return card.value;
   }
-  return true;
+  return null;
 }
 
 /// The top play of the trick and the wish in force.
@@ -238,7 +227,11 @@ class DeckState {
   /// No play yet: the next player leads.
   DeckState.empty([this.wish = CardFace.none]) : turn = _emptyTurn;
 
-  static final TichuTurn _emptyTurn = TichuTurn(TurnType.empty, const []);
+  static final TichuTurn _emptyTurn = TichuTurn.of(
+    TurnType.empty,
+    Hand.empty,
+    1,
+  );
 
   /// Whether the next player leads: anything may be played, but not passed.
   bool get isLead => turn.type == TurnType.empty || turn.type == TurnType.none;

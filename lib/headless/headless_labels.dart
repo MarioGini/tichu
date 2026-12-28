@@ -33,7 +33,7 @@ extension _Rollouts on _HeadlessSimulator {
     final (:turns, :count) = (turns: options.turns, count: options.count);
     if (count < 2) return null;
     // Going out is a hard rule of every bot, not a learned decision.
-    if (turns.any((t) => t.cards.length == snapshot.hands[seat].length)) {
+    if (turns.any((t) => t.length == snapshot.hands[seat].length)) {
       return null;
     }
 

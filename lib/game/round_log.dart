@@ -9,13 +9,12 @@ import 'package:tichu/game/turn/tichu_data.dart';
 class RoundLogEntry {
   final int seat;
 
-  /// Cards played; empty for a pass.
-  final List<Card> cards;
+  /// The play; [TichuTurn.invalid] for a pass.
+  final TichuTurn turn;
 
-  /// Top combination of the trick before this action (`empty` / `none` /
-  /// `dog` = the player was leading).
-  final TurnType trickType;
-  final double trickValue;
+  /// The top play of the trick before this action (`empty`, `none` or `dog`:
+  /// the player was leading).
+  final TichuTurn trick;
 
   /// The seat winning the trick before this action (null when leading).
   final int? trickWinner;
@@ -26,12 +25,12 @@ class RoundLogEntry {
 
   const RoundLogEntry({
     required this.seat,
-    required this.cards,
-    required this.trickType,
-    required this.trickValue,
+    required this.turn,
+    required this.trick,
     required this.trickWinner,
     this.wish = CardFace.none,
   });
 
-  bool get isPass => cards.isEmpty;
+  List<Card> get cards => turn.cards;
+  bool get isPass => turn.isInvalid;
 }

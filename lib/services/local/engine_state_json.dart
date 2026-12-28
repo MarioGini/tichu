@@ -20,7 +20,7 @@ Json engineStateToJson(GameEngineState state) => {
   'deck': {'turn': turnToJson(state.deck.turn), 'wish': state.deck.wish.name},
   'lastPlayedBy': state.lastPlayedBy,
   'lastPlayedTurn': nullableToJson(state.lastPlayedTurn, turnToJson),
-  'trickCards': cardsToJson(state.trickCards),
+  'trickPoints': state.trickPoints,
   'consecutivePasses': state.consecutivePasses,
   'pendingDragonGiveBy': state.pendingDragonGiveBy,
   'lastDragonGiveBy': state.lastDragonGiveBy,
@@ -35,9 +35,8 @@ Json engineStateToJson(GameEngineState state) => {
     for (final entry in state.roundLog)
       {
         'seat': entry.seat,
-        'cards': cardsToJson(entry.cards),
-        'trickType': entry.trickType.name,
-        'trickValue': entry.trickValue,
+        'turn': turnToJson(entry.turn),
+        'trick': turnToJson(entry.trick),
         'trickWinner': entry.trickWinner,
         'wish': entry.wish.name,
       },
@@ -63,11 +62,11 @@ GameEngineState engineStateFromJson(Json json) {
           json['lastPlayedTurn'],
           turnFromJson,
         )
+        ..trickPoints = json['trickPoints'] as int
         ..consecutivePasses = json['consecutivePasses'] as int
         ..pendingDragonGiveBy = json['pendingDragonGiveBy'] as int?
         ..lastDragonGiveBy = json['lastDragonGiveBy'] as int?
         ..lastDragonGiveTo = json['lastDragonGiveTo'] as int?;
-  state.trickCards.addAll(cardsFromJson(json['trickCards']));
   state.hasPlayed.setAll(0, (json['hasPlayed'] as List).cast());
   state.grandTichuDecisions.setAll(
     0,
@@ -83,9 +82,8 @@ GameEngineState engineStateFromJson(Json json) {
       final entry = item! as Map;
       return RoundLogEntry(
         seat: entry['seat'] as int,
-        cards: cardsFromJson(entry['cards']),
-        trickType: enumByName(TurnType.values, entry['trickType']),
-        trickValue: (entry['trickValue'] as num).toDouble(),
+        turn: turnFromJson(entry['turn']),
+        trick: turnFromJson(entry['trick']),
         trickWinner: entry['trickWinner'] as int?,
         wish: enumByName(CardFace.values, entry['wish']),
       );

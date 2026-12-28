@@ -1,5 +1,6 @@
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/move_generator.dart';
 import 'package:tichu/game/turn/rules.dart';
@@ -12,7 +13,7 @@ class GamePlayController {
     required PlayerSnapshot snapshot,
     required List<Card> selectedCards,
     required List<Card> hand,
-  }) => legalTurn(snapshot.deck, selectedCards, Hand(hand));
+  }) => legalTurn(snapshot.deck, getTurn(selectedCards), Hand(hand));
 
   /// The plays [selectedCards] make when they are two pairs and the
   /// Phoenix, which joins either pair (K K 5 5 + Phoenix: K K K 5 5 or
@@ -40,7 +41,7 @@ class GamePlayController {
     final readings = <TichuTurn>[];
     for (final value in values.toList()..sort((a, b) => b.compareTo(a))) {
       final cards = [...others, Card.phoenix(value)];
-      final turn = legalTurn(snapshot.deck, cards, Hand(hand));
+      final turn = legalTurn(snapshot.deck, getTurn(cards), Hand(hand));
       if (turn?.type == TurnType.fullHouse) readings.add(turn!);
     }
     return readings;
@@ -122,12 +123,11 @@ class GamePlayController {
     if (hasSelectedCards) return false;
     if (hand.isEmpty) return false;
 
-    return legalTurn(snapshot.deck, hand, Hand(hand)) != null;
+    return legalTurn(snapshot.deck, getTurn(hand), Hand(hand)) != null;
   }
 
   /// Whether the given turn contains Mah Jong and thus requires a wish input.
-  bool requiresWishInput(TichuTurn turn) =>
-      turn.cards.any((card) => card.face == CardFace.mahJong);
+  bool requiresWishInput(TichuTurn turn) => turn.hand.hasMahJong;
 
   /// The selection after the player taps the card at [tapped], which is not
   /// selected yet.
@@ -178,7 +178,7 @@ class GamePlayController {
     )) {
       if (turn.type != trick) continue;
       final indices = cardIndicesInHand(hand, turn.cards);
-      if (indices.length != turn.cards.length || !indices.contains(tapped)) {
+      if (indices.length != turn.length || !indices.contains(tapped)) {
         continue;
       }
       final cards = [for (final index in indices) hand[index]];

@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
 
 /// What the playouts of one search have in common, so that no bot is asked
@@ -91,11 +90,10 @@ class PlayoutTable {
   /// The node after [action] at [node].
   int after(int node, GameAction action) {
     switch (action) {
-      case PlayTurnAction(:final cards, :final inputWish):
+      case PlayTurnAction(:final turn, :final inputWish):
         // The Phoenix's value is part of the play (halves, at most 15).
-        final value = phoenixValueIn(cards);
-        final phoenix = value == null ? 0 : 2 + (value * 2).round();
-        _setKey(node, Hand(cards), _play + inputWish.index * 8 + phoenix * 256);
+        final phoenix = (turn.phoenix * 2).round();
+        _setKey(node, turn.hand, _play + inputWish.index * 8 + phoenix * 256);
       case PassAction():
         _setKey(node, Hand.empty, _pass);
       case CallTichuAction():

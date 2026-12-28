@@ -40,7 +40,7 @@ extension _Decisions on _HeadlessSimulator {
     final i = random.nextInt(options.count);
     final playerId = snapshot.players[seat].id;
     return i < options.turns.length
-        ? PlayTurnAction(playerId: playerId, cards: options.turns[i].cards)
+        ? PlayTurnAction.of(options.turns[i], playerId: playerId)
         : PassAction(playerId: playerId);
   }
 

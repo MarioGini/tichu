@@ -10,6 +10,7 @@ import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_agent.dart';
+import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/move_generator.dart';
@@ -128,7 +129,7 @@ class _TestEngine extends GameEngine {
       final turn = getTurn(_position.trick);
       state
         ..deck = DeckState(turn, _position.wish)
-        ..trickCards.addAll(_position.trick)
+        ..trickPoints = pointsForCards(turn.hand)
         ..lastPlayedBy = _position.trickBySeat
         ..lastPlayedTurn = turn;
     }

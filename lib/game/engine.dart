@@ -144,7 +144,7 @@ class GameEngine {
       return;
     }
     for (var s = 0; s < 4; s++) {
-      state.hands[s] = state.hands[s].plus(state.reserved[s]);
+      state.hands[s] = state.hands[s] | state.reserved[s];
       state.reserved[s] = Hand.empty;
     }
     state.phase = GamePhase.schupf;
@@ -152,14 +152,19 @@ class GameEngine {
 
   void _schupf(GameEngineState state, int seat, SchupfAction action) {
     if (state.schupf[seat] != null) return;
-    _without(state.hands[seat], action.cards);
+    final passed = Hand(action.cards);
+    if (passed.length != 3 || !state.hands[seat].containsAll(passed)) {
+      throw const IllegalActionException('The cards are not in hand.');
+    }
     state.schupf[seat] = action;
     if (state.schupf.contains(null)) return;
 
     for (var s = 0; s < 4; s++) {
-      state.hands[s] = state.hands[s].minus(state.schupf[s]!.cards).plus([
-        for (var i = 1; i < 4; i++) state.schupf[(s - i) % 4]!.cards[i - 1],
-      ]);
+      state.hands[s] =
+          state.hands[s] - Hand(state.schupf[s]!.cards) |
+          Hand([
+            for (var i = 1; i < 4; i++) state.schupf[(s - i) % 4]!.cards[i - 1],
+          ]);
     }
     state.schupfUnread.fillRange(0, 4, true);
     state.phase = GamePhase.play;
@@ -188,19 +193,9 @@ class GameEngine {
     }
   }
 
-  /// [hand] without [cards], which it must hold.
-  static Hand _without(Hand hand, List<Card> cards) {
-    final rest = hand.minus(cards);
-    if (rest.length != hand.length - cards.length) {
-      throw const IllegalActionException('The cards are not in hand.');
-    }
-    return rest;
-  }
-
   void _play(GameEngineState state, int seat, PlayTurnAction action) {
     final hand = state.hands[seat];
-    final rest = _without(hand, action.cards);
-    final turn = legalTurn(state.deck, action.cards, hand);
+    final turn = legalTurn(state.deck, action.turn, hand);
     if (turn == null) throw const IllegalActionException('Invalid turn.');
     // Out of turn only a bomb, on a trick.
     if (seat != state.currentSeat &&
@@ -208,14 +203,14 @@ class GameEngine {
       throw const IllegalActionException("Not this player's turn.");
     }
     final wishes = action.inputWish != CardFace.none;
-    if (wishes &&
-        !(action.inputWish.isRank && holdsFace(turn.cards, CardFace.mahJong))) {
+    if (wishes && !(action.inputWish.isRank && turn.hand.hasMahJong)) {
       throw const IllegalActionException(
         'Only the Mah Jong wishes, and only for a rank.',
       );
     }
 
-    _log(state, seat, List.unmodifiable(inOrder(action.cards)));
+    _log(state, seat, turn);
+    final rest = hand - turn.hand;
     state.hands[seat] = rest;
     state.hasPlayed[seat] = true;
     state.lastPlayedTurn = turn;
@@ -224,7 +219,7 @@ class GameEngine {
 
     final wish = wishes
         ? action.inputWish
-        : holdsFace(turn.cards, state.deck.wish)
+        : turn.hand.holds(state.deck.wish)
         ? CardFace.none
         : state.deck.wish;
     if (turn.type == TurnType.dog) {
@@ -234,7 +229,7 @@ class GameEngine {
     } else {
       state.deck = DeckState(turn, wish);
       state.lastPlayedBy = seat;
-      state.trickCards.addAll(action.cards);
+      state.trickPoints += pointsForCards(turn.hand);
       state.currentSeat = state.seatAfter(seat);
     }
     if (rest.isEmpty) _endRoundIfOver(state);
@@ -252,7 +247,7 @@ class GameEngine {
         'Wish must be fulfilled when possible.',
       );
     }
-    _log(state, seat, const []);
+    _log(state, seat, TichuTurn.invalid);
     state.consecutivePasses++;
     state.currentSeat = state.seatAfter(seat);
     // Back at the trick's winner, or past them when they are out.
@@ -271,7 +266,7 @@ class GameEngine {
   static void _awardTrick(GameEngineState state) {
     final winner = state.lastPlayedBy!;
     final top = state.lastPlayedTurn!;
-    if (top.type == TurnType.single && holdsFace(top.cards, CardFace.dragon)) {
+    if (top.type == TurnType.single && top.hand.hasDragon) {
       state.pendingDragonGiveBy = winner;
       return;
     }
@@ -281,8 +276,8 @@ class GameEngine {
   }
 
   static void _takeTrick(GameEngineState state, int seat) {
-    state.score = state.score.withTrick(seat, pointsForCards(state.trickCards));
-    state.trickCards.clear();
+    state.score = state.score.withTrick(seat, state.trickPoints);
+    state.trickPoints = 0;
   }
 
   void _giveDragon(GameEngineState state, int seat, int target) {
@@ -295,34 +290,35 @@ class GameEngine {
     state.lastDragonGiveBy = seat;
     state.lastDragonGiveTo = target;
     state.pendingDragonGiveBy = null;
-    _endRoundIfOver(state);
+    if (state.score.finishOrder.length == 3) _endRound(state);
   }
 
   /// Ends the round when partners went out first and second, or when only
   /// one player has cards left (after a Dragon trick is given away).
   static void _endRoundIfOver(GameEngineState state) {
     final order = state.score.finishOrder;
-    final doubleWin = order.length == 2 && order[0].isEven == order[1].isEven;
-    if (doubleWin) {
-      state.trickCards.clear();
+    if (order.length == 2 && order[0].isEven == order[1].isEven) {
+      state.trickPoints = 0;
     } else if (order.length < 3) {
       return;
-    } else if (state.trickCards.isNotEmpty) {
+    } else if (!state.deck.isLead) {
       _awardTrick(state);
       if (state.pendingDragonGiveBy != null) return;
     }
-    state.score = state.score.withRoundEnd(state.hands);
+    _endRound(state);
   }
 
+  static void _endRound(GameEngineState state) =>
+      state.score = state.score.withRoundEnd(state.hands);
+
   /// Records a play or pass with the trick it answered.
-  static void _log(GameEngineState state, int seat, List<Card> cards) {
+  static void _log(GameEngineState state, int seat, TichuTurn turn) {
     final deck = state.deck;
     state.roundLog.add(
       RoundLogEntry(
         seat: seat,
-        cards: cards,
-        trickType: deck.turn.type,
-        trickValue: deck.turn.value,
+        turn: turn,
+        trick: deck.turn,
         trickWinner: deck.isLead ? null : state.lastPlayedBy,
         wish: deck.wish,
       ),

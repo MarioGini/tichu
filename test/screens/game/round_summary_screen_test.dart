@@ -6,11 +6,7 @@ import 'package:tichu/services/peer/peer_network.dart';
 
 import '../../utils/test_game_fixtures.dart';
 
-const _afterRoundOne = ScoreState(
-  teamTwoTotal: 300,
-  teamTwoRound: 300,
-  roundComplete: true,
-);
+const _afterRoundOne = ScoreState(teamTwoTotal: 300, roundComplete: true);
 
 void main() {
   /// The summary on top of a page, as the game screen shows it.

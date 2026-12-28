@@ -1,3 +1,4 @@
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 sealed class GameAction {
@@ -7,14 +8,23 @@ sealed class GameAction {
 }
 
 class PlayTurnAction extends GameAction {
-  final List<Card> cards;
-  final CardFace inputWish;
-
-  const PlayTurnAction({
+  /// The play of [cards], as a person or a client picked them ([getTurn]).
+  PlayTurnAction({
     required super.playerId,
-    required this.cards,
+    required List<Card> cards,
+    this.inputWish = CardFace.none,
+  }) : turn = getTurn(cards);
+
+  const PlayTurnAction.of(
+    this.turn, {
+    required super.playerId,
     this.inputWish = CardFace.none,
   });
+
+  final TichuTurn turn;
+  final CardFace inputWish;
+
+  List<Card> get cards => turn.cards;
 }
 
 class PassAction extends GameAction {

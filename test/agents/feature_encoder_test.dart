@@ -3,6 +3,8 @@ import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/cards.dart';
@@ -273,17 +275,15 @@ void main() {
   test('history: cards played and passes on opponents per player', () {
     RoundLogEntry play(int seat, List<Card> cards) => RoundLogEntry(
       seat: seat,
-      cards: cards,
-      trickType: TurnType.empty,
-      trickValue: 0,
+      turn: getTurn(cards),
+      trick: TichuTurn.of(TurnType.empty, Hand.empty, 0),
       trickWinner: null,
     );
     RoundLogEntry pass(int seat, TurnType type, double value, int winner) =>
         RoundLogEntry(
           seat: seat,
-          cards: const [],
-          trickType: type,
-          trickValue: value,
+          turn: TichuTurn.invalid,
+          trick: TichuTurn.of(type, Hand.empty, value),
           trickWinner: winner,
         );
     final snap = aiSnapshot(
@@ -447,9 +447,8 @@ void main() {
           for (final card in played)
             RoundLogEntry(
               seat: aiPartner,
-              cards: [card],
-              trickType: TurnType.none,
-              trickValue: 0,
+              turn: getTurn([card]),
+              trick: TichuTurn.of(TurnType.none, Hand.empty, 0),
               trickWinner: null,
             ),
         ],

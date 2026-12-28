@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
@@ -33,6 +34,23 @@ void main() {
     });
   });
 
+  test('a play of cards that are not in the hand is illegal', () {
+    final nine = _card(CardFace.nine, CardColor.red);
+    for (final played in [
+      _card(CardFace.eight, CardColor.red),
+      // No card of the deck: an empty set of cards, which every hand holds.
+      _card(CardFace.nine, CardColor.special),
+      _card(CardFace.dragon, CardColor.red),
+      _card(CardFace.none, CardColor.special),
+    ]) {
+      expect(
+        legalTurn(DeckState.empty(), getTurn([played]), Hand([nine])),
+        isNull,
+        reason: '$played',
+      );
+    }
+  });
+
   group('legalTurn and the wish', () {
     final four = TichuTurn(TurnType.single, [
       _card(CardFace.four, CardColor.blue),
@@ -43,18 +61,26 @@ void main() {
 
     test('a play that ignores a wish the hand can fulfil is illegal', () {
       final deck = DeckState(four, CardFace.ace);
-      expect(legalTurn(deck, [six], Hand([ace, six])), isNull);
-      expect(legalTurn(deck, [ace], Hand([ace, six])), isNotNull);
+      expect(legalTurn(deck, getTurn([six]), Hand([ace, six])), isNull);
+      expect(legalTurn(deck, getTurn([ace]), Hand([ace, six])), isNotNull);
     });
 
     test('any play goes without a wish, or without the wished card', () {
       final phoenix = _card(CardFace.phoenix, CardColor.special);
       expect(
-        legalTurn(DeckState(four, CardFace.none), [six], Hand([ace, six])),
+        legalTurn(
+          DeckState(four, CardFace.none),
+          getTurn([six]),
+          Hand([ace, six]),
+        ),
         isNotNull,
       );
       expect(
-        legalTurn(DeckState(four, CardFace.ace), [six], Hand([phoenix, six])),
+        legalTurn(
+          DeckState(four, CardFace.ace),
+          getTurn([six]),
+          Hand([phoenix, six]),
+        ),
         isNotNull,
       );
     });
@@ -62,9 +88,11 @@ void main() {
     test('any play goes when the wished card does not beat the trick', () {
       final deck = DeckState(TichuTurn(TurnType.single, [king]), CardFace.four);
       expect(
-        legalTurn(deck, [
-          ace,
-        ], Hand([_card(CardFace.four, CardColor.red), ace])),
+        legalTurn(
+          deck,
+          getTurn([ace]),
+          Hand([_card(CardFace.four, CardColor.red), ace]),
+        ),
         isNotNull,
       );
     });
@@ -76,7 +104,7 @@ void main() {
       CardFace.none,
     );
     final phoenix = [_card(CardFace.phoenix, CardColor.special)];
-    final turn = legalTurn(deck, phoenix, Hand(phoenix))!;
+    final turn = legalTurn(deck, getTurn(phoenix), Hand(phoenix))!;
     expect(turn.type, TurnType.single);
     expect(turn.value, deck.turn.value + 0.5);
   });
@@ -86,7 +114,7 @@ void main() {
     final lead = DeckState.empty();
     Card c(CardFace face, CardColor color) => Card(face, color);
     TichuTurn? play(DeckState deck, List<Card> cards) =>
-        legalTurn(deck, cards, Hand(cards));
+        legalTurn(deck, getTurn(cards), Hand(cards));
 
     test('a pair is worth its natural card', () {
       final turn = play(lead, [

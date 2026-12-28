@@ -8,6 +8,8 @@ import 'package:tichu/agents/nn/belief_transformer.dart';
 import 'package:tichu/agents/nn/move_encoder.dart';
 import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/game/round_log.dart';
+import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -54,9 +56,8 @@ void main() {
       CardFace wish = CardFace.none,
     }) => RoundLogEntry(
       seat: seat,
-      cards: cards,
-      trickType: trick,
-      trickValue: value,
+      turn: getTurn(cards),
+      trick: TichuTurn.of(trick, Hand.empty, value),
       trickWinner: winner,
       wish: wish,
     );

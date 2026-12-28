@@ -48,7 +48,7 @@ MoveSequence encodeMoves(GameSnapshot snapshot, int seat) {
   var trickCards = 0;
   for (final (i, e) in log.indexed) {
     final player = relative(e.seat);
-    left[player] -= e.cards.length;
+    left[player] -= e.turn.length;
     final led = e.trickWinner == null;
     if (i >= skipped) {
       for (final card in e.cards) {
@@ -56,15 +56,15 @@ MoveSequence encodeMoves(GameSnapshot snapshot, int seat) {
       }
       moves.add([
         player,
-        if (led) 0 else e.trickType.index,
-        if (led) 0 else min(26, e.trickValue.floor()),
+        if (led) 0 else e.trick.type.index,
+        if (led) 0 else min(26, e.trick.value.floor()),
         if (led) 0 else trickCards,
         if (led) 4 else relative(e.trickWinner!),
         faceRank(e.wish),
         left[player],
       ]);
     }
-    if (!e.isPass) trickCards = e.cards.length;
+    if (!e.isPass) trickCards = e.turn.length;
   }
   final pass = snapshot.schupf[seat];
   if (snapshot.phase == GamePhase.play && pass != null) {

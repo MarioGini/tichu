@@ -50,8 +50,6 @@ class ScoreState {
   final int roundNumber;
   final int teamOneTotal;
   final int teamTwoTotal;
-  final int teamOneRound;
-  final int teamTwoRound;
 
   /// The points of the tricks each seat won.
   final List<int> playerRoundPoints;
@@ -70,8 +68,6 @@ class ScoreState {
     this.roundNumber = 1,
     this.teamOneTotal = 0,
     this.teamTwoTotal = 0,
-    this.teamOneRound = 0,
-    this.teamTwoRound = 0,
     this.playerRoundPoints = noPoints,
     this.roundComplete = false,
     this.targetScore = 1000,
@@ -80,6 +76,15 @@ class ScoreState {
     this.rounds = const [],
     this.tichuCalls = noCalls,
   });
+
+  /// The points of the round: of the tricks won so far, at its end the
+  /// final ones with the calls.
+  int get teamOneRound => roundComplete
+      ? rounds.last.teamOnePoints
+      : playerRoundPoints[0] + playerRoundPoints[2];
+  int get teamTwoRound => roundComplete
+      ? rounds.last.teamTwoPoints
+      : playerRoundPoints[1] + playerRoundPoints[3];
 
   /// 0 for team one, 1 for team two, null while the game goes on.
   int? get winningTeam =>
@@ -103,8 +108,6 @@ class ScoreState {
     int? roundNumber,
     int? teamOneTotal,
     int? teamTwoTotal,
-    int? teamOneRound,
-    int? teamTwoRound,
     List<int>? playerRoundPoints,
     bool? roundComplete,
     bool? gameComplete,
@@ -115,8 +118,6 @@ class ScoreState {
     roundNumber: roundNumber ?? this.roundNumber,
     teamOneTotal: teamOneTotal ?? this.teamOneTotal,
     teamTwoTotal: teamTwoTotal ?? this.teamTwoTotal,
-    teamOneRound: teamOneRound ?? this.teamOneRound,
-    teamTwoRound: teamTwoRound ?? this.teamTwoRound,
     playerRoundPoints: playerRoundPoints ?? this.playerRoundPoints,
     roundComplete: roundComplete ?? this.roundComplete,
     targetScore: targetScore,
@@ -136,11 +137,8 @@ class ScoreState {
   );
 
   /// [seat] won a trick worth [points].
-  ScoreState withTrick(int seat, int points) => copyWith(
-    teamOneRound: teamOneRound + (seat.isEven ? points : 0),
-    teamTwoRound: teamTwoRound + (seat.isEven ? 0 : points),
-    playerRoundPoints: [...playerRoundPoints]..[seat] += points,
-  );
+  ScoreState withTrick(int seat, int points) =>
+      copyWith(playerRoundPoints: [...playerRoundPoints]..[seat] += points);
 
   ScoreState withCall(int seat, TichuCall call) =>
       copyWith(tichuCalls: [...tichuCalls]..[seat] = call);
@@ -185,8 +183,6 @@ class ScoreState {
     final totalOne = teamOneTotal + one;
     final totalTwo = teamTwoTotal + two;
     return copyWith(
-      teamOneRound: one,
-      teamTwoRound: two,
       teamOneTotal: totalOne,
       teamTwoTotal: totalTwo,
       rounds: [

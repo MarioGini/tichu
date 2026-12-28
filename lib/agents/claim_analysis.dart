@@ -101,18 +101,29 @@ class ClaimSolver {
   /// most of the search for full hands.
   ClaimHand handOf(Hand hand) {
     final counts = _counts;
-    counts[1] = hand.count(CardFace.mahJong);
-    var key = counts[1] * _stride[1];
+    counts[1] = hand.hasMahJong ? 1 : 0;
     for (var r = 2; r <= 14; r++) {
       counts[r] = bitCount(hand.colorsOf(r));
-      key += counts[r] * _stride[r];
     }
     final ph = hand.hasPhoenix ? 1 : 0;
-    key += ph;
-    // The Dragon is an unbeatable single, the Dog only safe as the last play.
-    final extra = 64 * hand.count(CardFace.dog) - hand.count(CardFace.dragon);
+    final key = _keyOf(hand);
+    final extra = _extraOf(hand);
     return ClaimHand._(_score(hand, key, counts, ph, extra), key, extra, hand);
   }
+
+  /// The rank counts of [hand] and its Phoenix in one number.
+  static int _keyOf(Hand hand) {
+    var key = (hand.hasPhoenix ? 1 : 0) + (hand.hasMahJong ? _stride[1] : 0);
+    for (var ranks = hand.atLeast(1); ranks != 0; ranks &= ranks - 1) {
+      final r = (ranks & -ranks).bitLength - 1;
+      key += bitCount(hand.colorsOf(r)) * _stride[r];
+    }
+    return key;
+  }
+
+  /// The Dragon is an unbeatable single, the Dog only safe as the last play.
+  static int _extraOf(Hand hand) =>
+      (hand.hasDog ? 64 : 0) - (hand.hasDragon ? 1 : 0);
 
   int _score(Hand hand, int key, Int32List counts, int ph, int extra) {
     if (!hand.hasFlush) {
@@ -133,22 +144,10 @@ class ClaimSolver {
   /// Score of [hand] minus the cards [played] ([remaining]: the cards left):
   /// a memo lookup by key arithmetic when the position is known, else the
   /// score of [remaining].
-  int after(ClaimHand hand, List<Card> played, Hand remaining) {
+  int after(ClaimHand hand, Hand played, Hand remaining) {
     if (!hand._hand.hasFlush) {
-      var key = hand._key;
-      var extra = hand._extra;
-      for (var i = 0; i < played.length; i++) {
-        switch (played[i].face) {
-          case CardFace.phoenix:
-            key -= 1;
-          case CardFace.dragon:
-            extra += 1;
-          case CardFace.dog:
-            extra -= 64;
-          case final rank:
-            key -= _stride[rank.index];
-        }
-      }
+      final key = hand._key - _keyOf(played);
+      final extra = hand._extra - _extraOf(played);
       final known = _memo.lookup(key);
       if (known != null) return known + extra;
     }

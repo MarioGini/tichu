@@ -55,10 +55,13 @@ void main() {
       TichuTurn(TurnType.single, [red]),
       TichuTurn(TurnType.single, [Card(CardFace.king, CardColor.green)]),
     ];
-    expect(turnIndexOf(turns, [red]), 1);
+    expect(turnIndexOf(turns, getTurn([red])), 1);
     // The move generator offers one nine; the other suit is the same action.
-    expect(turnIndexOf(turns, [blue]), 1);
-    expect(turnIndexOf(turns, [Card(CardFace.ace, CardColor.red)]), -1);
+    expect(turnIndexOf(turns, getTurn([blue])), 1);
+    expect(
+      turnIndexOf(turns, getTurn([Card(CardFace.ace, CardColor.red)])),
+      -1,
+    );
   });
 
   test('turnIndexOf tells full houses with the same triplet apart', () {
@@ -86,6 +89,6 @@ void main() {
       c(CardFace.seven, CardColor.red),
       c(CardFace.seven, CardColor.blue),
     ];
-    expect(turnIndexOf(turns, played), 1);
+    expect(turnIndexOf(turns, getTurn(played)), 1);
   });
 }

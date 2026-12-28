@@ -3,7 +3,6 @@ import 'package:tichu/game/engine_state.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/round_log.dart';
-import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/hand.dart';
@@ -82,9 +81,7 @@ class GameSnapshot {
        hands = state.hands,
        deck = state.deck,
        // Nobody has won a Dragon trick until it is given away.
-       trickPoints = state.pendingDragonGiveBy == null
-           ? pointsForCards(state.trickCards)
-           : 0,
+       trickPoints = state.pendingDragonGiveBy == null ? state.trickPoints : 0,
        currentSeat = state.currentSeat,
        consecutivePasses = state.consecutivePasses,
        lastPlayedBy = state.lastPlayedBy,
@@ -177,8 +174,7 @@ class GameSnapshot {
   /// See [PlayerSnapshot.cardUnderPhoenix].
   Card? _cardUnderPhoenix() {
     final top = deck.turn;
-    if (top.type != TurnType.single ||
-        top.cards.first.face != CardFace.phoenix) {
+    if (top.type != TurnType.single || !top.hand.hasPhoenix) {
       return null;
     }
     final plays = [
@@ -187,7 +183,7 @@ class GameSnapshot {
     ];
     // A led Phoenix answered no single; what was played before it belongs to
     // an earlier trick.
-    if (plays.length < 2 || plays.last.trickType != TurnType.single) {
+    if (plays.length < 2 || plays.last.trick.type != TurnType.single) {
       return null;
     }
     return plays[plays.length - 2].cards.single;
@@ -338,7 +334,7 @@ class PlayerSnapshot {
             when n > 0)
           id: n,
     };
-    if (played.length != 1 || played.values.single != turn.cards.length) {
+    if (played.length != 1 || played.values.single != turn.length) {
       return null;
     }
     final playerId = played.keys.single;

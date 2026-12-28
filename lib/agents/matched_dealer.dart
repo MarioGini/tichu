@@ -89,7 +89,7 @@ class UnseenCards {
 
   /// The deal that gives each seat the pool cards [dealt] to it.
   Deal dealTo(List<List<Card>> dealt) => [
-    for (var s = 0; s < 4; s++) known[s].plus(dealt[s]),
+    for (var s = 0; s < 4; s++) known[s] | Hand(dealt[s]),
   ];
 
   /// [other] in the belief's columns: 0 left opponent, 1 partner, 2 right

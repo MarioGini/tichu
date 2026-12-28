@@ -10,6 +10,8 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/round_log.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import '../utils/test_bots.dart';
@@ -129,9 +131,8 @@ void main() {
     roundLog.add(
       RoundLogEntry(
         seat: partner,
-        cards: [_c(CardFace.ace, CardColor.blue)],
-        trickType: TurnType.empty,
-        trickValue: 0,
+        turn: getTurn([_c(CardFace.ace, CardColor.blue)]),
+        trick: TichuTurn.of(TurnType.empty, Hand.empty, 0),
         trickWinner: null,
       ),
     );

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
@@ -166,12 +167,10 @@ void main() {
       calls: _calls(2, TichuCall.grandTichu),
       states: [
         const ScoreState().copyWith(finishOrder: [2]),
-        const ScoreState().copyWith(
-          finishOrder: [..._ourMatch, 1, 3],
-          roundComplete: true,
-          gameComplete: true,
-          teamOneTotal: 1000,
-        ),
+        const ScoreState(
+          teamOneTotal: 800,
+          finishOrder: _ourMatch,
+        ).withRoundEnd(List.filled(4, Hand.empty)),
       ],
     );
     expect(find.byType(TichuOutOverlay), findsOneWidget);

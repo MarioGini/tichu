@@ -1,18 +1,9 @@
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// The points of a card in the tricks.
-int pointsOf(Card card) => switch (card.face) {
-  CardFace.five => 5,
-  CardFace.ten || CardFace.king => 10,
-  CardFace.dragon => 25,
-  CardFace.phoenix => -25,
-  _ => 0,
-};
-
-int pointsForCards(Iterable<Card> cards) {
-  var total = 0;
-  for (final card in cards) {
-    total += pointsOf(card);
-  }
-  return total;
-}
+/// The points of [cards], for whoever wins them.
+int pointsForCards(Hand cards) =>
+    5 * cards.count(CardFace.five) +
+    10 * (cards.count(CardFace.ten) + cards.count(CardFace.king)) +
+    (cards.hasDragon ? 25 : 0) -
+    (cards.hasPhoenix ? 25 : 0);

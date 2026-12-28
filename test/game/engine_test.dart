@@ -6,6 +6,7 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/scoring/score_data.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/full_deck.dart';
 import 'package:tichu/game/turn/hand.dart';
@@ -251,8 +252,8 @@ void main() {
     final pass = state.roundLog[1];
     expect(pass.seat, 1);
     expect(pass.isPass, isTrue);
-    expect(pass.trickType, TurnType.single);
-    expect(pass.trickValue, 9);
+    expect(pass.trick.type, TurnType.single);
+    expect(pass.trick.value, 9);
     expect(pass.trickWinner, 0);
     // Snapshots carry the log; copies are independent.
     expect(GameSnapshot.of(state).roundLog, hasLength(2));
@@ -428,7 +429,7 @@ void main() {
       expect(
         receipts.map((r) => r.card),
         unorderedEquals(
-          state.hands[0].minus([fxCard(CardFace.four, CardColor.red)]),
+          state.hands[0] - Hand([fxCard(CardFace.four, CardColor.red)]),
         ),
       );
 
@@ -499,7 +500,7 @@ void main() {
       expect(state.currentSeat, 2);
       expect(state.lastPlayedBy, isNull);
       expect(state.deck.isLead, isTrue);
-      expect(state.trickCards, isEmpty);
+      expect(state.trickPoints, 0);
     });
 
     test('a wish holds until its rank is played', () {
@@ -605,7 +606,7 @@ void main() {
             )
             ..lastPlayedBy = 0
             ..lastPlayedTurn = turn
-            ..trickCards.add(card);
+            ..trickPoints = pointsForCards(Hand([card]));
       for (final seat in out) {
         state.hands[seat] = Hand.empty;
         state.score = state.score.withFinished(seat);
@@ -618,7 +619,7 @@ void main() {
       GameEngine().applyAction(state, pass);
 
       expect(state.score.playerRoundPoints, [10, 0, 0, 0]);
-      expect(state.trickCards, isEmpty);
+      expect(state.trickPoints, 0);
       expect(state.deck.isLead, isTrue);
       expect(state.consecutivePasses, 0);
       expect(state.currentSeat, 0);
@@ -788,7 +789,7 @@ void main() {
           fxCard(CardFace.five, CardColor.red),
         ])
         ..pendingDragonGiveBy = 0
-        ..trickCards.add(fxCard(CardFace.ten, CardColor.red))
+        ..trickPoints = 10
         ..hasPlayed[0] = true;
       state.score = state.score.withFinished(0);
 
@@ -799,7 +800,7 @@ void main() {
       expect(state.lastPlayedBy, isNull);
       expect(state.lastPlayedTurn, isNull);
       expect(state.pendingDragonGiveBy, isNull);
-      expect(state.trickCards, isEmpty);
+      expect(state.trickPoints, 0);
       expect(state.hasPlayed, isNot(contains(true)));
       expect(state.score.finishOrder, isEmpty);
     });

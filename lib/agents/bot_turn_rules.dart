@@ -44,14 +44,14 @@ import 'package:tichu/game/turn/tichu_data.dart';
     } else {
       turns = [
         for (final turn in turns)
-          if (turn.cards.length != hand.length) turn,
+          if (turn.length != hand.length) turn,
       ];
     }
   } else {
     return (
       turns: [
         for (final turn in turns)
-          if (turn.cards.length == hand.length) turn,
+          if (turn.length == hand.length) turn,
       ],
       canPass: false,
       pass: false,
@@ -71,7 +71,7 @@ import 'package:tichu/game/turn/tichu_data.dart';
   final options = botTurnOptions(snapshot, seat);
   if (options.pass) return null;
   final hand = snapshot.hands[seat];
-  if (options.turns.any((t) => t.cards.length == hand.length)) return null;
+  if (options.turns.any((t) => t.length == hand.length)) return null;
   return (turns: options.turns, canPass: options.canPass);
 }
 

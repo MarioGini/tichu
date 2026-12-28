@@ -57,7 +57,7 @@ class StaticMultiplayerEngine extends GameEngine {
     final seat = state.seatOf(action.playerId);
     switch (action) {
       case PlayTurnAction():
-        state.hands[seat] = state.hands[seat].minus(action.cards);
+        state.hands[seat] = state.hands[seat] - Hand(action.cards);
         final turn = TichuTurn(TurnType.single, action.cards);
         state
           ..lastPlayedBy = seat

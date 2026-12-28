@@ -74,7 +74,6 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/hand.dart';
-import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/headless/play_options.dart';
 import 'package:tichu/headless/recorded_games.dart';
@@ -134,15 +133,16 @@ List<int> _scoredBy(GameRecordRow record, GameEngineState end) {
     for (final entry in end.roundLog)
       if (!entry.isPass) entry,
   ];
-  final trick = <Card>[];
+  var trick = Hand.empty;
   for (final (i, play) in plays.indexed) {
-    if (holdsFace(play.cards, CardFace.dog)) continue;
-    trick.addAll(play.cards);
+    final cards = Hand(play.cards);
+    if (cards.hasDog) continue;
+    trick |= cards;
     if (i + 1 < plays.length && plays[i + 1].trickWinner != null) continue;
     // The trick ends here. The Dragon's goes to who it was given to, the
     // last player's to the first one out.
     var winner = play.seat;
-    if (play.cards.length == 1 && holdsFace(play.cards, CardFace.dragon)) {
+    if (cards.length == 1 && cards.hasDragon) {
       winner =
           (record['actions'] as List).cast<List<dynamic>>().firstWhere(
                 (action) => action[1] == 'd',
@@ -150,7 +150,7 @@ List<int> _scoredBy(GameRecordRow record, GameEngineState end) {
               as int;
     }
     award(trick, (winner == order.last ? order.first : winner) % 2);
-    trick.clear();
+    trick = Hand.empty;
   }
   return teams;
 }

@@ -64,9 +64,9 @@ class CardKnowledge {
   /// are out; a pair of kings once no two aces (or ace + phoenix) remain.
   /// Conservative (`true`) when not tracking.
   bool canBeBeaten(TichuTurn play) {
-    if (!isTracking || play.cards.isEmpty) return true;
+    if (!isTracking || play.hand.isEmpty) return true;
     if (play.type != TurnType.fullHouse) return beaterCount(play) > 0;
-    return unseen.valuesOf(play.type, 5) & _above(play.value) != 0;
+    return unseen.valuesOf(play.type, 5) & Hand.ranksAbove(play.value) != 0;
   }
 
   /// How many distinct non-bomb plays of the unseen cards beat [play]: for
@@ -75,14 +75,13 @@ class CardKnowledge {
   /// A graded [canBeBeaten] (0 = unbeatable), except that a full house
   /// counts higher triplets without checking for a pair to go with them.
   int beaterCount(TichuTurn play) {
-    final above = _above(play.value);
+    final above = Hand.ranksAbove(play.value);
     switch (play.type) {
       case TurnType.single:
-        if (play.cards.first.face == CardFace.dog) return 0;
-        const dragonAndPhoenix = 3 << 15;
-        var n = play.cards.first.face == CardFace.dragon
+        if (play.hand.hasDog) return 0;
+        var n = play.hand.hasDragon
             ? 0
-            : bitCount(unseen.suit(4) & dragonAndPhoenix);
+            : (unseen.hasDragon ? 1 : 0) + (unseen.hasPhoenix ? 1 : 0);
         for (var color = 0; color < 4; color++) {
           n += bitCount(unseen.suit(color) & above);
         }
@@ -90,13 +89,9 @@ class CardKnowledge {
       case TurnType.fullHouse:
         return bitCount(unseen.valuesOf(TurnType.triplet, 3) & above);
       case _:
-        return bitCount(unseen.valuesOf(play.type, play.cards.length) & above);
+        return bitCount(unseen.valuesOf(play.type, play.length) & above);
     }
   }
-
-  /// The bits of the ranks above [value].
-  static int _above(double value) =>
-      value < 0 ? 0x7fff : 0x7fff & ~((1 << (value.floor() + 1)) - 1);
 }
 
 /// Card slot in a 56-wide bitmap: `color*13 + (rank-2)` for normal cards

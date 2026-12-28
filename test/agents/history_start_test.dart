@@ -19,9 +19,8 @@ const _players = [
 
 RoundLogEntry _clone(RoundLogEntry e) => RoundLogEntry(
   seat: e.seat,
-  cards: e.cards,
-  trickType: e.trickType,
-  trickValue: e.trickValue,
+  turn: e.turn,
+  trick: e.trick,
   trickWinner: e.trickWinner,
   wish: e.wish,
 );

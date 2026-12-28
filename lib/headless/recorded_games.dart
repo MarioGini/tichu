@@ -46,7 +46,9 @@ List<Object> encodeRecordedAction(GameEngineState state, GameAction action) {
       seat,
       'p',
       // In the engine's order, whoever made the play.
-      [for (final c in inOrder(cards)) cardSlot(c)],
+      [
+        for (final c in [...cards]..sort(compareCards)) cardSlot(c),
+      ],
       inputWish.index,
       for (final c in cards)
         if (c.face == CardFace.phoenix &&

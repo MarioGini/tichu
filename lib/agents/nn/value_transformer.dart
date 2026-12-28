@@ -499,7 +499,8 @@ double _flag(bool b) => b ? 1 : 0;
 
 /// The card points of every slot.
 final Float64List _cardPoints = Float64List.fromList([
-  for (var c = 0; c < _cards; c++) pointsOf(cardOfSlot(c)).toDouble(),
+  for (var c = 0; c < _cards; c++)
+    pointsForCards(Hand([cardOfSlot(c)])).toDouble(),
 ]);
 
 /// Scratch of [_writeSettlement] and [_writeEndgameContext], by relative seat.

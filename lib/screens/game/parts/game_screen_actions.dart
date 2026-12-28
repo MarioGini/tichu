@@ -79,9 +79,9 @@ mixin _GameScreenActions on _GameScreenStateBase {
 
     try {
       await _submitGameAction(
-        PlayTurnAction(
+        PlayTurnAction.of(
+          selectedTurn,
           playerId: _humanId,
-          cards: selectedTurn.cards,
           inputWish: inputWish,
         ),
         revision: revision,
@@ -121,7 +121,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
 
     try {
       await _submitGameAction(
-        PlayTurnAction(playerId: _humanId, cards: playableBomb.cards),
+        PlayTurnAction.of(playableBomb, playerId: _humanId),
       );
       _clearSelection();
     } on Exception catch (error) {

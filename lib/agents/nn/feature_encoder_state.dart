@@ -160,10 +160,10 @@ extension _StateEncoding on FeatureEncoder {
       final winner = e.trickWinner;
       if (winner == null || winner.isEven == e.seat.isEven) continue;
       passes[i]++;
-      if (e.trickType == TurnType.single && e.trickValue < minSingle[i]) {
-        minSingle[i] = e.trickValue;
-      } else if (e.trickType == TurnType.pair && e.trickValue < minPair[i]) {
-        minPair[i] = e.trickValue;
+      if (e.trick.type == TurnType.single && e.trick.value < minSingle[i]) {
+        minSingle[i] = e.trick.value;
+      } else if (e.trick.type == TurnType.pair && e.trick.value < minPair[i]) {
+        minPair[i] = e.trick.value;
       }
     }
     for (var i = 0; i < 3; i++) {
@@ -206,9 +206,8 @@ extension _StateEncoding on FeatureEncoder {
           break;
       }
       f[o + 8] = _signedUnit(turn.value / 25.0);
-      f[o + 9] = turn.cards.length / 14.0;
-      f[o + 19] =
-          turn.type == TurnType.single && holdsFace(turn.cards, CardFace.dragon)
+      f[o + 9] = turn.length / 14.0;
+      f[o + 19] = turn.type == TurnType.single && turn.hand.hasDragon
           ? 1.0
           : 0.0;
     }

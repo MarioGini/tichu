@@ -129,9 +129,7 @@ class EndgameTable {
   }
 
   static bool _isDragonTop(TichuTurn turn) =>
-      turn.type == TurnType.single &&
-      turn.cards.isNotEmpty &&
-      turn.cards.first.face == CardFace.dragon;
+      turn.type == TurnType.single && turn.hand.hasDragon;
 
   /// The Dragon gift of [seat] once the first two players out were on
   /// different teams: to the opponent still holding cards (never worse, see
@@ -342,9 +340,8 @@ final class _Play {
     required this.ranks,
     required this.mahJong,
   }) : kind = turn.type,
-       length = turn.cards.length,
-       phoenixSingle =
-           turn.cards.length == 1 && turn.cards[0].face == CardFace.phoenix,
+       length = turn.length,
+       phoenixSingle = turn.length == 1 && turn.hand.hasPhoenix,
        value = (turn.value * 2).round();
 
   /// The trick it leaves to answer (not for the Phoenix alone, whose value
@@ -399,7 +396,7 @@ final class _Top {
   /// The trick [turn] leaves to answer.
   factory _Top.of(TichuTurn turn) => switch (turn.type) {
     TurnType.empty || TurnType.none || TurnType.dog => lead,
-    _ => _Top(turn.type, turn.cards.length, (turn.value * 2).round()),
+    _ => _Top(turn.type, turn.length, (turn.value * 2).round()),
   };
 
   /// The value [play] has on this trick (a Phoenix single: half a rank
@@ -602,10 +599,7 @@ final class _Game {
         : holderId == fSeat
         ? _Who.f
         : _Who.s;
-    var pts = 0;
-    for (final c in state.trickCards) {
-      pts += pointsOf(c);
-    }
+    final pts = state.trickPoints;
     final bC = state.score.playerRoundPoints[cSeat];
     final t = _tFull;
     final c = _cFull;
@@ -868,7 +862,7 @@ final class _Game {
     final out = (moverT ? nt : nc) == 0;
     if (play.kind == TurnType.dog) {
       // Only on a lead: no trick, the lead goes on.
-      if (out) return moverT ? bC + _points(nc, cHand) : 0;
+      if (out) return moverT ? bC + _pointsOfC(nc) : 0;
       return _lead(nt, nc, moverT ? dogToT : dogToC, bC, wish, alpha, beta);
     }
     final p = pts + play.points;
@@ -878,7 +872,7 @@ final class _Game {
     if (out) {
       // T out first: T's trick, C's tricks and hand are F's team's. C out
       // first: nothing more, but a Dragon trick C must give away.
-      if (moverT) return p + bC + _points(nc, cHand);
+      if (moverT) return p + bC + _pointsOfC(nc);
       return next.isDragon ? p : 0;
     }
     return _trick(
@@ -895,10 +889,15 @@ final class _Game {
     );
   }
 
-  static int _points(int mask, List<Card> hand) {
+  late final List<int> _cardPoints = [
+    for (final card in cHand) pointsForCards(Hand([card])),
+  ];
+
+  /// The points of the cards [c] of C's hand.
+  int _pointsOfC(int c) {
     var total = 0;
-    for (var i = 0; i < hand.length; i++) {
-      if (mask & (1 << i) != 0) total += pointsOf(hand[i]);
+    for (var rest = c; rest != 0; rest &= rest - 1) {
+      total += _cardPoints[(rest & -rest).bitLength - 1];
     }
     return total;
   }

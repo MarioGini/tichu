@@ -240,8 +240,8 @@ void main() {
         final [i, j, ...] = others;
         final a = swapped.hands[i];
         final b = swapped.hands[j];
-        swapped.hands[i] = a.minus([a.first]).plus([b.first]);
-        swapped.hands[j] = b.minus([b.first]).plus([a.first]);
+        swapped.hands[i] = a - Hand([a.first]) | Hand([b.first]);
+        swapped.hands[j] = b - Hand([b.first]) | Hand([a.first]);
         expect(EndgameSearcher.searchSeed(swapped, seat), seed);
       }
     });

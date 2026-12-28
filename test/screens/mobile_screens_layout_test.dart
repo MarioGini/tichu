@@ -55,7 +55,6 @@ void main() {
               roundNumber: 13,
               teamOneTotal: 900,
               teamTwoTotal: 700,
-              teamOneRound: 100,
               roundComplete: true,
               rounds: [
                 for (var i = 0; i < 12; i++)
@@ -102,7 +101,6 @@ void main() {
             roundNumber: 5,
             teamOneTotal: 400,
             teamTwoTotal: 1100,
-            teamTwoRound: 200,
             roundComplete: true,
             gameComplete: true,
             rounds: [

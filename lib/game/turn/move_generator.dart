@@ -27,7 +27,7 @@ List<TichuTurn> generateLegalTurns(
   if (!hand.holds(deck.wish)) return turns;
   final wished = [
     for (final turn in turns)
-      if (holdsFace(turn.cards, deck.wish)) turn,
+      if (turn.hand.holds(deck.wish)) turn,
   ];
   return wished.isEmpty ? turns : wished;
 }
@@ -45,10 +45,52 @@ class _Plays {
 
   late final bool _phoenix = hand.hasPhoenix;
 
+  /// The cards taken for the next play, as [Hand.key1] and [Hand.key2], and
+  /// the rank its Phoenix stands for.
+  int _key1 = 0;
+  int _key2 = 0;
+  int _wild = 0;
+
+  /// Takes the cards of rank [v] in [colors].
+  void _take(int v, int colors) {
+    _key1 |= (colors & 1 | (colors & 2) << 12) << (v - 2);
+    _key2 |= (colors >> 2 & 1 | (colors & 8) << 10) << (v - 2);
+  }
+
+  /// Takes the [n] highest-coloured cards of rank [v] (1: the Mah Jong), the
+  /// Phoenix for a missing one; returns their colours.
+  int _takeHighest(int v, int n) {
+    if (v == 1) {
+      _key2 |= 1 << 27;
+      return 0;
+    }
+    var colors = hand.colorsOf(v);
+    var held = bitCount(colors);
+    if (held < n) {
+      _key1 |= 1 << 27;
+      _wild = v;
+    }
+    for (; held > n; held--) {
+      colors &= colors - 1;
+    }
+    _take(v, colors);
+    return colors;
+  }
+
+  /// Adds the play of the cards taken.
+  void _play(TurnType type, double value) {
+    turns.add(
+      TichuTurn.of(type, Hand.ofKeys(_key1, _key2), value, _wild.toDouble()),
+    );
+    _clear();
+  }
+
+  void _clear() => _key1 = _key2 = _wild = 0;
+
   List<TichuTurn> on(TichuTurn top) {
     const any = double.negativeInfinity;
     final above = top.value;
-    final length = top.cards.length;
+    final length = top.length;
     switch (top.type) {
       case TurnType.none || TurnType.empty || TurnType.dog:
         _singles(any, top);
@@ -76,28 +118,25 @@ class _Plays {
   }
 
   void _singles(double above, TichuTurn top) {
-    void special(CardFace face) {
-      if (hand.holds(face) && Card.getValue(face) > above) {
-        turns.add(rankTurn(face.index, _special));
-      }
-    }
-
-    special(CardFace.mahJong);
+    if (hand.hasMahJong && above < 1) turns.add(_special(CardFace.mahJong));
     _sets(1, above);
-    special(CardFace.dragon);
-    special(CardFace.dog);
+    if (hand.hasDragon && above < 25) turns.add(_special(CardFace.dragon));
+    if (hand.hasDog && above < 0) turns.add(_special(CardFace.dog));
     if (!_phoenix) return;
     if (phoenixOn(top) case final card?) turns.add(singleTurn(card));
   }
 
+  static TichuTurn _special(CardFace face) => rankTurn(face.index, _phoenixSet);
+
   /// The singles, pairs or triplets ([size]) of each rank, then with the
   /// Phoenix.
   void _sets(int size, double above) {
-    final ranks = hand.atLeast(_phoenix && size > 1 ? size - 1 : size);
-    for (var v = 2; v <= 14; v++) {
-      if (ranks & (1 << v) == 0 || v <= above) continue;
+    final wild = _phoenix && size > 1;
+    var ranks = hand.atLeast(wild ? size - 1 : size) & Hand.ranksAbove(above);
+    for (; ranks != 0; ranks &= ranks - 1) {
+      final v = (ranks & -ranks).bitLength - 1;
       _set(v, size, 0);
-      if (_phoenix && size > 1) _set(v, size - 1, _special);
+      if (wild) _set(v, size - 1, _phoenixSet);
     }
   }
 
@@ -141,66 +180,63 @@ class _Plays {
   /// and is left out when none has. Whether there are any straights of
   /// [length], and so perhaps longer ones.
   bool _straights(int length, double above) {
-    final tops = hand.valuesOf(TurnType.straight, length);
-    for (var top = 14; tops != 0 && top > above && top >= length; top--) {
-      if (tops & (1 << top) == 0) continue;
-      final cards = [for (var v = top; v > top - length; v--) _highestOf(v)];
-      if (_breakSuit(cards)) {
-        turns.add(TichuTurn(TurnType.straight, cards));
+    final all = hand.valuesOf(TurnType.straight, length);
+    var tops = all & Hand.ranksAbove(above);
+    for (; tops != 0; tops ^= 1 << tops.bitLength - 1) {
+      final top = tops.bitLength - 1;
+      var suit = 15;
+      for (var v = top; v > top - length; v--) {
+        suit &= _takeHighest(v, 1);
       }
+      for (var v = top - length + 1; suit != 0; v++) {
+        if (v > top) {
+          _clear();
+          break;
+        }
+        final others = hand.colorsOf(v) & ~suit;
+        if (others == 0) continue;
+        _clear();
+        for (var w = top; w > top - length; w--) {
+          _take(w, w == v ? others & -others : suit);
+        }
+        suit = 0;
+      }
+      if (_key1 | _key2 != 0) _play(TurnType.straight, top.toDouble());
     }
-    return tops != 0;
-  }
-
-  Card _highestOf(int v) {
-    final colors = hand.colorsOf(v);
-    return cardOf(v, colors == 0 ? 4 : colors.bitLength - 1);
-  }
-
-  bool _breakSuit(List<Card> cards) {
-    final color = cards.first.color;
-    if (cards.any((card) => card.color != color)) return true;
-    for (var i = cards.length - 1; i >= 0; i--) {
-      final v = cards[i].face.index;
-      final others = hand.colorsOf(v) & ~(1 << color.index);
-      if (others == 0) continue;
-      cards[i] = cardOf(v, (others & -others).bitLength - 1);
-      return true;
-    }
-    return false;
+    return all != 0;
   }
 
   bool _pairStraights(int pairs, double above) {
-    final tops = hand.valuesOf(TurnType.pairStraight, 2 * pairs);
-    for (var top = 14; tops != 0 && top > above && top > pairs; top--) {
-      if (tops & (1 << top) == 0) continue;
-      turns.add(
-        TichuTurn(TurnType.pairStraight, [
-          for (var v = top; v > top - pairs; v--) ..._highest(v, 2),
-        ]),
-      );
+    final all = hand.valuesOf(TurnType.pairStraight, 2 * pairs);
+    var tops = all & Hand.ranksAbove(above);
+    for (; tops != 0; tops ^= 1 << tops.bitLength - 1) {
+      final top = tops.bitLength - 1;
+      for (var v = top; v > top - pairs; v--) {
+        _takeHighest(v, 2);
+      }
+      _play(TurnType.pairStraight, top.toDouble());
     }
-    return tops != 0;
+    return all != 0;
   }
 
   void _fullHouses(double above) {
-    final triplets = hand.valuesOf(TurnType.triplet, 3);
-    for (var t = 14; t >= 2 && t > above; t--) {
-      if (triplets & (1 << t) == 0) continue;
-      final pairs = hand.pairsWith(t);
-      for (var p = 14; p >= 2; p--) {
-        if (pairs & (1 << p) == 0) continue;
-        turns.add(
-          TichuTurn(TurnType.fullHouse, [..._highest(t, 3), ..._highest(p, 2)]),
-        );
+    var triplets = hand.valuesOf(TurnType.triplet, 3) & Hand.ranksAbove(above);
+    for (; triplets != 0; triplets ^= 1 << triplets.bitLength - 1) {
+      final t = triplets.bitLength - 1;
+      var pairs = hand.pairsWith(t);
+      for (; pairs != 0; pairs ^= 1 << pairs.bitLength - 1) {
+        final p = pairs.bitLength - 1;
+        _takeHighest(t, 3);
+        _takeHighest(p, 2);
+        _play(TurnType.fullHouse, t.toDouble());
       }
     }
   }
 
   void _bombs(double above) {
-    final four = hand.atLeast(4);
-    for (var v = 2; four != 0 && v <= 14; v++) {
-      if (four & (1 << v) != 0 && v > above) turns.add(rankTurn(v, 15));
+    var four = hand.atLeast(4) & Hand.ranksAbove(above);
+    for (; four != 0; four &= four - 1) {
+      turns.add(rankTurn((four & -four).bitLength - 1, 15));
     }
     if (!hand.hasFlush) return;
     for (var color = 0; color < 4; color++) {
@@ -211,33 +247,21 @@ class _Plays {
           bottom--;
         }
         final length = top - bottom;
-        if (length >= 5 &&
-            TichuTurn.bombValue(length, top.toDouble()) > above) {
-          turns.add(
-            TichuTurn(TurnType.bomb, [
-              for (var v = top; v > bottom; v--) cardOf(v, color),
-            ]),
-          );
+        final value = TichuTurn.bombValue(length, top.toDouble());
+        if (length >= 5 && value > above) {
+          for (var v = top; v > bottom; v--) {
+            _take(v, 1 << color);
+          }
+          _play(TurnType.bomb, value);
         }
         if (length > 0) top = bottom;
       }
     }
   }
-
-  /// The [n] highest-coloured cards of rank [v] (1: the Mah Jong), highest
-  /// first; the Phoenix makes up for a missing one.
-  List<Card> _highest(int v, int n) {
-    final cards = <Card>[];
-    if (v == 1 || bitCount(hand.colorsOf(v)) < n) cards.add(cardOf(v, 4));
-    for (var color = 3; cards.length < n; color--) {
-      if (hand.suit(color) & (1 << v) != 0) cards.add(cardOf(v, color));
-    }
-    return cards;
-  }
 }
 
 /// The bit of the special colour in a set of colours: the Phoenix.
-const int _special = 16;
+const int _phoenixSet = 16;
 
 /// The sets of one, two and three colours, by size.
 const List<List<int>> _subsets = [

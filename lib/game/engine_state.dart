@@ -36,12 +36,12 @@ class GameEngineState {
   GamePhase phase;
   int currentSeat;
 
-  /// The trick: its top play, who made it, all its cards and the passes
+  /// The trick: its top play, who made it, the points of its cards and the passes
   /// since. The top play and its player stay after the trick is won.
   DeckState deck = DeckState.empty();
   int? lastPlayedBy;
   TichuTurn? lastPlayedTurn;
-  final List<Card> trickCards = [];
+  int trickPoints = 0;
   int consecutivePasses = 0;
 
   /// The winner of a trick with the Dragon who has yet to give it away, and
@@ -116,7 +116,6 @@ class GameEngineState {
       schupf[seat] = other.schupf[seat];
       schupfUnread[seat] = other.schupfUnread[seat];
     }
-    refill(trickCards, other.trickCards);
     refill(roundLog, other.roundLog);
     score = other.score;
     phase = other.phase;
@@ -124,6 +123,7 @@ class GameEngineState {
     deck = other.deck;
     lastPlayedBy = other.lastPlayedBy;
     lastPlayedTurn = other.lastPlayedTurn;
+    trickPoints = other.trickPoints;
     consecutivePasses = other.consecutivePasses;
     pendingDragonGiveBy = other.pendingDragonGiveBy;
     lastDragonGiveBy = other.lastDragonGiveBy;

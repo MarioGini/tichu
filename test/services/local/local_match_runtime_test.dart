@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
@@ -121,13 +122,12 @@ void main() {
     });
 
     test('a bot gives its Dragon trick away', () async {
-      final dragon = fxCard(CardFace.dragon, CardColor.special);
       final engine = SetUpEngine((state) {
         playPhase(state);
         state
           ..currentSeat = 1
           ..pendingDragonGiveBy = 0
-          ..trickCards.add(dragon);
+          ..trickPoints = 25;
       });
       final backend = LocalMatchRuntime(
         agentFactory: (_) => bot(pass),
@@ -145,9 +145,9 @@ void main() {
       final engine = SetUpEngine((state) {
         playPhase(state);
         state
-          ..hands[3] = state.hands[3].plus([
-            fxCard(CardFace.mahJong, CardColor.special),
-          ])
+          ..hands[3] =
+              state.hands[3] |
+              Hand([fxCard(CardFace.mahJong, CardColor.special)])
           ..phase = GamePhase.schupf;
         // The people chose already.
         for (var seat = 1; seat < 4; seat++) {

@@ -15,7 +15,7 @@ final _straight = TichuTurn(TurnType.straight, [
 void main() {
   group('holdsTooFewCards', () {
     test('a lead is never auto-passed', () {
-      expect(holdsTooFewCards(TichuTurn.invalid(), 1), isFalse);
+      expect(holdsTooFewCards(TichuTurn.invalid, 1), isFalse);
       expect(holdsTooFewCards(TichuTurn(TurnType.empty, const []), 1), isFalse);
       expect(holdsTooFewCards(TichuTurn(TurnType.dog, const []), 1), isFalse);
     });

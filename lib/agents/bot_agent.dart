@@ -10,7 +10,6 @@ import 'package:tichu/agents/wish_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/player_agent.dart';
-import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 /// A bot: each decision comes from its own component, so any of them can
@@ -135,10 +134,10 @@ class BotAgent extends PlayerAgent {
   /// every legal turn.
   PlayTurnAction playActionFor(GameSnapshot snapshot, TichuTurn turn) {
     _syncRound(snapshot);
-    return PlayTurnAction(
+    return PlayTurnAction.of(
+      turn,
       playerId: snapshot.players[seat].id,
-      cards: turn.cards,
-      inputWish: holdsFace(turn.cards, CardFace.mahJong)
+      inputWish: turn.hand.hasMahJong
           ? wishStrategy.selectWish(snapshot, seat, passed: _lastSchupf)
           : CardFace.none,
     );

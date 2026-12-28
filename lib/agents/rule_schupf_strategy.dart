@@ -64,7 +64,8 @@ class RuleSchupfStrategy implements SchupfStrategy {
     final right = (seat + 3) % 4;
     final calls = snapshot.scoreState.tichuCalls;
 
-    final bombCards = Hand([for (final bomb in bombsOf(hand)) ...bomb.cards]);
+    final bombCards = bombsOf(hand)
+        .fold(Hand.empty, (all, bomb) => all | bomb.hand);
     final remaining = List<Card>.of(hand);
 
     // The Dog to an opponent who called, unless the partner called too.

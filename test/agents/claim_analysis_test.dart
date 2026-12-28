@@ -20,7 +20,7 @@ const List<CardColor> _suits = [
 ];
 
 /// Every card but the Phoenix, the Dragon and the Dog.
-final Hand _ranks = Hand.empty.rest.minus(cards('Ph Dr Dog'));
+final Hand _ranks = Hand.empty.rest - hand('Ph Dr Dog');
 
 /// The score `64 * min beatable - max unbeatable` of a hand, from every lead
 /// partition by brute force on the card level: the combination holding the
@@ -49,11 +49,11 @@ int Function(Hand) referenceClaim(CardKnowledge k) {
       ...generateLegalTurns(deck, rest),
       ...straightFlushRuns(rest),
     ]) {
-      if (!Hand(turn.cards).contains(low)) continue;
+      if (!turn.hand.contains(low)) continue;
       final isDog =
           turn.cards.length == 1 && turn.cards.first.face == CardFace.dog;
       final beatable = isDog || k.canBeBeaten(turn);
-      final v = (beatable ? 64 : -1) + solve(rest.minus(turn.cards));
+      final v = (beatable ? 64 : -1) + solve(rest - turn.hand);
       if (v < best) best = v;
     }
     return memo[rest] = best;
@@ -98,9 +98,9 @@ List<double> features(int score) {
 
 void main() {
   // (the hand, the unseen cards, `min beatable`, `unbeatable`)
-  final all = _ranks.plus(cards('Ph Dr'));
-  final noDragon = _ranks.plus(cards('Ph'));
-  final noPhoenix = _ranks.plus(cards('Dr'));
+  final all = _ranks | hand('Ph Dr');
+  final noDragon = _ranks | hand('Ph');
+  final noPhoenix = _ranks | hand('Dr');
   for (final (what, held, unseen, beatable, unbeatable) in [
     ('aces, nothing above', 'Ab Ar', hand('Kb Kg Ku 5b 5g'), 0, 2),
     ('the pair is safe from the Dragon', 'Ab Ar', hand('Kb Kg Dr'), 0, 1),
@@ -165,9 +165,9 @@ void main() {
           ? generateLegalTurns(DeckState.empty(), mineHand)
           : const <TichuTurn>[];
       for (final turn in turns) {
-        final remaining = mineHand.minus(turn.cards);
+        final remaining = mineHand - turn.hand;
         expect(
-          features(solver.after(hand, turn.cards, remaining)),
+          features(solver.after(hand, turn.hand, remaining)),
           features(reference(remaining)),
           reason: 'after ${turn.cards.map((x) => x.face.name)}',
         );

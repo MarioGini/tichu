@@ -12,7 +12,7 @@ import '../../utils/cards.dart';
 
 /// What a play is, whatever its suits. (The generator lists the Dog as a
 /// single.)
-String _shape(TichuTurn turn) => holdsFace(turn.cards, CardFace.dog)
+String _shape(TichuTurn turn) => turn.hand.hasDog
     ? 'Dog'
     : '${turn.type.name} ${turn.value}: ${ranks(turn.cards)}';
 
@@ -95,7 +95,7 @@ void main() {
         for (var v = 2.0; v <= (at < 0 || chosen.length == 1 ? 2 : 14); v++) {
           if (at >= 0) chosen[at] = Card.phoenix(v);
           final turn = chosen.length == 1 && at == 0
-              ? legalTurn(deck, chosen, inHand)
+              ? legalTurn(deck, getTurn(chosen), inHand)
               : getTurn(chosen);
           if (turn == null || turn.isInvalid || !beats(turn, deck.turn)) {
             continue;
@@ -177,7 +177,7 @@ void main() {
         final read = getTurn(turn.cards);
         expect(_shape(read), _shape(turn));
         expect(read.cards, turn.cards);
-        expect(held.minus(turn.cards), hasLength(14 - turn.cards.length));
+        expect(held - turn.hand, hasLength(14 - turn.cards.length));
       }
     }
   });

@@ -189,7 +189,10 @@ GameEngineState _synthetic(
     deck.add(Card(CardFace.mahJong, CardColor.special));
   }
   for (final card in deck) {
-    state.score = state.score.withTrick(rng.nextInt(4), pointsForCards([card]));
+    state.score = state.score.withTrick(
+      rng.nextInt(4),
+      pointsForCards(Hand([card])),
+    );
   }
   if (tichu) {
     state.score = state.score.withCall(
@@ -220,7 +223,7 @@ GameEngineState _synthetic(
   state.deck = DeckState(turn, wished);
   state.lastPlayedBy = holder;
   state.lastPlayedTurn = turn;
-  state.trickCards.addAll(trick);
+  state.trickPoints = pointsForCards(turn.hand);
   // The next player still in the round answers.
   state.currentSeat = state.seatAfter(holder);
   return state;
@@ -335,7 +338,7 @@ String _stateKey(GameEngineState s) {
     s.deck.wish.index,
     s.currentSeat,
     s.lastPlayedBy,
-    _cardSet(s.trickCards),
+    s.trickPoints,
     s.consecutivePasses,
     s.pendingDragonGiveBy,
     ...score.playerRoundPoints,
@@ -913,7 +916,7 @@ void main() {
         if (a is! PlayTurnAction) continue;
         // The cards as given beat the trick.
         expect(
-          legalTurn(s.deck, a.cards, s.hands[seat]),
+          legalTurn(s.deck, a.turn, s.hands[seat]),
           isNotNull,
           reason: '${_show(a.cards)} on ${_show(s.deck.turn.cards)}',
         );

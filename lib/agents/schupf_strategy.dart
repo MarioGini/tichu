@@ -89,7 +89,8 @@ class DefaultSchupfStrategy implements SchupfStrategy {
     // opponent never gets two cards of the same rank from us (no bomb gift).
     // Never break up a bomb (four of a kind / straight flush) when any other
     // card can be passed instead.
-    final bombCards = Hand([for (final bomb in bombsOf(hand)) ...bomb.cards]);
+    final bombCards = bombsOf(hand)
+        .fold(Hand.empty, (all, bomb) => all | bomb.hand);
     List<Card> safe(List<Card> pool) {
       final kept = [
         for (final c in pool)

@@ -55,45 +55,7 @@ List<String> cardLabels(Iterable<Card> cards) {
   return [for (final c in sorted) cardLabel(c)];
 }
 
-/// One entry of a game record. [seq] numbers events across the whole game,
-/// so a move can be referred to as e.g. "#57".
-class GameRecordEvent {
-  GameRecordEvent({
-    required this.seq,
-    required this.round,
-    required this.kind,
-    required this.text,
-    this.playerId,
-    this.data = const <String, Object?>{},
-    DateTime? at,
-  }) : at = at ?? DateTime.now().toUtc();
-
-  final int seq;
-  final int round;
-
-  /// One of: `deal`, `grandTichu`, `tichu`, `schupf`, `hands`, `play`,
-  /// `pass`, `trick`, `out`, `dragon`, `roundEnd`, `gameEnd`.
-  final String kind;
-
-  /// Human-readable one-line description (shown in observe mode).
-  final String text;
-  final String? playerId;
-  final Map<String, Object?> data;
-  final DateTime at;
-
-  Map<String, Object?> toJson() => {
-    'seq': seq,
-    'round': round,
-    'kind': kind,
-    if (playerId != null) 'player': playerId,
-    'text': text,
-    'at': at.toIso8601String(),
-    ...data,
-  };
-}
-
-/// The full history of one match: players, every decision with the hand it
-/// was made from, trick results and round scores.
+/// The history of one match: its players and a [RoundLog] of every round.
 ///
 /// Stored as JSON (see `GameRecordStore`) under its [id], which is the
 /// match / game id.
@@ -108,6 +70,8 @@ class GameRecord {
        updatedAt = createdAt ?? DateTime.now().toUtc();
 
   final String id;
+
+  /// By seat.
   final List<GamePlayer> players;
   final int targetScore;
 
@@ -116,10 +80,6 @@ class GameRecord {
   String? botDescription;
   final DateTime createdAt;
   DateTime updatedAt;
-
-  /// Detailed timeline, kept in memory for the app (observe mode, tests);
-  /// not stored.
-  final List<GameRecordEvent> events = [];
 
   /// Compact per-round logs: the stored form of the game.
   final List<RoundLog> roundLogs = [];
@@ -152,41 +112,6 @@ class GameRecord {
     if (changed.isEmpty) return;
     botDescription =
         '$botDescription; from round $round: ${changed.join('; ')}';
-  }
-
-  String nameOf(String? playerId) {
-    if (playerId == null) return '?';
-    for (final p in players) {
-      if (p.id == playerId) return p.name;
-    }
-    return playerId;
-  }
-
-  GamePlayer? playerAtSeat(int seat) {
-    for (final p in players) {
-      if (p.seat == seat) return p;
-    }
-    return null;
-  }
-
-  GameRecordEvent add({
-    required int round,
-    required String kind,
-    required String text,
-    String? playerId,
-    Map<String, Object?> data = const <String, Object?>{},
-  }) {
-    final event = GameRecordEvent(
-      seq: events.length + 1,
-      round: round,
-      kind: kind,
-      text: text,
-      playerId: playerId,
-      data: data,
-    );
-    events.add(event);
-    updatedAt = event.at;
-    return event;
   }
 
   Map<String, Object?> summaryJson() => {

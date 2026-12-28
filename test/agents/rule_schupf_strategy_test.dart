@@ -9,13 +9,14 @@ import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/bomb_utils.dart';
 
 import 'ai_test_fixtures.dart';
 
-Card _c(CardFace f, [CardColor c = CardColor.black]) => Card(f, c);
+Card _c(CardFace f, [CardColor c = CardColor.black]) =>
+    Card(f, f.isRank ? c : CardColor.special);
 
 const _strategy = RuleSchupfStrategy();
 const PartnerConvention _convention = PartnerConvention.twoHighCardsOdd;
@@ -82,7 +83,7 @@ void main() {
       ];
       final pass = await _strategy.selectSchupfCards(
         aiSnapshot(myHand: hand),
-        aiTestSelfId,
+        aiSelf,
       );
       expect(pass.toPartner.face, CardFace.ace);
       expect(_convention.promise(pass.toPartner), HighCardPromise.zero);
@@ -98,7 +99,7 @@ void main() {
       ];
       final pass = await _strategy.selectSchupfCards(
         aiSnapshot(myHand: hand),
-        aiTestSelfId,
+        aiSelf,
       );
       expect(pass.toPartner.face, CardFace.queen);
       expect(_convention.promise(pass.toPartner), HighCardPromise.zero);
@@ -119,7 +120,7 @@ void main() {
       ];
       final pass = await _strategy.selectSchupfCards(
         aiSnapshot(myHand: hand),
-        aiTestSelfId,
+        aiSelf,
       );
       expect(pass.toPartner.face, CardFace.king);
       expect(_convention.promise(pass.toPartner), HighCardPromise.twoOrMore);
@@ -137,8 +138,8 @@ void main() {
         _c(CardFace.king),
       ];
       final pass = await _strategy.selectSchupfCards(
-        aiSnapshot(myHand: hand, tichuCalls: {aiTestSelfId: TichuCall.tichu}),
-        aiTestSelfId,
+        aiSnapshot(myHand: hand, tichuCalls: {aiSelf: TichuCall.tichu}),
+        aiSelf,
       );
       expect(pass.toPartner.face, CardFace.dog);
       expect(_convention.promise(pass.toPartner), HighCardPromise.twoOrMore);
@@ -153,11 +154,8 @@ void main() {
         _c(CardFace.king),
       ];
       final pass = await _strategy.selectSchupfCards(
-        aiSnapshot(
-          myHand: hand,
-          tichuCalls: {aiTestPartnerId: TichuCall.grandTichu},
-        ),
-        aiTestSelfId,
+        aiSnapshot(myHand: hand, tichuCalls: {aiPartner: TichuCall.grandTichu}),
+        aiSelf,
       );
       expect(pass.toPartner.face, CardFace.dragon);
     });
@@ -169,7 +167,7 @@ void main() {
             id: p.id,
             name: p.name,
             seat: p.seat,
-            type: p.id == aiTestPartnerId ? PlayerType.human : p.type,
+            type: p.seat == aiPartner ? PlayerType.human : p.type,
           ),
       ];
       Future<CardFace> toPartner(List<CardFace> faces) async =>
@@ -178,7 +176,7 @@ void main() {
               myHand: [for (final f in faces) _c(f)],
               players: players,
             ),
-            aiTestSelfId,
+            aiSelf,
           )).toPartner.face;
       const low = [CardFace.two, CardFace.three, CardFace.queen, CardFace.king];
       expect(await toPartner([CardFace.phoenix, ...low]), CardFace.phoenix);
@@ -204,7 +202,7 @@ void main() {
       ];
       final pass = await _strategy.selectSchupfCards(
         aiSnapshot(myHand: hand),
-        aiTestSelfId,
+        aiSelf,
       );
       expect(pass.toLeft.face, CardFace.three);
       expect(pass.toRight.face, CardFace.two);
@@ -254,8 +252,8 @@ void main() {
         _c(CardFace.ace),
       ]);
       final pass = await _strategy.selectSchupfCards(
-        aiSnapshot(myHand: hand, tichuCalls: {aiTestRightId: TichuCall.tichu}),
-        aiTestSelfId,
+        aiSnapshot(myHand: hand, tichuCalls: {aiRight: TichuCall.tichu}),
+        aiSelf,
       );
       expect(pass.toRight.face, CardFace.dog);
       expect(pass.toLeft.face, CardFace.two);
@@ -274,7 +272,7 @@ void main() {
       ]);
       final pass = await _strategy.selectSchupfCards(
         aiSnapshot(myHand: hand),
-        aiTestSelfId,
+        aiSelf,
       );
       for (final card in [pass.toLeft, pass.toPartner, pass.toRight]) {
         expect(card.face, isNot(CardFace.two));
@@ -291,7 +289,7 @@ void main() {
       final hand = (_deck()..shuffle(random)).take(14).toList();
       final pass = await _strategy.selectSchupfCards(
         aiSnapshot(myHand: hand),
-        aiTestSelfId,
+        aiSelf,
       );
       final cards = [pass.toLeft, pass.toPartner, pass.toRight];
       expect(cards.toSet().length, 3);
@@ -301,7 +299,7 @@ void main() {
         expect(card.face, isNot(CardFace.mahJong));
       }
       final kept = [...hand]..removeWhere(cards.contains);
-      if (hasBombInHand(hand) && !hasBombInHand(kept)) brokenBombs++;
+      if (Hand(hand).hasBomb && !Hand(kept).hasBomb) brokenBombs++;
       final ok = _conforms(hand, pass);
       if (ok) conforming++;
       // What the partner reads is what the passer kept.
@@ -333,13 +331,13 @@ void main() {
     const search = EndgameSearch(maxCards: 14, halvingBudget: 8);
     final rule = BotConfig(play: play, ruleSchupf: true, endgameSearch: search);
     expect(rule.convention, _convention);
-    final agent = rule.build(aiTestSelfId);
+    final agent = rule.build(aiSelf);
     expect(agent.schupfStrategy, isA<RuleSchupfStrategy>());
     expect(agent.endgameSearch!.partnerConvention, _convention);
     final net = BotConfig(play: play, endgameSearch: search);
     expect(net.convention, PartnerConvention.none);
     expect(
-      net.build(aiTestSelfId).endgameSearch!.partnerConvention,
+      net.build(aiSelf).endgameSearch!.partnerConvention,
       PartnerConvention.none,
     );
   });

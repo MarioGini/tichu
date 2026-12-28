@@ -1,7 +1,6 @@
 part of 'table_authority.dart';
 
-/// Publishing state to watchers, projection and state stores, plus the JSON
-/// round trips that keep the local service honest about the wire format.
+/// Publishing state to watchers and the projection store.
 extension _PublishHelpers on _LocalTableBase {
   void _handleBackendSnapshot(_LocalLobbyState lobby, GameSnapshot snapshot) {
     if (snapshot.scoreState.gameComplete) {
@@ -70,7 +69,10 @@ extension _PublishHelpers on _LocalTableBase {
       final moveCount = (
         snapshot.scoreState.roundNumber,
         snapshot.roundLog
-            .where((entry) => entry.playerId == participant.playerId)
+            .where(
+              (entry) =>
+                  snapshot.players[entry.seat].id == participant.playerId,
+            )
             .length,
       );
       if (participant.moveCount == moveCount) continue;
@@ -103,89 +105,21 @@ extension _PublishHelpers on _LocalTableBase {
     _LocalParticipant participant,
     _LocalMatchState event,
   ) {
-    final snapshot = _projectionEngine.buildPlayerSnapshot(
-      event.snapshot,
-      participant.playerId,
+    final seat = event.snapshot.players.indexWhere(
+      (player) => player.id == participant.playerId,
     );
-    final selfSeat =
-        participant.seat ??
-        snapshot.players
-            .firstWhere((player) => player.id == participant.playerId)
-            .seat;
     return GameMatchView(
       lobbyId: lobby.lobbyId,
       matchId: event.matchId,
       selfPlayerId: participant.playerId,
-      selfSeat: selfSeat,
+      selfSeat: seat,
       revision: event.revision,
       roundAcknowledgementRequired: event.roundAcknowledgementRequired,
       awaitingRoundAcknowledgement: event.awaitingRoundAcknowledgement,
       seatTakenWhileOffline: participant.seatTakenWhileOffline,
-      snapshot: snapshot,
+      snapshot: event.snapshot.viewOf(seat),
     );
   }
-
-  CreateGameLobbyRequest _roundTripCreateLobbyRequest(
-    CreateGameLobbyRequest request,
-  ) => session_dto.CreateGameLobbyRequestDto.fromJson(
-    _roundTripJson(
-      session_dto.CreateGameLobbyRequestDto.fromDomain(request).toJson(),
-    ),
-  ).toDomain();
-
-  JoinGameLobbyRequest _roundTripJoinLobbyRequest(
-    JoinGameLobbyRequest request,
-  ) => session_dto.JoinGameLobbyRequestDto.fromJson(
-    _roundTripJson(
-      session_dto.JoinGameLobbyRequestDto.fromDomain(request).toJson(),
-    ),
-  ).toDomain();
-
-  GameSessionHandle _roundTripSessionHandle(GameSessionHandle handle) =>
-      session_dto.GameSessionHandleDto.fromJson(
-        _roundTripJson(
-          session_dto.GameSessionHandleDto.fromDomain(handle).toJson(),
-        ),
-      ).toDomain();
-
-  GameLobbySnapshot _roundTripLobbySnapshot(GameLobbySnapshot snapshot) =>
-      session_dto.GameLobbySnapshotDto.fromJson(
-        _roundTripJson(
-          session_dto.GameLobbySnapshotDto.fromDomain(snapshot).toJson(),
-        ),
-      ).toDomain();
-
-  GameMatchConnectionSnapshot _roundTripConnectionSnapshot(
-    GameMatchConnectionSnapshot snapshot,
-  ) => match_dto.GameMatchConnectionSnapshotDto.fromJson(
-    _roundTripJson(
-      match_dto.GameMatchConnectionSnapshotDto.fromDomain(snapshot).toJson(),
-    ),
-  ).toDomain();
-
-  GameMatchView _roundTripMatchView(GameMatchView view) =>
-      match_dto.GameMatchViewDto.fromJson(
-        _roundTripJson(match_dto.GameMatchViewDto.fromDomain(view).toJson()),
-      ).toDomain();
-
-  GameActionSubmission _roundTripSubmission(GameActionSubmission submission) =>
-      match_dto.GameActionSubmissionDto.fromJson(
-        _roundTripJson(
-          match_dto.GameActionSubmissionDto.fromDomain(submission).toJson(),
-        ),
-      ).toDomain();
-
-  RoundSummaryAcknowledgement _roundTripAcknowledgement(
-    RoundSummaryAcknowledgement acknowledgement,
-  ) => match_dto.RoundSummaryAcknowledgementDto.fromJson(
-    _roundTripJson(
-      match_dto.RoundSummaryAcknowledgementDto.fromDomain(acknowledgement)
-          .toJson(),
-    ),
-  ).toDomain();
-
-  Map<String, dynamic> _roundTripJson(Map<String, dynamic> json) =>
-      Map<String, dynamic>.from(jsonDecode(jsonEncode(json)) as Map);
 
   void _emitLobby(_LocalLobbyState lobby) {
     if (!lobby.lobbyEvents.isClosed) {
@@ -228,9 +162,7 @@ extension _PublishHelpers on _LocalTableBase {
     authUserId: participant.authUserId,
     accessToken: participant.accessToken,
     playerId: participant.playerId,
-    payload: session_dto.GameLobbySnapshotDto.fromDomain(
-      _buildLobbySnapshot(lobby, participant.playerId),
-    ).toJson(),
+    payload: lobbyToJson(_buildLobbySnapshot(lobby, participant.playerId)),
   );
 
   ProjectedMatchView _buildProjectedMatchView(
@@ -246,7 +178,7 @@ extension _PublishHelpers on _LocalTableBase {
       accessToken: participant.accessToken,
       playerId: participant.playerId,
       revision: event.revision,
-      payload: match_dto.GameMatchViewDto.fromDomain(view).toJson(),
+      payload: matchViewToJson(view),
     );
   }
 
@@ -260,7 +192,6 @@ extension _PublishHelpers on _LocalTableBase {
     authUserId: participant.authUserId,
     accessToken: participant.accessToken,
     playerId: participant.playerId,
-    payload: match_dto.GameMatchConnectionSnapshotDto.fromDomain(snapshot)
-        .toJson(),
+    payload: connectionToJson(snapshot),
   );
 }

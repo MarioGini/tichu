@@ -1,15 +1,20 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/game_actions.dart';
+import 'package:tichu/game/simulation.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/headless/play_options.dart';
 import 'package:tichu/headless/recorded_games.dart';
 
 void main() {
-  int seatOf(String id) => headlessPlayers.firstWhere((p) => p.id == id).seat;
+  final state = simulationEngine.createGame(
+    gameId: 'recorded',
+    players: headlessPlayers,
+  );
 
-  PlayTurnAction replayed(PlayTurnAction action) => decodeRecordedAction(
-    encodeRecordedAction(action, seatOf(action.playerId), seatOf),
-  ) as PlayTurnAction;
+  PlayTurnAction replayed(PlayTurnAction action) =>
+      decodeRecordedAction(encodeRecordedAction(state, action))
+          as PlayTurnAction;
 
   test('a Phoenix straight replays with the rank the Phoenix stood for', () {
     // 5-6-7-8 + Phoenix as a 4 is the straight 4-8, which a 5-9 beats; the
@@ -24,7 +29,7 @@ void main() {
         const Card.phoenix(4),
       ],
     );
-    final encoded = encodeRecordedAction(straight, 2, seatOf);
+    final encoded = encodeRecordedAction(state, straight);
     expect(encoded.last, 4.0);
 
     final cards = replayed(straight).cards;
@@ -38,7 +43,7 @@ void main() {
       playerId: headlessPlayers[1].id,
       cards: [Card(CardFace.phoenix, CardColor.special)],
     );
-    expect(encodeRecordedAction(single, 1, seatOf), hasLength(4));
+    expect(encodeRecordedAction(state, single), hasLength(4));
     expect(replayed(single).cards.single.face, CardFace.phoenix);
   });
 
@@ -46,14 +51,17 @@ void main() {
     final red = Card(CardFace.nine, CardColor.red);
     final blue = Card(CardFace.nine, CardColor.blue);
     final turns = [
-      TichuTurn(TurnType.single, [Card(CardFace.three, CardColor.red)]),
-      TichuTurn(TurnType.single, [red]),
-      TichuTurn(TurnType.single, [Card(CardFace.king, CardColor.green)]),
+      getTurn([Card(CardFace.three, CardColor.red)]),
+      getTurn([red]),
+      getTurn([Card(CardFace.king, CardColor.green)]),
     ];
-    expect(turnIndexOf(turns, [red]), 1);
+    expect(turnIndexOf(turns, getTurn([red])), 1);
     // The move generator offers one nine; the other suit is the same action.
-    expect(turnIndexOf(turns, [blue]), 1);
-    expect(turnIndexOf(turns, [Card(CardFace.ace, CardColor.red)]), -1);
+    expect(turnIndexOf(turns, getTurn([blue])), 1);
+    expect(
+      turnIndexOf(turns, getTurn([Card(CardFace.ace, CardColor.red)])),
+      -1,
+    );
   });
 
   test('turnIndexOf tells full houses with the same triplet apart', () {
@@ -81,6 +89,6 @@ void main() {
       c(CardFace.seven, CardColor.red),
       c(CardFace.seven, CardColor.blue),
     ];
-    expect(turnIndexOf(turns, played), 1);
+    expect(turnIndexOf(turns, getTurn(played)), 1);
   });
 }

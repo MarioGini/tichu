@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/theme/team_colors.dart';
 
 /// Compact team score shown in the game's app bar: our score and theirs

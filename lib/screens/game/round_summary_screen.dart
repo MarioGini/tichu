@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/screens/shared/messages.dart';
 import 'package:tichu/screens/shared/team_names.dart';
 import 'package:tichu/theme/team_colors.dart';

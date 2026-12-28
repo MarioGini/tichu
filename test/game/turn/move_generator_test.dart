@@ -1,573 +1,221 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/game/card_identifiers.dart';
+import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/full_deck.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/utils/pair_straight_utils.dart';
-import 'package:tichu/game/turn/utils/straight_utils.dart';
 
-DeckState _emptyDeck() =>
-    DeckState(TichuTurn(TurnType.empty, const []), CardFace.none);
+import '../../utils/cards.dart';
 
-DeckState _singleDeck(CardFace face) {
-  final deck = DeckState(
-    TichuTurn(TurnType.single, [Card(face, CardColor.red)]),
-    CardFace.none,
-  );
-  deck.currentWinner = 'other';
-  return deck;
-}
+/// What a play is, whatever its suits. (The generator lists the Dog as a
+/// single.)
+String _shape(TichuTurn turn) => turn.hand.hasDog
+    ? 'Dog'
+    : '${turn.type.name} ${turn.value}: ${ranks(turn.cards)}';
 
-DeckState _pairDeck(CardFace face) {
-  final deck = DeckState(
-    TichuTurn(TurnType.pair, [
-      Card(face, CardColor.red),
-      Card(face, CardColor.blue),
-    ]),
-    CardFace.none,
-  );
-  deck.currentWinner = 'other';
-  return deck;
-}
-
-/// What a play is, whatever its suits.
-String _shape(TichuTurn turn) =>
-    '${turn.type.name}:'
-    '${(turn.cards.map((c) => '${c.face.name}${c.value}').toList()..sort()).join(',')}';
+DeckState _trick(String text, {CardFace wish = CardFace.none}) => text.isEmpty
+    ? DeckState.empty(wish)
+    : DeckState(getTurn(cards(text)), wish);
 
 void main() {
-  group('generateLegalTurns on empty deck', () {
-    test('empty hand produces no turns', () {
-      final turns = generateLegalTurns(_emptyDeck(), []);
-      expect(turns, isEmpty);
+  // (the trick, the hand, the plays in their order)
+  for (final (trick, held, plays) in const [
+    ('', '', <String>[]),
+    ('', '1 2r Dr Dog', ['1', '2', 'Dr', 'Dog']),
+    ('', '5r Ph', ['5', 'Ph1.5', 'Ph5 5']),
+    ('', '7r 7u 7g', ['7', '7 7', '7 7 7']),
+    ('', '7r 7u 7g 7b', ['7', '7 7', '7 7 7', '7 7 7 7']),
+    ('', '1 Ph', ['1', 'Ph1.5']),
+    ('', 'Dr Ph', ['Dr', 'Ph1.5']),
+    ('', '4r 5u 6g 7b 8r', ['4', '5', '6', '7', '8', '8 7 6 5 4']),
+    // A straight in one suit is only a bomb, unless another suit breaks it.
+    ('5b', '6g 7g 8g 9g 10g', ['6', '7', '8', '9', '10', '10 9 8 7 6']),
+    ('2b 3g 4u 5u 6b', '6g 7g 8g 9g 10g', ['10 9 8 7 6']),
+    ('2b 3g 4u 5u 6b', '6g 7g 8g 8r 9g 10g', ['10 9 8 7 6', '10 9 8 7 6']),
+    ('Dog', '5r 10u', ['5', '10']),
+    ('5b', '3r 8u Kg', ['8', 'K']),
+    ('Ab', '3r Ph', ['Ph14.5']),
+    ('Dr', '3r Ph', <String>[]),
+    ('Dr', '3r 2b 2g 2u 2r', ['2 2 2 2']),
+    ('Ab', '2r 3u', <String>[]),
+    ('5b 5g', '3r 3u Kg Kb', ['K K']),
+    ('5b 5g', '9r 9u Ph', ['9 9', 'Ph9 9']),
+    ('5b 5g 5r', '9r 9u Ph', ['Ph9 9 9']),
+    ('4r 5u 6g 7b 8r', '5r 6u 7g 8b 9r 10u', ['10 9 8 7 6', '9 8 7 6 5']),
+    ('4r 5u 6g 7b 8r', 'Jb Qg Kg Au Ph', ['A K Q J Ph10']),
+    ('5r 5u 4r 4u', '6r 6u 7r 7u 8r', ['7 7 6 6']),
+    ('5r 5u 4r 4u', '6r 6u 7r 7u 8r Ph', ['Ph8 8 7 7', '7 7 6 6']),
+    ('2r 2u 3r 3u', '1 Ph 2g 2b 3g', <String>[]),
+    ('5r 5u 5g 7r 7u', '6r 6u 6g 9r 9u', ['6 6 6 9 9']),
+    ('5r 5u 5g 7r 7u', '6r 6u 6g 9r Ph', ['6 6 6 Ph9 9']),
+    ('5r 5u 5g 7r 7u', '6r 6u 6g 1 Ph', <String>[]),
+    // Of two pairs and the Phoenix only the higher triplet.
+    ('2r 2u 2g 7r 7u', '6r 6u 9r 9u Ph', ['Ph9 9 9 6 6']),
+    // Four of a kind gives a triplet, never six cards.
+    ('2r 2u 2g 7r 7u', '8r 8u 8g 8b 4r 4u', ['8 8 8 4 4', '8 8 8 8']),
+    ('5r 5u 5g 5b', '9r 9u 9g 9b 3r 3u 3g 3b', ['9 9 9 9']),
+    ('9r 9u 9g 9b', '2r 3r 4r 5r 6r', ['6 5 4 3 2']),
+    ('2r 3r 4r 5r 6r', '9r 9u 9g 9b', <String>[]),
+  ]) {
+    test('on ${trick.isEmpty ? 'a lead' : trick}: $held', () {
+      final turns = generateLegalTurns(_trick(trick), hand(held));
+      expect(turns.map((turn) => ranks(turn.cards)), plays);
     });
+  }
 
-    test('single card produces one single turn', () {
-      final hand = [Card(CardFace.five, CardColor.red)];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
-
-      final singles = turns.where((t) => t.type == TurnType.single).toList();
-      expect(singles.length, 1);
-      expect(singles.first.cards.first.face, CardFace.five);
-    });
-
-    test('pair in hand generates pair turn', () {
-      final hand = [
-        Card(CardFace.eight, CardColor.red),
-        Card(CardFace.eight, CardColor.blue),
-      ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
-
-      final pairs = turns.where((t) => t.type == TurnType.pair).toList();
-      expect(pairs.length, 1);
-      expect(pairs.first.cards.length, 2);
-    });
-
-    test('triplet in hand generates triplet turn', () {
-      final hand = [
-        Card(CardFace.ten, CardColor.red),
-        Card(CardFace.ten, CardColor.blue),
-        Card(CardFace.ten, CardColor.green),
-      ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
-
-      final triplets = turns.where((t) => t.type == TurnType.triplet).toList();
-      expect(triplets.length, 1);
-      expect(triplets.first.cards.length, 3);
-    });
-
-    test('four of a kind generates bomb', () {
-      final hand = [
-        Card(CardFace.seven, CardColor.red),
-        Card(CardFace.seven, CardColor.blue),
-        Card(CardFace.seven, CardColor.green),
-        Card(CardFace.seven, CardColor.black),
-      ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
-
-      final bombs = turns.where((t) => t.type == TurnType.bomb).toList();
-      expect(bombs, isNotEmpty);
-    });
-
-    test('five-card sequence generates straight', () {
-      final hand = [
-        Card(CardFace.four, CardColor.red),
-        Card(CardFace.five, CardColor.blue),
-        Card(CardFace.six, CardColor.green),
-        Card(CardFace.seven, CardColor.black),
-        Card(CardFace.eight, CardColor.red),
-      ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
-
-      final straights = turns
-          .where((t) => t.type == TurnType.straight)
-          .toList();
-      expect(straights, isNotEmpty);
-      expect(straights.first.cards.length, 5);
-    });
-
-    test('stairs (pair straight) of length 8 is generated', () {
-      final hand = [
-        Card(CardFace.two, CardColor.red),
-        Card(CardFace.two, CardColor.blue),
-        Card(CardFace.three, CardColor.red),
-        Card(CardFace.three, CardColor.blue),
-        Card(CardFace.four, CardColor.red),
-        Card(CardFace.four, CardColor.blue),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.five, CardColor.blue),
-      ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
-
-      final stairs = turns
-          .where((t) => t.type == TurnType.pairStraight && t.cards.length == 8)
-          .toList();
-      expect(stairs, isNotEmpty);
-    });
-
-    test('phoenix completes 1234 into a straight', () {
-      final hand = [
-        Card(CardFace.mahJong, CardColor.special),
-        Card(CardFace.two, CardColor.red),
-        Card(CardFace.three, CardColor.blue),
-        Card(CardFace.four, CardColor.green),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
-
-      final straights = turns
-          .where((t) => t.type == TurnType.straight && t.cards.length == 5)
-          .toList();
-      expect(straights, isNotEmpty);
-    });
-
-    test('phoenix extends 123456 into a 7-card straight', () {
-      final hand = [
-        Card(CardFace.mahJong, CardColor.special),
-        Card(CardFace.two, CardColor.red),
-        Card(CardFace.three, CardColor.blue),
-        Card(CardFace.four, CardColor.green),
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
-
-      final straights = turns
-          .where((t) => t.type == TurnType.straight && t.cards.length == 7)
-          .toList();
-      expect(straights, isNotEmpty);
-    });
-
-    test('phoenix fills the gap in 12356 into a straight', () {
-      final hand = [
-        Card(CardFace.mahJong, CardColor.special),
-        Card(CardFace.two, CardColor.red),
-        Card(CardFace.three, CardColor.blue),
-        Card(CardFace.five, CardColor.green),
-        Card(CardFace.six, CardColor.red),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
-
-      final straights = turns
-          .where((t) => t.type == TurnType.straight && t.cards.length == 6)
-          .toList();
-      expect(straights, isNotEmpty);
-    });
-
-    test('phoenix creates extra plays', () {
-      final hand = [
-        Card(CardFace.phoenix, CardColor.special),
-        Card(CardFace.five, CardColor.red),
-      ];
-      final turns = generateLegalTurns(_emptyDeck(), hand);
-
-      // Should include: single 5, single phoenix, pair (5 + phoenix)
-      final singles = turns.where((t) => t.type == TurnType.single).toList();
-      final pairs = turns.where((t) => t.type == TurnType.pair).toList();
-      expect(singles.length, 2); // 5 and phoenix
-      expect(pairs.length, 1); // 5 + phoenix pair
-    });
+  test('a wish leaves only the plays that keep it, if there are any', () {
+    List<String> plays(String trick, String held) => [
+      for (final turn in generateLegalTurns(
+        _trick(trick, wish: CardFace.eight),
+        hand(held),
+      ))
+        ranks(turn.cards),
+    ];
+    expect(plays('5b', '6r 8u Kg'), ['8']);
+    expect(plays('9b', '6r 8u Kg'), ['K']);
+    expect(plays('5b', '6r Kg'), ['6', 'K']);
   });
 
-  group('generateLegalTurns following a single', () {
-    test('only generates singles that beat the deck', () {
-      final hand = [
-        Card(CardFace.three, CardColor.red),
-        Card(CardFace.eight, CardColor.blue),
-        Card(CardFace.king, CardColor.green),
-      ];
-      final deck = _singleDeck(CardFace.five);
-      final turns = generateLegalTurns(deck, hand);
-
-      for (final turn in turns) {
-        if (turn.type == TurnType.single) {
-          expect(turn.value, greaterThan(5));
+  group('every subset of the hand that beats the trick is offered', () {
+    // By shape. Left out on purpose: the lower triplet of two pairs and the
+    // Phoenix, a Phoenix in more than three cards that stands for one the
+    // hand has, and the straight flushes inside a longer one.
+    Set<String> subsets(List<Card> held, DeckState deck) {
+      final shapes = <String>{};
+      final inHand = Hand(held);
+      for (var set = 1; set < 1 << held.length; set++) {
+        final chosen = [
+          for (var i = 0; i < held.length; i++)
+            if (set & (1 << i) != 0) held[i],
+        ];
+        final at = chosen.indexWhere((c) => c.face == CardFace.phoenix);
+        for (var v = 2.0; v <= (at < 0 || chosen.length == 1 ? 2 : 14); v++) {
+          if (at >= 0) chosen[at] = Card.phoenix(v);
+          final turn = chosen.length == 1 && at == 0
+              ? legalTurn(deck, getTurn(chosen), inHand)
+              : getTurn(chosen);
+          if (turn == null || turn.isInvalid || !beats(turn, deck.turn)) {
+            continue;
+          }
+          if (at >= 0 && chosen.length > 1 && turn.phoenix != v) {
+            continue;
+          }
+          if (turn.type == TurnType.fullHouse &&
+              v == turn.value &&
+              at >= 0 &&
+              turn.cards.last.value > v) {
+            continue;
+          }
+          if (at >= 0 &&
+              turn.cards.length > 3 &&
+              inHand.count(CardFace.values[v.toInt()]) >=
+                  turn.cards.where((c) => c.value == v).length) {
+            continue;
+          }
+          if (turn.type == TurnType.bomb && turn.cards.length > 4) {
+            bool goesOn(int step, Card end) =>
+                end.face.index + step >= 2 &&
+                end.face.index + step <= 14 &&
+                inHand.contains(cardOf(end.face.index + step, end.color.index));
+            if (goesOn(1, turn.cards.first) || goesOn(-1, turn.cards.last)) {
+              continue;
+            }
+          }
+          shapes.add(_shape(turn));
         }
       }
+      return shapes;
+    }
 
-      // 3 doesn't beat 5, so only 8 and king should appear as singles.
-      final singles = turns.where((t) => t.type == TurnType.single).toList();
-      expect(singles.length, 2);
-    });
-
-    test('bombs are always available regardless of deck type', () {
-      final hand = [
-        Card(CardFace.two, CardColor.red),
-        Card(CardFace.two, CardColor.blue),
-        Card(CardFace.two, CardColor.green),
-        Card(CardFace.two, CardColor.black),
-      ];
-      final deck = _singleDeck(CardFace.ace);
-      final turns = generateLegalTurns(deck, hand);
-
-      // Can't beat ace with any single 2, but the 4-of-a-kind bomb is valid.
-      final bombs = turns.where((t) => t.type == TurnType.bomb).toList();
-      expect(bombs, isNotEmpty);
-    });
-
-    test('returns empty when no play can beat the deck', () {
-      final hand = [
-        Card(CardFace.two, CardColor.red),
-        Card(CardFace.three, CardColor.blue),
-      ];
-      final deck = _singleDeck(CardFace.ace);
-      final turns = generateLegalTurns(deck, hand);
-
-      // No singles beat the ace, no bombs available.
-      expect(turns, isEmpty);
-    });
-  });
-
-  // Leads build the straight candidates once for all lengths; the result
-  // must be getStraights / getPairStraights for each length, in order.
-  bool oneSuitOnly(TichuTurn t, List<Card> hand) =>
-      t.cards.every((c) => c.color != CardColor.special) &&
-      t.cards.every((c) => c.color == t.cards.first.color) &&
-      !t.cards.any(
-        (c) => hand.any((o) => o.face == c.face && o.color != c.color),
-      );
-
-  test('lead straights equal the per-length searches', () {
-    final deck = cardIdentifiers.values.toList();
-    final rng = Random(4);
-    for (var i = 0; i < 3000; i++) {
-      final hand = (deck.toList()..shuffle(rng)).take(5 + rng.nextInt(10));
-      final h = hand.toList();
-      final turns = generateLegalTurns(_emptyDeck(), h);
-      String key(TichuTurn t) => '${t.value}:${t.cards.length}';
-      expect(
-        [
-          for (final t in turns)
-            if (t.type == TurnType.straight) key(t),
-        ],
-        [
-          for (var n = 5; n <= h.length; n++)
-            for (final t in getStraights(h, n))
-              // A one-suit straight no other card can break is a bomb only.
-              if (!oneSuitOnly(t, h)) key(t),
-        ],
-      );
-      expect(
-        [
-          for (final t in turns)
-            if (t.type == TurnType.pairStraight) key(t),
-        ],
-        [
-          for (var n = 4; n <= h.length; n += 2)
-            for (final t in getPairStraights(h, n)) key(t),
-        ],
-      );
+    for (final (name, narrow) in [('any cards', false), ('few ranks', true)]) {
+      test(name, () {
+        final random = Random(7);
+        for (var n = 0; n < 150; n++) {
+          final low = 2 + random.nextInt(8);
+          final pool = [
+            for (final card in fullDeck)
+              if (!narrow ||
+                  !card.face.isRank ||
+                  card.face.index >= low && card.face.index < low + 5)
+                card,
+          ]..shuffle(random);
+          final held = pool.take(narrow ? 9 : 10).toList();
+          final other = Hand(pool.skip(10).take(10));
+          final leads = generateLegalTurns(DeckState.empty(), other);
+          for (final deck in [
+            DeckState.empty(),
+            DeckState(leads[random.nextInt(leads.length)], CardFace.none),
+          ]) {
+            final shapes = [
+              for (final turn in generateLegalTurns(deck, Hand(held)))
+                _shape(turn),
+            ];
+            expect(shapes.toSet(), hasLength(shapes.length));
+            expect(shapes.toSet(), subsets(held, deck));
+            expect(shapes.toSet(), {
+              for (final turn in generateLegalTurns(
+                deck,
+                Hand(held),
+                everySuit: true,
+              ))
+                _shape(turn),
+            });
+          }
+        }
+      });
     }
   });
 
-  group('generateLegalTurns following a pair', () {
-    test('only generates pairs that beat the deck pair', () {
-      final hand = [
-        Card(CardFace.three, CardColor.red),
-        Card(CardFace.three, CardColor.blue),
-        Card(CardFace.king, CardColor.green),
-        Card(CardFace.king, CardColor.black),
-      ];
-      final deck = _pairDeck(CardFace.five);
-      final turns = generateLegalTurns(deck, hand);
-
-      final pairs = turns.where((t) => t.type == TurnType.pair).toList();
-      // Pair of 3s doesn't beat pair of 5s. Only kings should show.
-      expect(pairs.length, 1);
-      expect(pairs.first.cards.first.face, CardFace.king);
-    });
-
-    test('three-of-a-kind yields one pair, every suit on request', () {
-      final hand = [
-        Card(CardFace.ace, CardColor.red),
-        Card(CardFace.ace, CardColor.blue),
-        Card(CardFace.ace, CardColor.green),
-      ];
-      final deck = _pairDeck(CardFace.two);
-      List<TichuTurn> pairs(List<TichuTurn> turns) =>
-          turns.where((t) => t.type == TurnType.pair).toList();
-
-      expect(pairs(generateLegalTurns(deck, hand)).length, 1);
-      expect(pairs(generateLegalTurns(deck, hand, everySuit: true)).length, 3);
-    });
-
-    test('dragon plus phoenix does not form a pair', () {
-      final hand = [
-        Card(CardFace.dragon, CardColor.special),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      final deck = _pairDeck(CardFace.ace);
-
-      final turns = generateLegalTurns(deck, hand);
-      final dragonPairs = turns.where(
-        (t) =>
-            t.type == TurnType.pair &&
-            t.cards.any((c) => c.face == CardFace.dragon) &&
-            t.cards.any((c) => c.face == CardFace.phoenix),
-      );
-
-      expect(dragonPairs, isEmpty);
-      expect(turns, isEmpty);
-    });
-
-    test('mahjong plus phoenix does not form a pair', () {
-      final hand = [
-        Card(CardFace.mahJong, CardColor.special),
-        Card(CardFace.phoenix, CardColor.special),
-      ];
-      final deck = _pairDeck(CardFace.two);
-
-      final turns = generateLegalTurns(deck, hand);
-      final mahjongPairs = turns.where(
-        (t) =>
-            t.type == TurnType.pair &&
-            t.cards.any((c) => c.face == CardFace.mahJong) &&
-            t.cards.any((c) => c.face == CardFace.phoenix),
-      );
-
-      expect(mahjongPairs, isEmpty);
-      expect(turns, isEmpty);
-    });
-  });
-
-  group('generateLegalTurns with dog deck', () {
-    test('dog deck allows any opening play', () {
-      final hand = [
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.ten, CardColor.blue),
-      ];
-      final dogDeck = DeckState(
-        TichuTurn(TurnType.dog, [Card(CardFace.dog, CardColor.special)]),
-        CardFace.none,
-      );
-      final turns = generateLegalTurns(dogDeck, hand);
-
-      // Should generate all possible plays, not just those that beat "dog".
-      expect(turns.map((t) => t.value), unorderedEquals([5, 10]));
-    });
-  });
-
-  group('generateLegalTurns on advanced trick types', () {
-    test('straight deck only allows same-length higher straight or bombs', () {
-      final hand = [
-        Card(CardFace.five, CardColor.red),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.seven, CardColor.green),
-        Card(CardFace.eight, CardColor.black),
-        Card(CardFace.nine, CardColor.red),
-        Card(CardFace.ten, CardColor.blue),
-      ];
-      final deck = DeckState(
-        TichuTurn(TurnType.straight, [
-          Card(CardFace.four, CardColor.red),
-          Card(CardFace.five, CardColor.blue),
-          Card(CardFace.six, CardColor.green),
-          Card(CardFace.seven, CardColor.black),
-          Card(CardFace.eight, CardColor.red),
-        ]),
-        CardFace.none,
-      );
-
-      final turns = generateLegalTurns(deck, hand);
-      expect(
-        [for (final t in turns) (t.type, t.cards.length, t.value)],
-        unorderedEquals([
-          (TurnType.straight, 5, 9),
-          (TurnType.straight, 5, 10),
-        ]),
-      );
-    });
-
-    test('pair-straight deck generates valid pair-straight responses', () {
-      final hand = [
-        Card(CardFace.six, CardColor.red),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.seven, CardColor.red),
-        Card(CardFace.seven, CardColor.blue),
-        Card(CardFace.eight, CardColor.red),
-        Card(CardFace.eight, CardColor.blue),
-      ];
-      final deck = DeckState(
-        TichuTurn(TurnType.pairStraight, [
-          Card(CardFace.four, CardColor.red),
-          Card(CardFace.four, CardColor.blue),
-          Card(CardFace.five, CardColor.red),
-          Card(CardFace.five, CardColor.blue),
-        ]),
-        CardFace.none,
-      );
-
-      final turns = generateLegalTurns(deck, hand);
-      expect(turns.any((t) => t.type == TurnType.pairStraight), isTrue);
-    });
-
-    test('full-house deck generates valid full-house responses', () {
-      final hand = [
-        Card(CardFace.six, CardColor.red),
-        Card(CardFace.six, CardColor.blue),
-        Card(CardFace.six, CardColor.green),
-        Card(CardFace.nine, CardColor.red),
-        Card(CardFace.nine, CardColor.blue),
-      ];
-      final deck = DeckState(
-        TichuTurn(TurnType.fullHouse, [
-          Card(CardFace.five, CardColor.red),
-          Card(CardFace.five, CardColor.blue),
-          Card(CardFace.five, CardColor.green),
-          Card(CardFace.seven, CardColor.red),
-          Card(CardFace.seven, CardColor.blue),
-        ]),
-        CardFace.none,
-      );
-
-      final turns = generateLegalTurns(deck, hand);
-      expect(turns.any((t) => t.type == TurnType.fullHouse), isTrue);
-    });
-
-    test('bomb deck only allows stronger bombs', () {
-      final hand = [
-        Card(CardFace.nine, CardColor.red),
-        Card(CardFace.nine, CardColor.blue),
-        Card(CardFace.nine, CardColor.green),
-        Card(CardFace.nine, CardColor.black),
-      ];
-      final deck = DeckState(
-        TichuTurn(TurnType.bomb, [
-          Card(CardFace.five, CardColor.red),
-          Card(CardFace.five, CardColor.blue),
-          Card(CardFace.five, CardColor.green),
-          Card(CardFace.five, CardColor.black),
-        ]),
-        CardFace.none,
-      );
-
-      final turns = generateLegalTurns(deck, hand);
-      expect(turns, hasLength(1));
-      expect(turns.first.type, TurnType.bomb);
-    });
-
-    test('phoenix cannot be played over dragon single', () {
-      final hand = [
-        Card(CardFace.phoenix, CardColor.special),
-        Card(CardFace.two, CardColor.red),
-      ];
-      final deck = DeckState(
-        TichuTurn(TurnType.single, [Card(CardFace.dragon, CardColor.special)]),
-        CardFace.none,
-      );
-
-      final turns = generateLegalTurns(deck, hand);
-      expect(turns.where((t) => t.type == TurnType.single), isEmpty);
-    });
+  test('every turn is what getTurn reads in its cards', () {
+    final random = Random(3);
+    for (var n = 0; n < 500; n++) {
+      final held = Hand(([...fullDeck]..shuffle(random)).take(14));
+      for (final turn in generateLegalTurns(DeckState.empty(), held)) {
+        final read = getTurn(turn.cards);
+        expect(_shape(read), _shape(turn));
+        expect(read.cards, turn.cards);
+        expect(held - turn.hand, hasLength(14 - turn.cards.length));
+      }
+    }
   });
 
   group('suits', () {
-    // A spade straight flush 3..7 and two more fives.
-    final straightFlush = [
-      for (final face in [
-        CardFace.three,
-        CardFace.four,
-        CardFace.five,
-        CardFace.six,
-        CardFace.seven,
-      ])
-        Card(face, CardColor.black),
-    ];
-    final hand = [
-      ...straightFlush,
-      Card(CardFace.five, CardColor.red),
-      Card(CardFace.five, CardColor.blue),
-      Card(CardFace.phoenix, CardColor.special),
-    ];
-    final spadeFive = straightFlush[2];
+    List<String> colors(String held, String shape, {bool everySuit = false}) {
+      final turns = generateLegalTurns(
+        DeckState.empty(),
+        hand(held),
+        everySuit: everySuit,
+      );
+      return [
+        for (final turn in turns)
+          if (ranks(turn.cards) == shape)
+            turn.cards.map((c) => 'bgru '[c.color.index]).join(),
+      ];
+    }
 
-    List<TichuTurn> fives(TurnType type) => [
-      for (final turn in generateLegalTurns(_emptyDeck(), hand))
-        if (turn.type == type && turn.cards.any((c) => c.face == CardFace.five))
-          turn,
-    ];
+    test('a person is offered every choice', () {
+      expect(colors('Ar Au Ag', 'A A'), hasLength(1));
+      expect(
+        colors('Ar Au Ag', 'A A', everySuit: true),
+        unorderedEquals(['ur', 'ug', 'rg']),
+      );
+    });
 
     test('a single, pair or triplet keeps the straight-flush bomb', () {
-      expect(fives(TurnType.single).single.cards, isNot(contains(spadeFive)));
-      for (final pair in fives(TurnType.pair)) {
-        expect(pair.cards, isNot(contains(spadeFive)));
-      }
-      // Pure pair and Phoenix pair.
-      expect(fives(TurnType.pair), hasLength(2));
-      // Pure triplet (needs the spade) and Phoenix triplet (does not).
-      final triplets = fives(TurnType.triplet);
-      expect(triplets, hasLength(2));
-      final withPhoenix = triplets.singleWhere(
-        (t) => t.cards.any((c) => c.face == CardFace.phoenix),
-      );
-      expect(withPhoenix.cards, isNot(contains(spadeFive)));
+      const held = '3b 4b 5b 6b 7b 5r 5u Ph';
+      expect(colors(held, '5'), isNot(contains('b')));
+      expect(colors(held, '5 5'), ['ur']);
+      expect(colors(held, 'Ph5 5'), isNot(contains(' b')));
+      expect(colors(held, 'Ph5 5 5'), [' ur']);
+      expect(colors(held, '5 5 5'), ['urb']);
     });
 
     test('with every eight in a straight flush, the one that keeps a bomb', () {
-      // Spades 3..8 and reds 4..8: the red eight ends the only red bomb, the
-      // spade eight leaves spades 3..7.
-      final twoFlushes = [
-        for (final face in [
-          CardFace.four,
-          CardFace.five,
-          CardFace.six,
-          CardFace.seven,
-          CardFace.eight,
-        ])
-          Card(face, CardColor.red),
-        for (final face in [
-          CardFace.three,
-          CardFace.four,
-          CardFace.five,
-          CardFace.six,
-          CardFace.seven,
-          CardFace.eight,
-        ])
-          Card(face, CardColor.black),
-      ];
-      final eight = generateLegalTurns(_emptyDeck(), twoFlushes).singleWhere(
-        (t) =>
-            t.type == TurnType.single && t.cards.single.face == CardFace.eight,
-      );
-      expect(eight.cards.single.color, CardColor.black);
-    });
-
-    test('every play once by its shape, every shape of everySuit', () {
-      final random = Random(7);
-      for (var n = 0; n < 300; n++) {
-        final cards = cardIdentifiers.values.toList()..shuffle(random);
-        final dealt = cards.sublist(0, 14);
-        for (final deck in [_emptyDeck(), _singleDeck(CardFace.five)]) {
-          final turns = generateLegalTurns(deck, dealt);
-          final shapes = turns.map(_shape).toList();
-          expect(shapes.toSet(), hasLength(shapes.length));
-          final all = generateLegalTurns(deck, dealt, everySuit: true);
-          expect(shapes.toSet(), all.map(_shape).toSet());
-        }
-      }
+      // The red eight ends the only red bomb, the black one leaves 3 to 7.
+      expect(colors('4r 5r 6r 7r 8r 3b 4b 5b 6b 7b 8b', '8'), ['b']);
     });
   });
 }

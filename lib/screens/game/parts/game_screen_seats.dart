@@ -5,6 +5,7 @@ mixin _GameScreenSeats on _GameScreenStateBase {
   Widget _buildHandArea(_TableFlags flags) {
     final snapshot = flags.snapshot;
     final lastHand = flags.lastHand;
+    final seat = snapshot?.seatOf(_humanId);
     final ownLastHand = lastHand?.player.id == _humanId ? lastHand : null;
     final handArea = PlayerHandArea(
       hand: _hand,
@@ -17,12 +18,10 @@ mixin _GameScreenSeats on _GameScreenStateBase {
           flags.showPlayInfo &&
           (snapshot?.currentPlayerId == _humanId || _autoPassHighlight),
       // Left with cards, the player never went out.
-      isFinished: ownLastHand == null && flags.isFinished(_humanId),
-      finishPosition: ownLastHand == null
-          ? flags.finishPositionFor(_humanId)
-          : null,
+      isFinished: ownLastHand == null && flags.finishPositionOf(seat) != null,
+      finishPosition: ownLastHand == null ? flags.finishPositionOf(seat) : null,
       showPoints: flags.showPlayerPoints,
-      humanScore: flags.roundPointsFor(_humanId),
+      humanScore: flags.roundPointsOf(seat),
       humanName: _playerForRelativeSeat(snapshot, 0)?.name,
       humanTichu: flags.humanTichu,
       humanGrandTichu: flags.humanGrandTichu,
@@ -75,21 +74,23 @@ mixin _GameScreenSeats on _GameScreenStateBase {
     bool pill = false,
   }) {
     final playerId = player?.id;
-    final call = flags.tichuCalls[playerId];
+    final cardCount = flags.snapshot?.opponentCardCounts[playerId];
+    final call = flags.callOf(player?.seat);
+    final finishPosition = flags.finishPositionOf(player?.seat);
     return OpponentDisplay(
       name: player?.name ?? fallbackName,
-      cardCount: flags.snapshot?.opponentCardCounts[playerId] ?? 0,
+      cardCount: cardCount ?? 0,
       isActive:
           flags.showPlayInfo &&
           playerId != null &&
           flags.snapshot?.currentPlayerId == playerId,
-      isFinished: playerId != null && flags.isFinished(playerId),
-      tichuDeclared: call == TichuCall.tichu || call == TichuCall.grandTichu,
+      isFinished: cardCount == 0 || finishPosition != null,
+      tichuDeclared: call != TichuCall.none,
       grandTichuDeclared: call == TichuCall.grandTichu,
-      finishPosition: flags.finishPositionFor(playerId),
+      finishPosition: finishPosition,
       isBot: player?.type == PlayerType.automated,
       isOurTeam: isOurTeam,
-      teamScore: flags.roundPointsFor(playerId),
+      teamScore: flags.roundPointsOf(player?.seat),
       showPoints: flags.showPlayerPoints,
       pill: pill,
     );

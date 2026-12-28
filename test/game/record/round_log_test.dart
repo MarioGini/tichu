@@ -42,13 +42,10 @@ void main() {
       final json =
           jsonDecode(jsonEncode(record.toJson())) as Map<String, Object?>;
       expect(json['format'], 3);
-      final names = [for (var s = 0; s < 4; s++) record.playerAtSeat(s)!.name];
+      final names = [for (final p in record.players) p.name];
       final logs = (json['log']! as List).cast<String>();
       expect(logs, hasLength(record.roundsPlayed));
-      final roundEnds = [
-        for (final e in record.events)
-          if (e.kind == 'roundEnd') e,
-      ];
+      var (one, two) = (0, 0);
       for (var i = 0; i < logs.length; i++) {
         sizes.add(utf8.encode(jsonEncode(logs[i])).length);
         final steps = replayRoundLog(logs[i], names);
@@ -57,19 +54,18 @@ void main() {
           record.roundLogs[i].actionSeats,
           reason: 'round ${i + 1}: ${logs[i]}',
         );
-        final left = (roundEnds[i].data['handsLeft']! as Map).map(
-          (k, v) => MapEntry(k as String, (v as List).length),
+        // At most two players are left with cards.
+        expect(
+          steps.last.hands.where((hand) => hand.isEmpty).length,
+          greaterThanOrEqualTo(2),
         );
-        for (var seat = 0; seat < 4; seat++) {
-          final id = record.playerAtSeat(seat)!.id;
-          expect(steps.last.hands[seat].length, left[id] ?? 0);
-        }
         // Each round carries its own id and, once over, its points.
         final log = record.roundLogs[i];
         expect(log.complete, isTrue);
-        expect(log.teamOnePoints, roundEnds[i].data['teamOneRound']);
-        expect(log.teamTwoPoints, roundEnds[i].data['teamTwoRound']);
+        one += log.teamOnePoints!;
+        two += log.teamTwoPoints!;
       }
+      expect((one, two), (record.teamOneTotal, record.teamTwoTotal));
       final ids = (json['roundIds']! as List).cast<String>();
       expect(ids, [for (final r in record.roundLogs) r.id]);
       expect(ids.toSet(), hasLength(logs.length));

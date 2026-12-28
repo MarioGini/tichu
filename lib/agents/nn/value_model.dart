@@ -4,9 +4,7 @@ import 'dart:typed_data';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/turn/tichu_data.dart';
 
 /// Inputs of the value net: the player's state features followed by who
 /// really holds every card (card slot x left opponent / partner / right
@@ -69,8 +67,8 @@ class ValueModel {
     }
   }
 
-  ValueEstimate estimate(GameSnapshot snapshot, String playerId) {
-    final out = network.predictAll(encodeValueFeatures(snapshot, playerId));
+  ValueEstimate estimate(GameSnapshot snapshot, int seat) {
+    final out = network.predictAll(encodeValueFeatures(snapshot, seat));
     return ValueEstimate(
       out[0] * scale,
       out[1] * scale,
@@ -90,20 +88,14 @@ class ValueModel {
   }
 }
 
-/// The value net's inputs for [playerId] in [snapshot], whose hands are
+/// The value net's inputs for [seat] in [snapshot], whose hands are
 /// all known (a world of the search, or a training position).
-List<double> encodeValueFeatures(GameSnapshot snapshot, String playerId) {
-  final table = TableRelationships(snapshot, playerId);
-  final holders = [
-    table.playerBySeat(table.leftSeat()).id,
-    table.partnerId!,
-    table.playerBySeat(table.rightSeat()).id,
-  ];
+List<double> encodeValueFeatures(GameSnapshot snapshot, int seat) {
   final out = List<double>.filled(valueFeatureCount, 0);
-  final state = encodeStateFeatures(snapshot: snapshot, playerId: playerId);
+  final state = encodeStateFeatures(snapshot: snapshot, seat: seat);
   out.setRange(0, stateFeatureCount, state);
   for (var k = 0; k < 3; k++) {
-    for (final card in snapshot.hands[holders[k]] ?? const <Card>[]) {
+    for (final card in snapshot.hands[(seat + 1 + k) % 4]) {
       final slot = cardSlot(card);
       if (slot >= 0) out[stateFeatureCount + slot * 3 + k] = 1;
     }

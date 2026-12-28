@@ -4,58 +4,45 @@ import 'dart:math';
 
 import 'package:tichu/agents/bot_agent.dart';
 import 'package:tichu/agents/bot_config.dart';
-import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/shipped_bots.dart';
-import 'package:tichu/agents/table_relationships.dart';
 import 'package:tichu/agents/tichu_ai.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/game/scoring/score_data.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/simulation.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
-import 'package:tichu/game/turn/move_generator.dart';
+import 'package:tichu/game/turn/hand.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/game/turn/wish_logic.dart';
 import 'package:tichu/headless/ai_specs.dart';
 import 'package:tichu/headless/external_ai.dart';
 import 'package:tichu/headless/native_mlp_kernel.dart';
 import 'package:tichu/headless/native_transformer_kernel.dart';
+import 'package:tichu/headless/play_options.dart';
 import 'package:tichu/headless/recorded_games.dart';
 
-part 'bc_action_encoding.dart';
 part 'bc_transition_writer.dart';
-part 'csv_event_writer.dart';
 part 'headless_args.dart';
 part 'headless_decisions.dart';
-part 'headless_exploration.dart';
 part 'headless_game_records.dart';
-part 'headless_rollouts.dart';
-part 'headless_schupf_labels.dart';
+part 'headless_labels.dart';
 part 'headless_simulator.dart';
-part 'summary_writer.dart';
-
-const _defaultTargetScore = 1000;
-const _defaultEpisodes = 1;
-const _defaultMaxStepsPerEpisode = 200000;
 
 Future<void> main(List<String> args) async {
-  final config = _parseArgs(args);
+  final config = _Config(args);
   if (config.showHelp) {
-    _printUsage();
+    stdout.writeln(_usage);
     return;
   }
 
-  final outputSink = config.outputFormat == _HeadlessOutputFormat.none
+  final outputSink = config.outputFormat == _OutputFormat.none
       ? null
       : File(config.outputPath).openWrite();
 
@@ -131,9 +118,6 @@ Future<void> main(List<String> args) async {
     ruleSchupf: config.opponentSchupfRule,
   );
 
-  final PlayerAgent Function(String, int) agentFactory;
-  // Whole AIs (--ai): each team plays its own, nets and search included;
-  // --swap-teams seats [ai] on the odd seats as in the duels below.
   final aiSpec = config.ai;
   TichuAi load(String spec) => loadAi(
     spec,
@@ -141,70 +125,31 @@ Future<void> main(List<String> args) async {
     simd: config.simd,
     transformerEncoder: transformerEncoder,
   );
-  final ais = switch ((aiSpec, config.opponentAi)) {
-    (final String spec, final opponent) => [load(spec), load(opponent ?? spec)],
-    // --opponent-ai alone: the policy flags against that AI.
-    (null, final String opponent) => [
-      BotAi('policy', policyConfig),
-      load(opponent),
-    ],
-    (null, null) => null,
+  // Each team's AI, the policy team's (--ai, or the policy flags) first.
+  final policyAi = aiSpec == null
+      ? BotAi('policy', policyConfig)
+      : load(aiSpec);
+  final opponentAi = switch (config.opponentAi ?? aiSpec) {
+    final String spec => load(spec),
+    // --mixed and the opponent flags: the frozen opponent nets.
+    null when config.hasOpponent || config.opponentSchupfRule => BotAi(
+      'opponent',
+      opponentConfig,
+    ),
+    null => policyAi,
   };
-  TichuAi aiAt(int seat) => ais![seat.isEven != config.swapTeams ? 0 : 1];
-  if (ais != null) {
-    // The AIs make every decision (_HeadlessSimulator.aiPlayer).
-    agentFactory = (playerId, seat) =>
-        throw StateError('--ai seats play through their AI');
-  } else if (opponentPolicy != null ||
-      config.opponentSchupfNetPath != null ||
-      config.opponentSchupfRule ||
-      config.mixed) {
-    // Self-play / mixed mode: team0 (even seats) plays the loaded policy,
-    // team1 (odd seats) plays the frozen opponent policy.
-    // --swap-teams flips this so duplicate evaluation can replay the same
-    // deals with the policy on the other seats.
-    agentFactory = (playerId, seat) => seat.isEven != config.swapTeams
-        ? policyConfig.build(playerId)
-        : opponentConfig.build(playerId);
-  } else {
-    agentFactory = (playerId, _) => policyConfig.build(playerId);
-  }
-
+  bool isPolicySeat(int seat) => seat.isEven != config.swapTeams;
   final simulator = _HeadlessSimulator(
+    config,
     random: random,
-    targetScore: config.targetScore,
-    roundsLimit: config.rounds,
-    episodes: config.episodes,
-    maxStepsPerEpisode: config.maxStepsPerEpisode,
-    outputFormat: config.outputFormat,
     output: outputSink,
-    includeTimestamps: config.includeTimestamps,
-    epsilon: config.epsilon,
-    agentFactory: agentFactory,
-    episodeOffset: config.episodeOffset,
-    dealSeed: config.dealSeed,
-    schupfEpsilon: config.schupfEpsilon,
-    skipPlayRows: config.skipPlayRows,
-    rolloutRate: config.rolloutRate,
-    rolloutMaxActions: config.rolloutMaxActions,
+    ais: [
+      for (var seat = 0; seat < 4; seat++)
+        if (isPolicySeat(seat)) policyAi else opponentAi,
+    ],
     // Which seats get rollout labels: the policy team when it plays a
     // different opponent (--mixed / --opponent-policy), else all.
-    isLearnerSeat:
-        opponentPolicy != null ||
-            config.opponentSchupfNetPath != null ||
-            config.mixed
-        ? (seat) => seat.isEven != config.swapTeams
-        : (_) => true,
-    describe: config.describe,
-    schupfRolloutRate: config.schupfRolloutRate,
-    schupfCandidates: config.schupfCandidates,
-    recordGames: config.recordGames,
-    schupfExtended: config.schupfExtended || config.schupfLabelExtended,
-    aiPlayer: ais == null
-        ? null
-        : (playerId, seat) => aiAt(seat).player(playerId),
-    seatAis: ais == null ? null : [for (var s = 0; s < 4; s++) aiAt(s).name],
-    observers: [...?ais?.whereType<TableObserver>().toSet()],
+    isLearnerSeat: config.hasOpponent ? isPolicySeat : (_) => true,
   );
 
   try {
@@ -218,17 +163,6 @@ Future<void> main(List<String> args) async {
       await observer.close();
     }
   }
-}
-
-// ── Config & CLI ──────────────────────────────────────────────────────────
-
-// ── Players & Agent Factory ───────────────────────────────────────────────
-
-String _cardToken(Card card) {
-  if (card.face == CardFace.phoenix) {
-    return 'phoenix:${card.value.toStringAsFixed(1)}';
-  }
-  return '${card.face.name}-${card.color.name}';
 }
 
 /// The net of a schupf flag: a scorer of candidate passes, or the

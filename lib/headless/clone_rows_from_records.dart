@@ -25,56 +25,33 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:tichu/agents/legal_play_guard.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/game/agent_decisions.dart';
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/game_exceptions.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
-import 'package:tichu/game/turn/move_generator.dart';
-import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/headless/play_options.dart';
 import 'package:tichu/headless/recorded_games.dart';
 
 /// Recorded turns the play net has no action for (not written).
 var _unrepresented = 0;
 
 /// One packed row ([main] describes the layout).
-Uint8List? _row(GameSnapshot snapshot, GameAction chosen, int match) {
-  final id = chosen.playerId;
-  final hand = List<Card>.from(snapshot.hands[id] ?? const <Card>[]);
-  final turns = LegalPlayGuard.filterMoveGeneratorTurns(
-    deck: snapshot.deck,
-    hand: hand,
-    moveGeneratorTurns: generateLegalTurns(snapshot.deck, hand),
-  );
-  final canPass = LegalPlayGuard.canPass(deck: snapshot.deck, hand: hand);
-  final n = turns.length + (canPass ? 1 : 0);
-  if (n < 2) return null;
-  final index = switch (chosen) {
-    PassAction() => canPass ? turns.length : -1,
-    PlayTurnAction(:final cards) => turnIndexOf(turns, cards),
-    _ => -1,
-  };
+Uint8List? _row(GameSnapshot snapshot, int seat, GameAction chosen, int match) {
+  final options = PlayOptions.legal(snapshot, seat);
+  if (options.count < 2) return null;
+  final index = options.indexOf(chosen);
   if (index < 0) {
-    // A move the play net cannot choose: the move generator offers only the
-    // longest straight-flush bomb, not its shorter parts.
     _unrepresented++;
     return null;
   }
-  final encoder = FeatureEncoder(snapshot: snapshot, playerId: id);
-  final s = encodeStateFeatures(snapshot: snapshot, playerId: id);
-  final actions = [
-    for (final t in turns) encoder.actionFeatures(t),
-    if (canPass)
-      encoder.actionFeatures(
-        TichuTurn(TurnType.none, const <Card>[]),
-        isPass: true,
-      ),
-  ];
-  final data = ByteData(12 + 4 * (s.length + n * actions.first.length));
+  final encoder = FeatureEncoder(snapshot: snapshot, seat: seat);
+  final s = encoder.stateFeatures;
+  final actions = options.features(encoder);
+  final data = ByteData(
+    12 + 4 * (s.length + actions.length * actionFeatureCount),
+  );
   data
-    ..setInt32(0, n, Endian.little)
+    ..setInt32(0, actions.length, Endian.little)
     ..setInt32(4, index, Endian.little)
     ..setInt32(8, match, Endian.little);
   var at = 12;
@@ -107,79 +84,32 @@ Future<void> main(List<String> args) async {
     exitCode = 64;
     return;
   }
+  final player = ai;
   final random = Random(seed);
-  final byEpisode = <int, List<Map<String, dynamic>>>{};
-  await for (final line
-      in stdin.transform(utf8.decoder).transform(const LineSplitter())) {
-    if (!line.contains('"game_record"')) continue;
-    final row = jsonDecode(line) as Map<String, dynamic>;
-    (byEpisode[row['episode'] as int] ??= []).add(row);
-  }
   stdout.writeln(jsonEncode({'s': stateFeatureCount, 'a': actionFeatureCount}));
-  final out = BytesBuilder(copy: false);
-  var rounds = 0;
-  var skipped = 0;
-  var written = 0;
-  for (final MapEntry(key: episode, value: records) in byEpisode.entries) {
-    records.sort((a, b) => (a['round'] as int).compareTo(b['round'] as int));
-    final engine = GameEngineImpl(random: Random(0));
-    final state = engine.createGame(
-      gameId: 'clone_$episode',
-      players: headlessPlayers,
-    );
-    engine.startGame(state);
-    for (var i = 0; i < records.length; i++) {
-      final rec = records[i];
-      final ais = (rec['ais'] as List<dynamic>).cast<String>();
-      dealRecordedRound(engine, state, rec, i);
-      final pending = <Uint8List>[];
-      var illegal = false;
-      for (final a in rec['actions'] as List<dynamic>) {
-        final action = decodeRecordedAction(a as List<dynamic>);
-        final request = AgentDecisions.next(engine, state);
-        // The player to move (a bomb out of turn is no decision of theirs).
-        if (request is TurnRequest &&
-            action.playerId == request.playerId &&
-            (action is PlayTurnAction || action is PassAction)) {
-          final seat = headlessPlayers
-              .firstWhere((p) => p.id == request.playerId)
-              .seat;
-          if (ais[seat].startsWith(ai) && random.nextDouble() < rate) {
-            final row = _row(engine.buildSnapshot(state), action, episode);
-            if (row != null) pending.add(row);
-          }
-        }
-        try {
-          engine.applyAction(state, action);
-        } on IllegalActionException {
-          // Recorded before a rule fix: the rest of the match no longer
-          // replays.
-          illegal = true;
-          break;
-        }
+  final (:rounds, :skipped, :rows) = await convertRecords<Uint8List>(
+    collect: (rows, record, state, action) {
+      final request = AgentDecisions.next(state);
+      final ais = record['ais'] as List<dynamic>;
+      // The player to move (a bomb out of turn is no decision of theirs).
+      if (request?.decision == Decision.turn &&
+          state.seatOf(action.playerId) == request!.seat &&
+          (action is PlayTurnAction || action is PassAction) &&
+          (ais[request.seat] as String).startsWith(player) &&
+          random.nextDouble() < rate) {
+        final row = _row(
+          GameSnapshot.of(state),
+          request.seat,
+          action,
+          record['episode'] as int,
+        );
+        if (row != null) rows.add(row);
       }
-      rounds++;
-      if (illegal) {
-        skipped++;
-        break;
-      }
-      final score = state.scoreTracker.state;
-      final result = rec['result'] as List<dynamic>;
-      if (!score.roundComplete ||
-          score.teamOneRound != result[0] ||
-          score.teamTwoRound != result[1]) {
-        skipped++;
-        continue;
-      }
-      pending.forEach(out.add);
-      written += pending.length;
-      if (out.length >= 1 << 20) stdout.add(out.takeBytes());
-    }
-  }
-  stdout.add(out.takeBytes());
-  await stdout.flush();
+    },
+    write: (out, rows, _, _, _) => rows.forEach(out.add),
+  );
   stderr.writeln(
-    'rounds=$rounds skipped=$skipped rows=$written '
+    'rounds=$rounds skipped=$skipped rows=$rows '
     'unrepresented=$_unrepresented',
   );
 }

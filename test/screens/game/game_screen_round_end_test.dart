@@ -1,12 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
 import 'package:tichu/screens/game/widgets/round_end_hold_button.dart';
 
 import '../../utils/test_game_fixtures.dart';
 import '../../utils/test_game_match_service.dart';
+
+final List<Hand> _noCards = List.filled(4, Hand.empty);
 
 void main() {
   group('finished table', _roundEndHold);
@@ -23,25 +26,14 @@ Future<FakeGameMatchService> _endRound(WidgetTester tester) async {
       ),
     ),
   );
-  backend.emit(buildPlayerSnapshot(scoreState: ScoreState.initial()));
+  backend.emit(buildPlayerSnapshot(scoreState: const ScoreState()));
   await tester.pump();
   backend.emit(
     buildPlayerSnapshot(
-      scoreState: ScoreState.initial().copyWith(
-        roundComplete: true,
-        playerRoundPoints: {
-          testHumanId: 35,
-          testOpponentLeftId: 20,
-          testOpponentPartnerId: 15,
-          testOpponentRightId: 30,
-        },
-        finishOrder: [
-          testHumanId,
-          testOpponentLeftId,
-          testOpponentPartnerId,
-          testOpponentRightId,
-        ],
-      ),
+      scoreState: const ScoreState(
+        playerRoundPoints: [35, 20, 15, 30],
+        finishOrder: [0, 1, 2],
+      ).withRoundEnd(_noCards),
     ),
     revision: 2,
   );
@@ -92,21 +84,14 @@ void _nextRoundWait() {
         ),
       ),
     );
-    backend.emit(buildPlayerSnapshot(scoreState: ScoreState.initial()));
+    backend.emit(buildPlayerSnapshot(scoreState: const ScoreState()));
     await tester.pump();
 
     // Round 1 ends; every player has to press "Start next round".
     backend.emit(
       buildPlayerSnapshot(
-        scoreState: ScoreState.initial().copyWith(
-          roundComplete: true,
-          finishOrder: [
-            testHumanId,
-            testOpponentLeftId,
-            testOpponentPartnerId,
-            testOpponentRightId,
-          ],
-        ),
+        scoreState: const ScoreState(finishOrder: [0, 1, 2])
+            .withRoundEnd(_noCards),
       ),
       revision: 2,
       roundAcknowledgementRequired: true,
@@ -123,15 +108,8 @@ void _nextRoundWait() {
     // The host takes this player off the list.
     backend.emit(
       buildPlayerSnapshot(
-        scoreState: ScoreState.initial().copyWith(
-          roundComplete: true,
-          finishOrder: [
-            testHumanId,
-            testOpponentLeftId,
-            testOpponentPartnerId,
-            testOpponentRightId,
-          ],
-        ),
+        scoreState: const ScoreState(finishOrder: [0, 1, 2])
+            .withRoundEnd(_noCards),
       ),
       revision: 3,
       roundAcknowledgementRequired: true,
@@ -150,7 +128,7 @@ void _nextRoundWait() {
     // Everyone pressed it: round 2 is dealt and the summary closes.
     backend.emit(
       buildPlayerSnapshot(
-        scoreState: ScoreState.initial().copyWith(roundNumber: 2),
+        scoreState: const ScoreState().copyWith(roundNumber: 2),
       ),
       revision: 4,
     );

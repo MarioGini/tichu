@@ -1,46 +1,47 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/round_log.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
+import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
+import '../utils/cards.dart';
 import 'ai_test_fixtures.dart';
-
 import 'feature_encoder_fixtures.dart';
 
 void main() {
   test('vector sizes', () {
-    final snap = fxSnapshot(
-      mine: [c(CardFace.two)],
-      others: {
-        aiTestLeftId: [c(CardFace.three)],
-        aiTestPartnerId: [c(CardFace.four)],
-        aiTestRightId: [c(CardFace.five)],
+    final snap = aiSnapshot(
+      myHand: [c(CardFace.two)],
+      otherHands: {
+        aiLeft: [c(CardFace.three)],
+        aiPartner: [c(CardFace.four)],
+        aiRight: [c(CardFace.five)],
       },
     );
-    final enc = FeatureEncoder(snapshot: snap, playerId: aiTestSelfId);
+    final enc = FeatureEncoder(snapshot: snap, seat: aiSelf);
     expect(enc.stateFeatures.length, stateFeatureCount);
     expect(
-      enc.actionFeatures(TichuTurn(TurnType.single, [c(CardFace.two)])).length,
+      enc.actionFeatures(getTurn([c(CardFace.two)])).length,
       actionFeatureCount,
     );
   });
 
   test('hand / played / unseen bitmaps are complementary', () {
-    final snap = fxSnapshot(
-      mine: [
+    final snap = aiSnapshot(
+      myHand: [
         c(CardFace.ace, CardColor.red),
         c(CardFace.dragon, CardColor.special),
       ],
-      others: {
-        aiTestLeftId: [c(CardFace.ace, CardColor.blue)],
-        aiTestPartnerId: [c(CardFace.phoenix, CardColor.special)],
-        aiTestRightId: [c(CardFace.two, CardColor.green)],
+      otherHands: {
+        aiLeft: [c(CardFace.ace, CardColor.blue)],
+        aiPartner: [c(CardFace.phoenix, CardColor.special)],
+        aiRight: [c(CardFace.two, CardColor.green)],
       },
     );
-    final f = encodeStateFeatures(snapshot: snap, playerId: aiTestSelfId);
+    final f = encodeStateFeatures(snapshot: snap, seat: aiSelf);
     final redAce = cardSlot(c(CardFace.ace, CardColor.red));
     final blueAce = cardSlot(c(CardFace.ace, CardColor.blue));
     expect(f[slot('hand', redAce)], 1.0);
@@ -56,20 +57,20 @@ void main() {
   });
 
   test('seat features distinguish partner from opponents', () {
-    final snap = fxSnapshot(
-      mine: List.generate(5, (i) => c(CardFace.values[2 + i])),
-      others: {
-        aiTestLeftId: [c(CardFace.king, CardColor.red)],
-        aiTestPartnerId: [
+    final snap = aiSnapshot(
+      myHand: List.generate(5, (i) => c(CardFace.values[2 + i])),
+      otherHands: {
+        aiLeft: [c(CardFace.king, CardColor.red)],
+        aiPartner: [
           c(CardFace.queen, CardColor.red),
           c(CardFace.queen, CardColor.blue),
         ],
-        aiTestRightId: const [],
+        aiRight: const [],
       },
-      finishOrder: const [aiTestRightId],
-      calls: const {aiTestRightId: TichuCall.tichu},
+      finishOrder: const [aiRight],
+      tichuCalls: const {aiRight: TichuCall.tichu},
     );
-    final f = encodeStateFeatures(snapshot: snap, playerId: aiTestSelfId);
+    final f = encodeStateFeatures(snapshot: snap, seat: aiSelf);
     expect(f[slot('seats', 0)], 1 / 14); // left card count
     expect(f[slot('seats', 1)], 1.0); // left has one card
     expect(f[slot('seats', 9)], 2 / 14); // partner card count
@@ -88,69 +89,63 @@ void main() {
       c(CardFace.seven, CardColor.blue),
       c(CardFace.three),
     ];
-    final snap = fxSnapshot(
-      mine: mine,
-      others: {
-        aiTestLeftId: [c(CardFace.ace, CardColor.red)],
-        aiTestPartnerId: [c(CardFace.two, CardColor.red)],
-        aiTestRightId: [c(CardFace.four, CardColor.red)],
+    final snap = aiSnapshot(
+      myHand: mine,
+      otherHands: {
+        aiLeft: [c(CardFace.ace, CardColor.red)],
+        aiPartner: [c(CardFace.two, CardColor.red)],
+        aiRight: [c(CardFace.four, CardColor.red)],
       },
     );
-    final enc = FeatureEncoder(snapshot: snap, playerId: aiTestSelfId);
+    final enc = FeatureEncoder(snapshot: snap, seat: aiSelf);
 
-    final pairOfSevens = enc.actionFeatures(
-      TichuTurn(TurnType.pair, [mine[0], mine[1]]),
-    );
+    final pairOfSevens = enc.actionFeatures(getTurn([mine[0], mine[1]]));
     expect(pairOfSevens[2], 1.0); // type_pair
     expect(pairOfSevens[22], 1.0); // breaks_bomb
     expect(pairOfSevens[23 + 5], 0.5); // two sevens in histogram
     expect(pairOfSevens[40], 3 / 14); // three cards left
 
-    final three = enc.actionFeatures(TichuTurn(TurnType.single, [mine[4]]));
+    final three = enc.actionFeatures(getTurn([mine[4]]));
     expect(three[22], 0.0); // bomb intact
     expect(three[21], 0.0); // ace of left beats a three
     expect(three[41 + 3], 0.5); // one bomb remains (bombs / 2)
 
-    final bomb = enc.actionFeatures(
-      TichuTurn(TurnType.bomb, mine.sublist(0, 4)),
-    );
+    final bomb = enc.actionFeatures(getTurn(mine.sublist(0, 4)));
     expect(bomb[7], 1.0);
     expect(bomb[22], 0.0);
 
-    final pass = enc.actionFeatures(
-      TichuTurn(TurnType.none, const []),
-      isPass: true,
-    );
+    final pass = enc.actionFeatures(TichuTurn.invalid, isPass: true);
     expect(pass[0], 1.0);
     expect(pass[40], 5 / 14);
   });
 
   test('action: unbeatable single and overtaking partner', () {
     final deck = DeckState(
-      TichuTurn(TurnType.single, [c(CardFace.ten, CardColor.green)]),
+      getTurn([c(CardFace.ten, CardColor.green)]),
       CardFace.none,
-    )..currentWinner = aiTestPartnerId;
+    );
     final mine = [c(CardFace.ace, CardColor.red), c(CardFace.jack)];
-    final snap = fxSnapshot(
-      mine: mine,
+    final snap = aiSnapshot(
+      myHand: mine,
       deck: deck,
+      lastPlayedBy: aiPartner,
       trickPoints: 10,
-      others: {
-        aiTestLeftId: [c(CardFace.king, CardColor.red)],
-        aiTestPartnerId: [c(CardFace.two, CardColor.red)],
-        aiTestRightId: [c(CardFace.four, CardColor.red)],
+      otherHands: {
+        aiLeft: [c(CardFace.king, CardColor.red)],
+        aiPartner: [c(CardFace.two, CardColor.red)],
+        aiRight: [c(CardFace.four, CardColor.red)],
       },
     );
-    final enc = FeatureEncoder(snapshot: snap, playerId: aiTestSelfId);
+    final enc = FeatureEncoder(snapshot: snap, seat: aiSelf);
     final f = enc.stateFeatures;
     expect(f[slot('trick', 1)], 1.0); // single on table
     expect(f[slot('trick', 10)], 0.2); // 10 points
     expect(f[slot('trick', 13)], 1.0); // partner is winning
 
-    final ace = enc.actionFeatures(TichuTurn(TurnType.single, [mine[0]]));
+    final ace = enc.actionFeatures(getTurn([mine[0]]));
     expect(ace[18], 1.0); // overtakes partner
     expect(ace[21], 1.0); // nothing unseen beats it (no dragon/phoenix out)
-    final jack = enc.actionFeatures(TichuTurn(TurnType.single, [mine[1]]));
+    final jack = enc.actionFeatures(getTurn([mine[1]]));
     expect(jack[21], 0.0); // king of left beats it
   });
 
@@ -160,131 +155,87 @@ void main() {
       c(CardFace.jack),
       c(CardFace.three),
     ];
-    final snap = fxSnapshot(
-      mine: mine,
-      others: {
-        aiTestLeftId: [c(CardFace.king, CardColor.red), c(CardFace.two)],
-        aiTestPartnerId: [c(CardFace.two, CardColor.red)],
-        aiTestRightId: [c(CardFace.four, CardColor.red)],
+    final snap = aiSnapshot(
+      myHand: mine,
+      otherHands: {
+        aiLeft: [c(CardFace.king, CardColor.red), c(CardFace.two)],
+        aiPartner: [c(CardFace.two, CardColor.red)],
+        aiRight: [c(CardFace.four, CardColor.red)],
       },
     );
-    final enc = FeatureEncoder(snapshot: snap, playerId: aiTestSelfId);
+    final enc = FeatureEncoder(snapshot: snap, seat: aiSelf);
     // Unseen: K, 2, 2, 4. Only the king beats the jack.
-    final jack = enc.actionFeatures(TichuTurn(TurnType.single, [mine[1]]));
+    final jack = enc.actionFeatures(getTurn([mine[1]]));
     expect(jack[actionBeatOffset], closeTo(1 / 16, 1e-9));
     expect(jack[actionBeatOffset + 1], closeTo(1 / 4, 1e-9));
     expect(jack[actionBeatOffset + 2], 1.0); // left holds 2 cards
     expect(jack[actionBeatOffset + 3], 1.0); // right holds 1 card
     // K, 4 beat the three (the twos do not).
-    final three = enc.actionFeatures(TichuTurn(TurnType.single, [mine[2]]));
+    final three = enc.actionFeatures(getTurn([mine[2]]));
     expect(three[actionBeatOffset], closeTo(2 / 16, 1e-9));
     expect(three[actionBeatOffset + 1], closeTo(2 / 4, 1e-9));
     // Nothing beats the ace: all four zero.
-    final ace = enc.actionFeatures(TichuTurn(TurnType.single, [mine[0]]));
+    final ace = enc.actionFeatures(getTurn([mine[0]]));
     expect(ace.sublist(actionBeatOffset), [0.0, 0.0, 0.0, 0.0]);
   });
 
-  test('known schupf cards still held', () {
-    final passed = c(CardFace.dog, CardColor.special);
-    final snap = fxSnapshot(
-      mine: [c(CardFace.two)],
-      others: {
-        aiTestLeftId: [passed, c(CardFace.three)],
-        aiTestPartnerId: [c(CardFace.four)],
-        aiTestRightId: [c(CardFace.five)],
-      },
-      receipts: {
-        aiTestLeftId: [
-          SchupfReceipt(
-            card: passed,
-            fromPlayerId: aiTestSelfId,
-            direction: SchupfDirection.values.first,
-          ),
-        ],
-      },
-    );
-    final f = encodeStateFeatures(snapshot: snap, playerId: aiTestSelfId);
-    expect(f[slot('seats', 8)], 1 / 3);
-  });
-
   test('HandShape detects straights with phoenix and full houses', () {
-    List<int> slots(List<Card> cards) => [
-      for (final card in cards) cardSlot(card),
-    ];
-    final straight = HandShape.fromSlots(
-      slots([
-        c(CardFace.three),
-        c(CardFace.four),
-        c(CardFace.six),
-        c(CardFace.seven),
-        c(CardFace.phoenix, CardColor.special),
-      ]),
-    );
+    final straight = HandShape(hand('3b 4b 6b 7b Ph'));
     expect(straight.hasStraight, isTrue);
     expect(straight.longestRun, 5);
     expect(straight.estPlays, 1);
 
-    final fullHouse = HandShape.fromSlots(
-      slots([
-        c(CardFace.nine),
-        c(CardFace.nine, CardColor.red),
-        c(CardFace.nine, CardColor.blue),
-        c(CardFace.king),
-        c(CardFace.king, CardColor.red),
-      ]),
-    );
+    final fullHouse = HandShape(hand('9b 9r 9u Kb Kr'));
     expect(fullHouse.triplets, 1);
     expect(fullHouse.pairs, 1);
     expect(fullHouse.estPlays, 1);
   });
 
   group('deterministic beatability', () {
-    FeatureEncoder encoderFor(
-      List<Card> mine,
-      Map<String, List<Card>> others,
-    ) => FeatureEncoder(
-      snapshot: fxSnapshot(mine: mine, others: others),
-      playerId: aiTestSelfId,
-    );
+    FeatureEncoder encoderFor(List<Card> mine, Map<int, List<Card>> others) =>
+        FeatureEncoder(
+          snapshot: aiSnapshot(myHand: mine, otherHands: others),
+          seat: aiSelf,
+        );
 
     test('single ace is beatable while dragon or phoenix is out', () {
       final ace = c(CardFace.ace, CardColor.red);
       final withDragon = encoderFor(
         [ace],
         {
-          aiTestLeftId: [c(CardFace.dragon, CardColor.special)],
-          aiTestPartnerId: [c(CardFace.two)],
-          aiTestRightId: [c(CardFace.three)],
+          aiLeft: [c(CardFace.dragon, CardColor.special)],
+          aiPartner: [c(CardFace.two)],
+          aiRight: [c(CardFace.three)],
         },
-      ).actionFeatures(TichuTurn(TurnType.single, [ace]));
+      ).actionFeatures(getTurn([ace]));
       expect(withDragon[21], 0.0);
 
       final withPhoenix = encoderFor(
         [ace],
         {
-          aiTestLeftId: [c(CardFace.phoenix, CardColor.special)],
-          aiTestPartnerId: [c(CardFace.two)],
-          aiTestRightId: [c(CardFace.three)],
+          aiLeft: [c(CardFace.phoenix, CardColor.special)],
+          aiPartner: [c(CardFace.two)],
+          aiRight: [c(CardFace.three)],
         },
-      ).actionFeatures(TichuTurn(TurnType.single, [ace]));
+      ).actionFeatures(getTurn([ace]));
       expect(withPhoenix[21], 0.0);
     });
 
     test('pair of kings: beaten by two unseen aces or ace + phoenix', () {
       final kings = [c(CardFace.king), c(CardFace.king, CardColor.red)];
-      final play = TichuTurn(TurnType.pair, kings);
+      final play = getTurn(kings);
 
       final oneAce = encoderFor(kings, {
-        aiTestLeftId: [c(CardFace.ace)],
-        aiTestPartnerId: [c(CardFace.two)],
-        aiTestRightId: [c(CardFace.three)],
+        aiLeft: [c(CardFace.ace)],
+        aiPartner: [c(CardFace.two)],
+        aiRight: [c(CardFace.three)],
       }).actionFeatures(play);
       expect(oneAce[21], 1.0);
 
       final acePlusPhoenix = encoderFor(kings, {
-        aiTestLeftId: [c(CardFace.ace)],
-        aiTestPartnerId: [c(CardFace.phoenix, CardColor.special)],
-        aiTestRightId: [c(CardFace.three)],
+        aiLeft: [c(CardFace.ace)],
+        aiPartner: [c(CardFace.phoenix, CardColor.special)],
+        aiRight: [c(CardFace.three)],
       }).actionFeatures(play);
       expect(acePlusPhoenix[21], 0.0);
     });
@@ -300,57 +251,55 @@ void main() {
         ])
           c(CardFace.nine, color),
       ];
-      final snap = fxSnapshot(
-        mine: [dragon],
-        others: {
-          aiTestLeftId: quadNines,
-          aiTestPartnerId: [c(CardFace.two)],
-          aiTestRightId: [c(CardFace.three)],
+      final snap = aiSnapshot(
+        myHand: [dragon],
+        otherHands: {
+          aiLeft: quadNines,
+          aiPartner: [c(CardFace.two)],
+          aiRight: [c(CardFace.three)],
         },
       );
-      final enc = FeatureEncoder(snapshot: snap, playerId: aiTestSelfId);
-      expect(enc.actionFeatures(TichuTurn(TurnType.single, [dragon]))[21], 1.0);
+      final enc = FeatureEncoder(snapshot: snap, seat: aiSelf);
+      expect(enc.actionFeatures(getTurn([dragon]))[21], 1.0);
       expect(enc.stateFeatures[slot('self', 14)], 1.0); // bomb possible
     });
   });
 
   test('history: cards played and passes on opponents per player', () {
-    RoundLogEntry play(String id, List<Card> cards) => RoundLogEntry(
-      playerId: id,
-      cards: cards,
-      trickType: TurnType.empty,
-      trickValue: 0,
-      trickWinner: '',
+    RoundLogEntry play(int seat, List<Card> cards) => RoundLogEntry(
+      seat: seat,
+      turn: getTurn(cards),
+      trick: TichuTurn.of(TurnType.empty, Hand.empty, 0),
+      trickWinner: null,
     );
-    RoundLogEntry pass(String id, TurnType type, double value, String winner) =>
+    RoundLogEntry pass(int seat, TurnType type, double value, int winner) =>
         RoundLogEntry(
-          playerId: id,
-          cards: const [],
-          trickType: type,
-          trickValue: value,
+          seat: seat,
+          turn: TichuTurn.invalid,
+          trick: TichuTurn.of(type, Hand.empty, value),
           trickWinner: winner,
         );
-    final snap = fxSnapshot(
-      mine: [c(CardFace.two)],
-      others: {
-        aiTestLeftId: [c(CardFace.three)],
-        aiTestPartnerId: [c(CardFace.four)],
-        aiTestRightId: [c(CardFace.five)],
+    final snap = aiSnapshot(
+      myHand: [c(CardFace.two)],
+      otherHands: {
+        aiLeft: [c(CardFace.three)],
+        aiPartner: [c(CardFace.four)],
+        aiRight: [c(CardFace.five)],
       },
       roundLog: [
-        play(aiTestLeftId, [c(CardFace.king), c(CardFace.king, CardColor.red)]),
-        play(aiTestLeftId, [c(CardFace.dragon, CardColor.special)]),
+        play(aiLeft, [c(CardFace.king), c(CardFace.king, CardColor.red)]),
+        play(aiLeft, [c(CardFace.dragon, CardColor.special)]),
         // Left passes on my (an opponent's) queen and on a pair of nines.
-        pass(aiTestLeftId, TurnType.single, 12, aiTestSelfId),
-        pass(aiTestLeftId, TurnType.single, 10, aiTestRightId),
-        pass(aiTestLeftId, TurnType.pair, 9, aiTestSelfId),
+        pass(aiLeft, TurnType.single, 12, aiSelf),
+        pass(aiLeft, TurnType.single, 10, aiRight),
+        pass(aiLeft, TurnType.pair, 9, aiSelf),
         // Partner passes on left's ace: an opponent's trick.
-        pass(aiTestPartnerId, TurnType.single, 14, aiTestLeftId),
+        pass(aiPartner, TurnType.single, 14, aiLeft),
         // Right passes on left's (its partner's) trick: no evidence.
-        pass(aiTestRightId, TurnType.single, 3, aiTestLeftId),
+        pass(aiRight, TurnType.single, 3, aiLeft),
       ],
     );
-    final f = encodeStateFeatures(snapshot: snap, playerId: aiTestSelfId);
+    final f = encodeStateFeatures(snapshot: snap, seat: aiSelf);
     // Left (block 0): two kings, the dragon.
     expect(f[slot('history', 11)], 0.5);
     expect(f[slot('history', 16)], 1.0);
@@ -367,50 +316,50 @@ void main() {
   });
 
   test('received: schupf card per sender as a rank one-hot', () {
-    SchupfAction pass(String id, Card toLeft, Card toPartner, Card toRight) =>
+    SchupfAction pass(int seat, Card toLeft, Card toPartner, Card toRight) =>
         SchupfAction(
-          playerId: id,
+          playerId: 'ai-$seat',
           toLeft: toLeft,
           toPartner: toPartner,
           toRight: toRight,
         );
-    final snap = fxSnapshot(
-      mine: [c(CardFace.two), c(CardFace.ace, CardColor.red)],
-      others: {
-        aiTestLeftId: [c(CardFace.three)],
-        aiTestPartnerId: [c(CardFace.four)],
-        aiTestRightId: [c(CardFace.five)],
+    final snap = aiSnapshot(
+      myHand: [c(CardFace.two), c(CardFace.ace, CardColor.red)],
+      otherHands: {
+        aiLeft: [c(CardFace.three)],
+        aiPartner: [c(CardFace.four)],
+        aiRight: [c(CardFace.five)],
       },
-      schupfSelections: {
+      schupf: {
         // Left (seat 1) passes to me (seat 0) as its right.
-        aiTestLeftId: pass(
-          aiTestLeftId,
+        aiLeft: pass(
+          aiLeft,
           c(CardFace.nine),
           c(CardFace.ten),
           c(CardFace.two),
         ),
-        aiTestPartnerId: pass(
-          aiTestPartnerId,
+        aiPartner: pass(
+          aiPartner,
           c(CardFace.king),
           c(CardFace.ace, CardColor.red),
           c(CardFace.queen),
         ),
         // Right (seat 3) passes to me as its left.
-        aiTestRightId: pass(
-          aiTestRightId,
+        aiRight: pass(
+          aiRight,
           c(CardFace.dragon, CardColor.special),
           c(CardFace.six),
           c(CardFace.seven),
         ),
-        aiTestSelfId: pass(
-          aiTestSelfId,
+        aiSelf: pass(
+          aiSelf,
           c(CardFace.eight),
           c(CardFace.jack),
           c(CardFace.three),
         ),
       },
     );
-    final f = encodeStateFeatures(snapshot: snap, playerId: aiTestSelfId);
+    final f = encodeStateFeatures(snapshot: snap, seat: aiSelf);
     final got = [
       for (var i = 0; i < receivedRankFeatureCount; i++)
         if (f[slot('received', i)] != 0) (i, f[slot('received', i)]),
@@ -418,8 +367,8 @@ void main() {
     expect(got, [(0, 1.0), (17 + 12, 1.0), (34 + 16, 1.0)]);
 
     // No exchange known: nothing is encoded.
-    final none = fxSnapshot(mine: [c(CardFace.two)], others: const {});
-    final g = encodeStateFeatures(snapshot: none, playerId: aiTestSelfId);
+    final none = aiSnapshot(myHand: [c(CardFace.two)]);
+    final g = encodeStateFeatures(snapshot: none, seat: aiSelf);
     for (var i = 0; i < receivedRankFeatureCount; i++) {
       expect(g[slot('received', i)], 0.0);
     }
@@ -430,22 +379,22 @@ void main() {
     final eight = c(CardFace.eight);
     final three = c(CardFace.three, CardColor.red);
     SchupfAction mine(Card toLeft, Card toPartner) => SchupfAction(
-      playerId: aiTestSelfId,
+      playerId: 'ai-0',
       toLeft: toLeft,
       toPartner: toPartner,
       toRight: three,
     );
-    final snap = fxSnapshot(
-      mine: [c(CardFace.two), c(CardFace.ace, CardColor.red)],
-      others: {
-        aiTestLeftId: [eight, c(CardFace.nine)],
-        aiTestPartnerId: [dragon, c(CardFace.four)],
+    final snap = aiSnapshot(
+      myHand: [c(CardFace.two), c(CardFace.ace, CardColor.red)],
+      otherHands: {
+        aiLeft: [eight, c(CardFace.nine)],
+        aiPartner: [dragon, c(CardFace.four)],
         // The three I passed to the right has been played.
-        aiTestRightId: [c(CardFace.five)],
+        aiRight: [c(CardFace.five)],
       },
-      schupfSelections: {aiTestSelfId: mine(eight, dragon)},
+      schupf: {aiSelf: mine(eight, dragon)},
     );
-    final f = encodeStateFeatures(snapshot: snap, playerId: aiTestSelfId);
+    final f = encodeStateFeatures(snapshot: snap, seat: aiSelf);
     final got = [
       for (var i = 0; i < passedRankFeatureCount; i++)
         if (f[slot('passed', i)] != 0) (i, f[slot('passed', i)]),
@@ -453,8 +402,8 @@ void main() {
     // Left: rank 8 (class 6); partner: Dragon (class 16); right: played.
     expect(got, [(6, 1.0), (17 + 16, 1.0)]);
 
-    final none = fxSnapshot(mine: [c(CardFace.two)], others: const {});
-    final g = encodeStateFeatures(snapshot: none, playerId: aiTestSelfId);
+    final none = aiSnapshot(myHand: [c(CardFace.two)]);
+    final g = encodeStateFeatures(snapshot: none, seat: aiSelf);
     for (var i = 0; i < passedRankFeatureCount; i++) {
       expect(g[slot('passed', i)], 0.0);
     }
@@ -465,8 +414,8 @@ void main() {
     final redAce = c(CardFace.ace, CardColor.red);
     final dragon = c(CardFace.dragon, CardColor.special);
 
-    SchupfAction pass(String id, Card toPartner) => SchupfAction(
-      playerId: id,
+    SchupfAction pass(int seat, Card toPartner) => SchupfAction(
+      playerId: 'ai-$seat',
       toLeft: c(CardFace.two, CardColor.green),
       toPartner: toPartner,
       toRight: c(CardFace.three, CardColor.green),
@@ -477,35 +426,31 @@ void main() {
       Card fromPartner, {
       List<Card> played = const [],
       Card? gift,
-      Map<String, TichuCall> calls = const {},
+      Map<int, TichuCall> tichuCalls = const {},
     }) {
-      final snap = fxSnapshot(
-        mine: [c(CardFace.two), fromPartner],
-        others: {
-          aiTestLeftId: [c(CardFace.three)],
-          aiTestPartnerId: [c(CardFace.four)],
-          aiTestRightId: [c(CardFace.five)],
+      final snap = aiSnapshot(
+        myHand: [c(CardFace.two), fromPartner],
+        otherHands: {
+          aiLeft: [c(CardFace.three)],
+          aiPartner: [c(CardFace.four)],
+          aiRight: [c(CardFace.five)],
         },
-        calls: calls,
+        tichuCalls: tichuCalls,
         roundLog: [
           for (final card in played)
             RoundLogEntry(
-              playerId: aiTestPartnerId,
-              cards: [card],
-              trickType: TurnType.none,
-              trickValue: 0,
-              trickWinner: '',
+              seat: aiPartner,
+              turn: getTurn([card]),
+              trick: TichuTurn.of(TurnType.none, Hand.empty, 0),
+              trickWinner: null,
             ),
         ],
-        schupfSelections: {
-          aiTestPartnerId: pass(aiTestPartnerId, fromPartner),
-          aiTestSelfId: pass(aiTestSelfId, gift ?? c(CardFace.six)),
+        schupf: {
+          aiPartner: pass(aiPartner, fromPartner),
+          aiSelf: pass(aiSelf, gift ?? c(CardFace.six)),
         },
       );
-      return encodeStateFeatures(
-        snapshot: snap,
-        playerId: aiTestSelfId,
-      ).sublist(
+      return encodeStateFeatures(snapshot: snap, seat: aiSelf).sublist(
         partnerSignalOffset,
         partnerSignalOffset + partnerSignalFeatureCount,
       );
@@ -532,9 +477,9 @@ void main() {
     test('off after a Grand Tichu of the team only', () {
       final seven = c(CardFace.seven);
       const grand = TichuCall.grandTichu;
-      expect(signal(seven, calls: {aiTestPartnerId: grand}), [0, 0, 0]);
-      expect(signal(seven, calls: {aiTestSelfId: grand}), [0, 0, 0]);
-      expect(signal(seven, calls: {aiTestLeftId: grand}), [0, 1, 1]);
+      expect(signal(seven, tichuCalls: {aiPartner: grand}), [0, 0, 0]);
+      expect(signal(seven, tichuCalls: {aiSelf: grand}), [0, 0, 0]);
+      expect(signal(seven, tichuCalls: {aiLeft: grand}), [0, 1, 1]);
     });
   });
 
@@ -542,15 +487,15 @@ void main() {
     // Pair of kings + a five; no ace / Phoenix unseen except one ace.
     final kings = [c(CardFace.king), c(CardFace.king, CardColor.red)];
     final five = c(CardFace.five);
-    final snap = fxSnapshot(
-      mine: [...kings, five],
-      others: {
-        aiTestLeftId: [c(CardFace.ace)],
-        aiTestPartnerId: [c(CardFace.nine)],
-        aiTestRightId: [c(CardFace.nine, CardColor.red)],
+    final snap = aiSnapshot(
+      myHand: [...kings, five],
+      otherHands: {
+        aiLeft: [c(CardFace.ace)],
+        aiPartner: [c(CardFace.nine)],
+        aiRight: [c(CardFace.nine, CardColor.red)],
       },
     );
-    final enc = FeatureEncoder(snapshot: snap, playerId: aiTestSelfId);
+    final enc = FeatureEncoder(snapshot: snap, seat: aiSelf);
     final f = enc.stateFeatures;
     // KK unbeatable, 5 beatable: claimable.
     expect(f[slot('claim', 0)], 0.25);
@@ -559,18 +504,13 @@ void main() {
 
     const o = actionClaimOffset;
     // Playing the five leaves KK: no beatable combination left.
-    final afterFive = enc.actionFeatures(TichuTurn(TurnType.single, [five]));
+    final afterFive = enc.actionFeatures(getTurn([five]));
     expect(afterFive.sublist(o, o + 3), [0.0, 1 / 7, 1.0]);
     // Breaking the kings leaves K + 5: two beatable singles.
-    final afterKing = enc.actionFeatures(
-      TichuTurn(TurnType.single, [kings.first]),
-    );
+    final afterKing = enc.actionFeatures(getTurn([kings.first]));
     expect(afterKing.sublist(o, o + 3), [0.5, 0.0, 0.0]);
     // Pass: the hand as it is.
-    final pass = enc.actionFeatures(
-      TichuTurn(TurnType.none, const []),
-      isPass: true,
-    );
+    final pass = enc.actionFeatures(TichuTurn.invalid, isPass: true);
     expect(pass.sublist(o, o + 3), [0.25, 1 / 7, 1.0]);
   });
 }

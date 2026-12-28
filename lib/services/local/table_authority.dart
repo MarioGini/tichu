@@ -1,21 +1,17 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:meta/meta.dart';
-import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/uuid.dart';
-import 'package:tichu/game/turn/engine/engine_impl.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/multiplayer/table_projection_store.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
-import 'package:tichu/services/transport/dto/match_dto.dart' as match_dto;
-import 'package:tichu/services/transport/dto/session_dto.dart' as session_dto;
+import 'package:tichu/services/transport/session_json.dart';
 
 part 'local_lobby_api.dart';
 part 'local_lobby_helpers.dart';
@@ -69,7 +65,6 @@ class TableAuthority extends _LocalTableBase
     implements GameSessionService {
   TableAuthority({
     required super.runtimeFactory,
-    super.projectionEngine,
     super.projectionStore,
     super.heartbeatConfig,
   });
@@ -82,21 +77,20 @@ class TableAuthority extends _LocalTableBase
     CreateGameLobbyRequest request, {
     String? authUserId,
   }) async {
-    final decodedRequest = _roundTripCreateLobbyRequest(request);
     // Unique across devices: a peer-hosted game is addressed by its id.
     final lobbyId = generateUuidV4();
     final joinCode = _generateJoinCode();
     final participant = _createParticipant(
-      displayName: decodedRequest.displayName,
+      displayName: request.displayName,
       authUserId: authUserId,
     );
     final lobby = _LocalLobbyState(
       lobbyId: lobbyId,
       joinCode: joinCode,
       hostPlayerId: participant.playerId,
-      gameName: decodedRequest.gameName,
-      targetScore: decodedRequest.targetScore,
-      visibility: decodedRequest.visibility,
+      gameName: request.gameName,
+      targetScore: request.targetScore,
+      visibility: request.visibility,
       participantsByAccessToken: {participant.accessToken: participant},
       participantsByPlayerId: {participant.playerId: participant},
       seats: List<_LocalSeatState>.generate(
@@ -111,13 +105,11 @@ class TableAuthority extends _LocalTableBase
     _claimParticipantSeat(lobby, participant, seat: _firstOpenSeat(lobby)!);
 
     _emitLobby(lobby);
-    return _roundTripSessionHandle(
-      GameSessionHandle(
-        lobbyId: lobbyId,
-        playerId: participant.playerId,
-        accessToken: participant.accessToken,
-        seat: participant.seat,
-      ),
+    return GameSessionHandle(
+      lobbyId: lobbyId,
+      playerId: participant.playerId,
+      accessToken: participant.accessToken,
+      seat: participant.seat,
     );
   }
 
@@ -129,18 +121,14 @@ class TableAuthority extends _LocalTableBase
     JoinGameLobbyRequest request, {
     String? authUserId,
   }) async {
-    final decodedRequest = _roundTripJoinLobbyRequest(request);
     // Public lobbies are also joinable by id, from the open games list.
     final lobbyId =
-        _lobbyIdByJoinCode[decodedRequest.joinCode] ??
-        (_lobbies[decodedRequest.joinCode]?.visibility ==
-                GameLobbyVisibility.public
-            ? decodedRequest.joinCode
+        _lobbyIdByJoinCode[request.joinCode] ??
+        (_lobbies[request.joinCode]?.visibility == GameLobbyVisibility.public
+            ? request.joinCode
             : null);
     if (lobbyId == null) {
-      throw RequestRejectedException(
-        'Unknown join code: ${decodedRequest.joinCode}',
-      );
+      throw RequestRejectedException('Unknown join code: ${request.joinCode}');
     }
     final lobby = _requireLobby(lobbyId);
     if (lobby.state == GameLobbyState.closed) {
@@ -151,14 +139,12 @@ class TableAuthority extends _LocalTableBase
     if (participant != null) {
       _markParticipantConnected(lobby, participant);
       _emitLobby(lobby);
-      return _roundTripSessionHandle(
-        GameSessionHandle(
-          lobbyId: lobby.lobbyId,
-          playerId: participant.playerId,
-          accessToken: participant.accessToken,
-          seat: participant.seat,
-          matchId: lobby.matchId,
-        ),
+      return GameSessionHandle(
+        lobbyId: lobby.lobbyId,
+        playerId: participant.playerId,
+        accessToken: participant.accessToken,
+        seat: participant.seat,
+        matchId: lobby.matchId,
       );
     }
 
@@ -170,7 +156,7 @@ class TableAuthority extends _LocalTableBase
       throw const RequestRejectedException('The lobby is full.');
     }
     final newParticipant = _createParticipant(
-      displayName: decodedRequest.displayName,
+      displayName: request.displayName,
       authUserId: authUserId,
     );
     lobby.participantsByAccessToken[newParticipant.accessToken] =
@@ -179,14 +165,12 @@ class TableAuthority extends _LocalTableBase
     _claimParticipantSeat(lobby, newParticipant, seat: seat);
 
     _emitLobby(lobby);
-    return _roundTripSessionHandle(
-      GameSessionHandle(
-        lobbyId: lobby.lobbyId,
-        playerId: newParticipant.playerId,
-        accessToken: newParticipant.accessToken,
-        seat: newParticipant.seat,
-        matchId: lobby.matchId,
-      ),
+    return GameSessionHandle(
+      lobbyId: lobby.lobbyId,
+      playerId: newParticipant.playerId,
+      accessToken: newParticipant.accessToken,
+      seat: newParticipant.seat,
+      matchId: lobby.matchId,
     );
   }
 

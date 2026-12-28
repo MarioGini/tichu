@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tichu/game/game_types.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/profile/game_history.dart';
 import 'package:tichu/profile/game_history_store.dart';
 
@@ -16,11 +16,10 @@ ScoreState _roundEnd({
   required int round,
   required int teamOne,
   required int teamTwo,
-  required List<String> finish,
-  Map<String, TichuCall> calls = const {},
+  required List<int> finish,
+  List<TichuCall> calls = ScoreState.noCalls,
   bool match = false,
   bool gameComplete = false,
-  int? winningTeam,
   List<RoundScore> earlier = const [],
 }) {
   final roundScore = RoundScore(
@@ -35,7 +34,7 @@ ScoreState _roundEnd({
     roundEndType: match ? RoundEndType.match : RoundEndType.normal,
   );
   final rounds = [...earlier, roundScore];
-  return ScoreState.initial().copyWith(
+  return const ScoreState().copyWith(
     roundNumber: round,
     roundComplete: true,
     teamOneTotal: rounds.fold<int>(0, (n, r) => n + r.teamOnePoints),
@@ -44,7 +43,6 @@ ScoreState _roundEnd({
     finishOrder: finish,
     tichuCalls: calls,
     gameComplete: gameComplete,
-    winningTeam: winningTeam,
   );
 }
 
@@ -54,8 +52,8 @@ void main() {
       round: 1,
       teamOne: 20,
       teamTwo: 280,
-      finish: ['me', 'b3', 'b0', 'b2'],
-      calls: {'me': TichuCall.tichu},
+      finish: [1, 3, 0, 2],
+      calls: [...ScoreState.noCalls]..[1] = TichuCall.tichu,
       match: true,
     );
     final afterOne = GameHistoryEntry.atRoundEnd(
@@ -80,11 +78,10 @@ void main() {
       round: 2,
       teamOne: 300,
       teamTwo: -100,
-      finish: ['b0', 'b2', 'me', 'b3'],
-      calls: {'me': TichuCall.grandTichu},
+      finish: [0, 2, 1, 3],
+      calls: [...ScoreState.noCalls]..[1] = TichuCall.grandTichu,
       match: true,
       gameComplete: true,
-      winningTeam: 0,
       earlier: first.rounds,
     );
     final done = GameHistoryEntry.atRoundEnd(
@@ -139,7 +136,12 @@ void main() {
     GameHistoryEntry game(String id, int our) => GameHistoryEntry.atRoundEnd(
       gameId: id,
       players: _players,
-      score: _roundEnd(round: 1, teamOne: 0, teamTwo: our, finish: ['me']),
+      score: _roundEnd(
+        round: 1,
+        teamOne: 0,
+        teamTwo: our,
+        finish: [1, 0, 2, 3],
+      ),
       selfId: 'me',
     )!;
     await store.save(game('a', 10));

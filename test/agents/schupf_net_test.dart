@@ -5,7 +5,7 @@ import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/game/game_actions.dart';
-import 'package:tichu/game/scoring/score_tracker.dart';
+import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
 import 'ai_test_fixtures.dart';
@@ -35,7 +35,7 @@ void main() {
   final hand = [two, greenTwo, five, ace, dragon];
 
   Future<SchupfAction> pass(Map<(int, Card), double> wanted) =>
-      _net(wanted).selectSchupfCards(aiSnapshot(myHand: hand), aiTestSelfId);
+      _net(wanted).selectSchupfCards(aiSnapshot(myHand: hand), aiSelf);
 
   test(
     'may pass even left and odd right, and a low card to the partner',
@@ -70,11 +70,8 @@ void main() {
     ];
     final f = SchupfNet.features(
       cards,
-      aiSnapshot(
-        myHand: cards,
-        tichuCalls: {aiTestPartnerId: TichuCall.grandTichu},
-      ),
-      aiTestSelfId,
+      aiSnapshot(myHand: cards, tichuCalls: {aiPartner: TichuCall.grandTichu}),
+      aiSelf,
     );
     expect(f, hasLength(SchupfNet.inputs));
     expect(

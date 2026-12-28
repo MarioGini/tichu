@@ -1,10 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/player_view_hands.dart';
 import 'package:tichu/game/record/game_record_replay.dart';
 import 'package:tichu/game/simulation.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
-import 'package:tichu/services/transport/dto/snapshot_dto.dart';
+import 'package:tichu/services/transport/game_json.dart';
 
 void main() {
   test('opponents get exactly the cards the player has not seen', () {
@@ -29,31 +31,27 @@ void main() {
       players: players,
       rounds: ['$alphabet${schupf}0,A'],
     );
-    final full = simulationEngine.buildSnapshot(state);
-    final view = simulationEngine.buildPlayerSnapshot(full, 'p0');
+    final full = GameSnapshot.of(state);
+    final view = full.viewOf(0);
     expect(view.playedCards, hasLength(2));
     // Sent over the network; an older server leaves the field out.
-    final json = PlayerSnapshotDto.fromDomain(view).toJson();
+    final json = playerSnapshotToJson(view);
+    expect(playerSnapshotFromJson(json).playedCards, hasLength(2));
     expect(
-      PlayerSnapshotDto.fromJson(json).toDomain().playedCards,
-      hasLength(2),
-    );
-    expect(
-      PlayerSnapshotDto.fromJson({...json}..remove('playedCards'))
-          .toDomain()
-          .playedCards,
+      playerSnapshotFromJson({...json}..remove('playedCards')).playedCards,
       isNull,
     );
 
-    final hands = handsFromPlayerView(view, 'p0', view.hand);
-    Set<(CardFace, CardColor)> held(Map<String, List<Card>> byPlayer) => {
-      for (final e in byPlayer.entries)
-        if (e.key != 'p0')
-          for (final c in e.value) (c.face, c.color),
+    final hands = handsFromPlayerView(view, 0, view.hand);
+    Set<(CardFace, CardColor)> held(List<Hand> hands) => {
+      for (final hand in hands.skip(1))
+        for (final c in hand) (c.face, c.color),
     };
     expect(held(hands), held(full.hands));
-    for (final id in ['p1', 'p2', 'p3']) {
-      expect(hands[id], hasLength(full.hands[id]!.length));
-    }
+    expect(hands.first, view.hand);
+    expect(
+      hands.map((hand) => hand.length),
+      full.hands.map((hand) => hand.length),
+    );
   });
 }

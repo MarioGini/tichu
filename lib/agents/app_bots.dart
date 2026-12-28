@@ -14,7 +14,7 @@ import 'package:tichu/agents/nn/wasm_mlp_kernel.dart';
 import 'package:tichu/agents/nn/wasm_transformer_kernel.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/engine.dart';
-import 'package:tichu/services/local/ai_turn_runner.dart';
+import 'package:tichu/game/player_agent.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 import 'package:tichu/services/local/search_workers.dart';
 
@@ -71,7 +71,7 @@ abstract final class AppBots {
   }) => LocalMatchRuntime(
     engine: engine,
     // Looks [bots] up at every build: [schupf] may change between rounds.
-    agentFactory: agentFactory ?? (playerId) => bots.build(playerId),
+    agentFactory: agentFactory ?? (seat) => bots.build(seat),
     belief: belief,
     value: value,
     searchWorkers: agentFactory == null ? () => searchWorkers : null,

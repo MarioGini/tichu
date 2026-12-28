@@ -1,68 +1,262 @@
-import 'package:tichu/game/turn/hand_masks.dart';
+import 'package:tichu/game/turn/find_turn.dart';
+import 'package:tichu/game/turn/hand.dart';
+import 'package:tichu/game/turn/rules.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-/// The legal plays of [hand] on [deck]'s trick, passing aside: every play
-/// once by what it is (type, ranks, Phoenix or not), whatever its suits. Of
-/// the same-rank cards a single, pair or triplet takes those outside a
-/// straight-flush bomb first, so the hand keeps every bomb another choice
-/// would keep; only the suits a straight flush needs tell plays of the same
-/// ranks apart. With [everySuit] each choice of suits is a play of its own
-/// (a person picks the actual cards, see
+/// The legal plays of [hand] on [deck]'s trick, passing aside: those that
+/// beat it, only those with the wished rank when there are any.
+///
+/// Every play once by what it is (type, ranks, Phoenix or not), whatever
+/// its suits. In plays of more than three cards the Phoenix only stands for a
+/// card the hand lacks. The Dog is a [TurnType.single] here, as the nets
+/// learned it. Of the cards of a rank a single, pair or triplet takes the ones
+/// that keep the most cards in straight-flush bombs. With [everySuit] each
+/// choice of suits is a play of its own (a person picks the actual cards, see
 /// `GamePlayController.selectionAfterTap`).
 ///
-/// Works on bit masks of the hand's ranks (bit v for the rank of value v,
-/// the Mah Jong 1 up to the ace 14) and builds a [TichuTurn] only for the
-/// plays it returns. The plays and their order, which bots and training
-/// rows depend on: singles, pairs, triplets, straights, pair straights,
-/// full houses, bombs on a lead; on a trick the plays of its type that beat
-/// it, then every bomb (only the higher bombs on a bomb).
-///
-/// [hand] holds distinct cards of the deck (as dealt, the Phoenix
-/// unvalued); it is not changed.
+/// Bots and training rows depend on the order: singles, pairs, triplets,
+/// straights, pair straights, full houses, bombs on a lead; else the plays of
+/// the trick's type and then the bombs. Straights, pair straights (short to
+/// long) and full houses go from high to low, the others from low to high.
 List<TichuTurn> generateLegalTurns(
   DeckState deck,
-  List<Card> hand, {
+  Hand hand, {
   bool everySuit = false,
 }) {
-  final turns = <TichuTurn>[];
-  final h = _hand..load(hand);
-  final table = deck.turn;
-  switch (table.type) {
-    case TurnType.none || TurnType.empty || TurnType.dog:
-      h
-        ..singles(turns, null, everySuit: everySuit)
-        ..pairs(turns, _anything, everySuit: everySuit)
-        ..triplets(turns, _anything, everySuit: everySuit)
-        ..straights(turns, 5, hand.length, _anything)
-        ..pairStraights(turns, 4, hand.length, _anything)
-        ..fullHouses(turns, _anything)
-        ..bombs(turns, _anything);
-      return turns;
-    case TurnType.single:
-      h.singles(turns, table, everySuit: everySuit);
-    case TurnType.pair:
-      h.pairs(turns, table.value, everySuit: everySuit);
-    case TurnType.triplet:
-      h.triplets(turns, table.value, everySuit: everySuit);
-    case TurnType.straight:
-      final length = table.cards.length;
-      h.straights(turns, length, length, table.value);
-    case TurnType.pairStraight:
-      final length = table.cards.length;
-      if (length.isEven) h.pairStraights(turns, length, length, table.value);
-    case TurnType.fullHouse:
-      h.fullHouses(turns, table.value);
-    case TurnType.bomb:
-      h.bombs(turns, table.value);
-      return turns;
-  }
-  // A bomb goes on any trick but a higher bomb.
-  h.bombs(turns, _anything);
-  return turns;
+  final turns = _Plays(hand, everySuit: everySuit).on(deck.turn);
+  if (!hand.holds(deck.wish)) return turns;
+  final wished = [
+    for (final turn in turns)
+      if (turn.hand.holds(deck.wish)) turn,
+  ];
+  return wished.isEmpty ? turns : wished;
 }
 
-const double _anything = HandMasks.anything;
+/// The bombs of [hand]: of straight flushes in one another only the longest.
+List<TichuTurn> bombsOf(Hand hand) =>
+    (_Plays(hand).._bombs(double.negativeInfinity)).turns;
 
-/// One per isolate: [generateLegalTurns] loads it for each call (it does
-/// not call itself, and an isolate runs one call at a time).
-final HandMasks _hand = HandMasks();
+class _Plays {
+  _Plays(this.hand, {this.everySuit = false});
+
+  final Hand hand;
+  final bool everySuit;
+  final List<TichuTurn> turns = [];
+
+  late final bool _phoenix = hand.hasPhoenix;
+
+  /// The cards taken for the next play, as [Hand.key1] and [Hand.key2], and
+  /// the rank its Phoenix stands for.
+  int _key1 = 0;
+  int _key2 = 0;
+  int _wild = 0;
+
+  /// Takes the cards of rank [v] in [colors], or puts back those taken.
+  void _take(int v, int colors) {
+    _key1 ^= (colors & 1 | (colors & 2) << 12) << (v - 2);
+    _key2 ^= (colors >> 2 & 1 | (colors & 8) << 10) << (v - 2);
+  }
+
+  /// Takes the [n] highest-coloured cards of rank [v] (1: the Mah Jong), the
+  /// Phoenix for a missing one; returns their colours.
+  int _takeHighest(int v, int n) {
+    if (v == 1) {
+      _key2 |= 1 << 27;
+      return 0;
+    }
+    var colors = hand.colorsOf(v);
+    var held = bitCount(colors);
+    if (held < n) {
+      _key1 |= 1 << 27;
+      _wild = v;
+    }
+    for (; held > n; held--) {
+      colors &= colors - 1;
+    }
+    _take(v, colors);
+    return colors;
+  }
+
+  /// Adds the play of the cards taken.
+  void _play(TurnType type, double value) {
+    turns.add(
+      TichuTurn.of(type, Hand.ofKeys(_key1, _key2), value, _wild.toDouble()),
+    );
+    _clear();
+  }
+
+  void _clear() => _key1 = _key2 = _wild = 0;
+
+  List<TichuTurn> on(TichuTurn top) {
+    const any = double.negativeInfinity;
+    final lead = top.hand.isEmpty || top.type == TurnType.dog;
+    final above = lead ? any : top.value;
+    final type = top.type;
+
+    if (lead || type == TurnType.single) _singles(above, top);
+    if (lead || type == TurnType.pair) _sets(2, above);
+    if (lead || type == TurnType.triplet) _sets(3, above);
+    if (lead) {
+      for (var n = 5; _straights(TurnType.straight, 1, n, any); n++) {}
+      for (var n = 2; _straights(TurnType.pairStraight, 2, n, any); n++) {}
+    } else if (type == TurnType.straight) {
+      _straights(type, 1, top.length, above);
+    } else if (type == TurnType.pairStraight) {
+      _straights(type, 2, top.length ~/ 2, above);
+    }
+    if (lead || type == TurnType.fullHouse) _fullHouses(above);
+    _bombs(type == TurnType.bomb ? above : any);
+    return turns;
+  }
+
+  void _singles(double above, TichuTurn top) {
+    if (hand.hasMahJong && above < 1) turns.add(_special(CardFace.mahJong));
+    _sets(1, above);
+    if (hand.hasDragon && above < 25) turns.add(_special(CardFace.dragon));
+    if (hand.hasDog && above < 0) turns.add(_special(CardFace.dog));
+    if (!_phoenix) return;
+    if (phoenixOn(top) case final card?) turns.add(singleTurn(card));
+  }
+
+  static TichuTurn _special(CardFace face) => rankTurn(face.index, _phoenixSet);
+
+  /// The singles, pairs or triplets ([size]) of each rank, then with the
+  /// Phoenix.
+  void _sets(int size, double above) {
+    final wild = _phoenix && size > 1;
+    var ranks = hand.atLeast(wild ? size - 1 : size) & Hand.ranksAbove(above);
+    for (; ranks != 0; ranks &= ranks - 1) {
+      final v = (ranks & -ranks).bitLength - 1;
+      _set(v, size, 0);
+      if (wild) _set(v, size - 1, _phoenixSet);
+    }
+  }
+
+  void _set(int v, int size, int phoenix) {
+    final held = hand.colorsOf(v);
+    var best = 0;
+    var bestKept = -1;
+    for (final colors in _subsets[size]) {
+      if (colors & ~held != 0) continue;
+      if (everySuit) {
+        turns.add(rankTurn(v, colors | phoenix));
+        continue;
+      }
+      final kept = hand.hasFlush ? _flushCardsWithout(v, colors) : 0;
+      if (kept > bestKept) {
+        best = colors;
+        bestKept = kept;
+      }
+      if (!hand.hasFlush) break;
+    }
+    if (best != 0) turns.add(rankTurn(v, best | phoenix));
+  }
+
+  /// The number of cards in straight flushes once the cards of rank [v] in
+  /// [colors] are gone.
+  int _flushCardsWithout(int v, int colors) {
+    var kept = 0;
+    for (var color = 0; color < 4; color++) {
+      final suit = hand.suit(color) & ~((colors >> color & 1) << v);
+      final m = Hand.runsOfFive(suit);
+      kept += bitCount(m | m << 1 | m << 2 | m << 3 | m << 4);
+    }
+    return kept;
+  }
+
+  /// The straights ([size] 1) or pair straights (2) of so many [ranks], each
+  /// of the highest-coloured cards. A straight all in one suit (a bomb)
+  /// takes another card of its lowest rank that has one, and is left out when
+  /// none has. Whether there are any on a lead, and so perhaps longer ones.
+  bool _straights(TurnType type, int size, int ranks, double above) {
+    final all = hand.valuesOf(type, size * ranks);
+    var tops = all & Hand.ranksAbove(above);
+    for (; tops != 0; tops ^= 1 << tops.bitLength - 1) {
+      final top = tops.bitLength - 1;
+      var suit = size == 1 ? 15 : 0;
+      for (var v = top; v > top - ranks; v--) {
+        suit &= _takeHighest(v, size);
+      }
+      for (var v = top - ranks + 1; suit != 0 && v <= top; v++) {
+        final others = hand.colorsOf(v) & ~suit;
+        if (others == 0) continue;
+        _take(v, suit | others & -others);
+        suit = 0;
+      }
+      suit == 0 ? _play(type, top.toDouble()) : _clear();
+    }
+    return all != 0;
+  }
+
+  void _fullHouses(double above) {
+    var triplets = hand.valuesOf(TurnType.triplet, 3) & Hand.ranksAbove(above);
+    for (; triplets != 0; triplets ^= 1 << triplets.bitLength - 1) {
+      final t = triplets.bitLength - 1;
+      var pairs = hand.pairsWith(t);
+      for (; pairs != 0; pairs ^= 1 << pairs.bitLength - 1) {
+        final p = pairs.bitLength - 1;
+        _takeHighest(t, 3);
+        _takeHighest(p, 2);
+        _play(TurnType.fullHouse, t.toDouble());
+      }
+    }
+  }
+
+  void _bombs(double above) {
+    var four = hand.atLeast(4) & Hand.ranksAbove(above);
+    for (; four != 0; four &= four - 1) {
+      turns.add(rankTurn((four & -four).bitLength - 1, 15));
+    }
+    if (!hand.hasFlush) return;
+    for (var color = 0; color < 4; color++) {
+      final suit = hand.suit(color);
+      for (var top = 14; top >= 6; top--) {
+        var bottom = top;
+        while (suit & (1 << bottom) != 0) {
+          bottom--;
+        }
+        final length = top - bottom;
+        final value = TichuTurn.bombValue(length, top.toDouble());
+        if (length >= 5 && value > above) {
+          for (var v = top; v > bottom; v--) {
+            _take(v, 1 << color);
+          }
+          _play(TurnType.bomb, value);
+        }
+        if (length > 0) top = bottom;
+      }
+    }
+  }
+}
+
+/// The bit of the special colour in a set of colours: the Phoenix.
+const int _phoenixSet = 16;
+
+/// The sets of one, two and three colours, by size.
+const List<List<int>> _subsets = [
+  [],
+  [1, 2, 4, 8],
+  [3, 5, 9, 6, 10, 12],
+  [7, 11, 13, 14],
+];
+
+final List<TichuTurn?> _rankTurns = List.filled(18 * 32, null);
+
+/// The single, pair, triplet or bomb of the cards of face index [v] in
+/// [colors] (bit 4: the special colour, see [cardOf]). Each is made once:
+/// most turns of a playout are one of them.
+TichuTurn rankTurn(int v, int colors) =>
+    _rankTurns[v * 32 + colors] ??= TichuTurn.of(
+      const [
+        TurnType.single,
+        TurnType.pair,
+        TurnType.triplet,
+        TurnType.bomb,
+      ][bitCount(colors) - 1],
+      Hand([
+        for (var color = 0; color < 5; color++)
+          if (colors & 1 << color != 0) cardOf(v, color),
+      ]),
+      Card.getValue(CardFace.values[v]),
+      colors & _phoenixSet != 0 && CardFace.values[v].isRank ? v.toDouble() : 0,
+    );

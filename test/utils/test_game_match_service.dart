@@ -5,7 +5,8 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_snapshot.dart';
-import 'package:tichu/services/transport/dto/match_dto.dart' as match_dto;
+import 'package:tichu/services/transport/game_json.dart';
+import 'package:tichu/services/transport/session_json.dart';
 
 class FakeGameMatchService
     implements GameMatchService, AdjustableAutomatedActionDelay {
@@ -64,13 +65,13 @@ class FakeGameMatchService
       seatTakenWhileOffline: seatTakenWhileOffline,
       snapshot: snapshot,
     );
-    final dto = match_dto.GameMatchViewDto.fromDomain(view);
-    final roundTrippedView = match_dto.GameMatchViewDto.fromJson(
-      Map<String, dynamic>.from(jsonDecode(jsonEncode(dto.toJson())) as Map),
-    ).toDomain();
-    _latestView = roundTrippedView;
-    _matchController.add(roundTrippedView);
+    // Over the network and back.
+    final received = matchViewFromJson(_sent(matchViewToJson(view)));
+    _latestView = received;
+    _matchController.add(received);
   }
+
+  static Json _sent(Json json) => jsonDecode(jsonEncode(json)) as Json;
 
   Future<void> close() async {
     await _matchController.close();
@@ -104,12 +105,9 @@ class FakeGameMatchService
     GameActionSubmission submission, {
     required String accessToken,
   }) async {
-    final dto = match_dto.GameActionSubmissionDto.fromDomain(submission);
-    final roundTrippedSubmission = match_dto.GameActionSubmissionDto.fromJson(
-      Map<String, dynamic>.from(jsonDecode(jsonEncode(dto.toJson())) as Map),
-    ).toDomain();
-    submissions.add(roundTrippedSubmission);
-    actions.add(roundTrippedSubmission.action);
+    final received = submissionFromJson(_sent(submissionToJson(submission)));
+    submissions.add(received);
+    actions.add(received.action);
     await holdAnswers?.future;
   }
 
@@ -119,16 +117,9 @@ class FakeGameMatchService
     RoundSummaryAcknowledgement acknowledgement, {
     required String accessToken,
   }) async {
-    final dto = match_dto.RoundSummaryAcknowledgementDto.fromDomain(
-      acknowledgement,
+    acknowledgements.add(
+      acknowledgementFromJson(_sent(acknowledgementToJson(acknowledgement))),
     );
-    final roundTrippedAcknowledgement =
-        match_dto.RoundSummaryAcknowledgementDto.fromJson(
-          Map<String, dynamic>.from(
-            jsonDecode(jsonEncode(dto.toJson())) as Map,
-          ),
-        ).toDomain();
-    acknowledgements.add(roundTrippedAcknowledgement);
   }
 
   @override

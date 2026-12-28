@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/game/last_hand.dart';
 import 'package:tichu/game/scoring/score_data.dart';
+import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/theme/team_colors.dart';
 import 'package:tichu/widgets/card_widget.dart';
@@ -112,7 +113,7 @@ class LastHandPoints extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final points = pointsForCards(lastHand.cards);
+    final points = pointsForCards(Hand(lastHand.cards));
     final toUs = lastHand.player.seat % 2 != localTeam;
     return Text(
       '${points < 0 ? '−' : ''}${points.abs()} pts to ${toUs ? 'us' : 'them'}',

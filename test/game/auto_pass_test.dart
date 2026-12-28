@@ -2,22 +2,22 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/game/auto_pass.dart';
+import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-TichuTurn _same(TurnType type, CardFace face, int count) => TichuTurn(type, [
-  for (var i = 0; i < count; i++) Card(face, CardColor.values[i]),
-]);
+TichuTurn _same(TurnType type, CardFace face, int count) =>
+    getTurn([for (var i = 0; i < count; i++) Card(face, CardColor.values[i])]);
 
-final _straight = TichuTurn(TurnType.straight, [
+final TichuTurn _straight = getTurn([
   for (final face in CardFace.ranks.take(5)) Card(face, CardColor.black),
 ]);
 
 void main() {
   group('holdsTooFewCards', () {
     test('a lead is never auto-passed', () {
-      expect(holdsTooFewCards(TichuTurn.invalid(), 1), isFalse);
-      expect(holdsTooFewCards(TichuTurn(TurnType.empty, const []), 1), isFalse);
-      expect(holdsTooFewCards(TichuTurn(TurnType.dog, const []), 1), isFalse);
+      expect(holdsTooFewCards(TichuTurn.invalid, 1), isFalse);
+      expect(holdsTooFewCards(TichuTurn.empty, 1), isFalse);
+      expect(holdsTooFewCards(getTurn(const []), 1), isFalse);
     });
 
     test('fewer cards than the trick and than a bomb', () {
@@ -43,9 +43,7 @@ void main() {
       );
       expect(
         holdsTooFewCards(
-          TichuTurn(TurnType.single, [
-            Card(CardFace.dragon, CardColor.special),
-          ]),
+          getTurn([Card(CardFace.dragon, CardColor.special)]),
           1,
         ),
         isFalse,

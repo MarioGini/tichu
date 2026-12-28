@@ -28,8 +28,7 @@ Future<RolloutWorkers?> startSearchWorkers(
 }
 
 /// Top level, so the closure captures only [config] (sent to isolates).
-PlayerAgent Function(String, int) _rolloutBots(BotConfig config) =>
-    (id, _) => config.build(id);
+AgentFactory _rolloutBots(BotConfig config) => config.build;
 
 /// [size] long-lived isolates, each holding its own copy of the rollout
 /// bots and the [value] net (sent once, when the first search starts
@@ -39,7 +38,7 @@ PlayerAgent Function(String, int) _rolloutBots(BotConfig config) =>
 class IsolateRolloutWorkers implements RolloutWorkers {
   IsolateRolloutWorkers(this._agentFor, this.size, {this.value});
 
-  final PlayerAgent Function(String playerId, int seat) _agentFor;
+  final AgentFactory _agentFor;
 
   /// Values the truncated rollouts' leaves (`leafAfter`).
   final LeafEvaluator? value;
@@ -54,11 +53,10 @@ class IsolateRolloutWorkers implements RolloutWorkers {
   ]);
 
   @override
-  Future<List<List<(double, double)?>>> rollOut(
+  Future<List<List<double>>> rollOut(
     GameEngineState base,
     List<Deal> deals,
-    Map<int, GameAction> actions,
-    int count, {
+    List<GameAction> actions, {
     int? leafAfter,
   }) async {
     final workers = await (_workers ??= _start());
@@ -66,7 +64,7 @@ class IsolateRolloutWorkers implements RolloutWorkers {
     for (final w in workers) {
       if (w.busy < worker.busy) worker = w;
     }
-    return worker.rollOut(base, deals, actions, count, leafAfter);
+    return worker.rollOut(base, deals, actions, leafAfter);
   }
 
   /// Stops the isolates (tests); the next search starts new ones.
@@ -84,8 +82,7 @@ typedef _Request = (
   SendPort reply,
   GameEngineState base,
   List<Deal> deals,
-  Map<int, GameAction> actions,
-  int count,
+  List<GameAction> actions,
   int? leafAfter,
 );
 
@@ -104,7 +101,7 @@ class _Worker {
   int busy = 0;
 
   static Future<_Worker> spawn(
-    PlayerAgent Function(String playerId, int seat) agentFor,
+    AgentFactory agentFor,
     LeafEvaluator? value,
   ) async {
     final ready = ReceivePort();
@@ -119,16 +116,15 @@ class _Worker {
     return _Worker(isolate, requests, errorPort.asBroadcastStream(), errorPort);
   }
 
-  Future<List<List<(double, double)?>>> rollOut(
+  Future<List<List<double>>> rollOut(
     GameEngineState base,
     List<Deal> deals,
-    Map<int, GameAction> actions,
-    int count,
+    List<GameAction> actions,
     int? leafAfter,
   ) async {
     busy++;
     final reply = ReceivePort();
-    _requests.send((reply.sendPort, base, deals, actions, count, leafAfter));
+    _requests.send((reply.sendPort, base, deals, actions, leafAfter));
     final failed = _errors.first.then<Object?>((error) {
       final [message, stack] = error! as List<Object?>;
       throw RemoteError('$message', '$stack');
@@ -136,7 +132,7 @@ class _Worker {
     final result = await Future.any([reply.first, failed]);
     reply.close();
     busy--;
-    return result! as List<List<(double, double)?>>;
+    return result! as List<List<double>>;
   }
 
   void close() {
@@ -144,22 +140,17 @@ class _Worker {
     _isolate.kill(priority: Isolate.immediate);
   }
 
-  static void _main(
-    (SendPort, PlayerAgent Function(String playerId, int seat), LeafEvaluator?)
-    init,
-  ) {
+  static void _main((SendPort, AgentFactory, LeafEvaluator?) init) {
     final (ready, agentFor, value) = init;
     final requests = ReceivePort();
     ready.send(requests.sendPort);
     requests.listen((message) async {
-      final (reply, base, deals, actions, count, leafAfter) =
-          message as _Request;
+      final (reply, base, deals, actions, leafAfter) = message as _Request;
       reply.send(
         await EndgameSearcher.rollOutWorlds(
           base,
           deals,
           actions,
-          count,
           agentFor,
           leafAfter: leafAfter,
           value: value,

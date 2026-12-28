@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/services/peer/peer_network.dart';
-import 'package:tichu/services/transport/dto/session_dto.dart' as session_dto;
+import 'package:tichu/services/transport/session_json.dart';
 
 const _inboxPrefix = 'tichu-inbox:';
 const _messageEvent = 'msg';
@@ -135,8 +135,7 @@ class SupabaseGameDirectory implements GameDirectory {
       params: {
         'p_join_code': joinCode,
         'p_is_public': listed,
-        'p_listing': session_dto.GameLobbyListEntryDto.fromDomain(listing)
-            .toJson(),
+        'p_listing': listEntryToJson(listing),
       },
     );
     return result;
@@ -165,9 +164,7 @@ class SupabaseGameDirectory implements GameDirectory {
         (
           hostId: row['host_user_id'] as String,
           game: _withJoinCode(
-            session_dto.GameLobbyListEntryDto.fromJson(
-              Map<String, dynamic>.from(row['listing'] as Map),
-            ).toDomain(),
+            listEntryFromJson(Map<String, dynamic>.from(row['listing'] as Map)),
             row['join_code'] as String,
           ),
         ),

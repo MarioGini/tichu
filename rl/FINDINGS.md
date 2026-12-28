@@ -40,6 +40,7 @@ error). Nets and bots are described in [README.md](README.md).
 | The same after merging develop (each single, pair and triplet listed once, whatever its suits), same deals | vs TichuBot **63.6 % ± 1.4, +212 ± 18**; vs Dave Orr **76.8 % ± 1.9, +429 ± 26**; vs v11 **78.0 % ± 2.0, +463 ± 27**: no clear change |
 | **v12 as shipped**: 56 rollouts and no simulated Tichu call, 10.8 ms of CPU per move (v11 9.5, the strongest v12 21.7), same deals | vs TichuBot **58.9 % ± 1.5, +156 ± 17**; vs the strongest v12 48.0 % ± 1.4, -58 ± 16 (400 x 2 each); vs v11 **74.0 % ± 2.2, +396 ± 27** (200 x 2) |
 | PPO run 5 (`tichu_q_ppo3`): on from ppo2 with run 4's settings, but v12's schupf net and call actors on all seats, fixed; 40 chunks of 2000 matches, 3 h on 4 cores | without search vs ppo2 every 5 chunks: 51.2, 52.1, 53.1, 52.9, 53.6, 54.4, 54.4, **54.2 % ± 0.5, +67 ± 6** (2500 deals x 2); in v12 with its search vs v12 with ppo2 **55.9 % ± 1.3, +46 ± 17**, vs TichuBot **62.7 % ± 1.5, +184 ± 18** (400 x 2 each; with ppo2 58.9 %, +156 on the same TichuBot deals) |
+| PPO run 6 (not shipped; `ppo-dec28/pool_actor_c40` in the training store): on from ppo3 with run 5's settings, a quarter of the matches against earlier actors (`--pool-share=0.25 --pool-every=5`) and the magnet (`--magnet=0.03 --magnet-every=10`); 40 chunks of 2000 matches. Best of three runs, and it changes two things at once | without search vs ppo3 on two sets of fresh deals: 51.5 and **51.5 % ± 0.5, +21 and +22 ± 6** (2500 x 2 each); in v12 with its search vs v12: 51.9 % ± 1.3, +45 ± 16 (400 x 2) |
 | Value net v2 (`tichu_value_v2`): v1 trained on over 4.6 M and 16.7 M positions of current games without search, then 3 passes over 1.6 M positions of v12's games with its search | RMSE on games with search 62.5 -> **62.0** points, all of it from the search games but 0.2 (65.6 -> 66.5 on games without); v12 with it vs v12, both with belief v7: 51.4, 51.5, together **51.5 % ± 0.9, +22 ± 12** (800 deals x 2) |
 | The search plays for the match (`MatchChance`): rollouts scored by the chance of winning the match at the totals, not by round points | v12 with it vs v12, both with belief v7: 51.2, 50.9, together **51.1 % ± 0.9, -22 ± 10** points a match (800 deals x 2); with the value net v2 too 52.8 % ± 0.9, 0 ± 11 (800 x 2) |
 | What the belief nets are worth in v12's search | v12 vs v12 dealing its worlds without one **62.3 % ± 1.5, +190 ± 20** (300 deals x 2); with the 2+HC Odd rule v4 loses to v2, which learned from that rule's games: 44.8 % ± 2.0, -56 ± 22 (200 x 2) |
@@ -69,6 +70,9 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   self-play deals): 49.9 % ± 0.3 head to head against the same training
   without it. The net uses it a little (50.7 % ± 0.2 against itself with it
   blanked), so the layout keeps it.
+- **More PPO with run 5's settings** (40 more chunks from ppo3, no search
+  vs ppo3, 2500 fresh deals x 2): 50.1 % ± 0.5, +11 ± 6. With `--lam=0.95`
+  instead of 0.5: 49.9 % ± 0.5, -4 ± 6. Run 6's pool and magnet moved on.
 - **A wider net (1024-512-256) with a card-holder task** (`--holders`),
   widened so that it first played the same: 49.2–49.6 % for the play net
   alone over 15 chunks, as at the start. The task's loss fell (0.886 to
@@ -164,6 +168,10 @@ therefore uses a panel and also asks for ≥ 50 % against the best.
   The same nets inside v11 (its search, belief and schupf; our play net
   and calls) against the shipped v11: **58.9 % ± 1.5, +97 ± 18** (400 deals).
 
+- **Where a PPO chunk's time goes.** On 4 cores without a GPU, 2000 matches:
+  24 s to play and replay, 170 s to learn (about 90 s the critic's values of
+  every decision, 50 s two actor epochs, 40 s the critic's own training).
+  Faster playouts hardly shorten it.
 - **Label noise.** Labels of one round share the deal and correlate (+0.4 to
   +0.5). Hold out whole matches and spread labels over many deals.
 - **Where v10 gained.** One move at a time it is no better than v8

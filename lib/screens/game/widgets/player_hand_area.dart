@@ -29,11 +29,9 @@ class PlayerHandArea extends StatelessWidget {
     required this.humanTichu,
     required this.humanGrandTichu,
     required this.isSchupfActive,
-    required this.hasSchupfReceipts,
+    required this.showSchupfReceipts,
     required this.schupfSelection,
-    required this.schupfSentCards,
     required this.schupfReceipts,
-    required this.schupfAckPending,
     required this.schupfCursorIndex,
     this.headerNote,
 
@@ -63,11 +61,9 @@ class PlayerHandArea extends StatelessWidget {
 
   // Schupf panel
   final bool isSchupfActive;
-  final bool hasSchupfReceipts;
+  final bool showSchupfReceipts;
   final SchupfSelection schupfSelection;
-  final List<Card> schupfSentCards;
   final List<SchupfReceipt> schupfReceipts;
-  final bool schupfAckPending;
   final int? schupfCursorIndex;
 
   /// Shown at the end of the hand's header.
@@ -171,14 +167,6 @@ class PlayerHandArea extends StatelessWidget {
               call: _call,
             );
 
-      final hasPendingSchupfReceiptTransition =
-          !isSchupfActive &&
-          !schupfAckPending &&
-          schupfSentCards.isNotEmpty &&
-          schupfReceipts.isEmpty;
-      final showSchupfReceiptPanel =
-          hasSchupfReceipts || hasPendingSchupfReceiptTransition;
-
       final baseContent = isSchupfActive
           ? SchupfPanel(
               hand: hand,
@@ -192,16 +180,15 @@ class PlayerHandArea extends StatelessWidget {
                 schupfCursorIndex: schupfCursorIndex,
               ),
             )
-          : showSchupfReceiptPanel
+          : showSchupfReceipts
           ? SchupfPanel(
               hand: hand,
               header: headerWidget,
               call: _call,
               mode: SchupfReceiptMode(
-                schupfSentCards: schupfSentCards,
+                sent: schupfSelection,
                 receipts: schupfReceipts,
                 onAcknowledge: onAcknowledgeSchupf,
-                schupfAckPending: schupfAckPending,
               ),
             )
           : handDisplay();

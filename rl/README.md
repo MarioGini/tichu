@@ -249,7 +249,7 @@ duel without search counts:
 
 ```bash
 dart compile exe lib/headless/search_labels.dart -o build/bin/search_labels
-build/bin/search_labels --net=NET --rate=0.25 --worlds=8 --leaf=none \
+build/bin/search_labels --net=NET --rate=0.25 --worlds=8 \
   --native-kernel=build/bin/libmlp_kernel.so < games.jsonl > rows/1.bin   # one per core
 rl/.venv/bin/python -m rl.play.search_train --data='rows/*.bin' --init=NET --output=taught.safetensors
 ```

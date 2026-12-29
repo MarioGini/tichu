@@ -119,6 +119,10 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   bad luck keeps that mean, so all moves but the net's own look worse than
   they are (17 points for seven equal moves). On such rows the training
   gained 0.00 ± 0.04.
+- **Labels played out to the round's end** (`search_labels --leaf=none`, 8 deals,
+  271 k decisions): the net learned their noise, +0.05 ± 0.07 points per decision
+  held out against +1.5 on positions it had seen. A close move's label is off by
+  ±41 points; cut by the value net, 16 deals cost the same and are off by ±12.
 - **Cutting the rollouts after 1 action instead of 8**: only a third less
   time, as the value net is the slow part; its strength was not measured.
 - **Schupf retrained on v10 play** (400 k labels): 51 %, not adopted.

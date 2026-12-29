@@ -227,6 +227,19 @@ rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12:search=off,net=rl/outputs/ppo/
   --b="--opponent-ai=v12:search=off" --deals=2500 --shards=4
 ```
 
+## Is the search a teacher?
+
+Before a net is trained on a search's moves: are they better than its own? `search_check`
+takes decisions from recorded games and plays the net's move and the search's out with
+the real hands, which the search does not see (one file per core, side by side):
+
+```bash
+dart compile exe lib/headless/search_check.dart -o build/bin/search_check
+build/bin/search_check --net=NET --rate=0.05 --native-kernel=build/bin/libmlp_kernel.so --native-bf16 \
+  --search=budget=56 --search=budget=448,leaf=none < games.jsonl > rows1.jsonl
+rl/.venv/bin/python -m rl.eval.search_check rows*.jsonl
+```
+
 ## Value net
 
 `tichu_value_v2` is a rank-token transformer (dim 128, 4 layers,

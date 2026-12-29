@@ -240,6 +240,20 @@ build/bin/search_check --net=NET --rate=0.05 --native-kernel=build/bin/libmlp_ke
 rl/.venv/bin/python -m rl.eval.search_check rows*.jsonl
 ```
 
+## Teaching the play net from the search
+
+`search_labels` plays every candidate move of a decision out in the same deals of the
+hidden cards (belief net), `play/search_train.py` moves the net towards the better ones,
+held near where it started. It scores matches held out in points per decision, but only a
+duel without search counts:
+
+```bash
+dart compile exe lib/headless/search_labels.dart -o build/bin/search_labels
+build/bin/search_labels --net=NET --rate=0.25 --worlds=8 --leaf=none \
+  --native-kernel=build/bin/libmlp_kernel.so < games.jsonl > rows/1.bin   # one per core
+rl/.venv/bin/python -m rl.play.search_train --data='rows/*.bin' --init=NET --output=taught.safetensors
+```
+
 ## Value net
 
 `tichu_value_v2` is a rank-token transformer (dim 128, 4 layers,

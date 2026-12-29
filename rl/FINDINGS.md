@@ -175,6 +175,12 @@ therefore uses a panel and also asks for ≥ 50 % against the best.
   alone: it still solves one-on-one endgames for both sides. That way the plain
   run above looked flat (50.1 % ± 0.5). `search=off` with 10,000 deals sees
   half a point, and a match takes 19 ms instead of 150 to 300.
+- **The search knows better moves than the play net**, judged with the real
+  hands (`search_check`, 19,014 decisions of run 6's net after 40 chunks, no
+  solver). It leaves the net's move at 15 to 18 % of them; points gained per
+  decision: 56 rollouts **+2.8 ± 0.4**, 448 +3.3 ± 0.4, 1792 +3.7 ± 0.4, 448
+  played out without the value net +4.0 ± 0.4 (+1.2 ± 0.4 over 56, paired). At about
+  14, 90, 300 and 215 ms a decision, more positions buy more than deeper searches.
 - **Label noise.** Labels of one round share the deal and correlate (+0.4 to
   +0.5). Hold out whole matches and spread labels over many deals.
 - **Where v10 gained.** One move at a time it is no better than v8

@@ -104,7 +104,7 @@ class OpponentDisplay extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _avatar(size: 34),
+            _avatar(),
             const SizedBox(width: 8),
             Column(
               mainAxisSize: MainAxisSize.min,
@@ -156,7 +156,7 @@ class OpponentDisplay extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _avatar(size: 34),
+        _avatar(),
         const SizedBox(height: 2),
         // A long name is cut off rather than shrinking the whole tile.
         ConstrainedBox(
@@ -200,7 +200,8 @@ class OpponentDisplay extends StatelessWidget {
 
   /// Round avatar (robot or initial) with a corner badge: a small card
   /// with the number of cards left, or once out a medal with the place.
-  Widget _avatar({required double size}) {
+  Widget _avatar() {
+    const size = 34.0;
     final ringColor = isFinished
         ? Colors.greenAccent
         : isActive

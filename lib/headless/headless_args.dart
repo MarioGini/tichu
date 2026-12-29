@@ -6,7 +6,7 @@ enum _OutputFormat {
   summary('summary'),
   none('none');
 
-  const _OutputFormat(this.flag);
+  _OutputFormat(this.flag);
 
   final String flag;
 }

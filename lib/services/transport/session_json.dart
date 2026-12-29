@@ -9,8 +9,6 @@ import 'package:tichu/services/transport/game_json.dart';
 
 Json connectionToJson(GameMatchConnectionSnapshot snapshot) => {
   'state': snapshot.state.name,
-  'detail': snapshot.detail,
-  'updatedAt': snapshot.updatedAt?.toIso8601String(),
 };
 
 Json matchViewToJson(GameMatchView view) => {

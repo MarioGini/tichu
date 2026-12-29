@@ -19,7 +19,6 @@ class SupabaseTableProjectionStore implements GameTableProjectionStore {
       table: lobbyViewTable,
       scopeColumn: 'lobby_id',
       scopeValue: lobbyId,
-      keyColumn: 'access_token',
       keepKeys: views.map((view) => view.accessToken).toSet(),
       rows: [for (final view in views) _lobbyRow(view)],
       onConflict: 'lobby_id,access_token',
@@ -35,7 +34,6 @@ class SupabaseTableProjectionStore implements GameTableProjectionStore {
       table: matchViewTable,
       scopeColumn: 'match_id',
       scopeValue: matchId,
-      keyColumn: 'access_token',
       keepKeys: views.map((view) => view.accessToken).toSet(),
       rows: [for (final view in views) _matchRow(view)],
       onConflict: 'match_id,access_token',
@@ -51,7 +49,6 @@ class SupabaseTableProjectionStore implements GameTableProjectionStore {
       table: connectionViewTable,
       scopeColumn: 'match_id',
       scopeValue: matchId,
-      keyColumn: 'access_token',
       keepKeys: views.map((view) => view.accessToken).toSet(),
       rows: [for (final view in views) _connectionRow(view)],
       onConflict: 'match_id,access_token',
@@ -71,18 +68,17 @@ class SupabaseTableProjectionStore implements GameTableProjectionStore {
     required String table,
     required String scopeColumn,
     required String scopeValue,
-    required String keyColumn,
     required Set<String> keepKeys,
     required List<Map<String, dynamic>> rows,
     required String onConflict,
   }) async {
     final existingRows = await _client
         .from(table)
-        .select(keyColumn)
+        .select('access_token')
         .eq(scopeColumn, scopeValue);
     final existingKeys = <String>{
       for (final row in _decodeRows(existingRows))
-        if (row[keyColumn] is String) row[keyColumn] as String,
+        if (row['access_token'] case final String key) key,
     };
 
     final staleKeys = existingKeys.difference(keepKeys);
@@ -91,7 +87,7 @@ class SupabaseTableProjectionStore implements GameTableProjectionStore {
           .from(table)
           .delete()
           .eq(scopeColumn, scopeValue)
-          .eq(keyColumn, staleKey);
+          .eq('access_token', staleKey);
     }
 
     if (rows.isEmpty) {

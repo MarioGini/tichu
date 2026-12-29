@@ -12,7 +12,6 @@ import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/wasm_mlp_kernel.dart';
 import 'package:tichu/agents/nn/wasm_transformer_kernel.dart';
-import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/services/local/ai_turn_runner.dart';
@@ -71,24 +70,14 @@ abstract final class AppBots {
       '${ShippedBots.grandActorAsset}; dragon: rules';
 
   /// A match runtime on [engine] whose bots are these: [bots], with
-  /// their [search], or those of
-  /// [agentFactory] (the workers hold [current]'s bots: not for those;
-  /// the rollouts start after the schupf, so [schupf] does not matter
-  /// there).
-  static LocalMatchRuntime matchRuntime({
-    required GameEngine engine,
-    AgentFactory? agentFactory,
-  }) => LocalMatchRuntime(
-    engine: engine,
-    // Looks [bots] up at every build: [schupf] may change between rounds.
-    agentFactory: agentFactory ?? (seat) => bots.build(seat),
-    search: agentFactory == null
-        ? search
-        : () => switch (search()) {
-            null => null,
-            final own => (belief: own.belief, value: own.value, workers: null),
-          },
-  );
+  /// their [search].
+  static LocalMatchRuntime matchRuntime({required GameEngine engine}) =>
+      LocalMatchRuntime(
+        engine: engine,
+        // Looks [bots] up at every build: [schupf] may change between rounds.
+        agentFactory: (seat) => bots.build(seat),
+        search: search,
+      );
 
   static Future<void>? _loading;
 

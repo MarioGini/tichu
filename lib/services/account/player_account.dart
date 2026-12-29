@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:meta/meta.dart';
 
 /// The player using this device. Anonymous for now: created on first launch
@@ -77,20 +75,10 @@ class PlayerAccount {
   int get hashCode => Object.hash(id, displayName, createdAt, isAnonymous);
 }
 
-/// Random (version 4) UUID.
-String newAccountId([Random? random]) {
-  final r = random ?? Random.secure();
-  final b = List<int>.generate(16, (_) => r.nextInt(256));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  final hex = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
-      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
-}
-
-/// Trims a display name and limits it to [maxLength] characters; empty
+/// Trims a display name and limits it to 24 characters; empty
 /// names fall back to [PlayerAccount.defaultDisplayName].
-String normalizeDisplayName(String name, {int maxLength = 24}) {
+String normalizeDisplayName(String name) {
+  const maxLength = 24;
   final trimmed = name.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (trimmed.isEmpty) return PlayerAccount.defaultDisplayName;
   // Count code points, like Postgres char_length, so an emoji is never

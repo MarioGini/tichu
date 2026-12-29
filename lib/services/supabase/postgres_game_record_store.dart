@@ -65,21 +65,6 @@ set complete = excluded.complete, summary = excluded.summary,
   );
 
   @override
-  Future<Map<String, Object?>?> load(String id) => _withConnection((
-    connection,
-  ) async {
-    final result = await connection.execute(
-      Sql.named('select record from public.tichu_game_records where id = @id'),
-      parameters: <String, Object?>{'id': id},
-    );
-    if (result.isEmpty) return null;
-    final raw = result.first[0];
-    return Map<String, Object?>.from(
-      (raw is String ? jsonDecode(raw) : raw)! as Map,
-    );
-  });
-
-  @override
   String describeLocation(String id) =>
       "public.tichu_game_records where id = '$id'";
 }

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tichu/app_version.dart';
 import 'package:tichu/services/supabase/supabase_app_client.dart';
 
@@ -35,15 +34,10 @@ class NoClientLog implements ClientLog {
 /// (`supabase/migrations/*_tichu_client_logs.sql`) in batches, best effort:
 /// a failed upload drops its batch, the game goes on.
 class SupabaseClientLog implements ClientLog {
-  SupabaseClientLog({
-    Future<SupabaseClient> Function()? client,
-    this.batchDelay = const Duration(seconds: 3),
-  }) : _client = client ?? appSupabaseClient;
-
   static const table = 'tichu_client_logs';
 
-  final Future<SupabaseClient> Function() _client;
-  final Duration batchDelay;
+  static const _batchDelay = Duration(seconds: 3);
+
   final List<Map<String, Object?>> _pending = [];
   Timer? _timer;
 
@@ -64,7 +58,7 @@ class SupabaseClientLog implements ClientLog {
         'app': appVersion,
       },
     });
-    _timer ??= Timer(batchDelay, () => unawaited(_flush()));
+    _timer ??= Timer(_batchDelay, () => unawaited(_flush()));
   }
 
   Future<void> _flush() async {
@@ -73,7 +67,7 @@ class SupabaseClientLog implements ClientLog {
     _pending.clear();
     if (rows.isEmpty) return;
     try {
-      final client = await _client();
+      final client = await appSupabaseClient();
       await client.from(table).insert(rows);
     } on Exception catch (error) {
       // Offline, or the table is missing: diagnostics are not worth more.

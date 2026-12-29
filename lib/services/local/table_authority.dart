@@ -195,7 +195,6 @@ class TableAuthority extends _LocalTableBase
     _emitLobby(lobby);
   }
 
-  @override
   Future<void> sendHeartbeat(
     String lobbyId, {
     required String accessToken,

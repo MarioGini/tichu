@@ -88,6 +88,6 @@ LeafEvaluator loadLeafEvaluator(
       ValueTransformer.fromSafetensorsBytes(bytes, encoder: encoder),
     );
   }
-  final (network, _, scale) = Mlp.fromSafetensorsBytes(bytes);
+  final (network, scale) = Mlp.fromSafetensorsBytes(bytes);
   return MlpLeafEvaluator(ValueModel(network, scale: scale));
 }

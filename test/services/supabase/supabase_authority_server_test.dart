@@ -25,7 +25,7 @@ void main() {
     });
 
     tearDown(() async {
-      await authorityServer.close(force: true);
+      await authorityServer.close();
     });
 
     test(

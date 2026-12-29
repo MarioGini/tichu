@@ -3,12 +3,6 @@ import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 
-abstract interface class WishStrategy {
-  /// The face [seat] wishes when playing the Mah Jong; [passed] is the
-  /// player's own schupf this round, if known.
-  CardFace selectWish(GameSnapshot snapshot, int seat, {SchupfAction? passed});
-}
-
 /// Wishes only a face that binds someone else: one the own hand lacks and
 /// of which some card is still unplayed. A wish for a face whose cards are
 /// all played or held by the wisher binds nobody and stays on the table
@@ -28,10 +22,11 @@ abstract interface class WishStrategy {
 /// Never the face of a card passed to the partner that is still unplayed:
 /// the partner is known to hold it and the wish would bind them. No wish
 /// at all once both opponents are out: it could only bind the partner.
-class DefaultWishStrategy implements WishStrategy {
-  const DefaultWishStrategy();
+class WishStrategy {
+  const WishStrategy();
 
-  @override
+  /// The face [seat] wishes when playing the Mah Jong; [passed] is the
+  /// player's own schupf this round, if known.
   CardFace selectWish(GameSnapshot snapshot, int seat, {SchupfAction? passed}) {
     final hands = snapshot.hands;
     final hand = hands[seat];

@@ -9,11 +9,7 @@ import 'package:tichu/services/request_rejected_exception.dart';
 /// Talks to the devices hosting the games this device joined: requests
 /// with answers, and watches that the host pushes every change of.
 class PeerClient {
-  PeerClient(
-    this._network, {
-    this.timeout = const Duration(seconds: 10),
-    this.renewInterval = const Duration(seconds: 10),
-  }) {
+  PeerClient(this._network, {this.timeout = const Duration(seconds: 10)}) {
     _inboxSubscription = _network.inbox.listen(_onMessage);
   }
 
@@ -24,7 +20,7 @@ class PeerClient {
 
   /// How often a watch is renewed; the host ends watches not renewed and
   /// counts a player gone whose watches all ended.
-  final Duration renewInterval;
+  static const _renewInterval = Duration(seconds: 10);
 
   late final StreamSubscription<Map<String, dynamic>> _inboxSubscription;
   final Map<String, Completer<Map<String, dynamic>>> _pending = {};
@@ -108,7 +104,6 @@ class PeerClient {
     );
     watch = _Watch(
       controller: controller,
-      renewInterval: renewInterval,
       renewOnce: () => request(host, action, watchBody),
     );
     return controller.stream;
@@ -146,12 +141,11 @@ class PeerClient {
 }
 
 class _Watch {
-  _Watch({
-    required this.controller,
-    required Duration renewInterval,
-    required this.renewOnce,
-  }) {
-    _timer = Timer.periodic(renewInterval, (_) => unawaited(renew()));
+  _Watch({required this.controller, required this.renewOnce}) {
+    _timer = Timer.periodic(
+      PeerClient._renewInterval,
+      (_) => unawaited(renew()),
+    );
   }
 
   final StreamController<Map<String, dynamic>> controller;

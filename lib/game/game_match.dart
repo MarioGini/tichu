@@ -2,25 +2,13 @@ import 'package:meta/meta.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 
-enum GameMatchConnectionState {
-  connecting,
-  live,
-  reconnecting,
-  offline,
-  closed,
-}
+enum GameMatchConnectionState { connecting, live, closed }
 
 @immutable
 class GameMatchConnectionSnapshot {
   final GameMatchConnectionState state;
-  final String? detail;
-  final DateTime? updatedAt;
 
-  const GameMatchConnectionSnapshot({
-    required this.state,
-    this.detail,
-    this.updatedAt,
-  });
+  const GameMatchConnectionSnapshot({required this.state});
 }
 
 @immutable
@@ -91,11 +79,6 @@ class RoundSummaryAcknowledgement {
 /// loops do not double-apply turns.
 abstract interface class GameMatchService {
   Stream<GameMatchView> watchMatch(
-    String matchId, {
-    required String accessToken,
-  });
-
-  Stream<GameMatchConnectionSnapshot> watchConnection(
     String matchId, {
     required String accessToken,
   });

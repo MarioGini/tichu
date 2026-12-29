@@ -18,7 +18,6 @@ mixin _LocalMatchApi on _LocalTableBase
     );
   }
 
-  @override
   Stream<GameMatchConnectionSnapshot> watchConnection(
     String matchId, {
     required String accessToken,

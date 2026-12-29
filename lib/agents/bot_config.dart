@@ -22,7 +22,6 @@ import 'package:tichu/agents/tichu_call_strategy.dart';
 /// headless runner from files.
 class LoadedNet {
   final Mlp network;
-  final double targetMean;
   final double targetStd;
 
   /// The belief net a play net with belief inputs carries
@@ -30,13 +29,12 @@ class LoadedNet {
   /// probabilities follow the state features. Null for other nets.
   final Mlp? belief;
 
-  const LoadedNet(this.network, this.targetMean, this.targetStd, {this.belief});
+  const LoadedNet(this.network, this.targetStd, {this.belief});
 
   factory LoadedNet.fromBytes(Uint8List bytes) {
-    final (net, mean, std) = Mlp.fromSafetensorsBytes(bytes);
+    final (net, std) = Mlp.fromSafetensorsBytes(bytes);
     return LoadedNet(
       net,
-      mean,
       std,
       belief: Mlp.carries(bytes, Mlp.beliefPrefix)
           ? Mlp.fromSafetensorsBytes(bytes, prefix: Mlp.beliefPrefix).$1

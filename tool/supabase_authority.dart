@@ -104,7 +104,7 @@ Future<void> main(List<String> args) async {
 
   stdout.writeln('Shutting down authority server.');
   tableService.dispose();
-  await authorityServer.close(force: true);
+  await authorityServer.close();
 }
 
 Future<SupabaseTableProjectionStore?> _createProjectionStore({

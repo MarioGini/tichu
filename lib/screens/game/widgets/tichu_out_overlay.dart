@@ -161,7 +161,7 @@ enum Celebration {
     ],
   );
 
-  const Celebration(
+  Celebration(
     this.label, {
     required this.colors,
     required this.seconds,

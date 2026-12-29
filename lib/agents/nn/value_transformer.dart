@@ -89,10 +89,6 @@ class ValueTransformer {
       inputs,
       simd: simd,
     );
-    LayerNorm norm(String name) => LayerNorm(
-      file.tensor('$name.weight', [dim]),
-      file.tensor('$name.bias', [dim]),
-    );
     SparseLinear embedding(String name, int inputs) => SparseLinear(
       file.tensor('$name.weight', [dim, inputs]),
       file.tensor('$name.bias', [dim]),
@@ -120,7 +116,10 @@ class ValueTransformer {
       file.tensor('seat.weight', [4, dim]),
       embedding('structure', handStructureCount),
       embedding('public', _publicCount + (context ? endgameContextCount : 0)),
-      norm('norm'),
+      LayerNorm(
+        file.tensor('norm.weight', [dim]),
+        file.tensor('norm.bias', [dim]),
+      ),
       linear('head.0', dim, dim),
       linear('head.2', factored ? 2 * outcomeClasses : 1, dim),
     );

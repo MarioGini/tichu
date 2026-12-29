@@ -64,10 +64,7 @@ class GameRecord {
     required this.id,
     required this.players,
     required this.targetScore,
-    this.botDescription,
-    DateTime? createdAt,
-  }) : createdAt = createdAt ?? DateTime.now().toUtc(),
-       updatedAt = createdAt ?? DateTime.now().toUtc();
+  });
 
   final String id;
 
@@ -78,8 +75,8 @@ class GameRecord {
   /// The bots the game started with, then what changed and from which round
   /// ([noteBots]).
   String? botDescription;
-  final DateTime createdAt;
-  DateTime updatedAt;
+  final DateTime createdAt = DateTime.now().toUtc();
+  late DateTime updatedAt = createdAt;
 
   /// Compact per-round logs: the stored form of the game.
   final List<RoundLog> roundLogs = [];

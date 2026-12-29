@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tichu/game/record/uuid.dart';
 import 'package:tichu/services/account/player_account.dart';
 import 'package:tichu/services/supabase/supabase_app_client.dart';
 
@@ -24,12 +25,8 @@ AccountService createAccountService() => supabaseConfigured
 /// Keeps the account in local storage (shared_preferences; localStorage on
 /// web), so the device is recognised again as long as its app data is kept.
 class LocalAccountService implements AccountService {
-  LocalAccountService({DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
-
   static const storageKey = 'account.local';
 
-  final DateTime Function() _clock;
   PlayerAccount? _cached;
 
   @override
@@ -40,9 +37,9 @@ class LocalAccountService implements AccountService {
     if (stored != null) return _cached = stored;
     return save(
       PlayerAccount(
-        id: newAccountId(),
+        id: generateUuidV4(),
         displayName: PlayerAccount.defaultDisplayName,
-        createdAt: _clock().toUtc(),
+        createdAt: DateTime.now().toUtc(),
       ),
     );
   }

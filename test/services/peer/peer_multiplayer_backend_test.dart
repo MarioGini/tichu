@@ -122,7 +122,7 @@ void main() {
     final handle = await createGame(visibility: GameLobbyVisibility.private);
     final code = await joinCodeOf(handle);
     await _eventually(
-      () async => hub.connect('x').directory.findHost(code),
+      () => hub.connect('x').directory.findHost(code),
       (host) => host != null,
     );
 
@@ -472,7 +472,7 @@ void main() {
       ),
     );
     await _eventually(
-      () async => hub.connect('x').directory.findHost(code),
+      () => hub.connect('x').directory.findHost(code),
       (host) => host == null,
     );
   });
@@ -484,7 +484,7 @@ void main() {
     final handle = await createGame(visibility: GameLobbyVisibility.private);
     final code = await joinCodeOf(handle);
     await _eventually(
-      () async => hub.connect('x').directory.findHost(code),
+      () => hub.connect('x').directory.findHost(code),
       (host) => host != null,
     );
     final guestHandle = await guest.sessionService.joinLobby(

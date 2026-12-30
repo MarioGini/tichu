@@ -6,9 +6,8 @@ import 'package:tichu/screens/game/widgets/overlay_effects.dart';
 /// Shown over the table when a bomb is played. It never blocks input and
 /// removes itself via [onDone].
 ///
-/// Timed to `assets/sfx/bomb.mp3`: the blast hits at once, rumbles for about
-/// a second, two aftershocks land at 2.4 s and 2.7 s, and the sound dies
-/// away after 3 s.
+/// Timed to `assets/sfx/bomb.mp3`: the blast hits at once and rumbles on, two
+/// aftershocks land at 2.4 s and 2.7 s, and the sound dies away after 3 s.
 class BombOverlay extends StatefulWidget {
   const BombOverlay({super.key, required this.onDone});
 

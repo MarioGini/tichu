@@ -85,9 +85,13 @@ def to_come(x: torch.Tensor) -> torch.Tensor:
 class HandHead(nn.Module):
     """The odds of each card's holder, given the cards dealt before it."""
 
-    def __init__(self, dim: int, hidden: int) -> None:
-        """Build the head for belief tokens of ``dim``, with a state of ``hidden``; it starts as the room rule."""
+    def __init__(self, dim: int, hidden: int, mixes: tuple[int, int] = (CARD_MIX, STATE_MIX)) -> None:
+        """Build the head for belief tokens of ``dim``, with a state of ``hidden``; it starts as the room rule.
+
+        ``mixes``: how many numbers the small layer reads of a card's token and of the state.
+        """
         super().__init__()
+        self.mixes = mixes
         self.room = nn.Parameter(torch.ones(HOLDERS))
         self.start = nn.Linear(dim, hidden)
         self.left = nn.Linear(HOLDERS, hidden, bias=False)
@@ -96,9 +100,9 @@ class HandHead(nn.Module):
         self.token_read = nn.Linear(dim, SUITS * HOLDERS * hidden)
         self.near_read = nn.Parameter(torch.zeros(CARDS, HOLDERS, NEAR))
         self.token_near = nn.Linear(dim, HOLDERS * NEAR)
-        self.card_mix = nn.Linear(dim, SUITS * CARD_MIX)
-        self.state_mix = nn.Linear(hidden, HOLDERS * STATE_MIX)
-        self.mix = nn.Linear(CARD_MIX + STATE_MIX + NEAR, MIXED)
+        self.card_mix = nn.Linear(dim, SUITS * mixes[0])
+        self.state_mix = nn.Linear(hidden, HOLDERS * mixes[1])
+        self.mix = nn.Linear(sum(mixes) + NEAR, MIXED)
         self.out = nn.Linear(MIXED, 1, bias=False)
         for layer in (self.token_read, self.token_near):
             nn.init.zeros_(layer.weight)
@@ -132,9 +136,9 @@ class HandHead(nn.Module):
         x += (around * (self.near_read[ORDER] + self.near_weights(y))).sum(-1)
 
         # This layer counts the special cards in the order of the deal.
-        card = self.card_mix(y[:, 1:]).view(n, RANKS + 1, SUITS, CARD_MIX).flip(1).flatten(1, 2)
+        card = self.card_mix(y[:, 1:]).view(n, RANKS + 1, SUITS, -1).flip(1).flatten(1, 2)
         card = card[:, :, None].expand(-1, -1, HOLDERS, -1)
-        mixed = self.mix(torch.cat([card, self.state_mix(state).view(n, CARDS, HOLDERS, STATE_MIX), around], -1))
+        mixed = self.mix(torch.cat([card, self.state_mix(state).view(n, CARDS, HOLDERS, -1), around], -1))
         x += self.out(mixed.relu())[..., 0]
 
         logp = x.masked_fill(left <= to_come(hot * sure), -1e9).log_softmax(-1)
@@ -148,9 +152,9 @@ class HandHead(nn.Module):
     def tensors(self) -> dict[str, torch.Tensor]:
         """Return what Dart ``HandHead`` reads: the products of weights that no decision changes, multiplied out."""
         room = self.left.weight.T / HAND
-        card, state, around = self.mix.weight.split([CARD_MIX, STATE_MIX, NEAR], 1)
-        cards = self.card_mix.weight.view(SUITS, CARD_MIX, -1)
-        states = self.state_mix.weight.view(HOLDERS, STATE_MIX, -1)
+        card, state, around = self.mix.weight.split([*self.mixes, NEAR], 1)
+        cards = self.card_mix.weight.view(SUITS, self.mixes[0], -1)
+        states = self.state_mix.weight.view(HOLDERS, self.mixes[1], -1)
         return {
             "room": self.room,
             "start.weight": self.start.weight,
@@ -164,12 +168,38 @@ class HandHead(nn.Module):
             "token_near.weight": self.token_near.weight,
             "token_near.bias": self.token_near.bias,
             "mix_card.weight": (card @ cards).flatten(0, 1),
-            "mix_card.bias": (self.card_mix.bias.view(SUITS, CARD_MIX) @ card.T + self.mix.bias).flatten(),
+            "mix_card.bias": (self.card_mix.bias.view(SUITS, -1) @ card.T + self.mix.bias).flatten(),
             "mix_state.weight": (state @ states).flatten(0, 1),
-            "mix_state.bias": (self.state_mix.bias.view(HOLDERS, STATE_MIX) @ state.T).flatten(),
+            "mix_state.bias": (self.state_mix.bias.view(HOLDERS, -1) @ state.T).flatten(),
             "mix_near": around.T,
             "out": self.out.weight[0],
         }
+
+
+def load_head(path: Path) -> HandHead:
+    """Load the head in the belief net's file ``path``, to train it further.
+
+    The file holds the small layer's weights multiplied out: the small layer's part for the card and the state
+    becomes the identity, and they give its inputs directly.
+    """
+    old = {k.removeprefix(HANDS): v.float() for k, v in load_file(str(path)).items() if k.startswith(HANDS)}
+    hidden, dim = old["start.weight"].shape
+    head = HandHead(dim, hidden, (MIXED, MIXED))
+    one = torch.eye(MIXED)
+    state = {
+        **{k: old[k] for k in head.state_dict() if k in old},
+        "left.weight": old["start_room"].T * HAND,
+        "dealt": old["dealt"] + old["start_room"],
+        "card_mix.weight": old["mix_card.weight"],
+        "card_mix.bias": old["mix_card.bias"],
+        "state_mix.weight": old["mix_state.weight"],
+        "state_mix.bias": old["mix_state.bias"],
+        "mix.weight": torch.cat([one, one, old["mix_near"].T], 1),
+        "mix.bias": torch.zeros(MIXED),
+        "out.weight": old["out"][None],
+    }
+    head.load_state_dict(state)
+    return head
 
 
 def add_hands(belief: Path, head: HandHead, output: Path) -> None:
@@ -235,7 +265,8 @@ def main() -> None:
     p.add_argument("--tokens", type=Path, required=True)
     p.add_argument("--belief", type=Path, required=True, help="the trained belief transformer")
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--hidden", type=int, default=32)
+    p.add_argument("--init", type=Path, help="go on from the head in this belief net's file")
+    p.add_argument("--hidden", type=int, default=32, help="of a new head")
     p.add_argument("--epochs", type=int, default=3)
     p.add_argument("--lr", type=float, default=3e-3)
     p.add_argument("--val-files", type=int, default=3)
@@ -245,8 +276,9 @@ def main() -> None:
         p.error("--belief must be a transformer")
     files = [token_rows(f, net, args.tokens) for f in sorted(Path(args.data).parent.glob(Path(args.data).name))]
     va, tr = load_tokens(files[: args.val_files]), load_tokens(files[args.val_files :])
-    head = HandHead(tr["y"].shape[-1], args.hidden)
-    print(f"{len(tr['h'])} positions; room rule alone {held_out(head, va):.4f} nats per card", flush=True)
+    head = load_head(args.init) if args.init else HandHead(tr["y"].shape[-1], args.hidden)
+    name = str(args.init or "room rule alone")
+    print(f"{len(tr['h'])} positions; {name} {held_out(head, va):.4f} nats per card", flush=True)
     start = time.time()
 
     def loss(i: torch.Tensor) -> torch.Tensor:

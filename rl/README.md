@@ -314,7 +314,7 @@ build/bin/headless --ai=v12 --opponent-ai=v12 --seed=1 --episodes=20 --target-sc
     --native-kernel=build/bin/libmlp_kernel.so --native-bf16 --output=rl/outputs/belief/search/c00001.games.jsonl
 # then the hand head, into a copy of the net's file
 rl/.venv/bin/python -m rl.value.hand_head --data='rl/outputs/belief/rows/*.npz' --tokens=rl/outputs/belief/tokens \
-    --belief=rl/outputs/belief/belief.safetensors --output=rl/outputs/belief/belief_hands.safetensors
+    --belief=rl/outputs/belief/belief.safetensors --output=rl/outputs/belief/belief_hands.safetensors  # --init=OLD: go on from its head
 ```
 
 Held out on games with the search, in nats per unseen card I did not pass: v7 0.783, v6 0.816. The former v2,

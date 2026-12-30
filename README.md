@@ -101,12 +101,3 @@ rl/.venv/bin/ty check
 - [deploy/authority/README.md](deploy/authority/README.md): the former
   game server, not used by the app
 - [rl/README.md](rl/README.md): training the AI and running bot matches
-
-## License
-
-The code is under the [MIT License](LICENSE). It does not cover:
-
-- the card images in `assets/cards/` and the sounds `assets/sfx/bomb.mp3` and
-  `assets/sfx/dog.mp3`, which may belong to others
-- the Roboto font in `assets/fonts/`, which has
-  [its own license](assets/fonts/Roboto_LICENSE.txt)

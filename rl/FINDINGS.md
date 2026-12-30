@@ -123,6 +123,12 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   271 k decisions): the net learned their noise, +0.05 ± 0.07 points per decision
   held out against +1.5 on positions it had seen. A close move's label is off by
   ±41 points; cut by the value net, 16 deals cost the same and are off by ±12.
+- **Labels cut by the value net, for the same small net** (8 deals, run 6's net
+  after 40 chunks, no search in play): held out +0.06 ± 0.04 points per decision
+  from 274 k decisions, +0.15 ± 0.03 from 1 M (+1.12 on seen positions; picking by half
+  of the deals: +1.26 ± 0.10). In 10,000 duplicate deals 50.5 % ± 0.2, +4 ± 3 points
+  per match, for two hours of labels; PPO gave +26 in 40 chunks. A net of
+  1024-512-256 learned less (+0.05 ± 0.02).
 - **Cutting the rollouts after 1 action instead of 8**: only a third less
   time, as the value net is the slow part; its strength was not measured.
 - **Schupf retrained on v10 play** (400 k labels): 51 %, not adopted.

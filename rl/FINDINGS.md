@@ -129,6 +129,13 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   of the deals: +1.26 ± 0.10). In 10,000 duplicate deals 50.5 % ± 0.2, +4 ± 3 points
   per match, for two hours of labels; PPO gave +26 in 40 chunks. A net of
   1024-512-256 learned less (+0.05 ± 0.02).
+- **Belief and value nets retrained on the newest net's games** (not shipped; `latest-dec30`
+  in the training store: nets and records): 6,000 matches of v12 with run 6's net after 40 chunks
+  and its search, 1.7 M rows; belief v7 2 more passes (lr 1e-4) and its hand head 2, value
+  v2 3 passes. Held out on 500 of these matches: belief 0.798 -> 0.780 nats per card, dealing
+  whole hands 0.632 -> 0.630, value RMSE 61.5 -> 61.1 points. v12 with all three nets vs v12
+  50.8 % ± 0.7, +16 ± 9 (1500 fresh deals x 2). The old nets were not out of date: as good on
+  the new net's games as on ppo3's (0.785 and 0.784 nats, 67.2 and 66.8 points, no search).
 - **The same 1 M labels for a net that reads the moves in order** (belief v7's encoder,
   trained further, and a head per move that corrects the play net's points; 0.86 M
   parameters, 3 passes in 2 hours, not kept): +0.04 ± 0.02 held out, the small net

@@ -129,6 +129,11 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   of the deals: +1.26 ± 0.10). In 10,000 duplicate deals 50.5 % ± 0.2, +4 ± 3 points
   per match, for two hours of labels; PPO gave +26 in 40 chunks. A net of
   1024-512-256 learned less (+0.05 ± 0.02).
+- **The same 1 M labels for a net that reads the moves in order** (belief v7's encoder,
+  trained further, and a head per move that corrects the play net's points; 0.86 M
+  parameters, 3 passes in 2 hours, not kept): +0.04 ± 0.02 held out, the small net
+  +0.12 ± 0.03 after as many. It had hardly learned the seen positions either (+0.12
+  against +0.75), so it is no proof that the moves' order is worthless.
 - **Cutting the rollouts after 1 action instead of 8**: only a third less
   time, as the value net is the slow part; its strength was not measured.
 - **Schupf retrained on v10 play** (400 k labels): 51 %, not adopted.

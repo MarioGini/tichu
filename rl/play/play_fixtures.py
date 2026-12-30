@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 import torch
@@ -24,7 +25,10 @@ def main() -> None:
     play = QNetwork(TOTAL_FEATURE_COUNT + 56 * 3, [4])
     belief = QNetwork(STATE_FEATURE_COUNT, [4], 56 * 3)
     export_safetensors(play, FIXTURE, target_std=100.0)
-    embed_belief(FIXTURE, belief)
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "belief.safetensors"
+        export_safetensors(belief, path)
+        embed_belief(FIXTURE, path)
 
 
 if __name__ == "__main__":

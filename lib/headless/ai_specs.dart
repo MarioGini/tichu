@@ -172,7 +172,10 @@ TichuAi _v12(
       File(options[key] ?? asset).readAsBytesSync();
 
   final shipped = ShippedBots.config(
-    play: LoadedNet.fromBytes(net('net', ShippedBots.playPolicyAsset)),
+    play: LoadedNet.fromBytes(
+      net('net', ShippedBots.playPolicyAsset),
+      encoder: transformerEncoder,
+    ),
     schupfNet: SchupfNet(
       LoadedNet.fromBytes(net('schupf-net', ShippedBots.schupfNetAsset))
           .network,

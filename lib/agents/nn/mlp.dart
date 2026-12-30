@@ -352,16 +352,6 @@ class Mlp {
 
   // ── Safetensors loading ─────────────────────────────────────────────────
 
-  /// The prefix of the belief net a play net file carries (`rl/common/qnet.py`
-  /// `BELIEF_PREFIX`): a play net that reads a belief net's outputs runs
-  /// with the one it was trained with.
-  static const beliefPrefix = 'belief.';
-
-  /// Whether the safetensors file [bytes] carries a net under [prefix].
-  static bool carries(Uint8List bytes, String prefix) =>
-      (_header(bytes).$1['__metadata__'] as Map<String, dynamic>? ?? const {})
-          .containsKey('${prefix}layer_sizes');
-
   /// The string metadata (`__metadata__`) of the safetensors file [bytes].
   static Map<String, String> metadataOf(Uint8List bytes) => {
     for (final MapEntry(:key, :value)
@@ -387,32 +377,29 @@ class Mlp {
   ///
   /// The weights in float32 or float16 ([Safetensors]).
   ///
-  /// Returns `(mlp, targetMean, targetStd)`. With [prefix] the net the
-  /// file carries under it (tensors `{prefix}layer.*`, metadata
-  /// `{prefix}layer_sizes`; [beliefPrefix]: a play net's belief net).
-  static (Mlp, double, double) fromSafetensorsBytes(
-    Uint8List bytes, {
-    String prefix = '',
-  }) {
-    final file = Safetensors.parse(bytes);
-    final layerSizes = (jsonDecode(
-      file.metadata['${prefix}layer_sizes'] ?? '[]',
-    ) as List).cast<int>();
+  /// Returns `(mlp, targetMean, targetStd)`.
+  static (Mlp, double, double) fromSafetensorsBytes(Uint8List bytes) =>
+      fromSafetensors(Safetensors.parse(bytes));
+
+  /// The net of [file], as [fromSafetensorsBytes].
+  static (Mlp, double, double) fromSafetensors(Safetensors file) {
+    final layerSizes =
+        (jsonDecode(file.metadata['layer_sizes'] ?? '[]') as List).cast<int>();
     double number(String key, double fallback) =>
-        double.tryParse(file.metadata['$prefix$key'] ?? '') ?? fallback;
+        double.tryParse(file.metadata[key] ?? '') ?? fallback;
     final targetMean = number('target_mean', 0);
     final targetStd = number('target_std', 1);
 
     if (layerSizes.length < 2) {
-      throw StateError('Invalid safetensors: ${prefix}layer_sizes=$layerSizes');
+      throw StateError('Invalid safetensors: layer_sizes=$layerSizes');
     }
 
     final weights = <Float64List>[];
     final biases = <Float64List>[];
     for (var l = 0; l < layerSizes.length - 1; l++) {
       final [inputs, outputs] = layerSizes.sublist(l, l + 2);
-      weights.add(file.tensor('${prefix}layer.$l.weight', [outputs, inputs]));
-      biases.add(file.tensor('${prefix}layer.$l.bias', [outputs]));
+      weights.add(file.tensor('layer.$l.weight', [outputs, inputs]));
+      biases.add(file.tensor('layer.$l.bias', [outputs]));
     }
 
     return (

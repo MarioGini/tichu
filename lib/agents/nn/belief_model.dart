@@ -65,10 +65,15 @@ class BeliefModel {
   factory BeliefModel.fromSafetensorsBytes(
     Uint8List bytes, {
     TokenEncoderFactory? encoder,
+  }) => BeliefModel.fromSafetensors(Safetensors.parse(bytes), encoder: encoder);
+
+  /// The belief net in [file], as [BeliefModel.fromSafetensorsBytes].
+  factory BeliefModel.fromSafetensors(
+    Safetensors file, {
+    TokenEncoderFactory? encoder,
   }) {
-    final file = Safetensors.parse(bytes);
     if (file.metadata['kind'] != BeliefTransformer.kind) {
-      return BeliefModel(Mlp.fromSafetensorsBytes(bytes).$1);
+      return BeliefModel(Mlp.fromSafetensors(file).$1);
     }
     return BeliefModel.transformer(
       BeliefTransformer.read(file, encoder: encoder),
@@ -87,6 +92,33 @@ class BeliefModel {
   /// 2 right opponent (softmax of the net's 56 x 3 logits).
   List<List<double>> holderProbabilities(GameSnapshot snapshot, int seat) =>
       predict(snapshot, seat).$1;
+
+  /// How many numbers [playInputs] gives.
+  static const int playInputCount = _marginals;
+
+  /// What a play net with belief inputs reads after the state features:
+  /// [holderProbabilities], slot by slot, but 0 for the cards the decider
+  /// sees and certain for those they passed (the net does not learn them).
+  Float64List playInputs(GameSnapshot snapshot, int seat) {
+    final holders = holderProbabilities(snapshot, seat);
+    final unseen = CardKnowledge.of(snapshot, seat).unseen;
+    final out = Float64List(playInputCount);
+    for (var slot = 0; slot < CardKnowledge.slotCount; slot++) {
+      if (unseen.contains(cardOfSlot(slot))) {
+        out.setAll(slot * 3, holders[slot]);
+      }
+    }
+    if (snapshot.schupf[seat] case final pass?) {
+      for (final (holder, card) in pass.cards.indexed) {
+        if (!unseen.contains(card)) continue;
+        final at = cardSlot(card) * 3;
+        out
+          ..fillRange(at, at + 3, 0)
+          ..[at + holder] = 1;
+      }
+    }
+    return out;
+  }
 
   /// [holderProbabilities] and, when the net has them, the structure heads.
   (List<List<double>>, BeliefStructure?) predict(

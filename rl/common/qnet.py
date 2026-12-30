@@ -11,7 +11,7 @@ from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 from torch import nn
 
-from rl.schema import STATE_FEATURE_COUNT, TOTAL_FEATURE_COUNT
+from rl.schema import TOTAL_FEATURE_COUNT
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -65,24 +65,24 @@ def layer_sizes(model: HasNet) -> list[int]:
     return [linear[0].in_features] + [m.out_features for m in linear]
 
 
-# A play net that reads a belief net's outputs carries that net in its file,
-# under this prefix (tensors ``belief.layer.*``, metadata ``belief.layer_sizes``).
+# A play net that reads a belief net's outputs carries that net in its file:
+# its tensors and metadata under this prefix.
 BELIEF_PREFIX = "belief."
 # A belief net's first outputs: card slot x (left, partner, right) logits.
 BELIEF_MARGINALS = 56 * 3
 
 
-def load_mlp(path: Path, prefix: str = "") -> QNetwork:
-    """Load an MLP written by :func:`export_safetensors` (``prefix``: an embedded net, e.g. the belief), on the CPU."""
+def load_mlp(path: Path) -> QNetwork:
+    """Load an MLP written by :func:`export_safetensors`, on the CPU."""
     with safe_open(str(path), framework="pt", device="cpu") as reader:
-        sizes = json.loads(dict(reader.metadata() or {}).get(f"{prefix}layer_sizes", "[]"))
+        sizes = json.loads(dict(reader.metadata() or {}).get("layer_sizes", "[]"))
     if len(sizes) < _MIN_LAYER_SIZES:
-        msg = f"{path}: invalid {prefix}layer_sizes={sizes}"
+        msg = f"{path}: invalid layer_sizes={sizes}"
         raise ValueError(msg)
     model = QNetwork(sizes[0], sizes[1:-1], sizes[-1])
     tensors = load_file(str(path))
     for i, linear in enumerate(linear_layers(model)):
-        name = f"{prefix}layer.{i}"
+        name = f"layer.{i}"
         w, b = tensors.get(f"{name}.weight"), tensors.get(f"{name}.bias")
         if w is None or b is None:
             msg = f"missing {name}.* tensors in {path}"
@@ -96,32 +96,10 @@ def load_mlp(path: Path, prefix: str = "") -> QNetwork:
     return model
 
 
-def load_belief_net(path: Path, *, carried: bool = False) -> QNetwork:
-    """Load a belief net (``belief_train.py``), or with ``carried`` the one the play net at ``path`` carries.
-
-    A belief net reads the state features and puts the 56 x 3 holder logits first (structure heads may follow).
-    """
-    net = load_mlp(path, BELIEF_PREFIX if carried else "")
-    sizes = layer_sizes(net)
-    if sizes[0] != STATE_FEATURE_COUNT or sizes[-1] < BELIEF_MARGINALS:
-        msg = f"{path}: not a belief net (layer sizes {sizes})"
-        raise ValueError(msg)
-    return net.eval()
-
-
 def carries_belief(path: Path) -> bool:
     """Return whether the net file at ``path`` carries a belief net (:data:`BELIEF_PREFIX`)."""
     with safe_open(str(path), framework="pt", device="cpu") as reader:
-        return f"{BELIEF_PREFIX}layer_sizes" in dict(reader.metadata() or {})
-
-
-def mlp_tensors(model: HasNet, prefix: str = "") -> tuple[dict[str, torch.Tensor], dict[str, str]]:
-    """Return ``model``'s weights and its ``layer_sizes`` metadata, named with ``prefix``."""
-    tensors: dict[str, torch.Tensor] = {}
-    for i, layer in enumerate(linear_layers(model)):
-        tensors[f"{prefix}layer.{i}.weight"] = layer.weight.detach().float().cpu().contiguous()
-        tensors[f"{prefix}layer.{i}.bias"] = layer.bias.detach().float().cpu().contiguous()
-    return tensors, {f"{prefix}layer_sizes": json.dumps(layer_sizes(model))}
+        return any(k.startswith(BELIEF_PREFIX) for k in dict(reader.metadata() or {}))
 
 
 def load_qnetwork_from_safetensors(path: Path, device: torch.device, *, belief_inputs: int = 0) -> QNetwork:
@@ -164,22 +142,39 @@ def export_safetensors(
     metadata: dict[str, object] | None = None,
 ) -> None:
     """Write ``model.net`` for Dart ``Mlp`` (outputs x ``target_std``); ``metadata`` goes to ``builder.*``."""
-    tensors, meta = mlp_tensors(model)
-    meta |= {"target_mean": str(target_mean), "target_std": str(target_std)}
+    tensors: dict[str, torch.Tensor] = {}
+    for i, layer in enumerate(linear_layers(model)):
+        tensors[f"layer.{i}.weight"] = layer.weight.detach().float().cpu().contiguous()
+        tensors[f"layer.{i}.bias"] = layer.bias.detach().float().cpu().contiguous()
+    meta = {
+        "layer_sizes": json.dumps(layer_sizes(model)),
+        "target_mean": str(target_mean),
+        "target_std": str(target_std),
+    }
     for k, v in (metadata or {}).items():
         meta[f"builder.{k}"] = v if isinstance(v, str) else json.dumps(v)
     path.parent.mkdir(parents=True, exist_ok=True)
     save_file(tensors, str(path), metadata=meta)
 
 
-def embed_belief(path: Path, belief: HasNet) -> None:
-    """Add ``belief`` to the net file at ``path`` (under :data:`BELIEF_PREFIX`).
+def embed_belief(path: Path, belief: Path) -> None:
+    """Add the belief net at ``belief`` (or the one that the play net there carries) to the play net at ``path``.
 
-    A play net that reads a belief net's outputs carries that net, so it always runs with the belief it was
-    trained with (Dart ``LoadedNet.belief``).
+    A play net that reads a belief net's outputs carries that net (under :data:`BELIEF_PREFIX`), so it always runs
+    with the belief it was trained with (Dart ``LoadedNet.belief``).
     """
-    with safe_open(str(path), framework="pt", device="cpu") as reader:
-        meta = dict(reader.metadata() or {})
-    tensors = load_file(str(path))
-    bt, bm = mlp_tensors(belief, BELIEF_PREFIX)
-    save_file(tensors | bt, str(path), metadata=meta | bm)
+
+    def read(file: Path) -> tuple[dict[str, torch.Tensor], dict[str, str]]:
+        with safe_open(str(file), framework="pt", device="cpu") as reader:
+            return load_file(str(file)), dict(reader.metadata() or {})
+
+    def prefixed[T](items: dict[str, T]) -> dict[str, T]:
+        if carried:
+            return {k: v for k, v in items.items() if k.startswith(BELIEF_PREFIX)}
+        # The hand head only deals worlds for the search.
+        return {BELIEF_PREFIX + k: v for k, v in items.items() if not k.startswith("hands")}
+
+    carried = carries_belief(belief)
+    tensors, meta = read(path)
+    more, more_meta = read(belief)
+    save_file(tensors | prefixed(more), str(path), metadata=meta | prefixed(more_meta))

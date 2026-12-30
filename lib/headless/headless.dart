@@ -10,6 +10,7 @@ import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
+import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/agents/simulation.dart';
 import 'package:tichu/agents/tichu_ai.dart';
@@ -75,6 +76,7 @@ Future<void> main(List<String> args) async {
   final (schupf, schupfNet) = await _loadSchupf(config.schupfNetPath);
   final policyPlay = await _readNet(
     config.nnPolicyPath ?? ShippedBots.playPolicyAsset,
+    encoder: transformerEncoder,
   );
   final policyConfig = BotConfig(
     play: policyPlay,
@@ -103,7 +105,10 @@ Future<void> main(List<String> args) async {
     },
     callSampling: config.sampleCalls ? random : null,
   );
-  final opponentPolicy = await _loadNet(config.opponentPolicyPath);
+  final opponentPolicy = await _loadNet(
+    config.opponentPolicyPath,
+    encoder: transformerEncoder,
+  );
   final (opponentSchupf, opponentSchupfNet) = await _loadSchupf(
     config.opponentSchupfNetPath,
   );
@@ -174,13 +179,16 @@ Future<(LoadedNet?, SchupfNet?)> _loadSchupf(String? path) async {
       : (net, null);
 }
 
-Future<LoadedNet?> _loadNet(String? path) async =>
-    path == null || path.isEmpty ? null : _readNet(path);
+Future<LoadedNet?> _loadNet(
+  String? path, {
+  TokenEncoderFactory? encoder,
+}) async =>
+    path == null || path.isEmpty ? null : _readNet(path, encoder: encoder);
 
-Future<LoadedNet> _readNet(String path) async {
+Future<LoadedNet> _readNet(String path, {TokenEncoderFactory? encoder}) async {
   final file = File(path);
   if (!file.existsSync()) {
     throw StateError('Network file does not exist: $path');
   }
-  return LoadedNet.fromBytes(await file.readAsBytes());
+  return LoadedNet.fromBytes(await file.readAsBytes(), encoder: encoder);
 }

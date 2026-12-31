@@ -136,6 +136,15 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   x 2). Without the belief, 20 and 40 more chunks had added nothing. But the belief net then runs
   for every decision, in the search's rollouts too: a match with search took 56 s instead of 6
   (one deal), so it is no net for the search as it stands. A chunk took 9 minutes on 4 cores.
+- **The Tichu and Grand Tichu calls trained by self-play** (not shipped; `calls-dec31` in the
+  training store): from v12's call actors, the play net fixed (run 6 after 40 chunks), 20 chunks
+  of 4000 matches (`--call-actor --grand-actor --epochs=0 --call-lr=3e-4`, match reward), 4
+  minutes each. The actors copied from TichuBot were almost sure of every call (entropy 0.10 and
+  0.014), so their logits were first divided by 2 and 3: the same greedy calls, more tries.
+  Without search against v12's calls with the same play net: 51.8 % ± 0.2, +13 ± 2 after 10
+  chunks, **52.0 % ± 0.2, +9 ± 3** after 20 (the same 10,000 deals x 2). They cost no time in play.
+- **The critic in bf16 on a CPU without bf16 products** took twice as long as in float32
+  (3,400 against 7,300 decisions a second); it now asks the CPU.
 - **Belief and value nets retrained on the newest net's games** (not shipped; `latest-dec30`
   in the training store: nets and records): 6,000 matches of v12 with run 6's net after 40 chunks
   and its search, 1.7 M rows; belief v7 2 more passes (lr 1e-4) and its hand head 2, value

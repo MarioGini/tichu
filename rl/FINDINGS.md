@@ -143,6 +143,7 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   0.014), so their logits were first divided by 2 and 3: the same greedy calls, more tries.
   Without search against v12's calls with the same play net: 51.8 % ± 0.2, +13 ± 2 after 10
   chunks, **52.0 % ± 0.2, +9 ± 3** after 20 (the same 10,000 deals x 2). They cost no time in play.
+  With run 6's play net they beat v12, both without search: **53.2 % ± 0.3, +27 ± 3** (10,000 deals x 2).
 - **The critic in bf16 on a CPU without bf16 products** took twice as long as in float32
   (3,400 against 7,300 decisions a second); it now asks the CPU.
 - **Belief and value nets retrained on the newest net's games** (not shipped; `latest-dec30`

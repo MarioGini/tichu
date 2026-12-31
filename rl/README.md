@@ -196,6 +196,9 @@ Options worth knowing:
 - `--call-actor`, `--grand-actor`: the Tichu and Grand Tichu calls learn
   too (`ppo/call_actor.py`: the heuristic's margin plus a learned
   correction). Whole AIs take them as `tichu-actor=PATH`, `grand-actor=PATH`.
+- `--schupf-actor`: the schupf net learns too (`ppo/schupf_actor.py`), then without
+  a `--schupf-net` in `--gen-args`. All nets of the run learn together, so partner and
+  opponents always play its newest version.
 - `--entropy=0`: the net trains for the greedy play it is judged by; with a
   bonus (0.05) PPO settles where bonus and reward cancel (FINDINGS).
 - `--holders=W`: an extra task, who holds each unseen card, read from the
@@ -208,7 +211,7 @@ Options worth knowing:
 - Each evaluation also duels the play net alone (`vs_init_play`, both sides
   with the heuristic's calls), on fresh deals every time.
 
-Not yet: schupf, wish and Dragon as actors of their own, and play nets
+Not yet: wish and Dragon as actors of their own, and play nets
 with belief inputs.
 
 `tichu_q_ppo3` is the best actor, `tichu_critic_ppo3` its critic (FINDINGS, PPO

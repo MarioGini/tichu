@@ -28,7 +28,7 @@ HEAD_WORDS = HEAD_INTS + HEAD_BYTES // 4
 PARSERS = 4  # files read at once (numpy releases the GIL)
 CARDS = 56
 CALL_FEATURE_COUNT = ACTION_OFFSET + RECEIVED  # Dart callFeatureCount
-PLAY, CALL, GRAND = 0, 1, 2  # decision kinds: a play, a Tichu call, a Grand Tichu call
+PLAY, CALL, GRAND, SCHUPF = 0, 1, 2, 3  # decision kinds: a play, a Tichu call, a Grand Tichu call, a schupf
 
 
 @dataclass
@@ -54,7 +54,7 @@ class PpoRows:
     first_now: torch.Tensor  # (D,) long, relative seat already out first, -1 nobody
     calls: torch.Tensor  # (D, 4) long, self / left / partner / right: 0 none, 1 Tichu, 2 Grand
     h: torch.Tensor  # (D, 56) int8 holders
-    call_rows: torch.Tensor  # (C,) long, the decisions that are calls (Tichu or Grand Tichu)
+    call_rows: torch.Tensor  # (C,) long, the decisions that are no plays (calls and schupfs)
     received: torch.Tensor  # (C, RECEIVED) float16, the call features after the state features
     margin: torch.Tensor  # (C,) float32, the heuristic's margin (its strength minus the threshold it calls at)
 
@@ -73,7 +73,7 @@ class PpoRows:
         return torch.nonzero(self.kind == PLAY).squeeze(1)
 
     def calls_of(self, kind: int) -> torch.Tensor:
-        """Return the positions in ``call_rows`` of the calls of ``kind`` (CALL or GRAND)."""
+        """Return the positions in ``call_rows`` of the decisions of ``kind`` (CALL, GRAND or SCHUPF)."""
         return torch.nonzero(self.kind[self.call_rows] == kind).squeeze(1)
 
 

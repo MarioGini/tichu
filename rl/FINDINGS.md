@@ -119,7 +119,8 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   bad luck keeps that mean, so all moves but the net's own look worse than
   they are (17 points for seven equal moves). On such rows the training
   gained 0.00 ± 0.04.
-- **Labels played out to the round's end** (`search_labels --leaf=none`, 8 deals,
+- **Labels played out to the round's end** (`search_labels --leaf=none`, 8 deals; the code
+  of this and the next two is removed, last in commit 52d40c4;
   271 k decisions): the net learned their noise, +0.05 ± 0.07 points per decision
   held out against +1.5 on positions it had seen. A close move's label is off by
   ±41 points; cut by the value net, 16 deals cost the same and are off by ±12.
@@ -129,8 +130,8 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   of the deals: +1.26 ± 0.10). In 10,000 duplicate deals 50.5 % ± 0.2, +4 ± 3 points
   per match, for two hours of labels; PPO gave +26 in 40 chunks. A net of
   1024-512-256 learned less (+0.05 ± 0.02).
-- **A play net that reads belief v7's view of the hidden cards** (`python -m rl.ppo.belief_inputs`;
-  not shipped; `view-dec30` in the training store): from run 6's net after 40 chunks, 20 more
+- **A play net that reads belief v7's view of the hidden cards** (`rl.ppo.belief_inputs`,
+  removed, last in commit 52d40c4; `view-dec30` in the training store): from run 6's net after 40 chunks, 20 more
   chunks of 2000 matches with its settings. Without search against the net it started from:
   51.1 % ± 0.2, +11 ± 3 after 10 chunks, 51.1 % ± 0.2, +16 ± 3 after 20 (the same 10,000 deals
   x 2). Without the belief, 20 and 40 more chunks had added nothing. But the belief net then runs
@@ -217,7 +218,7 @@ therefore uses a panel and also asks for ≥ 50 % against the best.
   run above looked flat (50.1 % ± 0.5). `search=off` with 10,000 deals sees
   half a point, and a match takes 19 ms instead of 150 to 300.
 - **The search knows better moves than the play net**, judged with the real
-  hands (`search_check`, 19,014 decisions of run 6's net after 40 chunks, no
+  hands (`search_check`, removed, last in commit 52d40c4; 19,014 decisions of run 6's net after 40 chunks, no
   solver). It leaves the net's move at 15 to 18 % of them; points gained per
   decision: 56 rollouts **+2.8 ± 0.4**, 448 +3.3 ± 0.4, 1792 +3.7 ± 0.4, 448
   played out without the value net +4.0 ± 0.4 (+1.2 ± 0.4 over 56, paired). At about

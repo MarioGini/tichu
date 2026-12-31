@@ -72,7 +72,12 @@ Future<void> main(List<String> args) async {
     exit(64);
   }
   final transformerEncoder = transformerKernel?.encoder;
-  final (schupf, schupfNet) = await _loadSchupf(config.schupfNetPath);
+  final (schupf, schupfNet) = await _loadSchupf(
+    config.schupfNetPath,
+    sampling: config.sampleSchupf
+        ? PolicySampling(temperature: 1, random: random)
+        : null,
+  );
   final policyPlay = await _readNet(
     config.nnPolicyPath ?? ShippedBots.playPolicyAsset,
   );
@@ -167,10 +172,13 @@ Future<void> main(List<String> args) async {
 
 /// The net of a schupf flag: a scorer of candidate passes, or the
 /// [SchupfNet].
-Future<(LoadedNet?, SchupfNet?)> _loadSchupf(String? path) async {
+Future<(LoadedNet?, SchupfNet?)> _loadSchupf(
+  String? path, {
+  PolicySampling? sampling,
+}) async {
   final net = await _loadNet(path);
   return net != null && SchupfNet.fits(net.network)
-      ? (null, SchupfNet(net.network))
+      ? (null, SchupfNet(net.network, sampling: sampling))
       : (net, null);
 }
 

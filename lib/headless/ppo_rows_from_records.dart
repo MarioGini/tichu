@@ -20,14 +20,16 @@
 // may still call and the partner has not called: answered yes by
 // CallTichuAction, no by the play. It comes before that play's decision.
 // A Grand Tichu decision is the answer to the Grand Tichu request (none
-// when the partner called Grand Tichu), the seat's first decision. Rounds
+// when the partner called Grand Tichu), the seat's first decision. A schupf
+// decision is the three cards passed. Rounds
 // whose replay does not reach the recorded result are skipped (counted on
 // stderr).
 //
 // Output: one JSON header line {"s": state feature count, "a": action
 // feature count, "c": call feature count, "version": 2}, then one packed
 // little-endian row per decision, in game order:
-//   int32 x 10: kind (0 play, 1 Tichu call, 2 Grand Tichu call), action
+//   int32 x 10: kind (0 play, 1 Tichu call, 2 Grand Tichu call, 3 schupf: its
+//     chosen index is (left * 56 + partner) * 56 + right, card slots), action
 //     count n (2 for a
 //     call), chosen index (1 = call), match (episode), round,
 //     seat, decision number of the seat in the round, the seat's team's
@@ -45,13 +47,15 @@
 //     (the play net's inputs, in the order the actor scored them);
 //   float32, a call: the call features (callFeatures, which start with
 //     the state features), then the heuristic's margin
-//     (DefaultTichuCallStrategy.tichuMargin, grandMargin for Grand).
+//     (DefaultTichuCallStrategy.tichuMargin, grandMargin for Grand; 0 for
+//     a schupf).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/agent_decisions.dart';
 import 'package:tichu/agents/bot_turn_rules.dart';
+import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/call_features.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
@@ -164,6 +168,21 @@ _Decision? _grandTichu(
         ],
       );
 
+/// The schupf [chosen], as a row like a call's.
+_Decision _schupf(GameSnapshot snapshot, int seat, SchupfAction chosen) =>
+    _Decision(
+      snapshot,
+      seat,
+      kind: 3,
+      n: 1,
+      chosen: [
+        chosen.toLeft,
+        chosen.toPartner,
+        chosen.toRight,
+      ].fold(0, (all, card) => all * CardKnowledge.slotCount + cardSlot(card)),
+      features: [...callFeatures(snapshot, seat), 0],
+    );
+
 /// The packed row of [d], the [number]th decision of its seat (see the file
 /// comment for the layout).
 Uint8List _pack(
@@ -251,6 +270,9 @@ Future<void> main(List<String> args) async {
         switch (request.decision) {
           Decision.grandTichu => [
             _grandTichu(snapshot, seat, action as GrandTichuDecisionAction),
+          ],
+          Decision.schupf => [
+            if (action is SchupfAction) _schupf(snapshot, seat, action),
           ],
           Decision.turn => [
             _tichu(snapshot, seat, action),

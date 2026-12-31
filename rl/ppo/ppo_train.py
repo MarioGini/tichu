@@ -19,18 +19,18 @@ from typing import TYPE_CHECKING, cast
 import torch
 
 from rl.common.qnet import gather_batch_indices
-from rl.ppo.call_actor import call_log_probs
+from rl.ppo.call_actor import CallActor, call_log_probs
 from rl.ppo.critic import critic_loss, outputs, values
 from rl.ppo.holders import holder_loss
 from rl.ppo.magnet import kl_to, magnet_log_probs
 from rl.ppo.match_value import match_returns, match_value, totals_before
-from rl.ppo.ppo_data import CALL, GRAND, PLAY
+from rl.ppo.ppo_data import CALL, GRAND, PLAY, SCHUPF
+from rl.ppo.schupf_actor import schupf_log_probs
 
 if TYPE_CHECKING:
     from torch import nn
 
     from rl.common.qnet import QNetwork
-    from rl.ppo.call_actor import CallActor
     from rl.ppo.ppo_data import PpoRows
     from rl.value.value_transformer import CardTransformer
 
@@ -52,6 +52,7 @@ class PpoConfig:
     epochs: int = 2
     batch: int = 512  # decisions per minibatch
     critic_batch: int = 256
+    schupf_lam: float = 0.9  # the critic misjudges passes: lean on the result
     critic_fraction: float = 1.0  # share of a chunk's decisions the critic trains on
     max_grad_norm: float = 1.0
     target_kl: float = 0.03  # stop the epochs early past this mean KL
@@ -141,6 +142,9 @@ class Stats:
     grand_kl: float = 0.0
     grand_entropy: float = 0.0
     grand_epochs: int = 0
+    schupf_kl: float = 0.0
+    schupf_entropy: float = 0.0  # of the three draws together
+    schupf_epochs: int = 0
     holder_nll: float = 0.0  # of the holder task, per unseen card
     magnet_kl: float = 0.0  # KL(actor || magnet)
 
@@ -158,6 +162,8 @@ class Learner:
     call_opt: torch.optim.Optimizer | None = None
     grand_actor: CallActor | None = None
     grand_opt: torch.optim.Optimizer | None = None
+    schupf_actor: QNetwork | None = None
+    schupf_opt: torch.optim.Optimizer | None = None
     holder_head: nn.Linear | None = None
     holder_opt: torch.optim.Optimizer | None = None
     magnet: QNetwork | None = None  # the earlier actor the policy is pulled towards
@@ -208,7 +214,12 @@ def advantages(learner: Learner, rows: PpoRows, cfg: PpoConfig, stats: Stats) ->
     of = adv[counted]
     stats.adv_std = float(of.std())
     stats.value_rmse = float((end - value)[counted].pow(2).mean().sqrt())
-    return (adv - of.mean()) / (of.std() + 1e-8)
+    out = (adv - of.mean()) / (of.std() + 1e-8)
+    passes = rows.call_rows[rows.calls_of(SCHUPF)]
+    if learner.schupf_actor is not None and passes.numel():
+        of = (lambda_returns(rows, value, cfg.schupf_lam, end) - value)[passes]
+        out[passes] = (of - of.mean()) / (of.std() + 1e-8)
+    return out
 
 
 def _magnet(learner: Learner, rows: PpoRows, cfg: PpoConfig) -> torch.Tensor | None:
@@ -288,8 +299,17 @@ def _actor_epoch(learner: Learner, rows: PpoRows, targets: ActorTargets, cfg: Pp
     )
 
 
+def _call_log_probs(
+    actor: CallActor | QNetwork, rows: PpoRows, calls: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return the log-probabilities and entropies of the calls or, for a schupf net, of the passes ``calls``."""
+    if isinstance(actor, CallActor):
+        return call_log_probs(actor, rows, calls)
+    return schupf_log_probs(actor, rows, calls)
+
+
 def _call_epoch(
-    learning: tuple[CallActor, torch.optim.Optimizer],
+    learning: tuple[CallActor | QNetwork, torch.optim.Optimizer],
     rows: PpoRows,
     calls: torch.Tensor,
     adv_old: tuple[torch.Tensor, torch.Tensor],
@@ -307,7 +327,7 @@ def _call_epoch(
     for i in range(0, order.numel(), cfg.call_batch):
         idx = order[i : i + cfg.call_batch]
         a = adv[rows.call_rows[calls[idx]]]
-        logp, entropy = call_log_probs(actor, rows, calls[idx])
+        logp, entropy = _call_log_probs(actor, rows, calls[idx])
         ratio = (logp - old[idx]).exp()
         policy = -torch.min(ratio * a, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * a).mean()
         opt.zero_grad(set_to_none=True)
@@ -321,7 +341,11 @@ def _call_epoch(
 
 
 def _update_call_actor(
-    learning: tuple[CallActor, torch.optim.Optimizer], rows: PpoRows, kind: int, adv: torch.Tensor, cfg: PpoConfig
+    learning: tuple[CallActor | QNetwork, torch.optim.Optimizer],
+    rows: PpoRows,
+    kind: int,
+    adv: torch.Tensor,
+    cfg: PpoConfig,
 ) -> tuple[float, float, float, int]:
     """Run PPO epochs of the actor in ``learning`` (with its optimizer) on the calls of ``kind``.
 
@@ -333,7 +357,7 @@ def _update_call_actor(
         return 0.0, 0.0, 0.0, 0
     rate = float((rows.chosen[rows.call_rows[calls]] == 1).float().mean())
     with torch.no_grad():
-        old = call_log_probs(actor, rows, calls)[0]
+        old = _call_log_probs(actor, rows, calls)[0]
     kl = entropy = 0.0
     epochs = 0
     for epoch in range(cfg.call_epochs):
@@ -345,7 +369,7 @@ def _update_call_actor(
 
 
 def _update_calls(learner: Learner, rows: PpoRows, adv: torch.Tensor, cfg: PpoConfig, stats: Stats) -> None:
-    """Run the call actors' PPO epochs (none for an actor the learner lacks or a kind without decisions)."""
+    """Run the call and schupf actors' PPO epochs (none for an actor the learner lacks or a kind without decisions)."""
     if learner.call_actor is not None and learner.call_opt is not None:
         stats.call_rate, stats.call_kl, stats.call_entropy, stats.call_epochs = _update_call_actor(
             (learner.call_actor, learner.call_opt), rows, CALL, adv, cfg
@@ -353,6 +377,10 @@ def _update_calls(learner: Learner, rows: PpoRows, adv: torch.Tensor, cfg: PpoCo
     if learner.grand_actor is not None and learner.grand_opt is not None:
         stats.grand_rate, stats.grand_kl, stats.grand_entropy, stats.grand_epochs = _update_call_actor(
             (learner.grand_actor, learner.grand_opt), rows, GRAND, adv, cfg
+        )
+    if learner.schupf_actor is not None and learner.schupf_opt is not None:
+        _, stats.schupf_kl, stats.schupf_entropy, stats.schupf_epochs = _update_call_actor(
+            (learner.schupf_actor, learner.schupf_opt), rows, SCHUPF, adv, cfg
         )
 
 

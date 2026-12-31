@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,8 +23,9 @@ from rl.ppo.distill import agreement, kl_loss
 from rl.ppo.holders import holder_head, holder_loss
 from rl.ppo.magnet import kl_to, mix_uniform
 from rl.ppo.match_value import WIN, lookup, match_value, round_results, totals_before, win_table
-from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, VERSION, load
+from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, SCHUPF, VERSION, load
 from rl.ppo.ppo_train import Learner, PpoConfig, call_decisions, lambda_returns, log_probs, update
+from rl.ppo.schupf_actor import schupf_inputs, schupf_log_probs
 from rl.ppo.widen import widen
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, TOTAL_FEATURE_COUNT
 from rl.value.value_train import CLASSES
@@ -42,7 +44,7 @@ def _write(path: Path, rows: Sequence[Item]) -> None:
     """Write rows as ppo_rows does: the state filled with the row's index, no calls, nobody out.
 
     A ``(row, margin)`` is a Tichu call decision (``row``'s action count 2, chosen 1 = called) with that margin;
-    ``(row, margin, kind)`` a call of that kind (CALL or GRAND).
+    ``(row, margin, kind)`` a call of that kind (CALL or GRAND) or a SCHUPF of a hand with every card.
     """
     with path.open("wb") as fh:
         head = {"s": ACTION_OFFSET, "a": ACTION_FEATURE_COUNT, "c": CALL_FEATURE_COUNT, "version": VERSION}
@@ -366,6 +368,43 @@ def test_grand_actor_learns_its_own_calls() -> None:
     with torch.no_grad():
         p = torch.sigmoid(grand(*call_inputs(rows, rows.calls_of(GRAND))))
     assert float(p.mean()) > 0.6
+
+
+def test_schupf_actor_learns_the_passes_that_pay() -> None:
+    """Three different cards are drawn; the pass that wins becomes likelier than the one that loses."""
+    torch.manual_seed(0)
+    wins, loses = (((a * CARDS) + b) * CARDS + c for a, b, c in ((3, 4, 5), (6, 7, 8)))
+    items: list[Item] = [
+        ((1, wins if m % 2 else loses, m, 0, 0, 0, 100 * (m % 2), 100 - 100 * (m % 2), 0), 0.0, SCHUPF)
+        for m in range(64)
+    ]
+    items.append((2, 0, 64, 0, 0, 0, 0, 100, 0))
+    with tempfile.TemporaryDirectory() as d:
+        _write(Path(d, "a.bin"), items)
+        rows = load([Path(d, "a.bin")])
+    net = QNetwork(schupf_inputs(rows, torch.arange(1)).shape[1], [8], 3 * CARDS)
+    with torch.no_grad():
+        flat = QNetwork(schupf_inputs(rows, torch.arange(1)).shape[1], [], 3 * CARDS)
+        for p in flat.parameters():
+            p.zero_()
+        expected = -math.log(56 * 55 * 54)
+        assert abs(float(schupf_log_probs(flat, rows, torch.arange(1))[0]) - expected) < 1e-4
+    actor = QNetwork(TOTAL_FEATURE_COUNT, [8])
+    critic = CardTransformer(2 * CLASSES, Layout(hands_only=True, context=True, rank_tokens=True), 8, 1, 2)
+    learner = Learner(
+        actor=actor,
+        actor_opt=torch.optim.Adam(actor.parameters(), lr=1e-3),
+        critic=critic,
+        critic_opt=torch.optim.Adam(critic.parameters(), lr=1e-3),
+        scale=100.0,
+        schupf_actor=net,
+        schupf_opt=torch.optim.Adam(net.parameters(), lr=1e-2),
+    )
+    before = schupf_log_probs(net, rows, torch.arange(2))[0].detach()
+    stats = update(learner, rows, PpoConfig(epochs=0, call_epochs=4, call_batch=16, target_kl=10.0))
+    after = schupf_log_probs(net, rows, torch.arange(2))[0].detach()
+    assert stats.schupf_epochs > 0
+    assert float((after - before) @ torch.tensor([-1.0, 1.0])) > 0
 
 
 def test_distill_loss_is_zero_for_the_teacher_itself() -> None:

@@ -39,16 +39,15 @@ class SchupfSelectionMode extends SchupfPanelMode {
 /// Receipt mode: the player views received cards and acknowledges.
 class SchupfReceiptMode extends SchupfPanelMode {
   const SchupfReceiptMode({
-    required this.schupfSentCards,
+    required this.sent,
     required this.receipts,
     required this.onAcknowledge,
-    required this.schupfAckPending,
   });
 
-  final List<Card> schupfSentCards;
+  /// Still in the hand until everyone has schupfed.
+  final SchupfSelection sent;
   final List<SchupfReceipt> receipts;
   final VoidCallback onAcknowledge;
-  final bool schupfAckPending;
 }
 
 // ── SchupfPanel ────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 part of 'table_authority.dart';
 
-/// Publishing state to watchers and the projection store.
+/// Publishing state to watchers.
 extension _PublishHelpers on _LocalTableBase {
   void _handleBackendSnapshot(_LocalLobbyState lobby, GameSnapshot snapshot) {
     if (snapshot.scoreState.gameComplete) {
@@ -53,12 +53,6 @@ extension _PublishHelpers on _LocalTableBase {
     lobby.latestMatchState = event;
     _noteMoves(lobby, event);
     lobby.matchEvents.add(event);
-    unawaited(
-      _projectionStore.replaceMatchViews(matchId, [
-        for (final participant in lobby.participantsByPlayerId.values)
-          _buildProjectedMatchView(lobby, participant, event),
-      ]),
-    );
   }
 
   /// Remembers since which revision each player's latest move is on the
@@ -126,72 +120,5 @@ extension _PublishHelpers on _LocalTableBase {
       lobby.lobbyEvents.add(null);
     }
     if (!_lobbyChanges.isClosed) _lobbyChanges.add(lobby.lobbyId);
-    unawaited(
-      _projectionStore.replaceLobbyViews(lobby.lobbyId, [
-        for (final participant in lobby.participantsByPlayerId.values)
-          _buildProjectedLobbyView(lobby, participant),
-      ]),
-    );
   }
-
-  void _emitConnection(
-    _LocalLobbyState lobby,
-    GameMatchConnectionSnapshot snapshot,
-  ) {
-    lobby.lastConnectionSnapshot = snapshot;
-    if (!lobby.connectionEvents.isClosed) {
-      lobby.connectionEvents.add(snapshot);
-    }
-
-    final matchId = lobby.matchId;
-    if (matchId != null) {
-      unawaited(
-        _projectionStore.replaceConnectionViews(matchId, [
-          for (final participant in lobby.participantsByPlayerId.values)
-            _buildProjectedConnectionView(lobby, participant, snapshot),
-        ]),
-      );
-    }
-  }
-
-  ProjectedLobbyView _buildProjectedLobbyView(
-    _LocalLobbyState lobby,
-    _LocalParticipant participant,
-  ) => ProjectedLobbyView(
-    lobbyId: lobby.lobbyId,
-    authUserId: participant.authUserId,
-    accessToken: participant.accessToken,
-    playerId: participant.playerId,
-    payload: lobbyToJson(_buildLobbySnapshot(lobby, participant.playerId)),
-  );
-
-  ProjectedMatchView _buildProjectedMatchView(
-    _LocalLobbyState lobby,
-    _LocalParticipant participant,
-    _LocalMatchState event,
-  ) {
-    final view = _buildMatchView(lobby, participant, event);
-    return ProjectedMatchView(
-      lobbyId: lobby.lobbyId,
-      matchId: event.matchId,
-      authUserId: participant.authUserId,
-      accessToken: participant.accessToken,
-      playerId: participant.playerId,
-      revision: event.revision,
-      payload: matchViewToJson(view),
-    );
-  }
-
-  ProjectedConnectionView _buildProjectedConnectionView(
-    _LocalLobbyState lobby,
-    _LocalParticipant participant,
-    GameMatchConnectionSnapshot snapshot,
-  ) => ProjectedConnectionView(
-    lobbyId: lobby.lobbyId,
-    matchId: lobby.matchId!,
-    authUserId: participant.authUserId,
-    accessToken: participant.accessToken,
-    playerId: participant.playerId,
-    payload: connectionToJson(snapshot),
-  );
 }

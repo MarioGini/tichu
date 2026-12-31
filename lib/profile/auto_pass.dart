@@ -18,7 +18,7 @@ enum AutoPassMode {
   /// trick, not even a bomb. Passes at once.
   on('On', "Whenever you can't play");
 
-  const AutoPassMode(this.label, this.description);
+  AutoPassMode(this.label, this.description);
 
   final String label;
   final String description;

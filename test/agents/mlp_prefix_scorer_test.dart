@@ -59,7 +59,7 @@ void main() {
             for (var k = 0; k < sizes[l]; k++) rng.nextDouble() * 0.2 - 0.1,
           ]),
       ];
-      final (net, _, _) = Mlp.fromSafetensorsBytes(
+      final (net, _) = Mlp.fromSafetensorsBytes(
         mlpSafetensors(sizes, weights, biases),
       );
       const prefixLength = 25;

@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 /// The game's sounds. On the web (phones included) they play as media, at
 /// the media volume.
 abstract final class SoundEffects {
-  // Below assets/, as [AssetSource] wants them.
+  // Below assets/, as [AssetSource] wants them; sources in doc/sounds.md.
   static const String _dogAsset = 'sfx/dog.mp3';
   static const String _bombAsset = 'sfx/bomb.mp3';
   // Synthesized by tool/call_sounds.py.

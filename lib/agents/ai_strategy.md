@@ -2,8 +2,8 @@
 
 A bot is a [BotAgent](bot_agent.dart), built by
 [BotConfig.build](bot_config.dart): the one way bots are made, by the app
-([app_bots.dart](app_bots.dart), [shipped_bots.dart](shipped_bots.dart)),
-the authority server and the headless runner. Each decision has its own
+([app_bots.dart](app_bots.dart), [shipped_bots.dart](shipped_bots.dart))
+and the headless runner. Each decision has its own
 component behind its own interface, so a learned one can replace any
 hand-written one:
 
@@ -12,8 +12,8 @@ hand-written one:
 | Play / pass | [PlayPolicy](play_policy.dart) | play net ([NnPlaySelectionStrategy](nn/nn_play_selection_strategy.dart)); the endgame search on top | none: every bot plays with a net |
 | Tichu / Grand Tichu calls | [TichuCallStrategy](tichu_call_strategy.dart) | call actors ([PolicyTichuCallStrategy](nn/tichu_call_actor.dart), the shipped bot) | R1, `DefaultTichuCallStrategy` |
 | Schupf | [SchupfStrategy](schupf_strategy.dart) | schupf net ([SchupfNet](nn/schupf_net.dart), the shipped bot), or a scorer of candidate passes ([NnSchupfStrategy](nn/nn_schupf_strategy.dart)) | R2, `RuleSchupfStrategy` (an option of the app) or `DefaultSchupfStrategy` (the "Best card" option) |
-| Mah Jong wish | [WishStrategy](wish_strategy.dart) | — | R3, `DefaultWishStrategy` |
-| Dragon gift | [DragonGiveStrategy](dragon_give_strategy.dart) | — | R4, `DefaultDragonGiveStrategy` |
+| Mah Jong wish | [WishStrategy](wish_strategy.dart) | — | R3 |
+| Dragon gift | [DragonGiveStrategy](dragon_give_strategy.dart) | — | R4 |
 
 To add a learned component: implement its interface, then give
 `BotConfig` a field for it and choose it in `BotConfig.build`.
@@ -77,13 +77,13 @@ partner's promise ([partner_convention.dart](partner_convention.dart)).
   called or hold a Tichu hand (R1), so pass a low card. Otherwise pass the
   strongest normal card (`bestToPartner`: always the strongest).
 
-### R3 — Mah Jong wish (`DefaultWishStrategy`)
+### R3 — Mah Jong wish (`WishStrategy`)
 - The rank passed to the next opponent, else to the other one, while that card
   is unplayed; else the highest rank, A down to 2, that others may hold.
 - Only ranks the own hand lacks, never the one passed to the partner. No wish
   from an unknown card once an opponent is out and the partner is not.
 
-### R4 — Dragon gift (`DefaultDragonGiveStrategy`)
+### R4 — Dragon gift (`DragonGiveStrategy`)
 - Prefer giving Dragon to opponent without Tichu call.
 - If symmetric, give to the opponent with more cards; the right one on a tie.
 

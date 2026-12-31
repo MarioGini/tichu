@@ -5,7 +5,7 @@ class _TableFlags {
   _TableFlags({
     required this.snapshot,
     required this.isSchupfActive,
-    required this.hasSchupfReceipts,
+    required this.showSchupfReceipts,
     required this.pendingReceipts,
     required this.isPlayPhase,
     required this.humanCall,
@@ -14,7 +14,9 @@ class _TableFlags {
 
   final PlayerSnapshot? snapshot;
   final bool isSchupfActive;
-  final bool hasSchupfReceipts;
+
+  /// The own schupf is done: waiting for the others' or to accept theirs.
+  final bool showSchupfReceipts;
   final bool pendingReceipts;
 
   /// Play phase of a running round (no turn actions once the round is over).
@@ -57,7 +59,10 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
     return _TableFlags(
       snapshot: snapshot,
       isSchupfActive: snapshot != null && _isSchupfing(snapshot),
-      hasSchupfReceipts: !_schupfAckPending && receipts.isNotEmpty,
+      showSchupfReceipts:
+          !_schupfAckPending &&
+          (receipts.isNotEmpty ||
+              (snapshot?.schupfCompletedPlayers.contains(_humanId) ?? false)),
       pendingReceipts: _schupfAckPending || receipts.isNotEmpty,
       isPlayPhase:
           snapshot?.phase == GamePhase.play &&

@@ -84,28 +84,6 @@ abstract final class SchupfFeatures {
               if (r != p && r != l) (l, p, r),
     ];
   }
-
-  /// Full feature vector (used for logging and tests; inference uses the
-  /// incremental path in [NnSchupfStrategy]).
-  static Float64List encode({
-    required List<Card> hand,
-    required Card toLeft,
-    required Card toPartner,
-    required Card toRight,
-    required List<double> context,
-  }) {
-    final f = Float64List(size);
-    for (final c in hand) {
-      f[handOffset + cardSlot(c)] = 1;
-    }
-    f[leftOffset + cardSlot(toLeft)] = 1;
-    f[partnerOffset + cardSlot(toPartner)] = 1;
-    f[rightOffset + cardSlot(toRight)] = 1;
-    for (var i = 0; i < SchupfFeatures.contextSize; i++) {
-      f[contextOffset + i] = context[i];
-    }
-    return f;
-  }
 }
 
 /// Schupf decisions from a learned value network Q(hand, pass).

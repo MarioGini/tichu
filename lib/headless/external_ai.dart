@@ -130,7 +130,6 @@ class ExternalBotException implements Exception {
 }
 
 class _ExternalPlayer implements AiPlayer {
-  @override
   final int seat;
   final ExternalAi ai;
 

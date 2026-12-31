@@ -5,9 +5,6 @@ abstract interface class GameRecordStore {
   /// Creates or replaces the stored copy of [record].
   Future<void> save(GameRecord record);
 
-  /// The stored JSON of record [id], or null when there is none.
-  Future<Map<String, Object?>?> load(String id);
-
   /// Human-readable location of record [id] (file path, table row, ...).
   String describeLocation(String id);
 }
@@ -20,9 +17,6 @@ class InMemoryGameRecordStore implements GameRecordStore {
   Future<void> save(GameRecord record) async {
     records[record.id] = record.toJson();
   }
-
-  @override
-  Future<Map<String, Object?>?> load(String id) async => records[id];
 
   @override
   String describeLocation(String id) =>

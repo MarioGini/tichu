@@ -185,15 +185,6 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
           toRight: toRight,
         ),
       );
-      if (!mounted) return;
-      setState(() {
-        _schupfSentCards = <Card>[toLeft, toPartner, toRight];
-        // The left opponent plays next.
-        _defaultWishFaceFromSchupf = toLeft.face;
-        _defaultWishRoundNumber = snapshot.scoreState.roundNumber;
-        _selectedIndexes.clear();
-        _schupf = const SchupfSelection();
-      });
     } on Exception catch (error) {
       _showSnack(error.toString());
     }

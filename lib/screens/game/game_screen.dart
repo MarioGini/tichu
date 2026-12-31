@@ -68,7 +68,6 @@ class GameScreen extends StatefulWidget {
     required this._sessionHandle,
     this.options = const GameOptions(),
     this.optionsStore,
-    this.historyStore,
     this.clientLog,
   });
   final GameMatchService _matchService;
@@ -80,10 +79,6 @@ class GameScreen extends StatefulWidget {
   /// Where changes in the options dialog are saved for the next game;
   /// defaults to [SharedPreferencesGameOptionsStore].
   final GameOptionsStore? optionsStore;
-
-  /// Where finished rounds go for the profile's stats; defaults to
-  /// [SharedPreferencesGameHistoryStore].
-  final GameHistoryStore? historyStore;
 
   /// Where the screen's diagnostics go (each auto-pass decision); defaults
   /// to [createDefaultClientLog].
@@ -116,7 +111,6 @@ class _GameScreenState extends _GameScreenStateBase
         widget.optionsStore ?? const SharedPreferencesGameOptionsStore();
     SoundEffects.enabled = _options.soundEnabled;
     unawaited(SoundEffects.preload());
-    _historyStore = widget.historyStore ?? SharedPreferencesGameHistoryStore();
     _clientLog = widget.clientLog ?? createDefaultClientLog();
     unawaited(_initializeMatch());
   }

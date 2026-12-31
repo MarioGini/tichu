@@ -26,11 +26,9 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       humanTichu: flags.humanTichu,
       humanGrandTichu: flags.humanGrandTichu,
       isSchupfActive: flags.isSchupfActive,
-      hasSchupfReceipts: flags.hasSchupfReceipts,
+      showSchupfReceipts: flags.showSchupfReceipts,
       schupfSelection: _schupf,
-      schupfSentCards: _schupfSentCards,
       schupfReceipts: snapshot?.schupfReceipts ?? const [],
-      schupfAckPending: _schupfAckPending,
       schupfCursorIndex: _schupfCursorIndex,
       headerNote: ownLastHand == null
           ? null

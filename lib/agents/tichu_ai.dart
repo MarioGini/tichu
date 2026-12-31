@@ -23,8 +23,6 @@ abstract interface class TichuAi {
 
 /// One seat of a [TichuAi].
 abstract interface class AiPlayer {
-  int get seat;
-
   /// The action for [request] (every [DecisionRequest] kind; null = no
   /// action, e.g. no Tichu before the schupf), from [snapshot], what the
   /// player sees.
@@ -51,26 +49,6 @@ abstract interface class TableObserver {
   Future<void> applied(GameEngineState state, GameAction action);
 
   Future<void> close();
-}
-
-/// Decision-time search a driver runs after a [PlayerAgent] chose (the
-/// shared search of the headless simulator, the app's `AiTurnRunner`).
-/// [EndgameSearcher] is one.
-abstract interface class DecisionSearch {
-  /// The play to make instead of [chosen] ([agent]'s choice in [state]);
-  /// [chosen] itself when the search does not apply.
-  Future<GameAction> refine({
-    required GameEngineState state,
-    required PlayerAgent agent,
-    required GameAction chosen,
-  });
-
-  /// The Dragon gift to make instead of [chosen].
-  Future<GameAction> refineDragonGift({
-    required GameEngineState state,
-    required PlayerAgent agent,
-    required GiveDragonAction chosen,
-  });
 }
 
 /// An AI made of a [BotConfig] and, when the bot has an endgame search, an
@@ -105,9 +83,6 @@ class _BotAiPlayer implements AiPlayer {
   final EndgameSearcher? search;
 
   _BotAiPlayer(this.agent, this.search);
-
-  @override
-  int get seat => agent.seat;
 
   @override
   Future<GameAction?> decide(

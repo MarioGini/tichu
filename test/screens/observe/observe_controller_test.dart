@@ -36,7 +36,7 @@ void main() {
     expect(moves.last.hands.where((hand) => hand.isEmpty), isNotEmpty);
 
     await pumpEventQueue();
-    final stored = await store.load(record.id);
+    final stored = store.records[record.id];
     expect(stored, isNotNull);
     expect(stored!['format'], 3);
     expect((stored['log']! as List).length, 1);

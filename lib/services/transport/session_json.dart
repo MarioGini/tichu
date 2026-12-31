@@ -7,12 +7,6 @@ import 'package:tichu/services/transport/game_json.dart';
 
 // ── Matches ────────────────────────────────────────────────────────────────
 
-Json connectionToJson(GameMatchConnectionSnapshot snapshot) => {
-  'state': snapshot.state.name,
-  'detail': snapshot.detail,
-  'updatedAt': snapshot.updatedAt?.toIso8601String(),
-};
-
 Json matchViewToJson(GameMatchView view) => {
   'lobbyId': view.lobbyId,
   'matchId': view.matchId,
@@ -65,14 +59,6 @@ RoundSummaryAcknowledgement acknowledgementFromJson(Json json) =>
     );
 
 // ── Lobbies ────────────────────────────────────────────────────────────────
-
-CreateGameLobbyRequest createRequestFromJson(Json json) =>
-    CreateGameLobbyRequest(
-      displayName: json['displayName'] as String,
-      gameName: json['gameName'] as String? ?? '',
-      targetScore: (json['targetScore'] as num).toInt(),
-      visibility: _visibility(json),
-    );
 
 GameLobbyVisibility _visibility(Json json) => enumByName(
   GameLobbyVisibility.values,

@@ -98,6 +98,5 @@ rl/.venv/bin/ty check
 
 - [doc/multiplayer.md](doc/multiplayer.md): how online games work, Supabase
   setup, game records
-- [deploy/authority/README.md](deploy/authority/README.md): the former
-  game server, not used by the app
+- [doc/sounds.md](doc/sounds.md): where the sounds come from
 - [rl/README.md](rl/README.md): training the AI and running bot matches

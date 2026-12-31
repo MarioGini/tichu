@@ -243,12 +243,6 @@ class _GuestMatchService implements GameMatchService {
   }) => _table.watchMatch(matchId, accessToken: accessToken);
 
   @override
-  Stream<GameMatchConnectionSnapshot> watchConnection(
-    String matchId, {
-    required String accessToken,
-  }) => _table.watchConnection(matchId, accessToken: accessToken);
-
-  @override
   Future<void> submitAction(
     String matchId,
     GameActionSubmission submission, {

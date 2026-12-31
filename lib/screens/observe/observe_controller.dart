@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:tichu/agents/app_bots.dart';
-import 'package:tichu/agents/player_agent.dart';
 import 'package:tichu/game/bot_names.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -32,14 +31,10 @@ enum ObserveStep {
 class ObserveController extends ChangeNotifier {
   ObserveController({
     this.store,
-    this._agentFactory,
-    this.targetScore = 1000,
     this.phaseDelay = const Duration(milliseconds: 250),
   });
 
   final GameRecordStore? store;
-  final AgentFactory? _agentFactory;
-  final int targetScore;
 
   /// Pause between bots during the schupf (they are not stepped).
   final Duration phaseDelay;
@@ -49,10 +44,7 @@ class ObserveController extends ChangeNotifier {
     botDescription: AppBots.describe,
     onSaved: (_, _) => _notify(),
   );
-  late final LocalMatchRuntime _runtime = AppBots.matchRuntime(
-    engine: _engine,
-    agentFactory: _agentFactory,
-  );
+  late final LocalMatchRuntime _runtime = AppBots.matchRuntime(engine: _engine);
 
   StreamSubscription<GameSnapshot>? _snapshotSub;
   StreamSubscription<GameRecord>? _recordSub;
@@ -71,7 +63,6 @@ class ObserveController extends ChangeNotifier {
   GameRecord? get record =>
       _gameId == null ? null : _engine.recordFor(_gameId!);
   Object? get error => _error;
-  bool get busy => _busy;
   bool get autoPlay => _autoPlay;
 
   String? get recordLocation =>
@@ -103,7 +94,7 @@ class ObserveController extends ChangeNotifier {
         ),
     ];
     await _runtime.setAutomatedActionDelay(phaseDelay);
-    final gameId = await _runtime.createGame(players, targetScore: targetScore);
+    final gameId = await _runtime.createGame(players);
     _gameId = gameId;
     _snapshotSub = _runtime.watchGameState(gameId).listen((s) {
       _snapshot = s;

@@ -20,8 +20,8 @@ import 'package:tichu/game/turn/tichu_data.dart';
 /// - Tichu and Grand Tichu calls: [tichuCallStrategy] (never after the
 ///   partner called);
 /// - the schupf: [schupfStrategy];
-/// - the Mah Jong wish: [wishStrategy];
-/// - the Dragon gift: [dragonGiveStrategy].
+/// - the Mah Jong wish: [WishStrategy];
+/// - the Dragon gift: [DragonGiveStrategy].
 ///
 /// Bots are built by `BotConfig.build`.
 class BotAgent extends PlayerAgent {
@@ -31,8 +31,6 @@ class BotAgent extends PlayerAgent {
   final PlayPolicy playPolicy;
   final TichuCallStrategy tichuCallStrategy;
   final SchupfStrategy schupfStrategy;
-  final WishStrategy wishStrategy;
-  final DragonGiveStrategy dragonGiveStrategy;
 
   /// Decision-time endgame search (run by the driver, which can fork the
   /// game: see `EndgameSearcher`); null = play the policy's move as is.
@@ -48,8 +46,6 @@ class BotAgent extends PlayerAgent {
     this.endgameSearch,
     this.tichuCallStrategy = const DefaultTichuCallStrategy(),
     this.schupfStrategy = const DefaultSchupfStrategy(),
-    this.wishStrategy = const DefaultWishStrategy(),
-    this.dragonGiveStrategy = const DefaultDragonGiveStrategy(),
   });
 
   // ---------------------------------------------------------------------------
@@ -138,7 +134,7 @@ class BotAgent extends PlayerAgent {
       turn,
       playerId: snapshot.players[seat].id,
       inputWish: turn.hand.hasMahJong
-          ? wishStrategy.selectWish(snapshot, seat, passed: _lastSchupf)
+          ? const WishStrategy().selectWish(snapshot, seat, passed: _lastSchupf)
           : CardFace.none,
     );
   }
@@ -149,7 +145,7 @@ class BotAgent extends PlayerAgent {
 
   @override
   int selectDragonGive(GameSnapshot snapshot) =>
-      dragonGiveStrategy.selectDragonGive(snapshot, seat);
+      const DragonGiveStrategy().selectDragonGive(snapshot, seat);
 
   void _syncRound(GameSnapshot snapshot) {
     if (_lastSchupfRoundNumber != snapshot.scoreState.roundNumber) {

@@ -21,7 +21,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   late final GameMatchService _matchService;
   late final GameSessionHandle _sessionHandle;
   final GamePlayController _playController = const GamePlayController();
-  late final GameHistoryStore _historyStore;
+  final GameHistoryStore _historyStore = SharedPreferencesGameHistoryStore();
   late final ClientLog _clientLog;
 
   /// The last auto-pass log entry, so repeated views of one decision are
@@ -86,16 +86,13 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   bool _dragonGiveDialogOpen = false;
   bool _grandTichuDialogOpen = false;
   bool _wishDialogOpen = false;
-  CardFace? _defaultWishFaceFromSchupf;
-  int _defaultWishRoundNumber = 0;
   String? _lastAutoConfirmKey;
   late GameOptions _options;
   late final GameOptionsStore _optionsStore;
   bool _aiSuggestionSelectionOwned = false;
 
-  /// The cards picked for the schupf so far.
+  /// The cards picked for this round's schupf, kept once they are sent.
   SchupfSelection _schupf = const SchupfSelection();
-  List<Card> _schupfSentCards = <Card>[];
   Timer? _autoConfirmTimer;
   Timer? _autoPassTimer;
   final math.Random _autoPassRandom = math.Random();

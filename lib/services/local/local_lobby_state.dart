@@ -23,8 +23,6 @@ class _LocalLobbyState {
   final Map<String, _LocalParticipant> participantsByPlayerId;
   final List<_LocalSeatState> seats;
   final StreamController<void> lobbyEvents = StreamController<void>.broadcast();
-  final StreamController<GameMatchConnectionSnapshot> connectionEvents =
-      StreamController<GameMatchConnectionSnapshot>.broadcast();
   final StreamController<_LocalMatchState> matchEvents =
       StreamController<_LocalMatchState>.broadcast();
 
@@ -32,10 +30,6 @@ class _LocalLobbyState {
   String? matchId;
   LocalMatchRuntime? runtime;
   StreamSubscription<GameSnapshot>? runtimeSubscription;
-  GameMatchConnectionSnapshot? lastConnectionSnapshot =
-      const GameMatchConnectionSnapshot(
-        state: GameMatchConnectionState.connecting,
-      );
   _LocalMatchState? latestMatchState;
   final Set<String> processedClientActionIds = <String>{};
   final Set<String> pendingAcknowledgementPlayerIds = <String>{};
@@ -53,7 +47,6 @@ class _LocalLobbyState {
     }
 
     await lobbyEvents.close();
-    await connectionEvents.close();
     await matchEvents.close();
   }
 }

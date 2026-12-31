@@ -11,9 +11,8 @@ import 'package:tichu/services/transport/session_json.dart';
 
 /// Serves the games this device hosts to the other players' devices.
 ///
-/// Requests arrive in this device's inbox and run on [TableAuthority] as if
-/// they came from the authority server; every access token is bound to the
-/// device that joined with it, so only that device can use it. A device
+/// Requests arrive in this device's inbox and run on [TableAuthority]; every
+/// access token is bound to the device that joined with it, so only that device can use it. A device
 /// watching a lobby or match renews its watch every few seconds (that is
 /// also its heartbeat), and gets every change of its own view pushed.
 ///
@@ -25,10 +24,7 @@ class PeerHost {
     required this._authority,
     required this._network,
     required this._directory,
-    this.watchTimeout = const Duration(seconds: 35),
-    this.publishInterval = const Duration(seconds: 15),
     this.publishDelay = const Duration(seconds: 2),
-    this.pushRepeatDelay = const Duration(milliseconds: 1500),
   }) {
     _inboxSubscription = _network.inbox.listen(_onMessage);
     // Seats taken, bots added, the host leaving: the list shows it at once,
@@ -41,7 +37,7 @@ class PeerHost {
       (_) => _expireWatches(),
     );
     _publishTimer = Timer.periodic(
-      publishInterval,
+      _publishInterval,
       (_) => _schedulePublish(refresh: true),
     );
   }
@@ -55,10 +51,10 @@ class PeerHost {
   final GameDirectory _directory;
 
   /// A watch not renewed for this long ends.
-  final Duration watchTimeout;
+  static const _watchTimeout = Duration(seconds: 35);
 
   /// How often the hosted games are re-registered in the directory.
-  final Duration publishInterval;
+  static const _publishInterval = Duration(seconds: 15);
 
   /// How old a new lobby is when it is first published.
   final Duration publishDelay;
@@ -66,7 +62,7 @@ class PeerHost {
   /// Messages can be lost, so the last change of a watch is pushed again
   /// this long after it, unless another change follows (the device drops
   /// the copy it already has).
-  final Duration pushRepeatDelay;
+  static const _pushRepeatDelay = Duration(milliseconds: 1500);
 
   late final StreamSubscription<Map<String, dynamic>> _inboxSubscription;
   late final StreamSubscription<String> _lobbyChangesSubscription;
@@ -306,13 +302,13 @@ class PeerHost {
         final seq = ++_sequence;
         _sendPush(peer, key, seq, 'value', value);
         _forwards[key]?.repeatLater(
-          pushRepeatDelay,
+          _pushRepeatDelay,
           () => _sendPush(peer, key, seq, 'value', value),
         );
       },
       onDone: () {
         _forwards.remove(key);
-        _push(peer, key, 'closed', null);
+        _sendPush(peer, key, ++_sequence, 'closed', null);
       },
     );
     forward.renewedAt = DateTime.now();
@@ -326,9 +322,6 @@ class PeerHost {
     }
     return {'key': key, 'seq': ++_sequence, 'value': current};
   }
-
-  void _push(String peer, String key, String type, Object? value) =>
-      _sendPush(peer, key, ++_sequence, type, value);
 
   void _sendPush(
     String peer,
@@ -347,7 +340,7 @@ class PeerHost {
   void _expireWatches() {
     final now = DateTime.now();
     for (final entry in _forwards.entries.toList()) {
-      if (now.difference(entry.value.renewedAt) > watchTimeout) {
+      if (now.difference(entry.value.renewedAt) > _watchTimeout) {
         unawaited(_endForward(entry.key));
       }
     }

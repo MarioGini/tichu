@@ -136,28 +136,11 @@ class MatchedDealer implements WorldDealer {
   /// [target] after the fit.
   double fitError = 0;
 
-  MatchedDealer(
-    GameEngineState state,
-    int seat,
-    List<List<double>> holders, {
-    int sinkhornIterations = 200,
-    int fitIterations = 100,
-    double tolerance = 1e-4,
-  }) : this._(
-         UnseenCards.of(state, seat),
-         holders,
-         sinkhornIterations,
-         fitIterations,
-         tolerance,
-       );
+  MatchedDealer(GameEngineState state, int seat, List<List<double>> holders)
+    : this._(UnseenCards.of(state, seat), holders);
 
-  MatchedDealer._(
-    this.unseen,
-    List<List<double>> holders,
-    int sinkhornIterations,
-    int fitIterations,
-    double tolerance,
-  ) : _seats = [
+  MatchedDealer._(this.unseen, List<List<double>> holders)
+    : _seats = [
         for (final seat in unseen.others)
           if (unseen.room[seat] > 0) seat,
       ],
@@ -178,9 +161,9 @@ class MatchedDealer implements WorldDealer {
             0.0,
       ]);
     }
-    _sinkhorn(sinkhornIterations);
+    _sinkhorn();
     _w = Float64List.fromList([for (final row in target) ...row]);
-    for (var it = 0; it < fitIterations; it++) {
+    for (var it = 0; it < 100; it++) {
       final m = marginals();
       fitError = 0;
       for (var i = 0; i < pool.length; i++) {
@@ -190,15 +173,15 @@ class MatchedDealer implements WorldDealer {
           if (m[i][j] > 0) _w[i * 3 + j] *= t / m[i][j];
         }
       }
-      if (fitError < tolerance) break;
+      if (fitError < 1e-4) break;
     }
     _backward();
   }
 
   /// Scales [target]'s rows to 1 and its columns to the room in each hand.
-  void _sinkhorn(int iterations) {
+  void _sinkhorn() {
     final n = target.length;
-    for (var it = 0; it < iterations; it++) {
+    for (var it = 0; it < 200; it++) {
       for (var j = 0; j < 3; j++) {
         if (_room[j] == 0) continue;
         var sum = 0.0;
@@ -440,7 +423,6 @@ class StructureFilter {
     BeliefStructure structure,
     Random random, {
     int probes = 256,
-    int iterations = 30,
   }) : _seats = [...dealer.unseen.others],
        _factor = [],
        _random = Random(random.nextInt(1 << 30)) {
@@ -476,7 +458,7 @@ class StructureFilter {
     }
     // Each row's weight, kept up to date as one factor changes at a time.
     final weight = [for (final row in rows) _weightOf(row)];
-    for (var it = 0; it < iterations; it++) {
+    for (var it = 0; it < 30; it++) {
       for (var f = 0; f < features; f++) {
         final factor = _factor[f];
         final mass = List<double>.filled(factor.length, 0);

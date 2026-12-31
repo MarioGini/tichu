@@ -197,16 +197,12 @@ class Mlp {
     return out;
   }
 
-  /// Adds `scale * W0[:, inputIndex]` to [pre].
-  void addFirstLayerColumn(
-    Float64List pre,
-    int inputIndex, [
-    double scale = 1.0,
-  ]) {
+  /// Adds `W0[:, inputIndex]` to [pre].
+  void addFirstLayerColumn(Float64List pre, int inputIndex) {
     final w = _weights[0];
     final inLen = inputSize;
     for (var j = 0; j < pre.length; j++) {
-      pre[j] += w[j * inLen + inputIndex] * scale;
+      pre[j] += w[j * inLen + inputIndex];
     }
   }
 
@@ -387,10 +383,10 @@ class Mlp {
   ///
   /// The weights in float32 or float16 ([Safetensors]).
   ///
-  /// Returns `(mlp, targetMean, targetStd)`. With [prefix] the net the
+  /// Returns `(mlp, targetStd)`. With [prefix] the net the
   /// file carries under it (tensors `{prefix}layer.*`, metadata
   /// `{prefix}layer_sizes`; [beliefPrefix]: a play net's belief net).
-  static (Mlp, double, double) fromSafetensorsBytes(
+  static (Mlp, double) fromSafetensorsBytes(
     Uint8List bytes, {
     String prefix = '',
   }) {
@@ -398,10 +394,8 @@ class Mlp {
     final layerSizes = (jsonDecode(
       file.metadata['${prefix}layer_sizes'] ?? '[]',
     ) as List).cast<int>();
-    double number(String key, double fallback) =>
-        double.tryParse(file.metadata['$prefix$key'] ?? '') ?? fallback;
-    final targetMean = number('target_mean', 0);
-    final targetStd = number('target_std', 1);
+    final targetStd =
+        double.tryParse(file.metadata['${prefix}target_std'] ?? '') ?? 1;
 
     if (layerSizes.length < 2) {
       throw StateError('Invalid safetensors: ${prefix}layer_sizes=$layerSizes');
@@ -417,7 +411,6 @@ class Mlp {
 
     return (
       Mlp._(weights: weights, biases: biases, layerSizes: layerSizes),
-      targetMean,
       targetStd,
     );
   }

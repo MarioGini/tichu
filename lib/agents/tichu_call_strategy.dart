@@ -22,17 +22,7 @@ abstract interface class TichuCallStrategy {
 /// [tichuStrength] reaches a threshold. Never a call of either kind when
 /// the partner called Grand Tichu.
 class DefaultTichuCallStrategy implements TichuCallStrategy {
-  /// The thresholds this strategy calls at (the fitted constants by
-  /// default; headless `--tichu-threshold` etc. for experiments).
-  final double tichuThreshold;
-  final double tichuThresholdVsCall;
-  final double grandTichuThreshold;
-
-  const DefaultTichuCallStrategy({
-    this.tichuThreshold = strengthThreshold,
-    this.tichuThresholdVsCall = strengthThresholdVsCall,
-    this.grandTichuThreshold = grandThreshold,
-  });
+  const DefaultTichuCallStrategy();
 
   @override
   Future<bool> shouldCallTichuBeforeSchupf(
@@ -45,10 +35,10 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
       !partnerCalledGrand(snapshot, seat) && grandMargin(snapshot, seat) >= 0;
 
   /// [grandStrength] of [seat]'s first eight cards above
-  /// [grandTichuThreshold], the strength the heuristic calls Grand Tichu
+  /// [grandThreshold], the strength the heuristic calls Grand Tichu
   /// at.
   double grandMargin(GameSnapshot snapshot, int seat) =>
-      grandStrength(snapshot.hands[seat]) - grandTichuThreshold;
+      grandStrength(snapshot.hands[seat]) - grandThreshold;
 
   /// Whether [seat]'s partner called Grand Tichu: then the team plays
   /// for that call and the player never calls.
@@ -75,9 +65,9 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
       !partnerCalledGrand(snapshot, seat) && tichuMargin(snapshot, seat) >= 0;
 
   /// [tichuStrength] of [seat]'s hand above the threshold the
-  /// heuristic calls at: [tichuThresholdVsCall] when an opponent already
+  /// heuristic calls at: [strengthThresholdVsCall] when an opponent already
   /// called (calling against a call rarely pays: it needs a stronger hand,
-  /// but is not forbidden), [tichuThreshold] otherwise.
+  /// but is not forbidden), [strengthThreshold] otherwise.
   double tichuMargin(GameSnapshot snapshot, int seat) {
     final hand = snapshot.hands[seat];
     final calls = snapshot.scoreState.tichuCalls;
@@ -85,7 +75,7 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
         calls[(seat + 1) % 4] != TichuCall.none ||
         calls[(seat + 3) % 4] != TichuCall.none;
     return tichuStrength(hand) -
-        (opponentCalled ? tichuThresholdVsCall : tichuThreshold);
+        (opponentCalled ? strengthThresholdVsCall : strengthThreshold);
   }
 
   /// TichuBot's Tichu head calls at about this [tichuStrength] (17.9 % of
@@ -118,5 +108,5 @@ class DefaultTichuCallStrategy implements TichuCallStrategy {
 
   /// Whether [hand] is strong enough to call Tichu (no opponent call). Also
   /// used before the exchange to decide whether to keep strong cards.
-  bool isTichuHand(Hand hand) => tichuStrength(hand) >= tichuThreshold;
+  bool isTichuHand(Hand hand) => tichuStrength(hand) >= strengthThreshold;
 }

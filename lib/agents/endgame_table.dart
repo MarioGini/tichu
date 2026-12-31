@@ -94,9 +94,7 @@ class EndgameTable {
   /// Positions solved before giving up (the search then returns null).
   final int nodeBudget;
 
-  /// Lead positions in the table and trick nodes visited in the last
-  /// [solve].
-  int positions = 0;
+  /// Trick nodes visited in the last [solve].
   int nodes = 0;
 
   EndgameTable({this.maxCards = 20, this.nodeBudget = 50000000})
@@ -198,8 +196,6 @@ class EndgameTable {
       ];
     } on _BudgetExceeded {
       return null;
-    } finally {
-      positions = game.memo.size;
     }
   }
 
@@ -247,8 +243,6 @@ class EndgameTable {
       return (action: bestAction, value: game.roundDiff(bestW, seat));
     } on _BudgetExceeded {
       return null;
-    } finally {
-      positions = game.memo.size;
     }
   }
 }
@@ -476,7 +470,6 @@ final class _Game {
   final int tSeat;
   final int cSeat;
   final int fSeat;
-  final int sSeat;
   final List<Card> tHand;
   final List<Card> cHand;
   final List<_Play> tPlays;
@@ -500,7 +493,6 @@ final class _Game {
     this.tSeat,
     this.cSeat,
     this.fSeat,
-    this.sSeat,
     this.tHand,
     this.cHand,
     this.tPlays,
@@ -533,7 +525,6 @@ final class _Game {
       tSeat,
       cSeat,
       fSeat,
-      sSeat,
       tHand,
       cHand,
       _canonical(_byLength(_plays(tHand)), tHand),
@@ -613,8 +604,7 @@ final class _Game {
       if (!play.mahJong) {
         out.add((
           play.action(state.players[seat].id, hand, top),
-          (a, b) =>
-              _play(t, c, top, holder, moverT, pts, bC, wish, play, null, a, b),
+          (a, b) => _play(t, c, top, moverT, pts, bC, wish, play, null, a, b),
         ));
         continue;
       }
@@ -622,8 +612,7 @@ final class _Game {
         final set = _wishRank(w);
         out.add((
           play.action(state.players[seat].id, hand, top, w),
-          (a, b) =>
-              _play(t, c, top, holder, moverT, pts, bC, wish, play, set, a, b),
+          (a, b) => _play(t, c, top, moverT, pts, bC, wish, play, set, a, b),
         ));
       }
     }
@@ -723,20 +712,7 @@ final class _Game {
       if (play.mask & hand != play.mask || hand & play.below != 0) continue;
       if (!top.beatenBy(play)) continue;
       if (must && !play.fulfils(wish)) continue;
-      final v = _play(
-        t,
-        c,
-        top,
-        holder,
-        moverT,
-        pts,
-        bC,
-        wish,
-        play,
-        null,
-        a,
-        b,
-      );
+      final v = _play(t, c, top, moverT, pts, bC, wish, play, null, a, b);
       if (moverT) {
         if (v > best) best = v;
         if (best > a) a = best;
@@ -800,7 +776,6 @@ final class _Game {
     int t,
     int c,
     _Top top,
-    _Who holder,
     bool moverT,
     int pts,
     int bC,

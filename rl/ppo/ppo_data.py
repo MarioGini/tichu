@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
-from rl.common.qnet import BELIEF_MARGINALS
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, RECEIVED
 
 if TYPE_CHECKING:
@@ -36,7 +35,7 @@ PLAY, CALL, GRAND = 0, 1, 2  # decision kinds: a play, a Tichu call, a Grand Tic
 class PpoRows:
     """A chunk's decisions; ``a`` holds every play's actions back to back (``starts``; a call has none)."""
 
-    s: torch.Tensor  # (D, ACTION_OFFSET) float16 state features (plays: with the belief inputs, if the actor has them)
+    s: torch.Tensor  # (D, ACTION_OFFSET) float16 state features
     a: torch.Tensor  # (rows, ACTION_FEATURE_COUNT) float16 action features
     starts: torch.Tensor  # (D + 1,) long
     kind: torch.Tensor  # (D,) long, PLAY, CALL or GRAND
@@ -78,22 +77,21 @@ class PpoRows:
         return torch.nonzero(self.kind[self.call_rows] == kind).squeeze(1)
 
 
-def _words(path: Path) -> tuple[np.ndarray, int]:
-    """Return the packed rows of ``path`` as int32 words and a play's state width, after checking its header line."""
+def _words(path: Path) -> np.ndarray:
+    """Return the packed rows of ``path`` as int32 words, after checking its header line."""
     with path.open("rb") as f:
         line = f.readline()
     head = json.loads(line)
-    want = (ACTION_FEATURE_COUNT, CALL_FEATURE_COUNT, VERSION)
-    states = (ACTION_OFFSET, ACTION_OFFSET + BELIEF_MARGINALS)
-    if head["s"] not in states or (head["a"], head.get("c"), head.get("version")) != want:
-        msg = f"{path}: rows {head}, this trainer reads s in {states}, a, c, version = {want}"
+    want = (ACTION_OFFSET, ACTION_FEATURE_COUNT, CALL_FEATURE_COUNT, VERSION)
+    if (head["s"], head["a"], head.get("c"), head.get("version")) != want:
+        msg = f"{path}: rows {head}, this trainer reads s, a, c, version = {want}"
         raise SystemExit(msg)
-    return np.fromfile(path, np.int32, offset=len(line)), int(head["s"])
+    return np.fromfile(path, np.int32, offset=len(line))
 
 
 def _parse(path: Path) -> dict[str, np.ndarray] | None:
     """Read one rows file with whole-array operations (a Python loop only finds where each row starts)."""
-    words, width = _words(path)
+    words = _words(path)
     ints = memoryview(words)
     tails: list[int] = []  # each row's floats after the state features
     plays: list[bool] = []
@@ -103,13 +101,11 @@ def _parse(path: Path) -> dict[str, np.ndarray] | None:
         tail = ints[at + 1] * ACTION_FEATURE_COUNT if play else RECEIVED + 1
         tails.append(tail)
         plays.append(play)
-        at += HEAD_WORDS + (width if play else ACTION_OFFSET) + tail
+        at += HEAD_WORDS + ACTION_OFFSET + tail
     if not tails:
         return None
     n = len(tails)
-    play_rows = np.asarray(plays)
-    states = np.where(play_rows, width, ACTION_OFFSET)
-    lengths = np.stack([np.full(n, HEAD_WORDS), states, np.asarray(tails)], 1).ravel()
+    lengths = np.stack([np.full(n, HEAD_WORDS), np.full(n, ACTION_OFFSET), np.asarray(tails)], 1).ravel()
 
     def part(chosen: list[bool] | np.ndarray, column: int) -> np.ndarray:
         """Return the words of one column (0 header, 1 state, 2 tail) of the ``chosen`` rows."""
@@ -117,20 +113,14 @@ def _parse(path: Path) -> dict[str, np.ndarray] | None:
         keep[:, column] = chosen
         return words[np.repeat(keep.ravel(), lengths)]
 
-    def state() -> np.ndarray:
-        """Return every row's state features; a call's have no belief inputs (zeros)."""
-        s = np.zeros((n, width), np.float16)
-        s[play_rows] = part(play_rows, 1).view(np.float32).reshape(-1, width)
-        s[~play_rows, :ACTION_OFFSET] = part(~play_rows, 1).view(np.float32).reshape(-1, ACTION_OFFSET)
-        return s
-
     every = np.ones(n, np.bool_)
+    play_rows = np.asarray(plays)
     header = part(every, 0).reshape(n, HEAD_WORDS)
     calls = part(~play_rows, 2).view(np.float32).reshape(-1, RECEIVED + 1)
     return {
         "i": header[:, :HEAD_INTS].astype(np.int64),
         "b": header[:, HEAD_INTS:].copy().view(np.int8).astype(np.int64),
-        "s": state(),
+        "s": part(every, 1).view(np.float32).astype(np.float16).reshape(n, ACTION_OFFSET),
         "a": part(play_rows, 2).view(np.float32).astype(np.float16).reshape(-1, ACTION_FEATURE_COUNT),
         "r": calls[:, :RECEIVED].astype(np.float16),
         "m": calls[:, RECEIVED].copy(),

@@ -14,18 +14,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
-from safetensors.torch import load_file
 
-from rl.common.qnet import (
-    BELIEF_MARGINALS,
-    QNetwork,
-    carries_belief,
-    export_safetensors,
-    linear_layers,
-    load_qnetwork_from_safetensors,
-)
-from rl.play.rollout_train import export_play_net
-from rl.ppo.belief_inputs import add_belief_inputs
+from rl.common.qnet import QNetwork, linear_layers
 from rl.ppo.call_actor import CallActor, call_inputs, call_log_probs, load_call_actor, save_call_actor
 from rl.ppo.critic import first_out, round_value
 from rl.ppo.distill import agreement, kl_loss
@@ -48,14 +38,14 @@ Row = tuple[int, int, int, int, int, int, int, int, int]
 Item = Row | tuple[Row, float] | tuple[Row, float, int]
 
 
-def _write(path: Path, rows: Sequence[Item], belief: int = 0) -> None:
+def _write(path: Path, rows: Sequence[Item]) -> None:
     """Write rows as ppo_rows does: the state filled with the row's index, no calls, nobody out.
 
     A ``(row, margin)`` is a Tichu call decision (``row``'s action count 2, chosen 1 = called) with that margin;
-    ``(row, margin, kind)`` a call of that kind (CALL or GRAND). ``belief``: inputs after a play's state.
+    ``(row, margin, kind)`` a call of that kind (CALL or GRAND).
     """
     with path.open("wb") as fh:
-        head = {"s": ACTION_OFFSET + belief, "a": ACTION_FEATURE_COUNT, "c": CALL_FEATURE_COUNT, "version": VERSION}
+        head = {"s": ACTION_OFFSET, "a": ACTION_FEATURE_COUNT, "c": CALL_FEATURE_COUNT, "version": VERSION}
         fh.write(json.dumps(head).encode() + b"\n")
         for i, item in enumerate(rows):
             row, margin, kind = _parts(item)
@@ -63,7 +53,7 @@ def _write(path: Path, rows: Sequence[Item], belief: int = 0) -> None:
             fh.write(np.asarray([0, 2, 3, -1, 0, 0, 0, 0], "<i1").tobytes())
             fh.write(np.full(CARDS, -1, "<i1").tobytes())
             if margin is None:
-                fh.write(np.full(ACTION_OFFSET + belief, i, "<f4").tobytes())
+                fh.write(np.full(ACTION_OFFSET, i, "<f4").tobytes())
                 fh.write(np.zeros(row[0] * ACTION_FEATURE_COUNT, "<f4").tobytes())
             else:
                 fh.write(np.full(CALL_FEATURE_COUNT, i, "<f4").tobytes())
@@ -94,40 +84,6 @@ def test_rows_join_files() -> None:
     assert rows.s[:, 0].tolist() == [0.0, 1.0, 0.0]
     assert rows.last.tolist() == [3, 3, 3]
     assert rows.first_now.tolist() == [-1, -1, -1]
-
-
-def test_plays_carry_the_belief_inputs_and_calls_do_not() -> None:
-    """A play's state is wider with them; a call's gets zeros there."""
-    play: Row = (2, 1, 0, 0, 0, 0, 100, 0, 100)
-    with tempfile.TemporaryDirectory() as td:
-        path = Path(td) / "a.bin"
-        _write(path, [play, (play, 0.5), play], belief=BELIEF_MARGINALS)
-        rows = load([path])
-    assert rows.s.shape == (3, ACTION_OFFSET + BELIEF_MARGINALS)
-    assert torch.equal(rows.s[2], torch.full_like(rows.s[2], 2))
-    assert torch.equal(rows.s[1, :ACTION_OFFSET], torch.ones(ACTION_OFFSET, dtype=torch.float16))
-    assert not rows.s[1, ACTION_OFFSET:].any()
-    assert rows.a.shape[0] == 4
-
-
-def test_belief_inputs_play_as_before_and_carry_the_net() -> None:
-    """The new inputs have no weight yet; the file carries the belief net, and a net copied from it does too."""
-    torch.manual_seed(5)
-    net = QNetwork(TOTAL_FEATURE_COUNT, [8, 4])
-    wide = add_belief_inputs(net)
-    s, b, a = torch.randn(6, ACTION_OFFSET), torch.randn(6, BELIEF_MARGINALS), torch.randn(6, ACTION_FEATURE_COUNT)
-    torch.testing.assert_close(wide(torch.cat([s, b, a], 1)), net(torch.cat([s, a], 1)))
-    with tempfile.TemporaryDirectory() as td:
-        belief, first, second = (Path(td) / f"{name}.safetensors" for name in ("belief", "first", "second"))
-        export_safetensors(QNetwork(ACTION_OFFSET, [4], BELIEF_MARGINALS), belief)
-        export_play_net(net, first, 0)
-        assert not carries_belief(first)
-        export_play_net(wide, first, 0, belief)
-        export_play_net(wide, second, 0, first)
-        assert carries_belief(first)
-        assert load_file(str(first)).keys() == load_file(str(second)).keys()
-        loaded = load_qnetwork_from_safetensors(second, torch.device("cpu"), belief_inputs=BELIEF_MARGINALS)
-        torch.testing.assert_close(linear_layers(loaded)[0].weight, linear_layers(wide)[0].weight)
 
 
 def test_lambda_returns_follow_each_seat_to_the_result() -> None:

@@ -9,10 +9,8 @@ import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
-import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
-import 'package:tichu/agents/nn/value_transformer.dart';
 import 'package:tichu/agents/partner_convention.dart';
 import 'package:tichu/agents/rule_schupf_strategy.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
@@ -27,33 +25,22 @@ class LoadedNet {
   final double targetMean;
   final double targetStd;
 
-  /// The belief net a play net with belief inputs carries, so that it always
-  /// runs with the one it was trained with (`rl/ppo/belief_inputs.py`):
-  /// [BeliefModel.playInputs] follow the state features. Null for other nets.
-  final BeliefModel? belief;
-
-  /// The prefix of [belief] in the play net's file (`rl/common/qnet.py`
-  /// `BELIEF_PREFIX`).
-  static const beliefPrefix = 'belief.';
+  /// The belief net a play net with belief inputs carries
+  /// (`rollout_train.py --belief-net`, [Mlp.beliefPrefix]): its holder
+  /// probabilities follow the state features. Null for other nets.
+  final Mlp? belief;
 
   const LoadedNet(this.network, this.targetMean, this.targetStd, {this.belief});
 
-  /// The net in [bytes]; [encoder] runs the encoder layers of the belief net
-  /// it carries, if any (null: the Dart layers).
-  factory LoadedNet.fromBytes(Uint8List bytes, {TokenEncoderFactory? encoder}) {
-    final file = Safetensors.parse(bytes);
-    final (net, mean, std) = Mlp.fromSafetensors(file);
+  factory LoadedNet.fromBytes(Uint8List bytes) {
+    final (net, mean, std) = Mlp.fromSafetensorsBytes(bytes);
     return LoadedNet(
       net,
       mean,
       std,
-      belief: switch (file.under(beliefPrefix)) {
-        final Safetensors belief => BeliefModel.fromSafetensors(
-          belief,
-          encoder: encoder,
-        ),
-        null => null,
-      },
+      belief: Mlp.carries(bytes, Mlp.beliefPrefix)
+          ? Mlp.fromSafetensorsBytes(bytes, prefix: Mlp.beliefPrefix).$1
+          : null,
     );
   }
 }
@@ -189,6 +176,12 @@ class BotConfig {
     callSampling: callSampling,
   );
 
+  /// The belief model the play net reads: the one it carries.
+  static BeliefModel? _playBelief(LoadedNet play) => switch (play.belief) {
+    final Mlp belief => BeliefModel(belief),
+    null => null,
+  };
+
   /// The convention this bot's passes keep and its search reads.
   PartnerConvention get convention => ruleSchupf && schupfNet == null
       ? RuleSchupfStrategy.convention
@@ -211,7 +204,7 @@ class BotConfig {
         simd: simdInference,
         scorerFactory: playScorer,
         outputScale: play.targetStd,
-        belief: play.belief,
+        belief: _playBelief(play),
         sampling: playSampling,
       ),
       tichuCallStrategy: tichuActor != null || grandActor != null

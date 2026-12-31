@@ -51,8 +51,8 @@ from pathlib import Path
 
 import torch
 
-from rl.common.headless_runner import REPO_ROOT, native_kernel_args, run_headless_sharded
-from rl.common.qnet import BELIEF_MARGINALS, carries_belief, load_qnetwork_from_safetensors, select_device
+from rl.common.headless_runner import REPO_ROOT, run_headless_sharded
+from rl.common.qnet import carries_belief, load_qnetwork_from_safetensors, select_device
 from rl.eval.duel import duel
 from rl.play.rollout_train import export_play_net
 from rl.ppo.call_actor import CallActor, load_call_actor, save_call_actor
@@ -212,7 +212,7 @@ def _self_play(args: argparse.Namespace, actor_path: Path, chunk: int, out: Path
         _opponent_matches(args, base, seed, records, opponents)
     with ThreadPoolExecutor(max_workers=1) as pool:
         kept = pool.submit(_compress, records)
-        files = _replay(records, rows, args.shards, actor_path)
+        files = _replay(records, rows, args.shards)
         kept.result()
     records.unlink()
     return files
@@ -224,9 +224,8 @@ def _compress(records: Path) -> None:
         shutil.copyfileobj(src, dst)
 
 
-def _replay(records: Path, rows: Path, shards: int, actor: Path) -> list[Path]:
-    """Replay ``records`` of ``actor`` into ``shards`` rows files next to ``rows``, whole matches in each."""
-    belief = [f"--net={actor}", *native_kernel_args()[:1]] if carries_belief(actor) else []
+def _replay(records: Path, rows: Path, shards: int) -> list[Path]:
+    """Replay ``records`` into ``shards`` rows files next to ``rows`` in parallel, whole matches in each."""
     parts: list[list[bytes]] = [[] for _ in range(shards)]
     with records.open("rb") as src:
         for line in src:
@@ -237,7 +236,7 @@ def _replay(records: Path, rows: Path, shards: int, actor: Path) -> list[Path]:
         out = rows.with_suffix(f".{shard:02d}.bin")
         with out.open("wb") as dst:
             res = subprocess.run(
-                [str(PPO_ROWS), f"--ai={POLICY_AI}", *belief],
+                [str(PPO_ROWS), f"--ai={POLICY_AI}"],
                 input=b"".join(parts[shard]),
                 stdout=dst,
                 stderr=subprocess.PIPE,
@@ -258,8 +257,7 @@ def _setup(args: argparse.Namespace, out: Path) -> tuple[Learner, int]:
     device = select_device()
     critic, scale = load_critic(Path(args.critic))
     critic.to(device)
-    carried = BELIEF_MARGINALS if carries_belief(Path(args.init_actor)) else 0
-    actor = load_qnetwork_from_safetensors(Path(args.init_actor), device, belief_inputs=carried)
+    actor = load_qnetwork_from_safetensors(Path(args.init_actor), device)
     learner = Learner(
         actor=actor,
         actor_opt=torch.optim.Adam(actor.parameters(), lr=args.actor_lr),
@@ -375,7 +373,7 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
     )
     t0 = time.time()
     actor_path = out / "actor.safetensors"
-    _export(args, learner, out)
+    _export(learner, out)
     _join_pool(args, out, chunk)
     rows_paths = _self_play(args, actor_path, chunk, out)
     t1 = time.time()
@@ -399,14 +397,13 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
     entry["train_s"] = round(time.time() - t1)
     for path in rows_paths:
         path.unlink()
-    _export(args, learner, out)
+    _export(learner, out)
     return entry
 
 
-def _export(args: argparse.Namespace, learner: Learner, out: Path) -> None:
-    """Write the actors for Dart, the play net with the belief net ``--init-actor`` carries, if any."""
-    start = Path(args.init_actor)
-    export_play_net(learner.actor, out / "actor.safetensors", 0, start if carries_belief(start) else None)
+def _export(learner: Learner, out: Path) -> None:
+    """Write the actors for Dart."""
+    export_play_net(learner.actor, out / "actor.safetensors", 0)
     for actor, path in zip((learner.call_actor, learner.grand_actor), _call_paths(out), strict=True):
         if actor is not None:
             save_call_actor(actor, path)
@@ -417,6 +414,9 @@ def main() -> None:
     args = _parse_args()
     if not PPO_ROWS.exists():
         msg = f"{PPO_ROWS} missing: dart compile exe lib/headless/ppo_rows_from_records.dart -o {PPO_ROWS}"
+        raise SystemExit(msg)
+    if carries_belief(Path(args.init_actor)):
+        msg = f"{args.init_actor} reads belief inputs; the PPO rows do not carry them yet"
         raise SystemExit(msg)
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)

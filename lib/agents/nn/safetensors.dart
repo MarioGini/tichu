@@ -48,19 +48,6 @@ class Safetensors {
     return Safetensors._(tensors, shapes, metadata);
   }
 
-  /// The net this file carries under [prefix] (its tensors and metadata,
-  /// named without it), null when it carries none.
-  Safetensors? under(String prefix) {
-    Map<String, T> inner<T>(Map<String, T> all) => {
-      for (final MapEntry(:key, :value) in all.entries)
-        if (key.startsWith(prefix)) key.substring(prefix.length): value,
-    };
-    final metadata = inner(this.metadata);
-    return metadata.isEmpty
-        ? null
-        : Safetensors._(inner(_tensors), inner(_shapes), metadata);
-  }
-
   /// Float16 [bits] (5 bits of exponent, 10 of fraction) as doubles.
   static Float64List _halves(Uint16List bits) {
     // The value of the last fraction bit, by exponent (0: subnormal).

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
@@ -29,23 +30,27 @@ class NnPlaySelectionStrategy implements PlayPolicy {
           ? network.simdPrefixScorer(_prefixLength)
           : network.prefixScorer(_prefixLength));
 
-  /// Card-location model whose [BeliefModel.playInputs] follow the state
-  /// features in the net's input (`rl/ppo/belief_inputs.py`), as in
+  /// Card-location model whose holder probabilities follow the state
+  /// features in the net's input (`rollout_train.py --belief-net`), as in
   /// DouZero+ and tichuengine.com: the policy sees the belief. Required
   /// for a net with [beliefInputCount] extra inputs, null otherwise.
   final BeliefModel? belief;
 
-  static const int beliefInputCount = BeliefModel.playInputCount;
+  /// Holder probabilities per card slot x (left, partner, right).
+  static const int beliefInputCount = CardKnowledge.slotCount * 3;
 
   int get _prefixLength =>
       stateFeatureCount + (belief == null ? 0 : beliefInputCount);
 
   /// The state part of the net's input: the state features, then (with
-  /// [belief]) what it says.
+  /// [belief]) the holder probabilities, slot-major.
   List<double> _prefix(FeatureEncoder encoder, GameSnapshot snapshot) {
     final belief = this.belief;
     if (belief == null) return encoder.stateFeatures;
-    return [...encoder.stateFeatures, ...belief.playInputs(snapshot, seat)];
+    return [
+      ...encoder.stateFeatures,
+      for (final p in belief.holderProbabilities(snapshot, seat)) ...p,
+    ];
   }
 
   /// Builds the scorer instead of [simd] (the web: the wasm kernel).

@@ -17,7 +17,6 @@ from torch.nn import functional
 
 from rl.common.qnet import QNetwork, export_safetensors, layer_sizes, load_mlp
 from rl.ppo.ppo_data import CALL_FEATURE_COUNT
-from rl.schema import ACTION_OFFSET
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -57,7 +56,7 @@ class CallActor(nn.Module):
 def call_inputs(rows: PpoRows, calls: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Return the call features and margins of ``calls`` (positions in ``rows.call_rows``)."""
     decisions = rows.call_rows[calls]
-    x = torch.cat([rows.s[decisions, :ACTION_OFFSET].float(), rows.received[calls].float()], 1)
+    x = torch.cat([rows.s[decisions].float(), rows.received[calls].float()], 1)
     return x, rows.margin[calls]
 
 

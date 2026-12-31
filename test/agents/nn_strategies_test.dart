@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tichu/agents/bot_config.dart';
-import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
@@ -14,15 +13,6 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import 'ai_test_fixtures.dart';
 
 void main() {
-  final hand = [
-    Card(CardFace.two, CardColor.red),
-    Card(CardFace.five, CardColor.blue),
-    Card(CardFace.king, CardColor.green),
-  ];
-  final plays = [
-    for (final c in hand) getTurn([c]),
-  ];
-
   group('belief inputs', () {
     final belief = BeliefModel(
       Mlp(layerSizes: [stateFeatureCount, 8, 56 * 3], seed: 9),
@@ -66,17 +56,8 @@ void main() {
       final q = strategy.pointValues(snap, plays, canPass: false);
       expect(q, hasLength(2));
       expect(q.every((v) => v.isFinite), isTrue);
-      final p = belief.playInputs(snap, aiSelf);
-      expect(p, hasLength(56 * 3));
-      final holders = belief.holderProbabilities(snap, aiSelf);
-      final unseen = CardKnowledge.of(snap, aiSelf).unseen;
-      for (var slot = 0; slot < 56; slot++) {
-        // Nothing about the cards this player sees.
-        expect(
-          p.sublist(slot * 3, slot * 3 + 3),
-          unseen.contains(cardOfSlot(slot)) ? holders[slot] : [0, 0, 0],
-        );
-      }
+      final p = belief.holderProbabilities(snap, aiSelf);
+      expect(p, hasLength(56));
     });
   });
 
@@ -86,18 +67,10 @@ void main() {
         .readAsBytesSync();
     final play = LoadedNet.fromBytes(bytes);
     expect(play.network.inputSize, totalFeatureCount + 56 * 3);
-    expect(play.belief!.hasStructure, isFalse);
+    expect(play.belief!.layerSizes, [stateFeatureCount, 4, 56 * 3]);
     final agent = BotConfig(play: play).build(aiSelf);
     final strategy = agent.playPolicy as NnPlaySelectionStrategy;
     expect(strategy.belief, isNotNull);
-    expect(
-      agent.playPolicy.pointValues(
-        aiSnapshot(myHand: hand),
-        plays,
-        canPass: true,
-      ),
-      hasLength(4),
-    );
     // A net without belief inputs carries none.
     expect(
       LoadedNet.fromBytes(File(ShippedBots.playPolicyAsset).readAsBytesSync())
@@ -118,6 +91,15 @@ void main() {
       );
     }
   });
+
+  final hand = [
+    Card(CardFace.two, CardColor.red),
+    Card(CardFace.five, CardColor.blue),
+    Card(CardFace.king, CardColor.green),
+  ];
+  final plays = [
+    for (final c in hand) getTurn([c]),
+  ];
 
   group('NnPlaySelectionStrategy.selectTurnOrPass', () {
     for (final seed in [1, 2, 3, 4, 5]) {

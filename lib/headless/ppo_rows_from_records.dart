@@ -12,10 +12,6 @@
 // `headless --opponent-ai`) has as learner seats those NAME plays (`policy`
 // for the policy flags); records without `ais` keep `--seats`.
 //
-// With `--net=ACTOR`, a play net that carries a belief net
-// (rl/ppo/belief_inputs.py), what that says (BeliefModel.playInputs) follows
-// the state features of every play; `--native-kernel=PATH` runs it.
-//
 // A decision is what BotAgent draws from with the play net
 // (`searchableActions`): the wish-filtered legal turns after the
 // partner-Tichu guard, then the pass. Forced moves and decisions where the
@@ -28,8 +24,7 @@
 // whose replay does not reach the recorded result are skipped (counted on
 // stderr).
 //
-// Output: one JSON header line {"s": state feature count, with the belief's
-// inputs if any, "a": action
+// Output: one JSON header line {"s": state feature count, "a": action
 // feature count, "c": call feature count, "version": 2}, then one packed
 // little-endian row per decision, in game order:
 //   int32 x 10: kind (0 play, 1 Tichu call, 2 Grand Tichu call), action
@@ -56,16 +51,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:tichu/agents/agent_decisions.dart';
-import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/bot_turn_rules.dart';
-import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/call_features.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/scoring/score_state.dart';
-import 'package:tichu/headless/native_transformer_kernel.dart';
 import 'package:tichu/headless/play_options.dart';
 import 'package:tichu/headless/recorded_games.dart';
 
@@ -104,9 +96,6 @@ class _Decision {
 /// Recorded turns the play net has no action for (not written).
 var _unrepresented = 0;
 
-/// The belief net of the actor (`--net`), if it reads one.
-BeliefModel? _belief;
-
 /// The play [seat] chose in [snapshot], or null when the agent did not
 /// draw it from the play net.
 _Decision? _play(GameSnapshot snapshot, int seat, GameAction chosen) {
@@ -129,7 +118,6 @@ _Decision? _play(GameSnapshot snapshot, int seat, GameAction chosen) {
     chosen: index,
     features: [
       ...encoder.stateFeatures,
-      ...?_belief?.playInputs(snapshot, seat),
       for (final action in options.features(encoder)) ...action,
     ],
   );
@@ -223,15 +211,9 @@ Uint8List _pack(
 Future<void> main(List<String> args) async {
   var seats = {0, 1, 2, 3};
   String? learnerAi;
-  String? net;
-  String? kernel;
   for (final arg in args) {
     if (arg.startsWith('--ai=')) {
       learnerAi = arg.substring('--ai='.length);
-    } else if (arg.startsWith('--net=')) {
-      net = arg.substring('--net='.length);
-    } else if (arg.startsWith('--native-kernel=')) {
-      kernel = arg.substring('--native-kernel='.length);
     } else if (arg.startsWith('--seats=')) {
       seats = {
         for (final s in arg.substring('--seats='.length).split(','))
@@ -243,19 +225,9 @@ Future<void> main(List<String> args) async {
       return;
     }
   }
-  if (net != null) {
-    _belief = LoadedNet.fromBytes(
-      File(net).readAsBytesSync(),
-      encoder: kernel == null
-          ? null
-          : NativeTransformerKernel.open(kernel).encoder,
-    ).belief;
-  }
   stdout.writeln(
     jsonEncode({
-      's':
-          stateFeatureCount +
-          (_belief == null ? 0 : BeliefModel.playInputCount),
+      's': stateFeatureCount,
       'a': actionFeatureCount,
       'c': callFeatureCount,
       'version': 2,

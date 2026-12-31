@@ -16,7 +16,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, override
 
 import numpy as np
 import torch
@@ -24,11 +24,13 @@ from torch import nn
 
 from rl.common.qnet import (
     QNetwork,
+    carries_belief,
     embed_belief,
     export_safetensors,
     gather_batch_indices,
     layer_sizes,
     linear_layers,
+    load_belief_net,
     load_qnetwork_from_safetensors,
     select_device,
 )
@@ -37,6 +39,8 @@ from rl.data.data_upgrade import upgrade
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, LEGACY_ACTION_FEATURE_COUNT, SPEC, TOTAL_FEATURE_COUNT
 
 SCALE = 100.0
+# --belief-net: holder probabilities (56 cards x left / partner / right) after the state.
+BELIEF_COUNT = 56 * 3
 HAND_OFFSET = 0
 PLAYED_OFFSET = 56
 # Old caches have no match ids: blocks of this many decisions stand in for matches.
@@ -252,11 +256,58 @@ def permute_suits(s: torch.Tensor) -> torch.Tensor:
     return permute_suit_blocks(s, random_suit_perms(s.shape[0], s.device), (HAND_OFFSET, PLAYED_OFFSET))
 
 
+class BeliefQNetwork(nn.Module):
+    """The play net fed ``[state, belief(state), action]`` by a frozen belief net (Dart ``BeliefModel``)."""
+
+    belief: QNetwork
+
+    def __init__(self, q: QNetwork, belief: QNetwork) -> None:
+        """Wrap play net ``q`` (exported, carrying ``belief``) and belief net ``belief`` (frozen)."""
+        super().__init__()
+        self.net = q.net
+        self.belief = belief
+        for p in self.belief.parameters():
+            p.requires_grad = False
+
+    @torch.no_grad()
+    def with_belief(self, s: torch.Tensor) -> torch.Tensor:
+        """Append the belief's holder probabilities to the states."""
+        logits = cast("torch.Tensor", self.belief(s))
+        # The marginals come first; a net with structure heads has more outputs.
+        p = torch.softmax(logits[:, :BELIEF_COUNT].reshape(len(s), 56, 3), -1).reshape(len(s), BELIEF_COUNT)
+        return torch.cat([s, p], 1)
+
+    @override
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Apply the play net."""
+        return cast("torch.Tensor", self.net(x))
+
+
+def add_belief_inputs(q: QNetwork) -> QNetwork:
+    """Return ``q`` with zero-weight belief inputs after the state (plays like ``q``)."""
+    old = linear_layers(q)
+    wide = QNetwork(old[0].in_features + BELIEF_COUNT, [m.out_features for m in old[:-1]])
+    with torch.no_grad():
+        for i, (o, n) in enumerate(zip(old, linear_layers(wide), strict=True)):
+            n.bias.copy_(o.bias)
+            if i == 0:
+                n.weight.zero_()
+                n.weight[:, :ACTION_OFFSET] = o.weight[:, :ACTION_OFFSET]
+                n.weight[:, ACTION_OFFSET + BELIEF_COUNT :] = o.weight[:, ACTION_OFFSET:]
+            else:
+                n.weight.copy_(o.weight)
+    return wide
+
+
+def _state_inputs(model: nn.Module, s: torch.Tensor) -> torch.Tensor:
+    return model.with_belief(s) if isinstance(model, BeliefQNetwork) else s
+
+
 def batch_loss(model: nn.Module, data: RolloutData, idx: torch.Tensor, huber: float) -> torch.Tensor:
     """Return the recency-weighted Huber loss of the centred outputs vs. the centred labels."""
     rows, group, _ = gather_batch_indices(idx, data.starts)
     k = int(idx.numel())
-    st = permute_suits(data.s[idx].float())
+    st = _state_inputs(model, permute_suits(data.s[idx].float()))
     out = cast("torch.Tensor", model(torch.cat([st[group], data.a[rows].float()], dim=1))).squeeze(-1)
     per_row = nn.functional.huber_loss(
         centred(out, group, k),
@@ -277,7 +328,7 @@ def _predict(model: nn.Module, data: RolloutData, idx: torch.Tensor, rows: torch
                 model(
                     torch.cat(
                         [
-                            data.s[idx[group[i : i + EVAL_CHUNK]]].float(),
+                            _state_inputs(model, data.s[idx[group[i : i + EVAL_CHUNK]]].float()),
                             data.a[rows[i : i + EVAL_CHUNK]].float(),
                         ],
                         dim=1,
@@ -351,8 +402,8 @@ def split_by_match(data: RolloutData, val_fraction: float, seed: int) -> tuple[t
     return val, tr[torch.from_numpy(rng.permutation(tr.numel()))]
 
 
-def export_play_net(model: QNetwork, path: Path, decisions: int, belief: Path | None = None) -> None:
-    """Write the play net for Dart (all at once: a stopped run keeps it), with the ``belief`` net it reads, if any."""
+def export_play_net(model: QNetwork | BeliefQNetwork, path: Path, decisions: int) -> None:
+    """Write the play net for Dart, carrying its belief net when it reads one (all at once: a stopped run keeps it)."""
     tmp = path.with_name(f"{path.name}.tmp")
     export_safetensors(
         model,
@@ -361,22 +412,42 @@ def export_play_net(model: QNetwork, path: Path, decisions: int, belief: Path | 
         metadata={
             "algorithm": "rollout_pi",
             "architecture": layer_sizes(model),
+            "belief_inputs": str(BELIEF_COUNT if isinstance(model, BeliefQNetwork) else 0),
             "decisions": str(decisions),
         },
     )
-    if belief is not None:
-        embed_belief(tmp, belief)
+    if isinstance(model, BeliefQNetwork):
+        embed_belief(tmp, model.belief)
     tmp.replace(path)
 
 
-def play_net(args: argparse.Namespace, device: torch.device) -> QNetwork:
-    """Return the play net to train: new, or ``--init-from``."""
+def play_net(args: argparse.Namespace, device: torch.device) -> QNetwork | BeliefQNetwork:
+    """Return the play net to train: new, or ``--init-from`` (with the belief it carries, or ``--belief-net``)."""
     if args.hidden:
-        return QNetwork(TOTAL_FEATURE_COUNT, [int(h) for h in args.hidden.split(",")])
-    model = load_qnetwork_from_safetensors(Path(args.init_from), device)
-    if args.widen_hidden:
-        model = widen_hidden(model, [int(h) for h in args.widen_hidden.split(",")], args.seed)
-    return model
+        model = QNetwork(TOTAL_FEATURE_COUNT, [int(h) for h in args.hidden.split(",")])
+    else:
+        model = load_qnetwork_from_safetensors(
+            Path(args.init_from),
+            device,
+            belief_inputs=BELIEF_COUNT,
+        )
+        if args.widen_hidden:
+            model = widen_hidden(model, [int(h) for h in args.widen_hidden.split(",")], args.seed)
+    # A play net with belief inputs keeps the belief it carries; --belief-net
+    # adds belief inputs to a plain one.
+    carried = not args.hidden and carries_belief(Path(args.init_from))
+    if carried and args.belief_net:
+        msg = f"{args.init_from} carries its belief net: no --belief-net"
+        raise SystemExit(msg)
+    if not carried and not args.belief_net:
+        if layer_sizes(model)[0] != TOTAL_FEATURE_COUNT:
+            msg = f"{args.init_from} has belief inputs but carries no belief net: pass --belief-net"
+            raise SystemExit(msg)
+        return model
+    if layer_sizes(model)[0] == TOTAL_FEATURE_COUNT:
+        model = add_belief_inputs(model)
+    path = Path(args.init_from if carried else args.belief_net)
+    return BeliefQNetwork(model, load_belief_net(path, carried=carried))
 
 
 def _fmt(m: dict[str, float]) -> str:
@@ -406,7 +477,7 @@ def train(args: argparse.Namespace) -> dict[str, float]:
     best = float("inf") if args.allow_worse else -m0["vs_uniform_pts"]
     metrics = m0
 
-    def evaluate_epoch(net: QNetwork, epoch: int) -> float:
+    def evaluate_epoch(net: QNetwork | BeliefQNetwork, epoch: int) -> float:
         nonlocal best, metrics
         m = evaluate(net, data, val)
         print(f"  epoch {epoch + 1}/{args.epochs} {_fmt(m)}  [{time.time() - t0:.0f}s]", flush=True)
@@ -457,6 +528,7 @@ def main() -> None:
     p.add_argument("--save-cache", default="", help="write the parsed rows to this .npz")
     p.add_argument("--ema", type=float, default=0.999, help="EMA decay of the exported weights (0 = off)")
     p.add_argument("--recency", type=float, default=0.8, help="loss weight factor per iteration of age (1 = equal)")
+    p.add_argument("--belief-net", default="", help="feed this belief net's holder probabilities to the play net")
     p.add_argument("--seed", type=int, default=0)
     train(p.parse_args())
 

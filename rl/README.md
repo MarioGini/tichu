@@ -87,10 +87,14 @@ of a calling partner). The wish and the Dragon gift are hand-written
 (`lib/agents/ai_strategy.md`).
 
 A play net with belief inputs carries its belief net in its own file
-(`belief.*`) and always runs with that one, whatever belief the search uses.
-`python -m rl.ppo.belief_inputs NET OUT --belief=BELIEF` gives a net the inputs
-(it plays as before) and PPO trains them. The belief net runs once per
-decision, about a millisecond.
+(`belief.*`, `embed_belief` in `common/qnet.py`) and always runs with that
+one, whatever belief the search uses. An older file without one is refused;
+add the belief it was trained with:
+
+```bash
+rl/.venv/bin/python -c "from pathlib import Path; from rl.common.qnet import *; \
+embed_belief(Path('old_play.safetensors'), load_belief_net(Path('belief.safetensors')))"
+```
 
 ## Feature schema
 
@@ -204,7 +208,8 @@ Options worth knowing:
 - Each evaluation also duels the play net alone (`vs_init_play`, both sides
   with the heuristic's calls), on fresh deals every time.
 
-Not yet: schupf, wish and Dragon as actors of their own.
+Not yet: schupf, wish and Dragon as actors of their own, and play nets
+with belief inputs.
 
 `tichu_q_ppo3` is the best actor, `tichu_critic_ppo3` its critic (FINDINGS, PPO
 run 5; the critic is not in the app). They learned with the shipped schupf and

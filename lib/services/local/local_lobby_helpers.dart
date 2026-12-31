@@ -239,17 +239,9 @@ extension _LobbyHelpers on _LocalTableBase {
   }
 
   Future<void> _closeLobby(_LocalLobbyState lobby) async {
-    _emitConnection(
-      lobby,
-      const GameMatchConnectionSnapshot(state: GameMatchConnectionState.closed),
-    );
     _lobbies.remove(lobby.lobbyId);
     _lobbyIdByJoinCode.remove(lobby.joinCode);
     if (!_lobbyChanges.isClosed) _lobbyChanges.add(lobby.lobbyId);
-    await _projectionStore.deleteLobbyState(
-      lobby.lobbyId,
-      matchId: lobby.matchId,
-    );
     await lobby.dispose();
   }
 }

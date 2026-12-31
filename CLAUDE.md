@@ -37,8 +37,8 @@
   forks on `simulationEngine` (`lib/agents/simulation.dart`), never on the
   engine of the game being played, which may record or publish moves.
 - Only moves from outside (a person, a network client) can be illegal: the
-  engine throws `IllegalActionException` and the authority server answers
-  400. Bots, searches and rollouts choose from the legal moves, so for them
+  engine throws `IllegalActionException` and the device hosting the game
+  answers with an error. Bots, searches and rollouts choose from the legal moves, so for them
   an illegal move or "no legal move" is a bug: never caught, no null/enum
   fallback. Refused lobby/match requests throw `RequestRejectedException`.
   `Error`s (`StateError`, ...) are bugs and are never caught.

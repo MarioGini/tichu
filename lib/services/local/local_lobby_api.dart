@@ -124,10 +124,6 @@ mixin _LocalLobbyApi on _LocalTableBase implements GameSessionService {
         .listen((snapshot) => _handleBackendSnapshot(lobby, snapshot));
     await runtime.setAutomatedActionDelay(lobby.automatedActionDelay);
     _emitLobby(lobby);
-    _emitConnection(
-      lobby,
-      const GameMatchConnectionSnapshot(state: GameMatchConnectionState.live),
-    );
     await runtime.startGame(matchId);
     // Anyone who dropped while the match was being created.
     for (final p in lobby.participantsByPlayerId.values) {

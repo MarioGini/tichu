@@ -9,9 +9,7 @@ import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/uuid.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
-import 'package:tichu/services/multiplayer/table_projection_store.dart';
 import 'package:tichu/services/request_rejected_exception.dart';
-import 'package:tichu/services/transport/session_json.dart';
 
 part 'local_lobby_api.dart';
 part 'local_lobby_helpers.dart';
@@ -58,16 +56,12 @@ class HostedLobbyInfo {
   final Set<String> authUserIds;
 }
 
-/// Owns lobbies and matches, in the app (offline) and on the authority
-/// server alike; every call may come from an untrusted client.
+/// Owns the lobbies and matches of the device hosting them; a call may come
+/// from another player's device, which is not trusted.
 class TableAuthority extends _LocalTableBase
     with _LocalLobbyApi, _LocalMatchApi
     implements GameSessionService {
-  TableAuthority({
-    required super.runtimeFactory,
-    super.projectionStore,
-    super.heartbeatConfig,
-  });
+  TableAuthority({required super.runtimeFactory, super.heartbeatConfig});
 
   @override
   Future<GameSessionHandle> createLobby(CreateGameLobbyRequest request) =>

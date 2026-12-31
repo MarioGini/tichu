@@ -11,9 +11,8 @@ import 'package:tichu/services/transport/session_json.dart';
 
 /// Serves the games this device hosts to the other players' devices.
 ///
-/// Requests arrive in this device's inbox and run on [TableAuthority] as if
-/// they came from the authority server; every access token is bound to the
-/// device that joined with it, so only that device can use it. A device
+/// Requests arrive in this device's inbox and run on [TableAuthority]; every
+/// access token is bound to the device that joined with it, so only that device can use it. A device
 /// watching a lobby or match renews its watch every few seconds (that is
 /// also its heartbeat), and gets every change of its own view pushed.
 ///

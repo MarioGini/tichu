@@ -5,10 +5,8 @@ part of 'table_authority.dart';
 abstract class _LocalTableBase {
   _LocalTableBase({
     required this._runtimeFactory,
-    GameTableProjectionStore? projectionStore,
     this._heartbeatConfig = HeartbeatConfig.disabled,
-  }) : _projectionStore =
-           projectionStore ?? const NoopGameTableProjectionStore() {
+  }) {
     if (_heartbeatConfig.enabled) {
       _heartbeatSweepTimer = Timer.periodic(
         _heartbeatConfig.sweepInterval,
@@ -18,7 +16,6 @@ abstract class _LocalTableBase {
   }
 
   final LocalMatchRuntime Function() _runtimeFactory;
-  final GameTableProjectionStore _projectionStore;
   final HeartbeatConfig _heartbeatConfig;
   Timer? _heartbeatSweepTimer;
   DateTime? _lastSweepAt;

@@ -18,18 +18,6 @@ mixin _LocalMatchApi on _LocalTableBase
     );
   }
 
-  Stream<GameMatchConnectionSnapshot> watchConnection(
-    String matchId, {
-    required String accessToken,
-  }) async* {
-    final resolved = _requireActiveMatch(matchId, accessToken);
-    final current = resolved.lobby.lastConnectionSnapshot;
-    if (current != null) {
-      yield current;
-    }
-    yield* resolved.lobby.connectionEvents.stream;
-  }
-
   @override
   Future<void> submitAction(
     String matchId,

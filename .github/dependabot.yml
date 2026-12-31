@@ -28,9 +28,3 @@ updates:
     groups:
       python-minor-patch:
         update-types: [minor, patch]
-
-  # Base images of the authority Dockerfile.
-  - package-ecosystem: docker
-    directory: "/"
-    schedule:
-      interval: weekly

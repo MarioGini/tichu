@@ -2,15 +2,6 @@ import 'package:meta/meta.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
 
-enum GameMatchConnectionState { connecting, live, closed }
-
-@immutable
-class GameMatchConnectionSnapshot {
-  final GameMatchConnectionState state;
-
-  const GameMatchConnectionSnapshot({required this.state});
-}
-
 @immutable
 class GameMatchView {
   final String lobbyId;

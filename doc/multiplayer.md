@@ -67,15 +67,6 @@ phone suspends it), the game ends and guests are told the host is not
 answering. The host's device holds every hand, so a host could cheat with
 developer tools.
 
-## Authority server (not used by the app)
-
-The original design ran every game on one server process,
-`tool/supabase_authority.dart`, behind the Edge Function in
-`supabase/functions`. The app no longer connects to it. The server and its
-`Dockerfile` are kept and can be built by hand
-([deploy/authority/README.md](../deploy/authority/README.md)); CI does not
-build the image.
-
 ## Testing
 
 ```bash
@@ -83,7 +74,7 @@ flutter test test/services/
 ```
 
 runs lobbies, matches and the peer-hosted games in process, without a
-network, and the authority server over HTTP on a random port.
+network.
 
 ## Game records (Watch AI)
 

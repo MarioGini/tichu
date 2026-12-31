@@ -2,8 +2,8 @@
 
 A bot is a [BotAgent](bot_agent.dart), built by
 [BotConfig.build](bot_config.dart): the one way bots are made, by the app
-([app_bots.dart](app_bots.dart), [shipped_bots.dart](shipped_bots.dart)),
-the authority server and the headless runner. Each decision has its own
+([app_bots.dart](app_bots.dart), [shipped_bots.dart](shipped_bots.dart))
+and the headless runner. Each decision has its own
 component behind its own interface, so a learned one can replace any
 hand-written one:
 

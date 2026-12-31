@@ -1,6 +1,13 @@
 # Weekly version updates (security updates are enabled in the repository
 # settings and come as soon as an advisory is published).
 version: 2
+# Dependabot only reaches the public registries it knows and those listed
+# here. AMD's index serves the ROCm build of torch in rl/rocm; it is public,
+# so there is nothing to sign in with.
+registries:
+  amd-rocm:
+    type: python-index
+    url: https://stable.repo.amd.com/rocm/whl-next/
 updates:
   # Workflows and the composite action (setup-flutter). The Flutter SDK
   # version there is a plain input, so Dependabot does not bump it.
@@ -27,4 +34,20 @@ updates:
       interval: weekly
     groups:
       python-minor-patch:
+        update-types: [minor, patch]
+
+  # The AMD build of torch. A new amd-torch-device-* brings its torch, triton
+  # and ROCm libraries along. torch itself is left out: Dependabot would ask
+  # for PyPI's newest version, which AMD may not have built yet.
+  - package-ecosystem: uv
+    directory: "/rl/rocm"
+    registries: [amd-rocm]
+    allow:
+      - dependency-name: "amd-torch-device-*"
+      - dependency-name: numpy
+      - dependency-name: safetensors
+    schedule:
+      interval: weekly
+    groups:
+      python-rocm-minor-patch:
         update-types: [minor, patch]

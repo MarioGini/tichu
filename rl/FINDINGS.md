@@ -147,6 +147,16 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   With run 6's play net they beat v12, both without search: **53.2 % ± 0.3, +27 ± 3** (10,000 deals x 2).
   With the search, those two and the retrained belief and value nets (`latest-dec30`) vs v12:
   **53.6 % ± 0.6, +32 ± 8** (2000 fresh deals x 2, in five parts of 52.9 to 53.9 %).
+- **Play, calls and schupf trained together by self-play** (`joint-dec31` in the training store):
+  from the play net of run 6 after 40 chunks, the calls above and the shipped schupf net, all four
+  seats always the newest version; 40 chunks of 4000 matches (`--call-actor --grand-actor
+  --schupf-actor --magnet=0.03 --critic-warmup=1`), 8 to 11 minutes each. Without search against the
+  nets it started from (the same 10,000 deals x 2, each ± 0.3 and ± 4 points): 50.9, 51.8, 51.9 and
+  52.9 % after 10, 20, 30 and 40 chunks; the new schupf alone 50.1, 50.4, 50.0 and 50.3 %; play and
+  calls with the old schupf 50.9, 51.3, 51.8 and 52.2 %. On fresh deals after 40: **52.2 % ± 0.3,
+  +6 ± 4** against the start (10,000 x 2), the new schupf against the old with the new play and
+  calls **51.1 % ± 0.2, +16 ± 3** (20,000 x 2), all of it against v12 **56.1 % ± 0.3, +41 ± 4**
+  (10,000 x 2). The schupf only pays with the play and calls that learned next to it.
 - **The critic in bf16 on a CPU without bf16 products** took twice as long as in float32
   (3,400 against 7,300 decisions a second); it now asks the CPU.
 - **Belief and value nets retrained on the newest net's games** (not shipped; `latest-dec30`

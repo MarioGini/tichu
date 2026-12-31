@@ -33,7 +33,7 @@ from rl.ppo.holders import holder_head, holder_loss
 from rl.ppo.magnet import kl_to, mix_uniform
 from rl.ppo.match_value import WIN, lookup, match_value, round_results, totals_before, win_table
 from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, VERSION, load
-from rl.ppo.ppo_train import Learner, PpoConfig, lambda_returns, log_probs, update
+from rl.ppo.ppo_train import Learner, PpoConfig, call_decisions, lambda_returns, log_probs, update
 from rl.ppo.widen import widen
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, TOTAL_FEATURE_COUNT
 from rl.value.value_train import CLASSES
@@ -362,6 +362,16 @@ def test_update_learns_calls_that_pay() -> None:
     with torch.no_grad():
         p = torch.sigmoid(call(*call_inputs(rows, torch.arange(rows.call_rows.numel()))))
     assert float(p.mean()) > 0.6
+
+
+def test_a_calls_return_reads_its_own_seats_next_decisions() -> None:
+    """A call and the three decisions of its seat after it, not a fourth, another seat's or the next round's."""
+    items: list[Item] = [((2, 1, 0, 0, 0, 0, 100, 0, 100), 0.0)]
+    items += [(2, 0, 0, 0, 0, n, 100, 0, 100) for n in range(1, 5)]
+    items += [(2, 0, 0, 0, 1, 1, 100, 0, 100), (2, 0, 0, 1, 0, 0, 100, 0, 100)]
+    with tempfile.TemporaryDirectory() as d:
+        _write(Path(d, "a.bin"), items)
+        assert sorted(call_decisions(load([Path(d, "a.bin")])).tolist()) == [0, 1, 2, 3]
 
 
 def test_grand_actor_learns_its_own_calls() -> None:

@@ -24,7 +24,7 @@ from rl.ppo.critic import critic_loss, outputs, values
 from rl.ppo.holders import holder_loss
 from rl.ppo.magnet import kl_to, magnet_log_probs
 from rl.ppo.match_value import match_returns, match_value, totals_before
-from rl.ppo.ppo_data import CALL, GRAND
+from rl.ppo.ppo_data import CALL, GRAND, PLAY
 
 if TYPE_CHECKING:
     from torch import nn
@@ -38,6 +38,7 @@ SCALE = 100.0  # points per unit of the play net's output (its target_std)
 EVAL_CHUNK = 65536
 MAX_ROUNDS = 1000  # rounds of a match, for a sort key
 MAX_DECISIONS = 1000  # decisions of a seat in a round, likewise
+CALL_REACH = 3  # with only calls learning: the later decisions whose values a call's return reads
 
 
 @dataclass(frozen=True)
@@ -175,18 +176,39 @@ def _all_log_probs(actor: QNetwork, rows: PpoRows, temperature: float) -> torch.
         )
 
 
+def call_decisions(rows: PpoRows) -> torch.Tensor:
+    """Return the calls and the :data:`CALL_REACH` decisions of the same seat after each."""
+    key = (rows.match * MAX_ROUNDS + rows.round) * 4 + rows.seat
+    order = torch.argsort(key * MAX_DECISIONS + rows.number)
+    k, call = key[order], rows.kind[order] != PLAY
+    near = call.clone()
+    for d in range(1, CALL_REACH + 1):
+        near[d:] |= call[:-d] & (k[d:] == k[:-d])
+    return order[near]
+
+
 def advantages(learner: Learner, rows: PpoRows, cfg: PpoConfig, stats: Stats) -> torch.Tensor:
-    """Return the standardised advantages of every decision (and note their spread in ``stats``)."""
+    """Return the standardised advantages of every decision (and note their spread in ``stats``).
+
+    When only the calls learn (no ``epochs``), only their advantages count: the critic then values the decisions
+    near them alone, and the result stands in for the value of the others.
+    """
+    wanted = call_decisions(rows) if cfg.epochs == 0 else None
     if learner.win is None:
-        value, end = values(learner.critic, learner.scale, rows), rows.z
+        value, end = values(learner.critic, learner.scale, rows, wanted), rows.z
     else:
         context = (rows.calls, rows.first_now, *totals_before(rows))
-        value = match_value(learner.win, outputs(learner.critic, rows), learner.scale, context)
+        value = match_value(learner.win, outputs(learner.critic, rows, wanted), learner.scale, context)
         end = match_returns(learner.win, rows)
+    counted = torch.arange(rows.decisions, device=value.device)
+    if wanted is not None:
+        value = end.clone().index_copy_(0, wanted, value[wanted])
+        counted = rows.call_rows
     adv = lambda_returns(rows, value, cfg.lam, end) - value
-    stats.adv_std = float(adv.std())
-    stats.value_rmse = float((end - value).pow(2).mean().sqrt())
-    return (adv - adv.mean()) / (adv.std() + 1e-8)
+    of = adv[counted]
+    stats.adv_std = float(of.std())
+    stats.value_rmse = float((end - value)[counted].pow(2).mean().sqrt())
+    return (adv - of.mean()) / (of.std() + 1e-8)
 
 
 def _magnet(learner: Learner, rows: PpoRows, cfg: PpoConfig) -> torch.Tensor | None:

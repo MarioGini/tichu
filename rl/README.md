@@ -177,7 +177,7 @@ Each chunk:
    used once; no gate.
 
 The update runs on the GPU when torch sees one (`rl/.venv-rocm`, see Setup), else
-on the CPU (the critic's values in bf16, fast with AMX or AVX-512 BF16); the replay runs in `--shards` processes.
+on the CPU (the critic's values in bf16 where it has AMX or AVX-512 BF16); the replay runs in `--shards` processes.
 
 Every `--eval-every` chunks the greedy actor duels the starting actor. A
 stopped loop resumes from `state.pt`. The trainer and Dart must use the

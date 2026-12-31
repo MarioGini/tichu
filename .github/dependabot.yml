@@ -1,6 +1,13 @@
 # Weekly version updates (security updates are enabled in the repository
 # settings and come as soon as an advisory is published).
 version: 2
+# Dependabot only reaches the public registries it knows and those listed
+# here. AMD's index serves the ROCm build of torch in rl/pyproject.toml; it
+# is public, so there is nothing to sign in with.
+registries:
+  amd-rocm:
+    type: python-index
+    url: https://stable.repo.amd.com/rocm/whl-next/
 updates:
   # Workflows and the composite action (setup-flutter). The Flutter SDK
   # version there is a plain input, so Dependabot does not bump it.
@@ -23,6 +30,7 @@ updates:
   # rl/pyproject.toml + rl/uv.lock (torch, numpy, ruff, ty, ...).
   - package-ecosystem: uv
     directory: "/rl"
+    registries: [amd-rocm]
     schedule:
       interval: weekly
     groups:

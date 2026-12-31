@@ -55,14 +55,14 @@ match about 1.25x faster, at an RMS cost of 0.25 points per value.
 ### AMD GPU (ROCm)
 
 ```bash
-UV_PROJECT_ENVIRONMENT=.venv-rocm uv sync --project rl --no-default-groups --group rocm
+UV_PROJECT_ENVIRONMENT=../.venv-rocm uv sync --project rl/rocm
 sudo usermod -aG render,video $USER   # then log in again
 rl/.venv-rocm/bin/python -m rl.value.value_train ...
 ```
 
-The `rocm` group is built for the Radeon 780M (`gfx1103`). For another GPU,
-change the target in `rl/pyproject.toml` (`rocminfo | grep gfx`) and run
-`uv lock --project rl`. The `download.pytorch.org` wheels lack `gfx1103` and
+`rl/rocm` is built for the Radeon 780M (`gfx1103`). For another GPU, change the
+target in `rl/rocm/pyproject.toml` (`rocminfo | grep gfx`) and run
+`uv lock --project rl/rocm`. The `download.pytorch.org` wheels lack `gfx1103` and
 need `HSA_OVERRIDE_GFX_VERSION=11.0.0`: about 1.5x faster, but unsupported,
 and one of two runs hung the GPU. If `journalctl -k` shows `MES failed to
 respond to msg=REMOVE_QUEUE`, boot with `amdgpu.cwsr_enable=0` or update

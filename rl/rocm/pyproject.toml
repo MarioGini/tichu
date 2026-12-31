@@ -1,0 +1,44 @@
+# The RL environment with AMD's build of torch, for training on the GPU (see
+# rl/README.md). Why it is a project of its own: see rl/pyproject.toml.
+[project]
+name = "tichu-rl-rocm"
+version = "0.1.0"
+description = "PyTorch RL training for Tichu AI on an AMD GPU"
+requires-python = ">=3.14"
+# numpy and safetensors as in rl/pyproject.toml. The torch build is for the
+# Radeon 780M's own architecture (gfx1103): no HSA_OVERRIDE_GFX_VERSION
+# needed. The ROCm runtime packages are listed too, so they also come from
+# AMD's index (uv applies an index only to the project's own dependencies).
+dependencies = [
+    "numpy>=2.5.4",
+    "safetensors>=0.8.0",
+    "torch[device-gfx1103]>=2.15.0",
+    "triton",
+    "rocm",
+    "rocm-bootstrap",
+    "rocm-sdk-core",
+    "rocm-sdk-libraries",
+    "rocm-sdk-device-gfx1103",
+    "amd-torch-device-gfx1103",
+    "amd-torch-device-gfx110x",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'linux'"]
+
+[[tool.uv.index]]
+name = "amd-rocm"
+url = "https://stable.repo.amd.com/rocm/whl-next/"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "amd-rocm" }
+triton = { index = "amd-rocm" }
+rocm = { index = "amd-rocm" }
+rocm-bootstrap = { index = "amd-rocm" }
+rocm-sdk-core = { index = "amd-rocm" }
+rocm-sdk-libraries = { index = "amd-rocm" }
+rocm-sdk-device-gfx1103 = { index = "amd-rocm" }
+amd-torch-device-gfx1103 = { index = "amd-rocm" }
+amd-torch-device-gfx110x = { index = "amd-rocm" }

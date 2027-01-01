@@ -91,8 +91,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   late final GameOptionsStore _optionsStore;
   bool _aiSuggestionSelectionOwned = false;
 
-  /// The cards picked for this round's schupf, kept once they are sent.
-  SchupfSelection _schupf = const SchupfSelection();
+  late final SchupfController _schupf;
   Timer? _autoConfirmTimer;
   Timer? _autoPassTimer;
   final math.Random _autoPassRandom = math.Random();
@@ -111,10 +110,7 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   /// again when it lands.
   _OwnMove? _ownMove;
   bool get _ownMoveInFlight => _ownMove != null;
-  bool _schupfAckPending = false;
-
   bool _grandTichuSelectNo = true;
-  int? _schupfCursorIndex;
 
   /// Card of the hand the keyboard cursor is on in the play phase; `null`
   /// until the player moves it with the arrow keys or picks a card by rank.
@@ -152,25 +148,19 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
     _autoConfirmTimer?.cancel();
     _autoPassTimer?.cancel();
     _autoPassHighlightTimer?.cancel();
+    _schupf.dispose();
     _keyboardFocusNode.dispose();
     _awaitingNextRound.dispose();
     super.dispose();
   }
 
-  /// Whether the player still has to pass their cards.
-  bool _isSchupfing(PlayerSnapshot snapshot) =>
-      snapshot.phase == GamePhase.schupf &&
-      !snapshot.schupfCompletedPlayers.contains(_humanId);
-
   // ── Implemented by the part-file mixins ─────────────────────────────────
   Future<void> _acknowledgeRoundSummary();
-  Future<void> _acknowledgeSchupfReceipts();
   bool _canPass(PlayerSnapshot snapshot);
   bool _canPlayAny(PlayerSnapshot snapshot);
   bool _canPlaySelected(PlayerSnapshot snapshot);
   void _clearAiSuggestionSelection();
   void _clearSelection();
-  void _clearSchupfSlot(SchupfSlot slot);
   Future<void> _confirmOpponentTurn();
   Future<void> _declareTichu();
   KeyEventResult _handleKeyEvent(KeyEvent event);
@@ -204,13 +194,10 @@ abstract class _GameScreenStateBase extends State<GameScreen> {
   /// Lets the bots wait [GameOptions.opponentDelaySeconds] between moves.
   Future<void> _applyOpponentDelay();
   Duration get _opponentDelay;
-  void _setSchupfSlot(SchupfSlot slot, Card card);
   bool _shouldShowGrandTichuDecision(PlayerSnapshot snapshot);
   Future<void> _showOptionsDialog();
   void _showSnack(String message);
   Future<void> _submitGameAction(GameAction action, {int? revision});
   Future<void> _submitGrandTichuDecision(bool call);
-  Future<void> _submitSchupf();
-  void _syncSchupfCursor();
   void _toggleSelect(int index);
 }

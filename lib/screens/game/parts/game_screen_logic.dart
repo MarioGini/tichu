@@ -117,7 +117,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
       snapshot: snapshot,
       humanId: _humanId,
       hand: _hand,
-      schupfAckPending: _schupfAckPending,
+      schupfAckPending: _schupf.ackPending,
     );
     final data = <String, Object?>{
       'event': event,
@@ -133,7 +133,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
       'trick': cardLabels(snapshot.deck.turn.cards),
       'trickType': snapshot.deck.turn.type.name,
       'wish': snapshot.deck.wish.name,
-      'schupfAckPending': _schupfAckPending,
+      'schupfAckPending': _schupf.ackPending,
       'schupfReceipts': snapshot.schupfReceipts.length,
       'awaitingConfirmation': snapshot.opponentAwaitingConfirmation,
       'dragonGiveBy': snapshot.pendingDragonGiveBy,
@@ -173,7 +173,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
       snapshot: snapshot,
       humanId: _humanId,
       hand: _hand,
-      schupfAckPending: _schupfAckPending,
+      schupfAckPending: _schupf.ackPending,
       hasSelectedCards: _selectedIndexes.isNotEmpty,
     );
     if (!shouldAutoSelect) {
@@ -213,7 +213,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
         humanId: _humanId,
         hand: _hand,
         selectedCards: _selectedCards(),
-        schupfAckPending: _schupfAckPending,
+        schupfAckPending: _schupf.ackPending,
       );
 
   @override
@@ -221,7 +221,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     snapshot: snapshot,
     humanId: _humanId,
     hand: _hand,
-    schupfAckPending: _schupfAckPending,
+    schupfAckPending: _schupf.ackPending,
   );
 
   @override
@@ -229,7 +229,7 @@ mixin _GameScreenHelpers on _GameScreenStateBase {
     snapshot: snapshot,
     humanId: _humanId,
     hand: _hand,
-    schupfAckPending: _schupfAckPending,
+    schupfAckPending: _schupf.ackPending,
   );
 
   @override

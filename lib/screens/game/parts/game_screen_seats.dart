@@ -27,19 +27,19 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       humanGrandTichu: flags.humanGrandTichu,
       isSchupfActive: flags.isSchupfActive,
       showSchupfReceipts: flags.showSchupfReceipts,
-      schupfSelection: _schupf,
-      schupfReceipts: snapshot?.schupfReceipts ?? const [],
-      schupfCursorIndex: _schupfCursorIndex,
+      schupfSelection: _schupf.selection,
+      schupfReceipts: _schupf.receipts,
+      schupfCursorIndex: _schupf.cursorIndex,
       headerNote: ownLastHand == null
           ? null
           : LastHandPoints(
               lastHand: ownLastHand,
               localTeam: _localTeam(snapshot),
             ),
-      onSetSchupfSlot: _setSchupfSlot,
-      onClearSchupfSlot: _clearSchupfSlot,
-      onSubmitSchupf: _submitSchupf,
-      onAcknowledgeSchupf: _acknowledgeSchupfReceipts,
+      onSetSchupfSlot: _schupf.setSlot,
+      onClearSchupfSlot: _schupf.clearSlot,
+      onSubmitSchupf: _schupf.submit,
+      onAcknowledgeSchupf: _schupf.acknowledge,
     );
     // Nothing is played any more.
     return IgnorePointer(ignoring: ownLastHand != null, child: handArea);

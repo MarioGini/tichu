@@ -146,9 +146,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
     setState(() {
       _snapshot = snapshot;
       if (_ownMove?.hasLanded(snapshot, _humanId) ?? false) _ownMove = null;
-      if (_schupfAckPending && snapshot.schupfReceipts.isEmpty) {
-        _schupfAckPending = false;
-      }
       if (_hand.length != snapshot.hand.length) {
         _selectedIndexes.clear();
         _aiSuggestionSelectionOwned = false;
@@ -161,9 +158,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
             : cursor.clamp(0, _hand.length - 1);
       }
       _trickCards = _cardsOnTable(snapshot);
-      if (snapshot.scoreState.roundNumber != previousScore?.roundNumber) {
-        _schupf = const SchupfSelection();
-      }
       final dragonKey =
           '${snapshot.lastDragonGiveBy ?? ''}|'
           '${snapshot.lastDragonGiveTo ?? ''}';
@@ -174,11 +168,6 @@ mixin _GameScreenSync on _GameScreenStateBase {
         _dragonGiveKey = dragonKey;
         _dragonGiveTurn = snapshot.lastPlayedTurn;
       }
-      if (!_isSchupfing(snapshot)) {
-        _schupfCursorIndex = null;
-      } else if (_schupfCursorIndex == null) {
-        _syncSchupfCursor();
-      }
 
       final isShowingGrandTichuDecision = _shouldShowGrandTichuDecision(
         snapshot,
@@ -187,6 +176,7 @@ mixin _GameScreenSync on _GameScreenStateBase {
         _grandTichuSelectNo = true;
       }
     });
+    _schupf.showSnapshot(snapshot, _hand);
 
     _handleTurnEffects(previousTurn, snapshot.lastPlayedTurn);
     if (previousScore != null) {

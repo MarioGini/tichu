@@ -23,6 +23,7 @@ import 'package:tichu/profile/game_history_store.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_play_controller.dart';
 import 'package:tichu/screens/game/round_summary_screen.dart';
+import 'package:tichu/screens/game/schupf_controller.dart';
 import 'package:tichu/screens/game/schupf_selection.dart';
 import 'package:tichu/screens/game/widgets/bomb_overlay.dart';
 import 'package:tichu/screens/game/widgets/game_board.dart';
@@ -106,6 +107,12 @@ class _GameScreenState extends _GameScreenStateBase
     _sessionHandle = widget._sessionHandle;
     _humanId = _sessionHandle.playerId;
     _selfSeat = _sessionHandle.seat;
+    _schupf = SchupfController(
+      playerId: _humanId,
+      submitAction: _submitGameAction,
+      showMessage: _showSnack,
+      hasKeyboard: () => _hasKeyboard,
+    )..addListener(() => setState(() {}));
     _options = widget.options;
     _optionsStore =
         widget.optionsStore ?? const SharedPreferencesGameOptionsStore();

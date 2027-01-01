@@ -1,6 +1,6 @@
 part of '../game_screen.dart';
 
-/// Keyboard shortcuts and schupf slot / cursor handling.
+/// Keyboard shortcuts.
 mixin _GameScreenInput on _GameScreenStateBase {
   @override
   void _requestKeyboardFocus() {
@@ -57,12 +57,12 @@ mixin _GameScreenInput on _GameScreenStateBase {
       if (isRepeat) return KeyEventResult.ignored;
       return _handleGrandTichuKey(key);
     }
-    if (_isSchupfing(snapshot)) {
+    if (_schupf.isPicking) {
       return _handleSchupfKey(key, isRepeat: isRepeat);
     }
-    if (snapshot.schupfReceipts.isNotEmpty || _schupfAckPending) {
+    if (_schupf.hasPendingReceipts) {
       if (isRepeat || !_isEnter(key)) return KeyEventResult.ignored;
-      if (!_schupfAckPending) unawaited(_acknowledgeSchupfReceipts());
+      unawaited(_schupf.acknowledge());
       return KeyEventResult.handled;
     }
     if (snapshot.phase != GamePhase.play) return KeyEventResult.ignored;
@@ -94,18 +94,18 @@ mixin _GameScreenInput on _GameScreenStateBase {
     required bool isRepeat,
   }) {
     if (key == LogicalKeyboardKey.arrowLeft) {
-      _moveSchupfCursor(-1);
+      _schupf.moveCursor(-1);
     } else if (key == LogicalKeyboardKey.arrowRight) {
-      _moveSchupfCursor(1);
+      _schupf.moveCursor(1);
     } else if (isRepeat) {
       return KeyEventResult.ignored;
     } else if (_isEnter(key)) {
-      _assignSchupfCard(submitWhenFull: true);
+      unawaited(_schupf.assignAtCursor(submitWhenFull: true));
     } else if (key == LogicalKeyboardKey.space ||
         key == LogicalKeyboardKey.arrowUp) {
-      _assignSchupfCard(submitWhenFull: false);
+      unawaited(_schupf.assignAtCursor(submitWhenFull: false));
     } else if (key == LogicalKeyboardKey.escape) {
-      SchupfSlot.values.forEach(_clearSchupfSlot);
+      SchupfSlot.values.forEach(_schupf.clearSlot);
     } else {
       return KeyEventResult.ignored;
     }
@@ -229,62 +229,6 @@ mixin _GameScreenInput on _GameScreenStateBase {
         _handCursorIndex = next;
       }
     });
-  }
-
-  /// Puts the card under the schupf cursor into the next free slot. With
-  /// [submitWhenFull], schupfs once all three slots are filled.
-  void _assignSchupfCard({required bool submitWhenFull}) {
-    if (!_hasKeyboard) return;
-    final slot = _schupf.nextFreeSlot;
-    if (slot == null) {
-      if (submitWhenFull) unawaited(_submitSchupf());
-      return;
-    }
-    final available = _schupf.available(_hand);
-    if (available.isEmpty) return;
-    final last = available.length - 1;
-    _setSchupfSlot(slot, available[math.min(_schupfCursorIndex ?? last, last)]);
-  }
-
-  /// Moves the schupf cursor by [delta] (-1 = left, +1 = right).
-  void _moveSchupfCursor(int delta) {
-    if (!_hasKeyboard || _schupf.isComplete) return;
-    final last = _schupf.available(_hand).length - 1;
-    if (last < 0) return;
-    setState(() {
-      _schupfCursorIndex = ((_schupfCursorIndex ?? last) + delta).clamp(
-        0,
-        last,
-      );
-    });
-  }
-
-  @override
-  void _setSchupfSlot(SchupfSlot slot, Card card) {
-    setState(() {
-      _schupf = _schupf.withCard(slot, card);
-      _syncSchupfCursor();
-    });
-  }
-
-  @override
-  void _clearSchupfSlot(SchupfSlot slot) {
-    setState(() {
-      _schupf = _schupf.without(slot);
-      _syncSchupfCursor();
-    });
-  }
-
-  /// Keeps the cursor on a card that is still in the hand, starting at the
-  /// rightmost; none without a keyboard or once the slots are full.
-  @override
-  void _syncSchupfCursor() {
-    final last = !_hasKeyboard || _schupf.isComplete
-        ? -1
-        : _schupf.available(_hand).length - 1;
-    _schupfCursorIndex = last < 0
-        ? null
-        : math.min(_schupfCursorIndex ?? last, last);
   }
 
   @override

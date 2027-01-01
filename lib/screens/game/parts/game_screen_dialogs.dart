@@ -162,31 +162,4 @@ mixin _GameScreenDialogs on _GameScreenStateBase {
       _grandTichuDialogOpen = false;
     }
   }
-
-  @override
-  Future<void> _submitSchupf() async {
-    final snapshot = _snapshot;
-    if (snapshot == null) return;
-    if (!_isSchupfing(snapshot)) return;
-    final toLeft = _schupf[SchupfSlot.left];
-    final toPartner = _schupf[SchupfSlot.partner];
-    final toRight = _schupf[SchupfSlot.right];
-    if (toLeft == null || toPartner == null || toRight == null) {
-      _showSnack('Pick one card for each player before sending.');
-      return;
-    }
-
-    try {
-      await _submitGameAction(
-        SchupfAction(
-          playerId: _humanId,
-          toLeft: toLeft,
-          toPartner: toPartner,
-          toRight: toRight,
-        ),
-      );
-    } on Exception catch (error) {
-      _showSnack(error.toString());
-    }
-  }
 }

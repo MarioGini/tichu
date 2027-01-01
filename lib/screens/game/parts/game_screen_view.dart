@@ -55,15 +55,11 @@ mixin _GameScreenView on _GameScreenStateBase, _GameScreenSeats {
   _TableFlags _tableFlags() {
     final snapshot = _snapshot;
     final scoreState = snapshot?.scoreState;
-    final receipts = snapshot?.schupfReceipts ?? const <SchupfReceipt>[];
     return _TableFlags(
       snapshot: snapshot,
-      isSchupfActive: snapshot != null && _isSchupfing(snapshot),
-      showSchupfReceipts:
-          !_schupfAckPending &&
-          (receipts.isNotEmpty ||
-              (snapshot?.schupfCompletedPlayers.contains(_humanId) ?? false)),
-      pendingReceipts: _schupfAckPending || receipts.isNotEmpty,
+      isSchupfActive: _schupf.isPicking,
+      showSchupfReceipts: _schupf.showReceipts,
+      pendingReceipts: _schupf.hasPendingReceipts,
       isPlayPhase:
           snapshot?.phase == GamePhase.play &&
           !(scoreState?.roundComplete ?? false) &&

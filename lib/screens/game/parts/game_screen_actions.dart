@@ -21,7 +21,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
           hand: _hand,
           selected: _selectedIndexes,
           tapped: index,
-          schupfAckPending: _schupfAckPending,
+          schupfAckPending: _schupf.ackPending,
         );
         _selectedIndexes
           ..clear()
@@ -69,7 +69,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
     var inputWish = CardFace.none;
     if (_playController.requiresWishInput(selectedTurn)) {
       // The left opponent plays next.
-      final schupfWish = _schupf[SchupfSlot.left]?.face;
+      final schupfWish = _schupf.selection[SchupfSlot.left]?.face;
       final wish = await _promptWish(
         defaultWish: schupfWish?.isRank ?? false ? schupfWish : null,
       );
@@ -99,7 +99,7 @@ mixin _GameScreenActions on _GameScreenStateBase {
     if (snapshot == null) return;
 
     if (_ownMoveInFlight) return;
-    if (snapshot.schupfReceipts.isNotEmpty || _schupfAckPending) return;
+    if (_schupf.hasPendingReceipts) return;
     if (snapshot.phase != GamePhase.play) return;
     if (snapshot.pendingDragonGiveBy == _humanId) return;
 
@@ -177,26 +177,6 @@ mixin _GameScreenActions on _GameScreenStateBase {
     try {
       await _submitGameAction(CallTichuAction(playerId: _humanId));
     } on Exception catch (error) {
-      _showSnack(error.toString());
-    }
-  }
-
-  @override
-  Future<void> _acknowledgeSchupfReceipts() async {
-    final snapshot = _snapshot;
-    if (snapshot == null) return;
-    if (_schupfAckPending) return;
-    setState(() {
-      _schupfAckPending = true;
-    });
-    try {
-      await _submitGameAction(AcknowledgeSchupfAction(playerId: _humanId));
-    } on Exception catch (error) {
-      if (mounted) {
-        setState(() {
-          _schupfAckPending = false;
-        });
-      }
       _showSnack(error.toString());
     }
   }

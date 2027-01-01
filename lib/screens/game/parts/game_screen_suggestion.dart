@@ -21,7 +21,7 @@ mixin _GameScreenSuggestion on _GameScreenStateBase {
       _clearAiSuggestionSelection();
       return;
     }
-    if (_schupfAckPending || snapshot.schupfReceipts.isNotEmpty) {
+    if (_schupf.hasPendingReceipts) {
       _clearAiSuggestionSelection();
       return;
     }

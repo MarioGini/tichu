@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
@@ -19,6 +18,7 @@ import 'package:tichu/services/account/account_service.dart';
 import 'package:tichu/services/account/player_account.dart';
 import 'package:tichu/services/invite/invite_link.dart';
 import 'package:tichu/services/invite/invite_share.dart';
+import 'package:tichu/services/local/app_bots.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/multiplayer/solo_match.dart';
 import 'package:tichu/services/request_rejected_exception.dart';

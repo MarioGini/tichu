@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
@@ -10,6 +9,7 @@ import 'package:tichu/game/record/game_record.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
 import 'package:tichu/game/turn/hand.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
+import 'package:tichu/services/local/app_bots.dart';
 
 import '../utils/test_bots.dart';
 import 'ai_test_fixtures.dart';

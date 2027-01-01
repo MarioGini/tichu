@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:tichu/agents/app_bots.dart';
+import 'package:tichu/services/local/app_bots.dart';
 
 import 'utils/test_bots.dart';
 

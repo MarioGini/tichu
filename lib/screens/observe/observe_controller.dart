@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/bot_names.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -9,6 +8,7 @@ import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/game_record.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
+import 'package:tichu/services/local/app_bots.dart';
 import 'package:tichu/services/local/local_match_runtime.dart';
 
 /// What the observer can do next.

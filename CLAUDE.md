@@ -42,7 +42,10 @@
   an illegal move or "no legal move" is a bug: never caught, no null/enum
   fallback. Refused lobby/match requests throw `RequestRejectedException`.
   `Error`s (`StateError`, ...) are bugs and are never caught.
+- Each folder of `lib` imports only the ones `test/layers_test.dart` lists
+  for it; a new folder needs a rule there. `lib/game`, `lib/agents` and
+  `lib/headless` run without Flutter.
 - `lib/game` holds the rules and nothing about how to play well: it never
-  imports `lib/agents` (`test/game/layers_test.dart`). `legalPlays` lists
+  imports `lib/agents`. `legalPlays` lists
   every legal play; the shortlist bots choose from is `botPlays` in
   `lib/agents/bot_plays.dart`.

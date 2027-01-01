@@ -1,7 +1,7 @@
-import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
+import 'package:tichu/services/local/app_bots.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/records/default_game_record_store.dart';
 

@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_match.dart';
 import 'package:tichu/game/game_session.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/record/recording_game_engine.dart';
+import 'package:tichu/services/local/app_bots.dart';
 import 'package:tichu/services/local/table_authority.dart';
 import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/services/peer/joined_games_store.dart';

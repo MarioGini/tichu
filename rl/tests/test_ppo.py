@@ -265,6 +265,30 @@ def test_update_moves_toward_the_better_action() -> None:
     assert after > before
 
 
+def test_a_gradient_that_is_not_finite_stops_the_update() -> None:
+    """The update raises before the step that would turn every weight into NaN."""
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d, "a.bin")
+        _write(path, [(2, 0, m, 0, 0, 0, 100, 0, 0) for m in range(4)])
+        rows = load([path])
+    actor = QNetwork(TOTAL_FEATURE_COUNT, [8])
+    critic = CardTransformer(2 * CLASSES, Layout(hands_only=True, context=True, rank_tokens=True), 8, 1, 2)
+    learner = Learner(
+        actor=actor,
+        actor_opt=torch.optim.Adam(actor.parameters(), lr=1e-2),
+        critic=critic,
+        critic_opt=torch.optim.Adam(critic.parameters(), lr=1e-3),
+        scale=float("inf"),
+    )
+    stopped = ""
+    try:
+        update(learner, rows, PpoConfig(epochs=1, batch=4))
+    except RuntimeError as e:
+        stopped = str(e)
+    assert "non-finite" in stopped
+    assert all(bool(torch.isfinite(p).all()) for p in actor.parameters())
+
+
 def test_call_rows_have_no_actions() -> None:
     """A call between two plays: the plays' actions run on, the call's features and margin are kept."""
     with tempfile.TemporaryDirectory() as d:

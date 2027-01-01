@@ -300,7 +300,7 @@ def _actor_epoch(learner: Learner, rows: PpoRows, targets: ActorTargets, cfg: Pp
             learner.holder_opt.step()
         else:
             loss.backward()
-        torch.nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm)
+        torch.nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm, error_if_nonfinite=True)
         opt.step()
         logged.append(stats)
     n = len(logged)
@@ -346,7 +346,7 @@ def _call_epoch(
         policy = -torch.min(ratio * a, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * a).mean()
         opt.zero_grad(set_to_none=True)
         (policy - cfg.entropy * entropy.mean()).backward()
-        torch.nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm)
+        torch.nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm, error_if_nonfinite=True)
         opt.step()
         with torch.no_grad():
             kls.append(float((old[idx] - logp).mean()))
@@ -408,7 +408,7 @@ def critic_pass(learner: Learner, rows: PpoRows, batch: int, fraction: float = 1
         loss = critic_loss(critic, learner.scale, rows, order[i : i + batch])
         opt.zero_grad(set_to_none=True)
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(critic.parameters(), 1.0)
+        torch.nn.utils.clip_grad_norm_(critic.parameters(), 1.0, error_if_nonfinite=True)
         opt.step()
         losses.append(float(loss.detach()))
     critic.eval()

@@ -467,6 +467,24 @@ def test_deep_net_learns_survives_a_file_and_follows_the_reward() -> None:
     assert float((after - before)[good].mean()) > 0
 
 
+def test_a_deep_net_starts_from_its_base() -> None:
+    """With a base it first plays exactly as the base, also after a file, and learns from there."""
+    torch.manual_seed(0)
+    with tempfile.TemporaryDirectory() as d:
+        _write(Path(d, "a.bin"), [(3, i % 3, i, 0, 0, 0, 0, 0, 0) for i in range(6)])
+        rows = load([Path(d, "a.bin")])
+        rows.a.normal_()
+        base, net = QNetwork(TOTAL_FEATURE_COUNT, [8]), DeepPlayNet(DeepShape(16, 16, 1, (16,)))
+        net.start_from(base)
+        save_deep_net(net, Path(d, "net.safetensors"))
+        again = load_deep_net(Path(d, "net.safetensors"))
+    assert abs(float(losses(again, base, rows, rows.plays, 5.0)[0].detach())) < 1e-6
+    losses(again, base, rows, rows.plays, 5.0)[1].backward()
+    grad = linear_layers(again.head)[-1].weight.grad
+    assert grad is not None
+    assert float(grad.abs().sum()) > 0
+
+
 def test_magnet_keeps_every_move_alive() -> None:
     """Mixed with uniform play the magnet is a distribution; the KL is 0 to itself and falls towards its moves."""
     group = torch.tensor([0, 0, 1, 1, 1])

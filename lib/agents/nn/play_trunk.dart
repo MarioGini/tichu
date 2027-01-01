@@ -97,6 +97,10 @@ class PlayTrunk {
   static const kindKey = 'builder.kind';
   static const kind = 'deep_play';
 
+  /// The prefix of a plain play net in the same file, whose scores are added
+  /// to the deep net's (`DeepPlayNet.base`).
+  static const basePrefix = 'base.';
+
   final int dim;
   final int hidden;
   final int blocks;

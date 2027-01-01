@@ -3,7 +3,9 @@
 Beside the state features the trunk reads the last moves in order and the exact cards received and passed
 (Dart ``roundInputs``). Two extra tasks, in the trainer only, make it keep what the play tells about the hidden
 cards and about how the round will end: who holds each unseen card, and the outcome class (who goes out first and
-last, double victories). Dart runs it as ``PlayTrunk`` and an ``Mlp`` that reads the trunk's outputs.
+last, double victories). With a ``base``, an older plain play net, every score is the base's plus the deep net's: a
+deep net starts from the base's play and learns what to change (:meth:`DeepPlayNet.start_from`). Dart runs it as
+``PlayTrunk`` and an ``Mlp`` that reads the trunk's outputs.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from safetensors.torch import load_file, save_file
 from torch import nn
 from torch.nn import functional
 
-from rl.common.qnet import BELIEF_MARGINALS, QNetwork, gather_batch_indices, linear_layers, mlp_tensors
+from rl.common.qnet import BELIEF_MARGINALS, QNetwork, gather_batch_indices, linear_layers, load_mlp, mlp_tensors
 from rl.ppo.ppo_data import ROUND_INPUT_COUNT
 from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET
 from rl.value.belief_train import nll
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
     from rl.ppo.ppo_data import PpoRows
 
 KIND = "deep_play"  # Dart PlayTrunk.kind
+BASE = "base."  # prefix of the base's tensors (Dart PlayTrunk.basePrefix)
 TASKS = "task."  # prefix of the tasks' tensors, which Dart does not read
 POINTS = 100.0  # points per unit of the output (Dart target_std)
 
@@ -47,7 +50,7 @@ class DeepShape:
 class DeepPlayNet(nn.Module):
     """Scores every action of a decision (see the module)."""
 
-    def __init__(self, shape: DeepShape) -> None:
+    def __init__(self, shape: DeepShape, base: QNetwork | None = None) -> None:
         """Build a fresh net; every block starts as the identity."""
         super().__init__()
         self.shape = shape
@@ -63,6 +66,14 @@ class DeepPlayNet(nn.Module):
         self.head = QNetwork(dim + ACTION_FEATURE_COUNT, list(shape.head))
         self.holders = nn.Linear(dim, BELIEF_MARGINALS)
         self.outcome = nn.Linear(dim, CLASSES)
+        self.base = base
+
+    def start_from(self, base: QNetwork) -> None:
+        """Play exactly as ``base`` from now on: the deep net keeps what it knows, but adds nothing yet."""
+        self.base = base
+        last = linear_layers(self.head)[-1]
+        nn.init.zeros_(last.weight)
+        nn.init.zeros_(last.bias)
 
     def trunk(self, rows: PpoRows, idx: torch.Tensor) -> torch.Tensor:
         """Return the trunk's outputs for the decisions ``idx``."""
@@ -78,7 +89,7 @@ class DeepPlayNet(nn.Module):
         return cast("torch.Tensor", self.norms[-1](h.float()))
 
     def scores(self, trunk: torch.Tensor, actions: torch.Tensor, group: torch.Tensor) -> torch.Tensor:
-        """Return the score of each of ``actions`` (``group``: its decision in ``trunk``), as ``head`` would."""
+        """Return the deep net's own score (no base) of each of ``actions`` (``group``: its decision in ``trunk``)."""
         first, *rest = linear_layers(self.head)
         of_state, of_action = first.weight.split([self.shape.dim, ACTION_FEATURE_COUNT], 1)
         x = functional.linear(trunk, of_state, first.bias)[group] + functional.linear(actions, of_action)
@@ -95,8 +106,21 @@ class DeepPlayNet(nn.Module):
     @override
     def forward(self, rows: PpoRows, idx: torch.Tensor) -> torch.Tensor:
         """Return the score of every action of the decisions ``idx`` (in the order of ``gather_batch_indices``)."""
+        return self.scores_of(self.trunk(rows, idx), rows, idx)
+
+    def scores_of(self, trunk: torch.Tensor, rows: PpoRows, idx: torch.Tensor) -> torch.Tensor:
+        """Return :meth:`forward` from the trunk's outputs for ``idx``."""
         act, group, _ = gather_batch_indices(idx, rows.starts)
-        return self.scores(self.trunk(rows, idx), rows.a[act].float(), group)
+        actions = rows.a[act].float()
+        scores = self.scores(trunk, actions, group)
+        if self.base is None:
+            return scores
+        first, *rest = linear_layers(self.base)
+        of_state, of_action = first.weight.split([ACTION_OFFSET, ACTION_FEATURE_COUNT], 1)
+        x = functional.linear(rows.s[idx].float(), of_state, first.bias)[group] + functional.linear(actions, of_action)
+        for layer in rest:
+            x = layer(functional.relu(x))
+        return scores + cast("torch.Tensor", x).squeeze(-1)
 
 
 def save_deep_net(net: DeepPlayNet, path: Path) -> None:
@@ -120,6 +144,10 @@ def save_deep_net(net: DeepPlayNet, path: Path) -> None:
     for part in ("holders", "outcome"):
         for name, value in getattr(net, part).state_dict().items():
             tensors[f"{TASKS}{part}.{name}"] = value
+    if net.base is not None:
+        of_base, sizes = mlp_tensors(net.base, BASE)
+        tensors |= of_base
+        meta |= sizes
     path.parent.mkdir(parents=True, exist_ok=True)
     save_file({k: v.detach().float().cpu().contiguous() for k, v in tensors.items()}, str(path), metadata=meta)
 
@@ -138,7 +166,8 @@ def load_deep_net(path: Path) -> DeepPlayNet:
     net = DeepPlayNet(
         DeepShape(
             int(meta["builder.dim"]), int(meta["builder.hidden"]), int(meta["builder.blocks"]), tuple(sizes[1:-1])
-        )
+        ),
+        load_mlp(path, BASE) if f"{BASE}layer_sizes" in meta else None,
     )
     tensors = {k: v.float() for k, v in load_file(str(path)).items()}
     weight = tensors["trunk.input.weight"]

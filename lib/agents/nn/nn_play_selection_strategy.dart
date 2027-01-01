@@ -25,11 +25,13 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   /// Scores every legal action of a decision: the state prefix goes through
   /// the first layer once, each action only adds its own features. This is
   /// the hot path of headless self-play and of the bots in the app.
-  late final PrefixScorer _scorer =
-      scorerFactory?.call(network, _prefixLength) ??
+  late final PrefixScorer _scorer = _scorerOf(network, _prefixLength);
+
+  PrefixScorer _scorerOf(Mlp net, int prefixLength) =>
+      scorerFactory?.call(net, prefixLength) ??
       (simd
-          ? network.simdPrefixScorer(_prefixLength)
-          : network.prefixScorer(_prefixLength));
+          ? net.simdPrefixScorer(prefixLength)
+          : net.prefixScorer(prefixLength));
 
   /// Card-location model whose holder probabilities follow the state
   /// features in the net's input (`rollout_train.py --belief-net`), as in
@@ -43,6 +45,14 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   /// Runs the state part of a deep play net: [network] then reads its
   /// outputs in place of the state features. Null for a plain MLP.
   final TrunkRunner? trunk;
+
+  /// A plain play net whose scores are added to those of [network]
+  /// (`LoadedNet.base`).
+  final Mlp? base;
+  late final PrefixScorer? _baseScorer = switch (base) {
+    final base? => _scorerOf(base, stateFeatureCount),
+    null => null,
+  };
 
   int get _prefixLength => network.inputSize - actionFeatureCount;
 
@@ -90,6 +100,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   /// The action features of a decision, back to back, and their scores.
   static Float64List _actionBuffer = Float64List(32 * actionFeatureCount);
   static Float64List _values = Float64List(32);
+  static Float64List _baseValues = Float64List(32);
 
   NnPlaySelectionStrategy({
     required this.seat,
@@ -99,6 +110,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
     this.outputScale = 100,
     this.belief,
     this.trunk,
+    this.base,
     this.sampling,
   }) {
     if (trunk != null) return;
@@ -165,6 +177,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
     final count = plays.length + (canPass ? 1 : 0);
     if (_values.length < count) {
       _values = Float64List(count * 2);
+      _baseValues = Float64List(count * 2);
       _actionBuffer = Float64List(count * 2 * actionFeatureCount);
     }
     final buffer = _actionBuffer;
@@ -180,6 +193,15 @@ class NnPlaySelectionStrategy implements PlayPolicy {
       );
     }
     scorer.scoreAll(buffer, count, _values);
+    final baseScorer = _baseScorer;
+    if (baseScorer != null) {
+      baseScorer
+        ..setPrefix(encoder.stateFeatures)
+        ..scoreAll(buffer, count, _baseValues);
+      for (var i = 0; i < count; i++) {
+        _values[i] += _baseValues[i];
+      }
+    }
     return Float64List.sublistView(_values, 0, count);
   }
 

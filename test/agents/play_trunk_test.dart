@@ -40,8 +40,15 @@ void main() {
         net.network.prefixScorer(net.trunk!.dim)
           ..setPrefix(runner.run(inputs))
           ..scoreAll(floats(row['a']), want.length, got);
+        final ofBase = Float64List(want.length);
+        net.base!.prefixScorer(stateFeatureCount)
+          ..setPrefix(floats(row['s']))
+          ..scoreAll(floats(row['a']), want.length, ofBase);
         for (var i = 0; i < want.length; i++) {
-          expect(got[i] * net.targetStd, closeTo(want[i], tolerance));
+          expect(
+            (got[i] + ofBase[i]) * net.targetStd,
+            closeTo(want[i], tolerance),
+          );
         }
       }
     }

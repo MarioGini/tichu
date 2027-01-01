@@ -60,6 +60,7 @@ def _parse_args() -> argparse.Namespace:
     a("--hidden", default="1024,512,256", help="a plain student's layers")
     a("--deep", default=None, help="a deep student: dim,hidden,blocks")
     a("--init", default=None, help="student to continue from")
+    a("--base", default=None, help="a plain net inside the deep student, which then starts by playing exactly as it")
     a("--temperature", type=float, default=5.0)
     a("--teacher-weight", type=float, default=1.0)
     a("--played", type=float, default=0.0, help="weight of the moves played")
@@ -90,7 +91,7 @@ def _replay(records: list[Path], work: Path, name: str, shards: int) -> list[Pat
                         row = json.loads(line)
                         row["episode"] = row["episode"] * len(records) + number  # matches stay apart
                         dst.write(json.dumps(row, separators=(",", ":")).encode() + b"\n")
-    files = replay_records(plain, work / f"{name}.bin", shards)
+    files = replay_records(plain, work / f"{name}.bin", shards, ai=None)
     plain.unlink()
     return files
 
@@ -196,12 +197,17 @@ def _groups(args: argparse.Namespace) -> list[list[Path]]:
 
 def _student(args: argparse.Namespace) -> PlayNet:
     """Return the net that learns: ``--init``, or a fresh one."""
+    if not args.init and not args.deep:
+        return QNetwork(TOTAL_FEATURE_COUNT, [int(h) for h in args.hidden.split(",")]).to(select_device())
+    student: PlayNet
     if args.init:
-        return _load_net(Path(args.init))
-    if args.deep:
+        student = _load_net(Path(args.init))
+    else:
         dim, hidden, blocks = (int(x) for x in args.deep.split(","))
-        return DeepPlayNet(DeepShape(dim, hidden, blocks)).to(select_device())
-    return QNetwork(TOTAL_FEATURE_COUNT, [int(h) for h in args.hidden.split(",")]).to(select_device())
+        student = DeepPlayNet(DeepShape(dim, hidden, blocks)).to(select_device())
+    if args.base and isinstance(student, DeepPlayNet):
+        student.start_from(load_qnetwork_from_safetensors(Path(args.base), select_device()))
+    return student
 
 
 def main() -> None:

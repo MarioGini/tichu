@@ -35,7 +35,16 @@ class LoadedNet {
   /// place of the state features. Null for a plain MLP.
   final PlayTrunk? trunk;
 
-  const LoadedNet(this.network, this.targetStd, {this.belief, this.trunk});
+  /// The plain play net whose scores a deep one adds to its own, if any.
+  final Mlp? base;
+
+  const LoadedNet(
+    this.network,
+    this.targetStd, {
+    this.belief,
+    this.trunk,
+    this.base,
+  });
 
   factory LoadedNet.fromBytes(Uint8List bytes) {
     final (net, std) = Mlp.fromSafetensorsBytes(bytes);
@@ -47,6 +56,9 @@ class LoadedNet {
           : null,
       trunk: Mlp.metadataOf(bytes)[PlayTrunk.kindKey] == PlayTrunk.kind
           ? PlayTrunk.read(Safetensors.parse(bytes))
+          : null,
+      base: Mlp.carries(bytes, PlayTrunk.basePrefix)
+          ? Mlp.fromSafetensorsBytes(bytes, prefix: PlayTrunk.basePrefix).$1
           : null,
     );
   }
@@ -222,6 +234,7 @@ class BotConfig {
           final trunk? => (playTrunk ?? DartTrunkRunner.of)(trunk),
           null => null,
         },
+        base: play.base,
         sampling: playSampling,
       ),
       tichuCallStrategy: tichuActor != null || grandActor != null

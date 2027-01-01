@@ -238,8 +238,11 @@ def _compress(records: Path) -> None:
         shutil.copyfileobj(src, dst)
 
 
-def replay_records(records: Path, rows: Path, shards: int) -> list[Path]:
-    """Replay ``records`` into ``shards`` rows files next to ``rows`` in parallel, whole matches in each."""
+def replay_records(records: Path, rows: Path, shards: int, ai: str | None = POLICY_AI) -> list[Path]:
+    """Replay ``records`` into ``shards`` rows files next to ``rows`` in parallel, whole matches in each.
+
+    Only the seats of ``ai`` give rows where the records name the players (None: every seat).
+    """
     parts: list[list[bytes]] = [[] for _ in range(shards)]
     with records.open("rb") as src:
         for line in src:
@@ -250,7 +253,7 @@ def replay_records(records: Path, rows: Path, shards: int) -> list[Path]:
         out = rows.with_suffix(f".{shard:02d}.bin")
         with out.open("wb") as dst:
             res = subprocess.run(
-                [str(PPO_ROWS), f"--ai={POLICY_AI}"],
+                [str(PPO_ROWS), *([f"--ai={ai}"] if ai is not None else [])],
                 input=b"".join(parts[shard]),
                 stdout=dst,
                 stderr=subprocess.PIPE,

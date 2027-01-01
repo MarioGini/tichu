@@ -97,7 +97,7 @@ def action_logits(
     act, group, offset = gather_batch_indices(idx, rows.starts)
     if isinstance(actor, DeepPlayNet):
         h = actor.trunk(rows, idx) if trunk is None else trunk
-        return actor.scores(h, rows.a[act].float(), group) * (POINTS / temperature), group, offset
+        return actor.scores_of(h, rows, idx) * (POINTS / temperature), group, offset
     st = rows.s[idx].float()
     out = torch.cat(
         [

@@ -23,8 +23,8 @@ from rl.common.headless_runner import run_headless_sharded
 SIDES = 2  # every deal is played from both seatings
 # Against single nets: the shipped play and schupf nets, no search.
 BASELINE = (
-    "--opponent-policy=assets/bots/tichu_q_ppo3.safetensors "
-    "--opponent-schupf-net=assets/bots/tichu_schupf_net.safetensors"
+    "--opponent-policy=assets/bots/tichu_q_ppo4.safetensors "
+    "--opponent-schupf-net=assets/bots/tichu_schupf_ppo1.safetensors"
 )
 AI_BASELINE = "--opponent-ai=v12"
 

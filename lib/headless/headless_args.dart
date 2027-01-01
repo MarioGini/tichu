@@ -41,6 +41,10 @@ class _Config {
   /// when their logit is positive.
   bool sampleCalls = false;
 
+  /// The schupf net draws its passes (PPO self-play) instead of taking the
+  /// best cards.
+  bool sampleSchupf = false;
+
   /// Team 0 plays the policy, team 1 the opponent nets.
   bool mixed = false;
 
@@ -154,6 +158,8 @@ class _Config {
         grandActorPath = value;
       case '--sample-calls':
         sampleCalls = true;
+      case '--sample-schupf':
+        sampleSchupf = true;
       case '--nn-policy':
         nnPolicyPath = value;
       case '--opponent-policy':
@@ -257,6 +263,9 @@ class _Config {
     if (sampleCalls && tichuActorPath == null && grandActorPath == null) {
       _reject('--sample-calls needs --tichu-actor or --grand-actor');
     }
+    if (sampleSchupf && schupfNetPath == null) {
+      _reject('--sample-schupf needs --schupf-net');
+    }
     if (nativeBf16 && nativeKernelPath == null) {
       _reject('--native-bf16 needs --native-kernel');
     }
@@ -316,7 +325,7 @@ Usage: dart run lib/headless/headless.dart [--seed=N]
        [--opponent-policy=model.safetensors] [--swap-teams]
        [--opponent-schupf-net=..]
        [--episode-offset=N] [--deal-seed=N]
-       [--schupf-net=..] [--schupf-epsilon=p]
+       [--schupf-net=..] [--schupf-epsilon=p] [--sample-schupf]
        [--skip-play-rows] [--describe]
        [--rollout-rate=p] [--rollout-max-actions=N]
        [--schupf-extended] [--opponent-schupf-extended]

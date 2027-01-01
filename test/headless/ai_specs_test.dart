@@ -116,6 +116,14 @@ void main() {
     );
   });
 
+  test('search=off: the nets alone, no endgame solver either', () {
+    final ai = loadAi('v12:search=off') as BotAi;
+    expect(ai.search, isNull);
+    expect(ai.bot.endgameSearch, isNull);
+    expect(ai.bot.schupfNet, isNotNull);
+    expect(ai.bot.tichuActor, isNotNull);
+  });
+
   test('bad specs are refused', () {
     for (final spec in [
       'v99',
@@ -124,6 +132,8 @@ void main() {
       'v12:sampler=exact',
       'v12:schupf=net',
       'v12:tichu=0',
+      'v12:search=no',
+      'v12:search=off,budget=20',
     ]) {
       expect(() => loadAi(spec), throwsFormatException, reason: spec);
     }

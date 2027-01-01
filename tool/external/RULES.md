@@ -29,7 +29,7 @@ goes to the opponents and their tricks to the first one out.
 - **rumoschilling** (72a37ca): offered an ambiguous Phoenix in the higher
   reading only, as in the app. When a Dragon trick ends the round, its engine
   gives the trick to the first opponent by itself.
-- **Tate-kwon94** (154c3ed): one opponent out, the Dragon trick goes to the
+- **Tate-kwon94** (checked at 154c3ed, now at be8159f): one opponent out, the Dragon trick goes to the
   other without a choice; the bridge answers so. A Dog played when the partner
   is out and one opponent is left keeps the lead there; the bridge follows the
   app, where it goes to the next seat still in.

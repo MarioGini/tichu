@@ -8,7 +8,9 @@ import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
 import 'package:tichu/agents/nn/nn_play_selection_strategy.dart';
 import 'package:tichu/agents/nn/nn_schupf_strategy.dart';
+import 'package:tichu/agents/nn/play_trunk.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
+import 'package:tichu/agents/nn/safetensors.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/partner_convention.dart';
@@ -29,7 +31,20 @@ class LoadedNet {
   /// probabilities follow the state features. Null for other nets.
   final Mlp? belief;
 
-  const LoadedNet(this.network, this.targetStd, {this.belief});
+  /// The state part of a deep play net, whose outputs [network] reads in
+  /// place of the state features. Null for a plain MLP.
+  final PlayTrunk? trunk;
+
+  /// The plain play net whose scores a deep one adds to its own, if any.
+  final Mlp? base;
+
+  const LoadedNet(
+    this.network,
+    this.targetStd, {
+    this.belief,
+    this.trunk,
+    this.base,
+  });
 
   factory LoadedNet.fromBytes(Uint8List bytes) {
     final (net, std) = Mlp.fromSafetensorsBytes(bytes);
@@ -38,6 +53,12 @@ class LoadedNet {
       std,
       belief: Mlp.carries(bytes, Mlp.beliefPrefix)
           ? Mlp.fromSafetensorsBytes(bytes, prefix: Mlp.beliefPrefix).$1
+          : null,
+      trunk: Mlp.metadataOf(bytes)[PlayTrunk.kindKey] == PlayTrunk.kind
+          ? PlayTrunk.read(Safetensors.parse(bytes))
+          : null,
+      base: Mlp.carries(bytes, PlayTrunk.basePrefix)
+          ? Mlp.fromSafetensorsBytes(bytes, prefix: PlayTrunk.basePrefix).$1
           : null,
     );
   }
@@ -91,6 +112,10 @@ class BotConfig {
   /// SIMD kernel, `WasmMlpKernel`); null = [simdInference] decides.
   final PrefixScorerFactory? playScorer;
 
+  /// Runs a deep play net's state part instead of Dart (the headless
+  /// runner: the native kernel); null = Dart.
+  final TrunkRunnerFactory? playTrunk;
+
   /// Scorer for the schupf net's candidate passes instead of the Dart one
   /// (the headless runner: the native kernel); null = Dart.
   final ColumnScorerFactory? schupfScorer;
@@ -121,6 +146,7 @@ class BotConfig {
     this.simdInference = false,
     this.endgameSearch,
     this.playScorer,
+    this.playTrunk,
     this.schupfScorer,
     this.playSampling,
     this.tichuActor,
@@ -167,6 +193,7 @@ class BotConfig {
     simdInference: simdInference,
     endgameSearch: search,
     playScorer: playScorer,
+    playTrunk: playTrunk,
     schupfScorer: schupfScorer,
     playSampling: playSampling,
     tichuActor: tichuActor,
@@ -203,6 +230,11 @@ class BotConfig {
         scorerFactory: playScorer,
         outputScale: play.targetStd,
         belief: _playBelief(play),
+        trunk: switch (play.trunk) {
+          final trunk? => (playTrunk ?? DartTrunkRunner.of)(trunk),
+          null => null,
+        },
+        base: play.base,
         sampling: playSampling,
       ),
       tichuCallStrategy: tichuActor != null || grandActor != null

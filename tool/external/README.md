@@ -5,10 +5,10 @@ runner (`--ai=` / `--opponent-ai=`, `lib/headless/ai_specs.dart`):
 
 | spec | bot | licence |
 |---|---|---|
-| `dave-orr[:bot=NAME]` | [dave-orr/Tichu-ai](https://github.com/dave-orr/Tichu-ai), default `best` (since Dec 2026 `dnet2`: one actor-critic self-play net makes every decision, no search), the bot of tichu.squidbox.com | none published: for private evaluation only |
+| `dave-orr[:bot=NAME]` | [dave-orr/Tichu-ai](https://github.com/dave-orr/Tichu-ai), default `best` (since 31 Dec 2026 `dnet4`: one actor-critic self-play net makes every decision, no search), the bot of tichu.squidbox.com | none published: for private evaluation only |
 | `tichubot[:model=NAME]` | [yDiffraction/TichuBot](https://github.com/yDiffraction/TichuBot), default `ppo_r4_2800` (PPO self-play, its strongest) | BSD 2-Clause |
 | `rumoschilling` | [rumoschilling/tichubot](https://github.com/rumoschilling/tichubot), its released net (self-play, no search) | CC BY-NC 4.0: not for a paid app |
-| `tate-kwon94[:level=3\|4]` | [Tate-kwon94/tichu](https://github.com/Tate-kwon94/tichu), a net with 0.95 s (level 3, default) or 3.8 s of search per play | none published: for private evaluation only |
+| `tate-kwon94[:level=3\|4]` | [Tate-kwon94/tichu](https://github.com/Tate-kwon94/tichu), a net with 0.95 s (level 3, default) or 3.8 s of search per play (levels 4 to 6; 6 is its strongest) | none published: for private evaluation only |
 
 Another connector, for the bots of [tichuengine.com](#tichuenginecom), is a
 client of its own: that site deals the cards and referees, so its bots cannot

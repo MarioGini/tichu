@@ -75,10 +75,10 @@ v12 (`--ai=v12`), one definition for the app and the headless runner
 
 | Part | Net |
 |---|---|
-| Play | `tichu_q_ppo3` |
-| Schupf | `tichu_schupf_net` (any card to anyone) |
-| Tichu / Grand Tichu | `tichu_call_v12`, `tichu_grand_v12` |
-| Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds dealt as whole hands from `tichu_belief_v7`, rollouts cut after 8 actions and finished by `tichu_value_v2`; a rollout counts by the chance of winning the match (`MatchChance`, table from `rl/value/match_chance.py`) |
+| Play | `tichu_q_ppo4` |
+| Schupf | `tichu_schupf_ppo1` (any card to anyone) |
+| Tichu / Grand Tichu | `tichu_call_ppo1`, `tichu_grand_ppo1` |
+| Search | halving over the whole round with 56 rollouts, the play net's scores standardised as its prior, and the one-on-one solver; worlds dealt as whole hands from `tichu_belief_v8`, rollouts cut after 8 actions and finished by `tichu_value_v3`; a rollout counts by the chance of winning the match (`MatchChance`, table from `rl/value/match_chance.py`) |
 
 Only nets of the current feature layout load (`rl.schema.upgrade_net` widens
 v9 nets); older nets and bots (v11 and before) are in git history. `BotAgent`
@@ -111,7 +111,7 @@ inputs on fresh data alone.
 
 ```bash
 rl/.venv/bin/python -m rl.play.rollout_loop --out-dir=rl/outputs/loop --iterations=6 \
-  --init-policy=<net> --opponent-nets="assets/bots/tichu_q_ppo3.safetensors;<older net>" \
+  --init-policy=<net> --opponent-nets="assets/bots/tichu_q_ppo4.safetensors;<older net>" \
   --mixed-episodes=1700 --self-episodes=500 --shards=2 \
   --gate=panel --duel-deals=600 --epochs=3 --upload-run=loop
 ```
@@ -141,7 +141,7 @@ search's simulations (`v12:net=PATH`).
 dart compile exe lib/headless/clone_rows_from_records.dart -o build/bin/clone_rows
 xzcat run.games.jsonl.xz | build/bin/clone_rows --ai=tichubot --rate=0.1 > outputs/clone/rows/run.bin
 rl/.venv/bin/python -m rl.play.clone_train --rows=outputs/clone/rows \
-    --init-from=assets/bots/tichu_q_ppo3.safetensors --output=outputs/clone/tb_clone1.safetensors --epochs=3
+    --init-from=assets/bots/tichu_q_ppo4.safetensors --output=outputs/clone/tb_clone1.safetensors --epochs=3
 ```
 
 From 667k rounds at rate 0.1 (1.95M decisions with at least two legal
@@ -181,7 +181,7 @@ Each chunk:
    used once; no gate.
 
 The update runs on the GPU when torch sees one (`rl/.venv-rocm`, see Setup), else
-on the CPU; the replay runs in `--shards` processes.
+on the CPU (the critic's values in bf16 where it has AMX or AVX-512 BF16); the replay runs in `--shards` processes.
 
 Every `--eval-every` chunks the greedy actor duels the starting actor. A
 stopped loop resumes from `state.pt`. The trainer and Dart must use the
@@ -196,36 +196,47 @@ Options worth knowing:
 - `--call-actor`, `--grand-actor`: the Tichu and Grand Tichu calls learn
   too (`ppo/call_actor.py`: the heuristic's margin plus a learned
   correction). Whole AIs take them as `tichu-actor=PATH`, `grand-actor=PATH`.
+- `--schupf-actor`: the schupf net learns too (`ppo/schupf_actor.py`), then without
+  a `--schupf-net` in `--gen-args`. All nets of the run learn together, so partner and
+  opponents always play its newest version.
 - `--entropy=0`: the net trains for the greedy play it is judged by; with a
   bonus (0.05) PPO settles where bonus and reward cancel (FINDINGS).
 - `--holders=W`: an extra task, who holds each unseen card, read from the
   second hidden layer (`ppo/holders.py`). `python -m rl.ppo.widen` widens a
   net so that it still plays the same.
+- `--pool-share=S`: that share of the matches is against earlier versions of
+  the actor (one joins every `--pool-every` chunks).
+- `--magnet=W`: a pull towards an earlier actor, moved up every
+  `--magnet-every` chunks, in place of the entropy bonus (`ppo/magnet.py`).
 - Each evaluation also duels the play net alone (`vs_init_play`, both sides
   with the heuristic's calls), on fresh deals every time.
 
-Not yet: schupf, wish and Dragon as actors of their own, and play nets
+Not yet: wish and Dragon as actors of their own, and play nets
 with belief inputs.
 
-`tichu_q_ppo3` is the best actor, `tichu_critic_ppo3` its critic (FINDINGS, PPO
-run 5; the critic is not in the app). They learned with the shipped schupf and
-calls fixed; the run's command, from the nets before:
+`tichu_q_ppo4` is the best actor, `tichu_critic_ppo4` its critic (FINDINGS,
+"trained together"; the critic is not in the app). They learned together with the
+shipped calls and schupf, all four seats always the newest nets; the run's command,
+to go on from them:
 
 ```bash
 N=assets/bots
 rl/.venv/bin/python -m rl.ppo.ppo_loop --out-dir=rl/outputs/ppo --reward=match --entropy=0 --lam=0.5 \
-  --init-actor=$N/tichu_q_ppo3.safetensors --critic=$N/tichu_critic_ppo3.safetensors \
-  --temperature=5 --actor-lr=1e-4 --epochs=2 --batch=2048 --critic-warmup=0 --critic-fraction=0.1 \
-  --chunks=40 --chunk-matches=2000 --eval-every=0 --shards=4 \
-  --gen-args="--schupf-net=$N/tichu_schupf_net.safetensors --tichu-actor=$N/tichu_call_v12.safetensors --grand-actor=$N/tichu_grand_v12.safetensors"
-# the play nets alone, both sides with v12's schupf and calls (cards=0: no search)
-rl/.venv/bin/python -m rl.eval.duel --a="--ai=v12:cards=0,net=rl/outputs/ppo/actor.safetensors" \
-  --b="--opponent-ai=v12:cards=0" --deals=2500 --shards=4
+  --init-actor=$N/tichu_q_ppo4.safetensors --critic=$N/tichu_critic_ppo4.safetensors \
+  --call-actor --init-call-actor=$N/tichu_call_ppo1.safetensors \
+  --grand-actor --init-grand-actor=$N/tichu_grand_ppo1.safetensors \
+  --schupf-actor --init-schupf-actor=$N/tichu_schupf_ppo1.safetensors \
+  --temperature=5 --actor-lr=1e-4 --epochs=2 --batch=2048 --critic-warmup=1 --critic-fraction=0.1 \
+  --magnet=0.03 --magnet-every=10 --chunks=40 --chunk-matches=4000 --eval-every=0 --shards=4 --gen-args=
+# the nets alone against the app's (search=off: no search, no endgame solver)
+O=rl/outputs/ppo
+rl/.venv/bin/python -m rl.eval.duel --deals=10000 --shards=4 --b="--opponent-ai=v12:search=off" \
+  --a="--ai=v12:search=off,net=$O/actor.safetensors,tichu-actor=$O/call_actor.safetensors,grand-actor=$O/grand_actor.safetensors,schupf-net=$O/schupf_actor.safetensors"
 ```
 
 ## Value net
 
-`tichu_value_v2` is a rank-token transformer (dim 128, 4 layers,
+`tichu_value_v3` is a rank-token transformer (dim 128, 4 layers,
 0.57 M parameters). It sees all four hands and predicts the round's outcome.
 It was trained on rollout results (held-out RMSE 76.2 points), then refined
 for one epoch on TD(0.8) targets that it recomputes itself (76.1): v1,
@@ -244,7 +255,8 @@ v2 goes on from it (`--init`, `--td-lambda=0.8`): 3 passes over 4.6 M positions
 of current games without search, one over 16.7 M new ones (lr 2e-4), then 3 over
 1.6 M positions of v12 playing itself with its search (made as for the belief
 net; lr 1e-4 down to 5e-6). Its error on held-out games with search fell from
-62.5 to 62.0 points in the last two steps.
+62.5 to 62.0 points in the last two steps. v3: 3 more passes over 1.7 M positions
+of games by run 6's play net with the search (lr 1e-4).
 
 On the web its encoder and the belief net's run as wasm SIMD (`kernels/build_web.sh`).
 
@@ -253,12 +265,13 @@ On the web its encoder and the belief net's run as wasm SIMD (`kernels/build_web
 The schupf net (Dart `SchupfNet`) scores every card for left, partner and
 right: no odd/even rule, no high card for the partner by rule. It and the two
 call actors learned to decide as TichuBot `ppo_r4_2800` (BSD-2-Clause) does, on
-3 M random hands and on recorded games. The app also offers two passing rules
+3 M random hands and on recorded games, then learned on by PPO self-play
+together with the play net. The app also offers two passing rules
 (`BotSchupf`). A new schupf needs a new belief net.
 
 ## Belief net
 
-`tichu_belief_v7`, a transformer that also reads the round's moves in order
+`tichu_belief_v8`, a transformer that also reads the round's moves in order
 (`rl/value/belief_transformer.py`), predicts who holds each unseen card, and (`--structure`)
 each player's bombs and number of high cards. Its hand head
 (`rl/value/hand_head.py`) deals the search's worlds as whole hands
@@ -270,8 +283,8 @@ the app plays, and last from games of the app's bot with its search:
 # the script runs build/bin/headless_run, a copy of headless that a rebuild does not touch
 cp build/bin/headless build/bin/headless_run
 # 160 k matches
-SCHUPF_ARGS="--schupf-net=$N/tichu_schupf_net.safetensors --tichu-actor=$N/tichu_call_v12.safetensors \
-  --grand-actor=$N/tichu_grand_v12.safetensors" rl/data/selfplay_records.sh rl/outputs/belief 1 200 4
+SCHUPF_ARGS="--schupf-net=$N/tichu_schupf_ppo1.safetensors --tichu-actor=$N/tichu_call_ppo1.safetensors \
+  --grand-actor=$N/tichu_grand_ppo1.safetensors" rl/data/selfplay_records.sh rl/outputs/belief 1 200 4
 rl/.venv/bin/python -m rl.value.value_data --out-dir=rl/outputs/belief/rows \
     --records='rl/outputs/belief/records/*.games.jsonl.xz' --rate=0.05 --shards=4 --moves
 # 6 to 10 epochs, one per call, each from the last (--init), lr 7e-4 down to 7e-5
@@ -283,8 +296,11 @@ build/bin/headless --ai=v12 --opponent-ai=v12 --seed=1 --episodes=20 --target-sc
     --native-kernel=build/bin/libmlp_kernel.so --native-bf16 --output=rl/outputs/belief/search/c00001.games.jsonl
 # then the hand head, into a copy of the net's file
 rl/.venv/bin/python -m rl.value.hand_head --data='rl/outputs/belief/rows/*.npz' --tokens=rl/outputs/belief/tokens \
-    --belief=rl/outputs/belief/belief.safetensors --output=rl/outputs/belief/belief_hands.safetensors
+    --belief=rl/outputs/belief/belief.safetensors --output=rl/outputs/belief/belief_hands.safetensors  # --init=OLD: go on from its head
 ```
+
+v8 goes on from v7 on the games of the new play, calls and schupf: one pass over 2.7 M rows
+without the search (lr 3e-4), two over 0.6 M with it (lr 1e-4), two for the hand head (lr 5e-4).
 
 Held out on games with the search, in nats per unseen card I did not pass: v7 0.783, v6 0.816. The former v2,
 trained on games with the 2+HC Odd rule, was worse than uniform there (1.054):

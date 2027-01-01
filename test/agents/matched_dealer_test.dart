@@ -335,12 +335,19 @@ void main() {
     final seat = state.currentSeat;
     final holders = belief.holderProbabilities(GameSnapshot.of(state), seat);
     final dealer = MatchedDealer(state, seat, holders);
-    final (four, flush, high) = _features(dealer, 4000, dealer.deal, Random(4));
+    final (four, flush, high) = _features(
+      dealer,
+      20000,
+      dealer.deal,
+      Random(4),
+    );
     final filter = StructureFilter(
       dealer,
       BeliefStructure(fourOfAKind: four, straightFlush: flush, highCards: high),
       Random(2),
-      probes: 1024,
+      // Fewer probes leave noise in the rates of rare bombs, and with it
+      // factors away from 1.
+      probes: 16384,
     );
     expect(filter.acceptance, greaterThan(0.5));
   });

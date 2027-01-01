@@ -7,10 +7,12 @@
 //   node tool/external/tate_kwon94_bridge.js --level=3
 //
 // The bridge keeps the round in the bot's engine and asks the bot as its own
-// server does (`botAct` in server/rooms.js, bot levels "super3" and "super4":
-// one net, 950 or 3800 ms of search per play).
+// server does (`botAct` in server/rooms.js, bot levels "super3" to "super6":
+// 950 ms of search per play at level 3, 3800 ms above; levels 5 and 6 play
+// their rollouts with small nets, level 6 also passes and calls with them).
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
@@ -22,10 +24,17 @@ const declare = load('declare.js').load(weights('weights-declare.json'));
 const net = load('hybrid-bot.js').create(weights('weights-super3.json'));
 
 const level = (process.argv[2] || '').replace('--level=', '');
-if (level !== '3' && level !== '4') throw new Error('--level must be 3 or 4');
-const strongest = level === '4';
+if (!['3', '4', '5', '6'].includes(level)) throw new Error('--level must be 3, 4, 5 or 6');
+const strongest = level !== '3';
 const exchange = load('exchange-infer.js').create(
   require(weights(strongest ? 'weights-exchange4.json' : 'weights-exchange3.json')));
+const json = (name) => JSON.parse(fs.readFileSync(weights(name), 'utf8'));
+const playouts = level === '5' || level === '6'
+  ? load('playout-net.js').create(json(`weights-playout${level}.json`)) : null;
+const taught = level === '6' ? {
+  exchange: load('exchange-net.js').create(json('weights-exchange6.json')),
+  calls: load('foresee.js').create({ pol: playouts, decl: declare }),
+} : null;
 
 // The app's card numbers: suit * 13 + rank - 2, then the specials.
 const cards = core.SUITS.flatMap((suit) =>
@@ -90,13 +99,22 @@ function checkMirror(seat, req) {
 
 const partnerCalled = (seat) => game.tichu[core.partnerOf(seat)] > 0;
 
+const wantsTichu = (seat) => (taught
+  ? taught.calls.tichu(game, seat, { ms: 2500 }).call
+  : declare.tichu(game.hands[seat]));
+
 function choosePlay(seat) {
   const time = strongest
     ? { budgetMs: 3800, repCap: 1e9,
         tm: { bank, checkAt: 0.35, stopShare: 0.90, stopMargin: 0.55, maxExtra: 0, hardCap: 5000 } }
     : { budgetMs: 950, repCap: 2000 };
-  let action = net.decidePuct(game, seat, history, { c: 1.0, ...time });
-  for (const guard of [rules.guardPartnerTichu, rules.guardDragonSingle, rules.guardPhoenixSingle]) {
+  const search = taught
+    ? { c: 2.0, fastPol: playouts, priorPol: { pol: playouts, w: 1 }, crn: true }
+    : { c: 1.0, fastPol: playouts };
+  let action = net.decidePuct(game, seat, history, { ...search, ...time });
+  const guards = [rules.guardPartnerTichu, rules.guardDragonSingle, rules.guardPhoenixSingle];
+  if (taught) guards.push(rules.guardPartnerDog);
+  for (const guard of guards) {
     action = guard(game, seat, action);
   }
   if (action.type === 'pass_turn') return { pass: true };
@@ -108,12 +126,12 @@ function decide(seat, req) {
     case 'grand':
       return { call: !partnerCalled(seat) && declare.grand(game.hands[seat]) };
     case 'schupf': {
-      const give = exchange.give(game, seat) || rules.botExchange(game, seat, { keepSpecials: true });
+      const give = taught?.exchange.give(game, seat) || exchange.give(game, seat) || rules.botExchange(game, seat, { keepSpecials: true });
       const [left, partner, right] = [1, 2, 3].map((step) => numbers.get(give[(seat + step) % 4]));
       return { left, partner, right };
     }
     case 'tichu':
-      return { call: !game.playedFirst[seat] && !partnerCalled(seat) && declare.tichu(game.hands[seat]) };
+      return { call: !game.playedFirst[seat] && !partnerCalled(seat) && wantsTichu(seat) };
     case 'play':
       toLead(seat);
       checkMirror(seat, req);

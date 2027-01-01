@@ -40,10 +40,11 @@ class PlayOptions {
   };
 }
 
-/// The index in [turns] of [turn]: the same cards, else their class; -1 when
-/// the play net has no such action.
+/// The index in [turns] of [turn], else of the same class; -1 when the play
+/// net has no such action. The cards alone do not tell: 5 6 7 8 and the Phoenix
+/// are a straight to the 9 or to the 8.
 int turnIndexOf(List<TichuTurn> turns, TichuTurn turn) {
-  final i = turns.indexWhere((t) => t.hand == turn.hand);
+  final i = turns.indexOf(turn);
   if (i >= 0) return i;
   final cls = _classKey(turn);
   return turns.indexWhere((t) => _classKey(t) == cls);

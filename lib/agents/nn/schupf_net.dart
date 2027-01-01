@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/schupf_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -31,11 +32,15 @@ class SchupfNet implements SchupfStrategy {
 
   final Mlp network;
 
+  /// Draws each card from the softmax of its scores (PPO self-play,
+  /// `rl/ppo/schupf_actor.py`); null = the best card.
+  final PolicySampling? sampling;
+
   /// Whether [network] has the schupf net's shape.
   static bool fits(Mlp network) =>
       network.layerSizes.first == inputs && network.layerSizes.last == outputs;
 
-  SchupfNet(this.network) {
+  SchupfNet(this.network, {this.sampling}) {
     if (!fits(network)) {
       throw ArgumentError.value(
         network.layerSizes,
@@ -82,7 +87,7 @@ class SchupfNet implements SchupfStrategy {
     // The best card for left, partner and right in turn, each card once.
     Card take(int slot) {
       final own = [for (final c in hand) scores[slot * _deck + cardSlot(c)]];
-      return hand.removeAt(own.indexOf(own.reduce(max)));
+      return hand.removeAt(sampling?.draw(own) ?? own.indexOf(own.reduce(max)));
     }
 
     final left = take(0);

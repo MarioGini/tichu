@@ -26,7 +26,8 @@ if TYPE_CHECKING:
 
 BONUS = torch.tensor([0.0, 100.0, 200.0])  # no call, Tichu, Grand Tichu
 SIDE = torch.tensor([1.0, -1.0, 1.0, -1.0])  # self, left, partner, right: our team or theirs
-CHUNK = 8192
+CHUNK = 8192  # decisions per batch on a GPU
+CPU_CHUNK = 256  # on the CPU, where larger batches leave its cache: faster, the same values
 
 
 def load_critic(path: Path) -> tuple[CardTransformer, float]:
@@ -97,21 +98,35 @@ def critic_inputs(rows: PpoRows, idx: torch.Tensor) -> tuple[torch.Tensor, torch
     return rows.s[idx, : value_inputs.SELF.stop].float(), rows.h[idx]
 
 
+def _cpu_runs_bf16() -> bool:
+    """Whether this CPU has bf16 products: without them bf16 takes twice as long as float32."""
+    has = torch.cpu.get_capabilities()
+    return bool(has.get("amx_bf16") or has.get("avx512_bf16"))
+
+
 @torch.no_grad()
-def outputs(net: CardTransformer, rows: PpoRows) -> torch.Tensor:
-    """Return the net's raw outputs of every decision."""
+def outputs(net: CardTransformer, rows: PpoRows, wanted: torch.Tensor | None = None) -> torch.Tensor:
+    """Return the net's raw outputs of every decision, or of those ``wanted`` alone (zeros for the others).
+
+    On a CPU with bf16 products they run in bf16: a third faster, about 0.8 points RMS.
+    """
     net.eval()
-    out = []
-    for i in range(0, rows.decisions, CHUNK):
-        idx = torch.arange(i, min(i + CHUNK, rows.decisions), device=rows.s.device)
+    cpu = rows.s.device.type == "cpu"
+    bf16 = cpu and _cpu_runs_bf16()
+    every = torch.arange(rows.decisions, device=rows.s.device) if wanted is None else wanted
+    out = torch.zeros(rows.decisions, 2 * CLASSES, device=rows.s.device)
+    chunk = CPU_CHUNK if cpu else CHUNK
+    for i in range(0, every.numel(), chunk):
+        idx = every[i : i + chunk]
         s, h = critic_inputs(rows, idx)
-        out.append(cast("torch.Tensor", net(s, h)))
-    return torch.cat(out)
+        with torch.autocast(rows.s.device.type, torch.bfloat16, enabled=bf16):
+            out[idx] = cast("torch.Tensor", net(s, h)).float()
+    return out
 
 
-def values(net: CardTransformer, scale: float, rows: PpoRows) -> torch.Tensor:
-    """Return the value (points, calls included) of every decision."""
-    return round_value(outputs(net, rows), scale, rows.calls, rows.first_now)
+def values(net: CardTransformer, scale: float, rows: PpoRows, wanted: torch.Tensor | None = None) -> torch.Tensor:
+    """Return the value (points, calls included) of every decision (``wanted``: as in :func:`outputs`)."""
+    return round_value(outputs(net, rows, wanted), scale, rows.calls, rows.first_now)
 
 
 def critic_loss(net: CardTransformer, scale: float, rows: PpoRows, idx: torch.Tensor) -> torch.Tensor:

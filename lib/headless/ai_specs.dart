@@ -8,6 +8,7 @@ import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+import 'package:tichu/agents/nn/play_trunk.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
@@ -25,6 +26,8 @@ import 'package:tichu/headless/external_ai.dart';
 ///   `belief=PATH`, `value=PATH` (a value transformer or an MLP value net);
 /// - `schupf=rule`: the 2+HC Odd passes ([BotSchupf.twoHighCardsOdd]), whose
 ///   promise the search reads;
+/// - `search=off`: the nets alone, no search and no endgame solver (`cards=0`
+///   still solves one-on-one endgames, which takes most of its time);
 /// - other search settings ([EndgameSearch]): `budget=N` rollouts per play
 ///   (1: none, the nets alone), `leaf=N` actions per rollout, `cards=N`: only
 ///   the last N cards, `sampler=sequential|matched|structured|hands`,
@@ -34,24 +37,24 @@ import 'package:tichu/headless/external_ai.dart';
 /// `tool/external/setup.sh` under `build/external` or `$TICHU_EXTERNAL_DIR`):
 ///
 /// - `dave-orr[:bot=NAME]`: a bot of github.com/dave-orr/Tichu-ai, by
-///   default `best` (its strongest: since Dec 2026 `dnet2`, one self-play
+///   default `best` (its strongest: since 31 Dec 2026 `dnet4`, one self-play
 ///   net for every decision, no search).
 /// - `tichubot[:model=NAME]`: a model of github.com/yDiffraction/TichuBot,
 ///   by default `ppo_r4_2800` (its strongest).
 /// - `rumoschilling`: the released net of github.com/rumoschilling/tichubot.
-/// - `tate-kwon94[:level=3|4]`: the search bot of
+/// - `tate-kwon94[:level=3|4|5|6]`: the search bot of
 ///   github.com/Tate-kwon94/tichu, by default level 3 (0.95 s of search per
-///   play; level 4 takes 3.8 s).
+///   play; levels 4 to 6 take 3.8 s, 6 is its strongest).
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
     'v12[:net=PATH][,schupf-net=PATH][,tichu-actor=PATH][,grand-actor=PATH]'
-    '[,belief=PATH][,value=PATH][,schupf=rule][,budget=N]'
+    '[,belief=PATH][,value=PATH][,schupf=rule][,search=off][,budget=N]'
     '[,leaf=N][,cards=N]'
     '[,sampler=sequential|matched|structured|hands]'
     '[,prior=points|z][,pw=W] | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] | rumoschilling | '
-    'tate-kwon94[:level=3|4] (external bots)';
+    'tate-kwon94[:level=3|4|5|6] (external bots)';
 
 /// Whether [spec] names a bot of another project ([ExternalAi]).
 bool isExternalAiSpec(String spec) => const {
@@ -62,11 +65,12 @@ bool isExternalAiSpec(String spec) => const {
 }.contains(_split(spec).$1);
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); [playScorer] runs the
-/// play net and [transformerEncoder] the transformers' encoder layers (the
+/// play net, [playTrunk] the state part of a deep one and [transformerEncoder] the transformers' encoder layers (the
 /// native kernels; null = Dart).
 TichuAi loadAi(
   String spec, {
   PrefixScorerFactory? playScorer,
+  TrunkRunnerFactory? playTrunk,
   bool simd = false,
   TokenEncoderFactory? transformerEncoder,
 }) {
@@ -77,6 +81,7 @@ TichuAi loadAi(
         spec,
         options,
         playScorer: playScorer,
+        playTrunk: playTrunk,
         simd: simd,
         transformerEncoder: transformerEncoder,
       );
@@ -140,6 +145,7 @@ TichuAi _v12(
   String spec,
   Map<String, String> options, {
   PrefixScorerFactory? playScorer,
+  TrunkRunnerFactory? playTrunk,
   required bool simd,
   TokenEncoderFactory? transformerEncoder,
 }) {
@@ -151,6 +157,7 @@ TichuAi _v12(
     'belief',
     'value',
     'schupf',
+    'search',
     'budget',
     'leaf',
     'cards',
@@ -196,11 +203,29 @@ TichuAi _v12(
     ),
     simdInference: simd,
     playScorer: playScorer,
+    playTrunk: playTrunk,
   );
   final bot = shipped.withSchupf(
     read('schupf', (t) => t == 'rule' ? BotSchupf.twoHighCardsOdd : null) ??
         BotSchupf.learned,
   );
+  if (read('search', (t) => t == 'off' ? true : null) ?? false) {
+    const ofSearch = {
+      'belief',
+      'value',
+      'budget',
+      'leaf',
+      'cards',
+      'sampler',
+      'prior',
+      'pw',
+    };
+    final unused = options.keys.where(ofSearch.contains);
+    if (unused.isNotEmpty) {
+      throw FormatException('$spec: search=off has no ${unused.join(', ')}');
+    }
+    return BotAi(spec, bot.withEndgameSearch(null));
+  }
   return BotAi(
     spec,
     bot,

@@ -91,4 +91,17 @@ void main() {
     ];
     expect(turnIndexOf(turns, getTurn(played)), 1);
   });
+
+  test('turnIndexOf tells the two straights of the same cards apart', () {
+    TichuTurn straight(double phoenix) => getTurn([
+      Card(CardFace.eight, CardColor.blue),
+      Card(CardFace.seven, CardColor.red),
+      Card(CardFace.six, CardColor.black),
+      Card(CardFace.five, CardColor.blue),
+      Card.phoenix(phoenix),
+    ]);
+    final turns = [straight(9), straight(4)];
+    expect(turnIndexOf(turns, straight(9)), 0);
+    expect(turnIndexOf(turns, straight(4)), 1);
+  });
 }

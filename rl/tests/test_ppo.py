@@ -19,11 +19,12 @@ import torch
 from rl.common.qnet import QNetwork, linear_layers
 from rl.ppo.call_actor import CallActor, call_inputs, call_log_probs, load_call_actor, save_call_actor
 from rl.ppo.critic import first_out, round_value
-from rl.ppo.distill import agreement, kl_loss
+from rl.ppo.deep_net import DeepPlayNet, DeepShape, load_deep_net, save_deep_net
+from rl.ppo.distill import agreement, losses
 from rl.ppo.holders import holder_head, holder_loss
 from rl.ppo.magnet import kl_to, mix_uniform
 from rl.ppo.match_value import WIN, lookup, match_value, round_results, totals_before, win_table
-from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, SCHUPF, VERSION, load
+from rl.ppo.ppo_data import CALL, CALL_FEATURE_COUNT, CARDS, GRAND, PLAY, ROUND_INPUT_COUNT, SCHUPF, VERSION, load
 from rl.ppo.ppo_train import Learner, PpoConfig, call_decisions, lambda_returns, log_probs, update
 from rl.ppo.schupf_actor import schupf_inputs, schupf_log_probs
 from rl.ppo.widen import widen
@@ -41,17 +42,20 @@ Item = Row | tuple[Row, float] | tuple[Row, float, int]
 
 
 def _write(path: Path, rows: Sequence[Item]) -> None:
-    """Write rows as ppo_rows does: the state filled with the row's index, no calls, nobody out.
+    """Write rows as ppo_rows does: no calls, nobody out.
+
+    The state is filled with the row's index, and ``index % 3`` round inputs (0, 1, ..) are on.
 
     A ``(row, margin)`` is a Tichu call decision (``row``'s action count 2, chosen 1 = called) with that margin;
     ``(row, margin, kind)`` a call of that kind (CALL or GRAND) or a SCHUPF of a hand with every card.
     """
     with path.open("wb") as fh:
-        head = {"s": ACTION_OFFSET, "a": ACTION_FEATURE_COUNT, "c": CALL_FEATURE_COUNT, "version": VERSION}
+        head = {"s": ACTION_OFFSET, "a": ACTION_FEATURE_COUNT, "c": CALL_FEATURE_COUNT}
+        head |= {"h": ROUND_INPUT_COUNT, "version": VERSION}
         fh.write(json.dumps(head).encode() + b"\n")
         for i, item in enumerate(rows):
             row, margin, kind = _parts(item)
-            fh.write(np.asarray([kind, *row], "<i4").tobytes())
+            fh.write(np.asarray([kind, *row, i % 3], "<i4").tobytes())
             fh.write(np.asarray([0, 2, 3, -1, 0, 0, 0, 0], "<i1").tobytes())
             fh.write(np.full(CARDS, -1, "<i1").tobytes())
             if margin is None:
@@ -60,6 +64,7 @@ def _write(path: Path, rows: Sequence[Item]) -> None:
             else:
                 fh.write(np.full(CALL_FEATURE_COUNT, i, "<f4").tobytes())
                 fh.write(np.asarray([margin], "<f4").tobytes())
+            fh.write(np.arange(i % 3, dtype="<i4").tobytes())
 
 
 def _parts(item: Item) -> tuple[Row, float | None, int]:
@@ -85,6 +90,8 @@ def test_rows_join_files() -> None:
     assert rows.v.tolist() == [50.0, -50.0, 100.0]
     assert rows.s[:, 0].tolist() == [0.0, 1.0, 0.0]
     assert rows.last.tolist() == [3, 3, 3]
+    assert rows.on_starts.tolist() == [0, 0, 1, 1]
+    assert rows.on.tolist() == [0]
     assert rows.first_now.tolist() == [-1, -1, -1]
 
 
@@ -416,9 +423,48 @@ def test_distill_loss_is_zero_for_the_teacher_itself() -> None:
     rows.a.normal_()
     teacher, other = QNetwork(TOTAL_FEATURE_COUNT, [8]), QNetwork(TOTAL_FEATURE_COUNT, [8])
     with torch.no_grad():
-        assert abs(float(kl_loss(teacher, teacher, rows, rows.plays, 5.0))) < 1e-6
-        assert float(kl_loss(other, teacher, rows, rows.plays, 5.0)) > 0
-        assert agreement(teacher, teacher, rows, 5.0)[1] == 1
+        assert abs(float(losses(teacher, teacher, rows, rows.plays, 5.0)[0])) < 1e-6
+        assert float(losses(other, teacher, rows, rows.plays, 5.0)[0]) > 0
+        assert agreement(teacher, teacher, rows, 5.0)["same_best"] == 1
+
+
+def test_deep_net_learns_survives_a_file_and_follows_the_reward() -> None:
+    """A deep student approaches its teacher, plays the same after saving, and a PPO update moves it."""
+    torch.manual_seed(0)
+    with tempfile.TemporaryDirectory() as d:
+        _write(Path(d, "a.bin"), [(3, i % 3, i, 0, 0, 0, 100 * (i % 3), 0, 0) for i in range(48)])
+        rows = load([Path(d, "a.bin")])
+        rows.a.normal_()
+        rows.s.normal_()
+        teacher, net = QNetwork(TOTAL_FEATURE_COUNT, [8]), DeepPlayNet(DeepShape(32, 16, 2, (16,)))
+        opt = torch.optim.Adam(net.parameters(), lr=3e-3)
+        first = float(losses(net, teacher, rows, rows.plays, 50.0)[0].detach())
+        for _ in range(200):
+            opt.zero_grad()
+            kl, _, tasks = losses(net, teacher, rows, rows.plays, 50.0)
+            (kl + 0.1 * tasks).backward()
+            opt.step()
+        assert float(losses(net, teacher, rows, rows.plays, 50.0)[0].detach()) < 0.2 * first
+        save_deep_net(net, Path(d, "net.safetensors"))
+        again = load_deep_net(Path(d, "net.safetensors"))
+    with torch.no_grad():
+        assert torch.allclose(again(rows, rows.plays), net(rows, rows.plays), atol=1e-5)
+    critic = CardTransformer(2 * CLASSES, Layout(hands_only=True, context=True, rank_tokens=True), 8, 1, 2)
+    learner = Learner(
+        actor=net,
+        actor_opt=torch.optim.Adam(net.parameters(), lr=1e-3),
+        critic=critic,
+        critic_opt=torch.optim.Adam(critic.parameters(), lr=1e-3),
+        scale=100.0,
+    )
+    good = rows.chosen == 2
+    with torch.no_grad():
+        before = log_probs(net, rows, rows.plays, 5.0)[0]
+    stats = update(learner, rows, PpoConfig(epochs=4, batch=16, target_kl=10.0, temperature=5.0, holders=0.1))
+    with torch.no_grad():
+        after = log_probs(net, rows, rows.plays, 5.0)[0]
+    assert stats.holder_nll >= 0
+    assert float((after - before)[good].mean()) > 0
 
 
 def test_magnet_keeps_every_move_alive() -> None:
@@ -460,7 +506,7 @@ def test_magnet_holds_the_actor() -> None:
         for _ in range(3):
             update(learner, rows, cfg)
         with torch.no_grad():
-            return float(kl_loss(magnet, actor, rows, rows.plays, 10.0))
+            return float(losses(magnet, actor, rows, rows.plays, 10.0)[0])
 
     assert distance(10.0) < 0.5 * distance(0.0)
 

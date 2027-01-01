@@ -57,6 +57,7 @@ from rl.eval.duel import duel
 from rl.play.rollout_train import export_play_net
 from rl.ppo.call_actor import CallActor, load_call_actor, save_call_actor
 from rl.ppo.critic import load_critic, save_critic
+from rl.ppo.deep_net import DeepPlayNet, is_deep_net, load_deep_net, save_deep_net
 from rl.ppo.holders import holder_head
 from rl.ppo.match_value import round_results, win_table
 from rl.ppo.ppo_data import CALL, GRAND, SCHUPF, load
@@ -72,7 +73,7 @@ def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a = p.add_argument
     a("--out-dir", required=True)
-    a("--init-actor", default="assets/bots/tichu_q_ppo4.safetensors", help="play net to start from")
+    a("--init-actor", default="assets/bots/tichu_q_ppo4.safetensors", help="play net to start from (plain or deep)")
     a("--critic", default="assets/bots/tichu_value_v3.safetensors", help="value transformer to start from")
     a("--chunks", type=int, default=10, help="chunks to run in this call")
     a("--chunk-matches", type=int, default=1000, help="self-play matches per chunk (~10 rounds each)")
@@ -101,7 +102,12 @@ def _parse_args() -> argparse.Namespace:
     a("--schupf-lam", type=float, default=0.9, help="--lam of the schupf")
     a("--call-lr", type=float, default=1e-4)
     a("--call-epochs", type=int, default=4)
-    a("--holders", type=float, default=0.0, help="weight of the extra task: who holds each unseen card")
+    a(
+        "--holders",
+        type=float,
+        default=0.0,
+        help="weight of the extra task: who holds each unseen card (a deep net: and how the round ends)",
+    )
     a("--holder-lr", type=float, default=1e-3)
     a("--opponent-ai", default=None, help="an AI (headless --opponent-ai, e.g. tichubot) the actor also plays")
     a("--opponent-share", type=float, default=0.5, help="share of each chunk's matches against --opponent-ai")
@@ -220,7 +226,7 @@ def _self_play(args: argparse.Namespace, actor_path: Path, chunk: int, out: Path
         _opponent_matches(args, base, seed, records, opponents)
     with ThreadPoolExecutor(max_workers=1) as pool:
         kept = pool.submit(_compress, records)
-        files = _replay(records, rows, args.shards)
+        files = replay_records(records, rows, args.shards)
         kept.result()
     records.unlink()
     return files
@@ -232,7 +238,7 @@ def _compress(records: Path) -> None:
         shutil.copyfileobj(src, dst)
 
 
-def _replay(records: Path, rows: Path, shards: int) -> list[Path]:
+def replay_records(records: Path, rows: Path, shards: int) -> list[Path]:
     """Replay ``records`` into ``shards`` rows files next to ``rows`` in parallel, whole matches in each."""
     parts: list[list[bytes]] = [[] for _ in range(shards)]
     with records.open("rb") as src:
@@ -282,7 +288,8 @@ def _setup(args: argparse.Namespace, out: Path) -> tuple[Learner, int]:
     device = select_device()
     critic, scale = load_critic(Path(args.critic))
     critic.to(device)
-    actor = load_qnetwork_from_safetensors(Path(args.init_actor), device)
+    init = Path(args.init_actor)
+    actor = load_deep_net(init).to(device) if is_deep_net(init) else load_qnetwork_from_safetensors(init, device)
     learner = Learner(
         actor=actor,
         actor_opt=torch.optim.Adam(actor.parameters(), lr=args.actor_lr),
@@ -291,7 +298,7 @@ def _setup(args: argparse.Namespace, out: Path) -> tuple[Learner, int]:
         scale=scale,
     )
     _add_call_and_schupf_actors(args, learner)
-    if args.holders:
+    if args.holders and not isinstance(actor, DeepPlayNet):  # a deep net brings its own tasks
         head = holder_head(actor).to(device)
         learner.holder_head = head
         learner.holder_opt = torch.optim.Adam(head.parameters(), lr=args.holder_lr)
@@ -425,7 +432,10 @@ def _chunk(args: argparse.Namespace, learner: Learner, out: Path, chunk: int) ->
 
 def _export(learner: Learner, out: Path) -> None:
     """Write the actors for Dart."""
-    export_play_net(learner.actor, out / "actor.safetensors", 0)
+    if isinstance(learner.actor, DeepPlayNet):
+        save_deep_net(learner.actor, out / "actor.safetensors")
+    else:
+        export_play_net(learner.actor, out / "actor.safetensors", 0)
     *calls, schupf = _call_paths(out)
     for actor, path in zip((learner.call_actor, learner.grand_actor), calls, strict=True):
         if actor is not None:

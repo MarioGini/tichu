@@ -21,13 +21,15 @@ from rl.schema import ACTION_FEATURE_COUNT, ACTION_OFFSET, RECEIVED
 if TYPE_CHECKING:
     from pathlib import Path
 
-VERSION = 2
-HEAD_INTS = 10  # kind, n, chosen, match, round, seat, number, us, them, v
+VERSION = 3
+HEAD_INTS = 11  # kind, n, chosen, match, round, seat, number, us, them, v, round inputs on
 HEAD_BYTES = 8 + 56  # first, double, last, first now, calls x 4, holders x 56
 HEAD_WORDS = HEAD_INTS + HEAD_BYTES // 4
-PARSERS = 4  # files read at once (numpy releases the GIL)
+PARSERS = 2  # files read at once (numpy releases the GIL); more need too much memory
 CARDS = 56
 CALL_FEATURE_COUNT = ACTION_OFFSET + RECEIVED  # Dart callFeatureCount
+RECENT_MOVES, MOVE_WIDTH = 20, 58  # Dart recentMoveLimit, recentMoveWidth
+ROUND_INPUT_COUNT = RECENT_MOVES * MOVE_WIDTH + 2 * RECEIVED  # Dart roundInputCount
 PLAY, CALL, GRAND, SCHUPF = 0, 1, 2, 3  # decision kinds: a play, a Tichu call, a Grand Tichu call, a schupf
 
 
@@ -57,6 +59,8 @@ class PpoRows:
     call_rows: torch.Tensor  # (C,) long, the decisions that are no plays (calls and schupfs)
     received: torch.Tensor  # (C, RECEIVED) float16, the call features after the state features
     margin: torch.Tensor  # (C,) float32, the heuristic's margin (its strength minus the threshold it calls at)
+    on: torch.Tensor  # int16, every decision's round inputs that are 1, back to back (Dart roundInputs)
+    on_starts: torch.Tensor  # (D + 1,) long
 
     def to(self, device: torch.device) -> PpoRows:
         """Return the rows on ``device``."""
@@ -82,9 +86,9 @@ def _words(path: Path) -> np.ndarray:
     with path.open("rb") as f:
         line = f.readline()
     head = json.loads(line)
-    want = (ACTION_OFFSET, ACTION_FEATURE_COUNT, CALL_FEATURE_COUNT, VERSION)
-    if (head["s"], head["a"], head.get("c"), head.get("version")) != want:
-        msg = f"{path}: rows {head}, this trainer reads s, a, c, version = {want}"
+    want = (ACTION_OFFSET, ACTION_FEATURE_COUNT, CALL_FEATURE_COUNT, ROUND_INPUT_COUNT, VERSION)
+    if (head["s"], head["a"], head.get("c"), head.get("h"), head.get("version")) != want:
+        msg = f"{path}: rows {head}, this trainer reads s, a, c, h, version = {want}"
         raise SystemExit(msg)
     return np.fromfile(path, np.int32, offset=len(line))
 
@@ -95,21 +99,25 @@ def _parse(path: Path) -> dict[str, np.ndarray] | None:
     ints = memoryview(words)
     tails: list[int] = []  # each row's floats after the state features
     plays: list[bool] = []
+    ons: list[int] = []  # each row's round inputs that are 1
     at = 0
     while at < len(ints):
         play = ints[at] == PLAY
         tail = ints[at + 1] * ACTION_FEATURE_COUNT if play else RECEIVED + 1
         tails.append(tail)
         plays.append(play)
-        at += HEAD_WORDS + ACTION_OFFSET + tail
+        ons.append(ints[at + HEAD_INTS - 1])
+        at += HEAD_WORDS + ACTION_OFFSET + tail + ons[-1]
     if not tails:
         return None
     n = len(tails)
-    lengths = np.stack([np.full(n, HEAD_WORDS), np.full(n, ACTION_OFFSET), np.asarray(tails)], 1).ravel()
+    lengths = np.stack(
+        [np.full(n, HEAD_WORDS), np.full(n, ACTION_OFFSET), np.asarray(tails), np.asarray(ons)], 1
+    ).ravel()
 
     def part(chosen: list[bool] | np.ndarray, column: int) -> np.ndarray:
-        """Return the words of one column (0 header, 1 state, 2 tail) of the ``chosen`` rows."""
-        keep = np.zeros((n, 3), np.bool_)
+        """Return the words of one column (0 header, 1 state, 2 tail, 3 round inputs) of the ``chosen`` rows."""
+        keep = np.zeros((n, 4), np.bool_)
         keep[:, column] = chosen
         return words[np.repeat(keep.ravel(), lengths)]
 
@@ -124,6 +132,7 @@ def _parse(path: Path) -> dict[str, np.ndarray] | None:
         "a": part(play_rows, 2).view(np.float32).astype(np.float16).reshape(-1, ACTION_FEATURE_COUNT),
         "r": calls[:, :RECEIVED].astype(np.float16),
         "m": calls[:, RECEIVED].copy(),
+        "on": part(every, 3).astype(np.int16),
     }
 
 
@@ -139,14 +148,21 @@ def load(paths: list[Path]) -> PpoRows:
         ids = np.unique(p["i"][:, 3], return_inverse=True)[1]
         p["i"][:, 3] = ids + matches
         matches += int(ids.max()) + 1
-    i = torch.from_numpy(np.concatenate([p["i"] for p in parts]))
-    b = torch.from_numpy(np.concatenate([p["b"] for p in parts]))
+
+    def joined(key: str) -> torch.Tensor:
+        """Return one array of every file, and free the parts."""
+        return torch.from_numpy(np.concatenate([p.pop(key) for p in parts]))
+
+    i = joined("i")
+    b = joined("b")
     kind = i[:, 0].clone()
     starts = torch.zeros(len(i) + 1, dtype=torch.long)
     torch.cumsum(torch.where(kind == PLAY, i[:, 1], 0), 0, out=starts[1:])
+    on_starts = torch.zeros(len(i) + 1, dtype=torch.long)
+    torch.cumsum(i[:, HEAD_INTS - 1], 0, out=on_starts[1:])
     return PpoRows(
-        s=torch.from_numpy(np.concatenate([p["s"] for p in parts])),
-        a=torch.from_numpy(np.concatenate([p["a"] for p in parts])),
+        s=joined("s"),
+        a=joined("a"),
         starts=starts,
         kind=kind,
         chosen=i[:, 2].clone(),
@@ -165,6 +181,8 @@ def load(paths: list[Path]) -> PpoRows:
         calls=b[:, 4:8].clone(),
         h=b[:, 8 : 8 + CARDS].to(torch.int8),
         call_rows=torch.nonzero(kind != PLAY).squeeze(1),
-        received=torch.from_numpy(np.concatenate([p["r"] for p in parts])),
-        margin=torch.from_numpy(np.concatenate([p["m"] for p in parts])),
+        received=joined("r"),
+        margin=joined("m"),
+        on=joined("on"),
+        on_starts=on_starts,
     )

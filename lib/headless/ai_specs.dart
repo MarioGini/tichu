@@ -8,6 +8,7 @@ import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/leaf_evaluator.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+import 'package:tichu/agents/nn/play_trunk.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 import 'package:tichu/agents/nn/value_transformer.dart';
@@ -64,11 +65,12 @@ bool isExternalAiSpec(String spec) => const {
 }.contains(_split(spec).$1);
 
 /// Loads the AI named by [spec] (see [aiSpecHelp]); [playScorer] runs the
-/// play net and [transformerEncoder] the transformers' encoder layers (the
+/// play net, [playTrunk] the state part of a deep one and [transformerEncoder] the transformers' encoder layers (the
 /// native kernels; null = Dart).
 TichuAi loadAi(
   String spec, {
   PrefixScorerFactory? playScorer,
+  TrunkRunnerFactory? playTrunk,
   bool simd = false,
   TokenEncoderFactory? transformerEncoder,
 }) {
@@ -79,6 +81,7 @@ TichuAi loadAi(
         spec,
         options,
         playScorer: playScorer,
+        playTrunk: playTrunk,
         simd: simd,
         transformerEncoder: transformerEncoder,
       );
@@ -142,6 +145,7 @@ TichuAi _v12(
   String spec,
   Map<String, String> options, {
   PrefixScorerFactory? playScorer,
+  TrunkRunnerFactory? playTrunk,
   required bool simd,
   TokenEncoderFactory? transformerEncoder,
 }) {
@@ -199,6 +203,7 @@ TichuAi _v12(
     ),
     simdInference: simd,
     playScorer: playScorer,
+    playTrunk: playTrunk,
   );
   final bot = shipped.withSchupf(
     read('schupf', (t) => t == 'rule' ? BotSchupf.twoHighCardsOdd : null) ??

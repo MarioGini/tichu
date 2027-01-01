@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
     from rl.ppo.ppo_data import PpoRows
 
-CHUNK = 65536
+CHUNK = 4096  # decisions at once
 
 
 def mix_uniform(logp: torch.Tensor, group: torch.Tensor, k: int, share: float) -> torch.Tensor:

@@ -18,9 +18,10 @@ from typing import TYPE_CHECKING, cast
 
 import torch
 
-from rl.common.qnet import gather_batch_indices
+from rl.common.qnet import QNetwork, gather_batch_indices
 from rl.ppo.call_actor import CallActor, call_log_probs
 from rl.ppo.critic import critic_loss, outputs, values
+from rl.ppo.deep_net import POINTS, DeepPlayNet
 from rl.ppo.holders import holder_loss
 from rl.ppo.magnet import kl_to, magnet_log_probs
 from rl.ppo.match_value import match_returns, match_value, totals_before
@@ -30,12 +31,14 @@ from rl.ppo.schupf_actor import schupf_log_probs
 if TYPE_CHECKING:
     from torch import nn
 
-    from rl.common.qnet import QNetwork
     from rl.ppo.ppo_data import PpoRows
     from rl.value.value_transformer import CardTransformer
 
+type PlayNet = QNetwork | DeepPlayNet
+
 SCALE = 100.0  # points per unit of the play net's output (its target_std)
-EVAL_CHUNK = 65536
+EVAL_CHUNK = 65536  # actions a plain net scores at once
+DECISION_CHUNK = 4096  # decisions at once outside the training
 MAX_ROUNDS = 1000  # rounds of a match, for a sort key
 MAX_DECISIONS = 1000  # decisions of a seat in a round, likewise
 CALL_REACH = 3  # with only calls learning: the later decisions whose values a call's return reads
@@ -84,14 +87,17 @@ def lambda_returns(rows: PpoRows, value: torch.Tensor, lam: float, end: torch.Te
 
 
 def action_logits(
-    actor: QNetwork, rows: PpoRows, idx: torch.Tensor, temperature: float
+    actor: PlayNet, rows: PpoRows, idx: torch.Tensor, temperature: float, trunk: torch.Tensor | None = None
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Return the logits of every action of the decisions ``idx``, each action's decision and each decision's first.
 
     Logits, decisions (``0 .. len(idx)``) and firsts are as :func:`rl.common.qnet.gather_batch_indices` lays the
-    actions out.
+    actions out. ``trunk``: a deep net's trunk outputs for ``idx``, when the caller has them.
     """
     act, group, offset = gather_batch_indices(idx, rows.starts)
+    if isinstance(actor, DeepPlayNet):
+        h = actor.trunk(rows, idx) if trunk is None else trunk
+        return actor.scores(h, rows.a[act].float(), group) * (POINTS / temperature), group, offset
     st = rows.s[idx].float()
     out = torch.cat(
         [
@@ -113,7 +119,7 @@ def log_softmax(z: torch.Tensor, group: torch.Tensor, k: int) -> torch.Tensor:
 
 
 def log_probs(
-    actor: QNetwork, rows: PpoRows, idx: torch.Tensor, temperature: float
+    actor: PlayNet, rows: PpoRows, idx: torch.Tensor, temperature: float
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Return the log-probability of each decision's drawn action and each decision's entropy."""
     z, group, offset = action_logits(actor, rows, idx, temperature)
@@ -153,7 +159,7 @@ class Stats:
 class Learner:
     """The nets that learn and their optimizers."""
 
-    actor: QNetwork
+    actor: PlayNet
     actor_opt: torch.optim.Optimizer
     critic: CardTransformer
     critic_opt: torch.optim.Optimizer
@@ -166,18 +172,18 @@ class Learner:
     schupf_opt: torch.optim.Optimizer | None = None
     holder_head: nn.Linear | None = None
     holder_opt: torch.optim.Optimizer | None = None
-    magnet: QNetwork | None = None  # the earlier actor the policy is pulled towards
+    magnet: PlayNet | None = None  # the earlier actor the policy is pulled towards
     win: torch.Tensor | None = None  # P(win) by match totals: the reward is the match, not the round's points
 
 
-def _all_log_probs(actor: QNetwork, rows: PpoRows, temperature: float) -> torch.Tensor:
+def _all_log_probs(actor: PlayNet, rows: PpoRows, temperature: float) -> torch.Tensor:
     """Return the log-probability of every play's drawn action, in the order of ``rows.plays`` (no gradient)."""
     plays = rows.plays
     with torch.no_grad():
         return torch.cat(
             [
-                log_probs(actor, rows, plays[i : i + EVAL_CHUNK], temperature)[0]
-                for i in range(0, plays.numel(), EVAL_CHUNK)
+                log_probs(actor, rows, plays[i : i + DECISION_CHUNK], temperature)[0]
+                for i in range(0, plays.numel(), DECISION_CHUNK)
             ]
         )
 
@@ -245,11 +251,15 @@ class ActorTargets:
 
 
 def _play_loss(
-    actor: QNetwork, rows: PpoRows, idx: torch.Tensor, targets: ActorTargets, cfg: PpoConfig
+    actor: PlayNet, rows: PpoRows, idx: torch.Tensor, targets: ActorTargets, cfg: PpoConfig
 ) -> tuple[torch.Tensor, Stats]:
-    """Return the clipped PPO loss of the plays ``idx`` with its entropy bonus and magnet, and what to log."""
+    """Return the clipped PPO loss of the plays ``idx`` with its entropy bonus and magnet, and what to log.
+
+    A deep net's own tasks (``cfg.holders``) join the loss too.
+    """
     k = int(idx.numel())
-    z, group, offset = action_logits(actor, rows, idx, cfg.temperature)
+    trunk = actor.trunk(rows, idx) if isinstance(actor, DeepPlayNet) else None
+    z, group, offset = action_logits(actor, rows, idx, cfg.temperature, trunk)
     every = log_softmax(z, group, k)
     logp = every[offset + rows.chosen[idx]]
     entropy = -torch.zeros(k, device=z.device).scatter_add(0, group, every.exp() * every).mean()
@@ -265,6 +275,10 @@ def _play_loss(
         pull = kl_to(every, targets.magnet[gather_batch_indices(idx, rows.starts)[0]], group, k).mean()
         stats.magnet_kl = float(pull.detach())
         loss += cfg.magnet * pull
+    if isinstance(actor, DeepPlayNet) and trunk is not None and cfg.holders > 0:
+        holders, outcome = actor.task_losses(trunk, rows, idx)
+        stats.holder_nll = float(holders.detach())
+        loss += cfg.holders * (holders + outcome)
     return loss, stats
 
 
@@ -278,7 +292,7 @@ def _actor_epoch(learner: Learner, rows: PpoRows, targets: ActorTargets, cfg: Pp
         idx = order[i : i + cfg.batch]
         loss, stats = _play_loss(actor, rows, idx, targets, cfg)
         opt.zero_grad(set_to_none=True)
-        if learner.holder_head is not None and learner.holder_opt is not None:
+        if learner.holder_head is not None and learner.holder_opt is not None and isinstance(actor, QNetwork):
             task = holder_loss(actor, learner.holder_head, rows, idx)
             stats.holder_nll = float(task.detach())
             learner.holder_opt.zero_grad(set_to_none=True)
@@ -423,6 +437,6 @@ def update(learner: Learner, rows: PpoRows, cfg: PpoConfig) -> Stats:
     return stats
 
 
-def chosen_probability(actor: QNetwork, rows: PpoRows, temperature: float) -> float:
+def chosen_probability(actor: PlayNet, rows: PpoRows, temperature: float) -> float:
     """Return the mean probability of the drawn action under ``actor`` (a sanity check of the temperature)."""
     return float(_all_log_probs(actor, rows, temperature).exp().mean())

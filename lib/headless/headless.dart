@@ -25,6 +25,7 @@ import 'package:tichu/headless/ai_specs.dart';
 import 'package:tichu/headless/external_ai.dart';
 import 'package:tichu/headless/native_mlp_kernel.dart';
 import 'package:tichu/headless/native_transformer_kernel.dart';
+import 'package:tichu/headless/native_trunk_kernel.dart';
 import 'package:tichu/headless/play_options.dart';
 import 'package:tichu/headless/recorded_games.dart';
 
@@ -57,6 +58,9 @@ Future<void> main(List<String> args) async {
       ? null
       : NativeMlpKernel.open(nativeKernelPath);
   final playScorer = kernel?.scorer;
+  final playTrunk = nativeKernelPath == null
+      ? null
+      : NativeTrunkKernel.open(nativeKernelPath).runner;
   final schupfScorer = kernel?.columnScorer;
   final transformerKernel = nativeKernelPath == null
       ? null
@@ -87,6 +91,7 @@ Future<void> main(List<String> args) async {
     schupfNet: schupfNet,
     simdInference: config.simd,
     playScorer: playScorer,
+    playTrunk: playTrunk,
     schupfScorer: schupfScorer,
     schupfExtended: config.schupfExtended,
     ruleSchupf: config.schupfRule,
@@ -118,6 +123,7 @@ Future<void> main(List<String> args) async {
     schupfNet: opponentSchupfNet,
     simdInference: config.simd,
     playScorer: playScorer,
+    playTrunk: playTrunk,
     schupfScorer: schupfScorer,
     schupfExtended: config.opponentSchupfExtended,
     ruleSchupf: config.opponentSchupfRule,
@@ -127,6 +133,7 @@ Future<void> main(List<String> args) async {
   TichuAi load(String spec) => loadAi(
     spec,
     playScorer: playScorer,
+    playTrunk: playTrunk,
     simd: config.simd,
     transformerEncoder: transformerEncoder,
   );

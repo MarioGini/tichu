@@ -26,16 +26,17 @@
 // stderr).
 //
 // Output: one JSON header line {"s": state feature count, "a": action
-// feature count, "c": call feature count, "version": 2}, then one packed
+// feature count, "c": call feature count, "h": round input count,
+// "version": 3}, then one packed
 // little-endian row per decision, in game order:
-//   int32 x 10: kind (0 play, 1 Tichu call, 2 Grand Tichu call, 3 schupf: its
+//   int32 x 11: kind (0 play, 1 Tichu call, 2 Grand Tichu call, 3 schupf: its
 //     chosen index is (left * 56 + partner) * 56 + right, card slots), action
 //     count n (2 for a
 //     call), chosen index (1 = call), match (episode), round,
 //     seat, decision number of the seat in the round, the seat's team's
 //     round points, the other team's (both with the call bonuses), and
 //     the card-point difference without the call bonuses (the value net's
-//     label);
+//     label), number of round inputs that are 1;
 //   int8 x 64: how the round ended, relative to the seat (0 self, 1 left,
 //     2 partner, 3 right): first out, double victory (0 us, 1 them,
 //     2 none), last (-1 after a double victory); who is already out first
@@ -48,7 +49,8 @@
 //   float32, a call: the call features (callFeatures, which start with
 //     the state features), then the heuristic's margin
 //     (DefaultTichuCallStrategy.tichuMargin, grandMargin for Grand; 0 for
-//     a schupf).
+//     a schupf);
+//   int32: the round inputs that are 1 (roundInputs, a deep play net's).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -58,6 +60,7 @@ import 'package:tichu/agents/bot_turn_rules.dart';
 import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/call_features.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
+import 'package:tichu/agents/nn/play_trunk.dart';
 import 'package:tichu/agents/tichu_call_strategy.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -65,7 +68,7 @@ import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/headless/play_options.dart';
 import 'package:tichu/headless/recorded_games.dart';
 
-const int _headerInts = 10;
+const int _headerInts = 11;
 const int _headerBytes = 4 + 4 + 56;
 
 /// A decision written once its round is over (the outcome fields follow
@@ -85,7 +88,8 @@ class _Decision {
          for (var k = 0; k < 4; k++)
            snapshot.scoreState.tichuCalls[(seat + k) % 4].index,
        ],
-       holders = holdersAround(snapshot.hands, seat);
+       holders = holdersAround(snapshot.hands, seat),
+       roundOn = roundInputs(snapshot, seat);
 
   final int seat;
   final int kind;
@@ -95,6 +99,9 @@ class _Decision {
   final List<int> calls;
   final List<int> holders;
   final List<double> features;
+
+  /// The [roundInputs] that are 1.
+  final List<int> roundOn;
 }
 
 /// Recorded turns the play net has no action for (not written).
@@ -193,7 +200,9 @@ Uint8List _pack(
   required ScoreState score,
 }) {
   final end = outcomeFor(score, d.seat);
-  final data = ByteData(4 * _headerInts + _headerBytes + 4 * d.features.length);
+  final data = ByteData(
+    4 * _headerInts + _headerBytes + 4 * (d.features.length + d.roundOn.length),
+  );
   var at = 0;
   for (final x in [
     d.kind,
@@ -206,6 +215,7 @@ Uint8List _pack(
     end.us,
     end.them,
     end.cardLead,
+    d.roundOn.length,
   ]) {
     data.setInt32(at, x, Endian.little);
     at += 4;
@@ -222,6 +232,10 @@ Uint8List _pack(
   }
   for (final x in d.features) {
     data.setFloat32(at, x, Endian.little);
+    at += 4;
+  }
+  for (final x in d.roundOn) {
+    data.setInt32(at, x, Endian.little);
     at += 4;
   }
   return data.buffer.asUint8List();
@@ -249,7 +263,8 @@ Future<void> main(List<String> args) async {
       's': stateFeatureCount,
       'a': actionFeatureCount,
       'c': callFeatureCount,
-      'version': 2,
+      'h': roundInputCount,
+      'version': 3,
     }),
   );
   final (:rounds, :skipped, :rows) = await convertRecords<_Decision>(

@@ -2,6 +2,7 @@ import 'package:tichu/agents/bot_config.dart';
 import 'package:tichu/agents/endgame_search.dart';
 import 'package:tichu/agents/halving_search.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+import 'package:tichu/agents/nn/play_trunk.dart';
 import 'package:tichu/agents/nn/schupf_net.dart';
 import 'package:tichu/agents/nn/tichu_call_actor.dart';
 
@@ -26,6 +27,7 @@ abstract final class ShippedBots {
     EndgameSearch? search = useEndgameSearch ? valueSearch : null,
     bool simdInference = false,
     PrefixScorerFactory? playScorer,
+    TrunkRunnerFactory? playTrunk,
   }) => BotConfig(
     play: play,
     schupfNet: schupfNet,
@@ -33,6 +35,7 @@ abstract final class ShippedBots {
     grandActor: grandActor,
     simdInference: simdInference,
     playScorer: playScorer,
+    playTrunk: playTrunk,
     endgameSearch: search,
   );
 

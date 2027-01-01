@@ -4,6 +4,7 @@ import 'package:tichu/agents/card_knowledge.dart';
 import 'package:tichu/agents/nn/belief_model.dart';
 import 'package:tichu/agents/nn/feature_encoder.dart';
 import 'package:tichu/agents/nn/mlp.dart';
+import 'package:tichu/agents/nn/play_trunk.dart';
 import 'package:tichu/agents/nn/policy_sampling.dart';
 import 'package:tichu/agents/play_policy.dart';
 import 'package:tichu/game/game_snapshot.dart';
@@ -39,12 +40,25 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   /// Holder probabilities per card slot x (left, partner, right).
   static const int beliefInputCount = CardKnowledge.slotCount * 3;
 
-  int get _prefixLength =>
-      stateFeatureCount + (belief == null ? 0 : beliefInputCount);
+  /// Runs the state part of a deep play net: [network] then reads its
+  /// outputs in place of the state features. Null for a plain MLP.
+  final TrunkRunner? trunk;
+
+  int get _prefixLength => network.inputSize - actionFeatureCount;
 
   /// The state part of the net's input: the state features, then (with
-  /// [belief]) the holder probabilities, slot-major.
+  /// [belief]) the holder probabilities, slot-major; or the [trunk]'s outputs.
   List<double> _prefix(FeatureEncoder encoder, GameSnapshot snapshot) {
+    final trunk = this.trunk;
+    if (trunk != null) {
+      final inputs = _trunkInputs
+        ..setAll(0, encoder.stateFeatures)
+        ..fillRange(stateFeatureCount, trunkInputCount, 0);
+      for (final i in roundInputs(snapshot, seat)) {
+        inputs[stateFeatureCount + i] = 1;
+      }
+      return trunk.run(inputs);
+    }
     final belief = this.belief;
     if (belief == null) return encoder.stateFeatures;
     return [
@@ -71,6 +85,7 @@ class NnPlaySelectionStrategy implements PlayPolicy {
   /// uses them within one synchronous call, and searches build new bots for
   /// every decision.
   static final Float64List _stateBuffer = Float64List(stateFeatureCount);
+  static final Float64List _trunkInputs = Float64List(trunkInputCount);
 
   /// The action features of a decision, back to back, and their scores.
   static Float64List _actionBuffer = Float64List(32 * actionFeatureCount);
@@ -83,8 +98,10 @@ class NnPlaySelectionStrategy implements PlayPolicy {
     this.scorerFactory,
     this.outputScale = 100,
     this.belief,
+    this.trunk,
     this.sampling,
   }) {
+    if (trunk != null) return;
     final expected =
         totalFeatureCount + (belief == null ? 0 : beliefInputCount);
     if (network.inputSize != expected) {

@@ -5,12 +5,9 @@
 //
 // Output: tool/ui_preview/out/<device>_<scene>.png (git-ignored).
 // Not part of the normal test run (lives under tool/).
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
-import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_state.dart';
@@ -19,7 +16,6 @@ import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/theme/app_theme.dart';
 
-import '../../test/utils/test_bots.dart';
 import '../../test/utils/test_game_fixtures.dart';
 import '../../test/utils/test_game_match_service.dart';
 
@@ -47,33 +43,7 @@ final fullHand = [
   Card(CardFace.dragon, CardColor.special),
 ];
 
-Future<void> loadFonts() async {
-  const dir = '/opt/flutter/bin/cache/artifacts/material_fonts';
-  final roboto = FontLoader('Roboto');
-  for (final f in ['Roboto-Regular', 'Roboto-Medium', 'Roboto-Bold']) {
-    final file = File('$dir/$f.ttf');
-    if (file.existsSync()) {
-      roboto.addFont(
-        Future.value(ByteData.sublistView(file.readAsBytesSync())),
-      );
-    }
-  }
-  await roboto.load();
-  final icons = File('$dir/MaterialIcons-Regular.otf');
-  if (icons.existsSync()) {
-    await (FontLoader(
-          'MaterialIcons',
-        )..addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync()))))
-        .load();
-  }
-}
-
 void main() {
-  // The app loads its bots before a game opens; the previews open games
-  // directly.
-  AppBots.current = testBots;
-  setUpAll(loadFonts);
-
   final scenes = <String, PlayerSnapshot Function()>{
     'play_lead': () => buildPlayerSnapshot(
       currentPlayerId: testHumanId,
@@ -149,6 +119,11 @@ Future<void> expectPreview(
   String name, {
   void Function()? show,
 }) async {
+  // The game screen loads its sounds; there is no audio plugin here.
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    const MethodChannel('xyz.luan/audioplayers.global/events'),
+    (call) async => null,
+  );
   final (size, dpr) = device;
   tester.view
     ..physicalSize = size * dpr

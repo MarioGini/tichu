@@ -135,11 +135,35 @@ jobs:
         with:
           path: build/web
 
+  web-game:
+    name: Full game (web)
+    # The bundle of the web build, as it would be deployed.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+          path: build
+      - run: mkdir -p build/web && tar -xf build/artifact.tar -C build/web
+      - run: npm ci
+        working-directory: tool/web_game
+      - run: node tool/web_game/play.mjs
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-game-failure
+          path: build/web_game
+          if-no-files-found: ignore
+
   deploy:
     name: Deploy Pages
-    # Only deploy develop, and only after analyze, tests and builds passed.
+    # Only deploy develop, and only after analyze, tests, builds and the game
+    # passed.
     if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
-    needs: [analyze, test, build]
+    needs: [analyze, test, build, web-game]
     runs-on: ubuntu-latest
     permissions:
       pages: write

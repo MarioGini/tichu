@@ -27,6 +27,12 @@ updates:
       pub-minor-patch:
         update-types: [minor, patch]
 
+  # The browser driver of the full game in the web build.
+  - package-ecosystem: npm
+    directory: "/tool/web_game"
+    schedule:
+      interval: weekly
+
   # rl/pyproject.toml + rl/uv.lock (torch, numpy, ruff, ty, ...).
   - package-ecosystem: uv
     directory: "/rl"

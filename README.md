@@ -86,6 +86,19 @@ flutter analyze
 flutter test
 ```
 
+CI also plays a full game against the bots in the web build, in Chrome. To
+run it yourself, build the web app first (`tool/build_web.sh build`):
+
+```
+cd tool/web_game
+npm ci
+node play.mjs
+```
+
+Pull requests that change the UI get screenshots of the main screens, linked
+in a comment. `flutter test tool/ui_preview --update-goldens` writes them to
+`tool/ui_preview/out/`.
+
 For the Python code in `rl/`:
 
 ```

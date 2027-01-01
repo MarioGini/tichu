@@ -21,7 +21,6 @@ import 'package:tichu/services/multiplayer/multiplayer_backend.dart';
 import 'package:tichu/theme/app_theme.dart';
 
 import '../../test/utils/test_bots.dart';
-import 'phone_screens_test.dart' show loadFonts;
 
 /// Keeps the account in memory: previews need no device storage.
 class _MemoryAccountService implements AccountService {
@@ -110,7 +109,6 @@ Future<void> _shoot(
 }
 
 void main() {
-  setUpAll(loadFonts);
   for (final size in sizes) {
     testWidgets('first launch at $size', (tester) async {
       await _shoot(tester, scene: 'first', size: size, returning: false);

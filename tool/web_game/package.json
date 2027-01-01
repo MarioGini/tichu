@@ -1,0 +1,12 @@
+{
+  "name": "tichu-web-game",
+  "private": true,
+  "description": "Plays one full game against the bots in the web build (play.mjs).",
+  "type": "module",
+  "scripts": {
+    "play": "node play.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

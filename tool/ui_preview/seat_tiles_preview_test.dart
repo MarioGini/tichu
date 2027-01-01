@@ -9,8 +9,6 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:tichu/theme/app_theme.dart';
 import 'package:tichu/widgets/opponent_display.dart';
 
-import 'phone_screens_test.dart' show loadFonts;
-
 OpponentDisplay _seat({
   required String name,
   bool isBot = true,
@@ -36,8 +34,6 @@ OpponentDisplay _seat({
 );
 
 void main() {
-  setUpAll(loadFonts);
-
   testWidgets('seat tiles', (tester) async {
     tester.view
       ..physicalSize = const Size(760, 420) * 2

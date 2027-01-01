@@ -1,0 +1,55 @@
+# Screenshots of the app's screens (tool/ui_preview) for pull requests that
+# change the UI: a download, linked in a comment on the pull request.
+name: UI previews
+
+on:
+  pull_request:
+    branches: ["develop"]
+    paths:
+      - "lib/main.dart"
+      - "lib/screens/**"
+      - "lib/theme/**"
+      - "lib/widgets/**"
+      - "assets/cards/**"
+      - "assets/fonts/**"
+      - "tool/ui_preview/**"
+      - ".github/workflows/ui_previews.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-previews-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    name: Screenshots
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-flutter
+      # --update-goldens writes the screenshots instead of comparing them.
+      - run: flutter test tool/ui_preview --update-goldens
+      - id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-previews
+          path: tool/ui_preview/out
+          if-no-files-found: error
+      # One comment, updated by every push. The token of a fork's pull request
+      # may not comment; the screenshots are on the run's page then.
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          count=$(find tool/ui_preview/out -name '*.png' | wc -l)
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" \
+            --edit-last --create-if-none \
+            --body "[UI previews]($URL): $count screenshots of the app at $SHA (zip)."

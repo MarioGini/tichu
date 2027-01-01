@@ -41,8 +41,14 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       onSubmitSchupf: _submitSchupf,
       onAcknowledgeSchupf: _acknowledgeSchupfReceipts,
     );
-    // Nothing is played any more.
-    return IgnorePointer(ignoring: ownLastHand != null, child: handArea);
+    // The gold frame, for those who cannot see it.
+    final yourTurn =
+        flags.showPlayInfo && snapshot?.currentPlayerId == _humanId;
+    return Semantics(
+      label: yourTurn ? 'Your turn' : null,
+      // Nothing is played any more.
+      child: IgnorePointer(ignoring: ownLastHand != null, child: handArea),
+    );
   }
 
   /// The last hand of a finished round below the seat of the other player

@@ -17,6 +17,7 @@ import '../../utils/test_table.dart';
 
 void main() {
   group('action bar', _actionBarPhaseVisibility);
+  group('turn', _turnForScreenReaders);
   group('bomb button', _bombButton);
   group('pass button', _passButton);
   group('Tichu button', _tichuButtonVisibility);
@@ -65,6 +66,31 @@ void _actionBarPhaseVisibility() {
     expect(find.text('Bomb'), findsNothing);
     expect(find.text('Pass'), findsOneWidget);
     expect(find.text('PLAY'), findsOneWidget);
+  });
+}
+
+void _turnForScreenReaders() {
+  testWidgets('tells screen readers when it is your turn', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final backend = FakeGameMatchService();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          matchService: backend,
+          sessionHandle: backend.sessionHandle,
+        ),
+      ),
+    );
+    final yourTurn = find.bySemanticsLabel(RegExp('Your turn'));
+
+    backend.emit(buildPlayerSnapshot(currentPlayerId: testOpponentLeftId));
+    await tester.pump();
+    expect(yourTurn, findsNothing);
+
+    backend.emit(buildPlayerSnapshot(currentPlayerId: testHumanId));
+    await tester.pump();
+    expect(yourTurn, findsOneWidget);
+    semantics.dispose();
   });
 }
 

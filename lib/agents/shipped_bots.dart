@@ -37,20 +37,20 @@ abstract final class ShippedBots {
   );
 
   /// The play net, trained by PPO self-play (rl/ppo).
-  static const playPolicyAsset = 'assets/bots/tichu_q_ppo3.safetensors';
+  static const playPolicyAsset = 'assets/bots/tichu_q_ppo4.safetensors';
 
   /// The schupf net ([SchupfNet]: any card to anyone).
-  static const schupfNetAsset = 'assets/bots/tichu_schupf_net.safetensors';
+  static const schupfNetAsset = 'assets/bots/tichu_schupf_ppo1.safetensors';
 
   /// The Tichu and Grand Tichu call actors ([TichuCallActor]).
-  static const tichuActorAsset = 'assets/bots/tichu_call_v12.safetensors';
-  static const grandActorAsset = 'assets/bots/tichu_grand_v12.safetensors';
+  static const tichuActorAsset = 'assets/bots/tichu_call_ppo1.safetensors';
+  static const grandActorAsset = 'assets/bots/tichu_grand_ppo1.safetensors';
 
   /// Card-location model (rl/value/belief_train.py, "Belief net" in
   /// rl/README.md): the search re-deals its worlds with it instead of
   /// uniformly. It reads the passes: retrain it when the schupf changes
   /// (that was worth +130 points per match).
-  static const beliefAsset = 'assets/bots/tichu_belief_v7.safetensors';
+  static const beliefAsset = 'assets/bots/tichu_belief_v8.safetensors';
 
   /// The app bots search at decision time ([valueSearch], with the value
   /// net and the one-on-one solver). Flip to switch it off.
@@ -58,7 +58,7 @@ abstract final class ShippedBots {
 
   /// The value net that finishes the search's rollouts: a rank-token
   /// transformer (rl/README.md, "Value net").
-  static const valueAsset = 'assets/bots/tichu_value_v2.safetensors';
+  static const valueAsset = 'assets/bots/tichu_value_v3.safetensors';
 
   /// The search, over the whole round, its rollouts cut after 8 actions.
   /// The prior is standardised: a PPO net's scores are not points. Twice

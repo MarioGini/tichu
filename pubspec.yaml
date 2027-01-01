@@ -29,12 +29,12 @@ flutter:
   assets:
     - assets/cards/
     - assets/sfx/
-    - assets/bots/tichu_q_ppo3.safetensors
-    - assets/bots/tichu_schupf_net.safetensors
-    - assets/bots/tichu_call_v12.safetensors
-    - assets/bots/tichu_grand_v12.safetensors
-    - assets/bots/tichu_belief_v7.safetensors
-    - assets/bots/tichu_value_v2.safetensors
+    - assets/bots/tichu_q_ppo4.safetensors
+    - assets/bots/tichu_schupf_ppo1.safetensors
+    - assets/bots/tichu_call_ppo1.safetensors
+    - assets/bots/tichu_grand_ppo1.safetensors
+    - assets/bots/tichu_belief_v8.safetensors
+    - assets/bots/tichu_value_v3.safetensors
     - assets/fonts/Roboto_LICENSE.txt
 
   # The app's one text font, bundled so every platform (web included, which

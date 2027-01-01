@@ -46,6 +46,7 @@ error). Nets and bots are described in [README.md](README.md).
 | What the belief nets are worth in v12's search | v12 vs v12 dealing its worlds without one **62.3 % ± 1.5, +190 ± 20** (300 deals x 2); with the 2+HC Odd rule v4 loses to v2, which learned from that rule's games: 44.8 % ± 2.0, -56 ± 22 (200 x 2) |
 | Bots also choose from the straight flushes inside longer ones, straights and pair straights in which the Phoenix stands for a rank they hold, and those that spare a straight flush (`botPlays`); not a duel but the round played out by the play nets with either move, same nets | where the move changes: play net alone **+32 ± 6** points (754 moves in 59.5 k rounds), v12 with its search **+31 ± 12** (251 in 10.4 k); about +0.4 to +0.8 a round over all four seats |
 | Dragon gift to the right opponent instead of the left when both hold as many cards, measured the same way | **+7.5 ± 3.2** points a gift on fresh deals (1290, about 6 in 100 rounds) |
+| **Play, calls and schupf trained together by PPO** (`tichu_q_ppo4`, `tichu_call_ppo1`, `tichu_grand_ppo1`, `tichu_schupf_ppo1`), belief v8 and value v3 | vs v12 before, without search **56.1 % ± 0.3, +41 ± 4** (10,000 deals x 2), with it **55.8 % ± 0.7, +45 ± 9** (2000 x 2); steps below |
 
 The play net sits at the fixed point of its training signal (rollout policy iteration's; PPO moved past it). Gains came
 from new information, from component nets retrained on the current play,
@@ -147,7 +148,7 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   With run 6's play net they beat v12, both without search: **53.2 % ± 0.3, +27 ± 3** (10,000 deals x 2).
   With the search, those two and the retrained belief and value nets (`latest-dec30`) vs v12:
   **53.6 % ± 0.6, +32 ± 8** (2000 fresh deals x 2, in five parts of 52.9 to 53.9 %).
-- **Play, calls and schupf trained together by self-play** (`joint-dec31` in the training store):
+- **Play, calls and schupf trained together by self-play** (shipped; `joint-dec31` in the training store):
   from the play net of run 6 after 40 chunks, the calls above and the shipped schupf net, all four
   seats always the newest version; 40 chunks of 4000 matches (`--call-actor --grand-actor
   --schupf-actor --magnet=0.03 --critic-warmup=1`), 8 to 11 minutes each. Without search against the
@@ -157,6 +158,9 @@ slope 0.99, bias 0.7 points, RMSE 68 on the new games.
   +6 ± 4** against the start (10,000 x 2), the new schupf against the old with the new play and
   calls **51.1 % ± 0.2, +16 ± 3** (20,000 x 2), all of it against v12 **56.1 % ± 0.3, +41 ± 4**
   (10,000 x 2). The schupf only pays with the play and calls that learned next to it.
+  The belief net retrained on its games (v8): held out on games with the search 0.778 -> 0.770 nats
+  per card, whole hands 0.623 -> 0.621. All of it, with the value net of `latest-dec30` (v3) and the
+  search, vs v12 before: **55.8 % ± 0.7, +45 ± 9** (2000 fresh deals x 2, in five parts of 53.8 to 59.9 %).
 - **The critic in bf16 on a CPU without bf16 products** took twice as long as in float32
   (3,400 against 7,300 decisions a second); it now asks the CPU.
 - **Belief and value nets retrained on the newest net's games** (not shipped; `latest-dec30`

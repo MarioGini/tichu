@@ -12,8 +12,8 @@ best net in a duplicate duel by ``--promote-z`` standard errors, then again on f
 Every step is skipped when its output exists, so the loop can be restarted after a crash.
 
   rl/.venv/bin/python -m rl.play.rollout_loop --out-dir=rl/outputs/loop --iterations=3 \
-      --init-policy=assets/bots/tichu_q_ppo3.safetensors \
-      --opponent-nets=assets/bots/tichu_q_ppo3.safetensors --upload-run=loop
+      --init-policy=assets/bots/tichu_q_ppo4.safetensors \
+      --opponent-nets=assets/bots/tichu_q_ppo4.safetensors --upload-run=loop
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ from rl.play.rollout_train import load, save_npz
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-SCHUPF = "assets/bots/tichu_schupf_net.safetensors"
+SCHUPF = "assets/bots/tichu_schupf_ppo1.safetensors"
 EVEN = 50.0  # win rate of equal bots, in percent
 PANEL_SEED = 4242
 # Storage must never stop training: network and file errors (OSError), HTTP errors (RuntimeError),
@@ -370,7 +370,7 @@ def _parse_args() -> argparse.Namespace:
     a = p.add_argument
     a("--iterations", type=int, default=3)
     a("--out-dir", default=str(REPO_ROOT / "rl" / "outputs" / "rollout_loop"))
-    a("--init-policy", default="assets/bots/tichu_q_ppo3.safetensors")
+    a("--init-policy", default="assets/bots/tichu_q_ppo4.safetensors")
     a("--mixed-episodes", type=int, default=2400, help="matches vs the fixed nets and the league per iteration")
     a("--self-episodes", type=int, default=1000, help="self-play matches per iteration")
     a("--opponent-nets", default="", help="fixed play nets to train and measure against, ';'-separated")

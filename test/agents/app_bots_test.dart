@@ -90,7 +90,8 @@ void main() {
 }
 
 /// Deals seat 2 the hand of a real game: the Phoenix its only high card,
-/// next to two Kings.
+/// next to two Kings. Its first eight cards are low: no Grand Tichu, after
+/// which it would keep the Phoenix.
 class _PhoenixEngine extends RecordingGameEngine {
   _PhoenixEngine() : super(random: Random(1), botDescription: AppBots.describe);
 
@@ -121,20 +122,20 @@ class _PhoenixEngine extends RecordingGameEngine {
   void _deal(GameEngineState state) {
     Card c(CardFace face, CardColor color) => Card(face, color);
     final hand = [
-      Card(CardFace.phoenix, CardColor.special),
-      Card(CardFace.mahJong, CardColor.special),
-      c(CardFace.king, CardColor.black),
-      c(CardFace.king, CardColor.green),
-      c(CardFace.six, CardColor.blue),
-      c(CardFace.two, CardColor.blue),
-      c(CardFace.jack, CardColor.green),
-      c(CardFace.seven, CardColor.red),
       c(CardFace.three, CardColor.blue),
       c(CardFace.five, CardColor.red),
       c(CardFace.ten, CardColor.blue),
       c(CardFace.three, CardColor.black),
-      c(CardFace.queen, CardColor.blue),
       c(CardFace.nine, CardColor.blue),
+      c(CardFace.six, CardColor.blue),
+      c(CardFace.two, CardColor.blue),
+      c(CardFace.seven, CardColor.red),
+      c(CardFace.jack, CardColor.green),
+      c(CardFace.queen, CardColor.blue),
+      c(CardFace.king, CardColor.black),
+      c(CardFace.king, CardColor.green),
+      Card(CardFace.mahJong, CardColor.special),
+      Card(CardFace.phoenix, CardColor.special),
     ];
     bool held(Card a) =>
         hand.any((b) => a.face == b.face && a.color == b.color);

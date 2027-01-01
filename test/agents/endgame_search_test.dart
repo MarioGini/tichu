@@ -169,7 +169,7 @@ void main() {
     }) async {
       final config = BotConfig(
         play: LoadedNet.fromBytes(
-          File('assets/bots/tichu_q_ppo3.safetensors').readAsBytesSync(),
+          File('assets/bots/tichu_q_ppo4.safetensors').readAsBytesSync(),
         ),
         simdInference: true,
       );

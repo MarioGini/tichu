@@ -36,14 +36,14 @@ import 'package:tichu/headless/external_ai.dart';
 /// `tool/external/setup.sh` under `build/external` or `$TICHU_EXTERNAL_DIR`):
 ///
 /// - `dave-orr[:bot=NAME]`: a bot of github.com/dave-orr/Tichu-ai, by
-///   default `best` (its strongest: since Dec 2026 `dnet2`, one self-play
+///   default `best` (its strongest: since 31 Dec 2026 `dnet4`, one self-play
 ///   net for every decision, no search).
 /// - `tichubot[:model=NAME]`: a model of github.com/yDiffraction/TichuBot,
 ///   by default `ppo_r4_2800` (its strongest).
 /// - `rumoschilling`: the released net of github.com/rumoschilling/tichubot.
-/// - `tate-kwon94[:level=3|4]`: the search bot of
+/// - `tate-kwon94[:level=3|4|5|6]`: the search bot of
 ///   github.com/Tate-kwon94/tichu, by default level 3 (0.95 s of search per
-///   play; level 4 takes 3.8 s).
+///   play; levels 4 to 6 take 3.8 s, 6 is its strongest).
 ///
 /// A new AI with nets of its own gets a name here and its own [TichuAi].
 const aiSpecHelp =
@@ -53,7 +53,7 @@ const aiSpecHelp =
     '[,sampler=sequential|matched|structured|hands]'
     '[,prior=points|z][,pw=W] | '
     'dave-orr[:bot=NAME] | tichubot[:model=NAME] | rumoschilling | '
-    'tate-kwon94[:level=3|4] (external bots)';
+    'tate-kwon94[:level=3|4|5|6] (external bots)';
 
 /// Whether [spec] names a bot of another project ([ExternalAi]).
 bool isExternalAiSpec(String spec) => const {

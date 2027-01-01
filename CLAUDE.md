@@ -17,6 +17,22 @@
 - PR-based development: never push to `develop` directly. Work on a feature
   branch and open a PR into `develop` once the task is done.
 
+## Pull requests and review
+
+- Every PR is reviewed by a fresh agent before it is handed to Mario: a new
+  subagent that did not write the change and gets only the PR's goal, the diff
+  and this file. This is a standing request to start that one agent. Fix what
+  it finds or say in the PR why not, and add a line to the PR description with
+  what the review found.
+- Aim for at most about 150 changed lines per PR (added plus deleted, without
+  generated files, lock files and assets). Split larger work into PRs that
+  each pass CI on their own. If a change cannot be split sensibly, say why in
+  the PR description.
+- A mistake that review catches a second time (search the review lines of
+  past PR descriptions) becomes an automatic check: a lint rule, a test like
+  `test/no_lint_suppressions_test.dart`, or a CI step, in the same PR or the
+  next one. Do not add another reminder here instead.
+
 ## Toolchain
 
 - Flutter 3.50.3 (Dart 3.14.3). `pubspec.lock` is resolved with this version.

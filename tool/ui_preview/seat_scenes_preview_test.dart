@@ -7,13 +7,13 @@
 // Output: tool/ui_preview/out/seats_<device>_<scene>.png (git-ignored).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
-import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/game_snapshot.dart';
 import 'package:tichu/game/game_types.dart';
 import 'package:tichu/game/scoring/score_state.dart';
 import 'package:tichu/game/turn/find_turn.dart';
 import 'package:tichu/game/turn/tichu_data.dart';
 import 'package:tichu/screens/game/game_screen.dart';
+import 'package:tichu/services/local/app_bots.dart';
 
 import '../../test/utils/test_bots.dart';
 import '../../test/utils/test_game_fixtures.dart';

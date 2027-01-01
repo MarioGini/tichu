@@ -5,10 +5,10 @@
 // Output: tool/ui_preview/out/observe_<device>.png (git-ignored).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/game/record/game_record_store.dart';
 import 'package:tichu/screens/observe/observe_controller.dart';
 import 'package:tichu/screens/observe/observe_screen.dart';
+import 'package:tichu/services/local/app_bots.dart';
 
 import '../../test/utils/test_bots.dart';
 import 'phone_screens_test.dart' show expectPreview, loadFonts;

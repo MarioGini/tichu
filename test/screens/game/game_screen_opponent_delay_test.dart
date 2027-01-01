@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
-import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/agents/bot_schupf.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/turn/find_turn.dart';
@@ -9,6 +8,7 @@ import 'package:tichu/profile/auto_pass.dart';
 import 'package:tichu/profile/game_options.dart';
 import 'package:tichu/screens/game/game_screen.dart';
 import 'package:tichu/screens/game/widgets/options_dialog.dart';
+import 'package:tichu/services/local/app_bots.dart';
 import 'package:tichu/services/sound_effects.dart';
 
 import '../../utils/test_game_fixtures.dart';

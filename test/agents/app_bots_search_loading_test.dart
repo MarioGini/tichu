@@ -4,11 +4,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tichu/agents/app_bots.dart';
 import 'package:tichu/agents/shipped_bots.dart';
 import 'package:tichu/game/engine.dart';
 import 'package:tichu/game/game_actions.dart';
 import 'package:tichu/game/game_types.dart';
+import 'package:tichu/services/local/app_bots.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

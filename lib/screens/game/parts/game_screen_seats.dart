@@ -41,9 +41,12 @@ mixin _GameScreenSeats on _GameScreenStateBase {
       onSubmitSchupf: _submitSchupf,
       onAcknowledgeSchupf: _acknowledgeSchupfReceipts,
     );
-    // The gold frame, for those who cannot see it.
+    // The gold frame, for those who cannot see it; the dragon's receiver is
+    // chosen first, in a dialog.
     final yourTurn =
-        flags.showPlayInfo && snapshot?.currentPlayerId == _humanId;
+        flags.showPlayInfo &&
+        snapshot?.currentPlayerId == _humanId &&
+        snapshot?.pendingDragonGiveBy == null;
     return Semantics(
       label: yourTurn ? 'Your turn' : null,
       // Nothing is played any more.

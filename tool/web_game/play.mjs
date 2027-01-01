@@ -35,10 +35,16 @@ const { values: args } = parseArgs({
 const gameTimeout = 5 * 60_000;
 /** The longest wait for the page to change: a bot's move, a celebration. */
 const stallTimeout = 30_000;
-/** How long the app may take to select the suggested play in the hand. */
-const suggestionTimeout = 400;
+/**
+ * How long the app may take to show what can be played: the suggested cards,
+ * or that the tapped ones can. Too short, and a slow machine plays another
+ * game.
+ */
+const selectionTimeout = 1000;
 /** A button may be gone, or disabled, by the time it is clicked. */
-const clickTimeout = 1000;
+const clickTimeout = 5000;
+/** How long a pressed button may take to show an effect. */
+const pressTimeout = 3000;
 const pollInterval = 25;
 
 const mimeTypes = {
@@ -131,7 +137,10 @@ class Player {
     this.shownSince = Date.now();
     page.on('pageerror', (error) => (this.pageError ??= error));
     page.on('console', (message) => {
-      if (message.type() === 'log') this.log.push(message.text());
+      // Without its complaints that there is no network.
+      if (message.type() === 'log' && !message.text().includes('Failed to fetch')) {
+        this.log.push(message.text());
+      }
     });
   }
 
@@ -221,9 +230,11 @@ class Player {
     const canPress = (name) => buttons[name] === true;
     const pressAndWait = async (name) => {
       // No such button yet, or no longer, while a dialog opens or closes.
-      if (name === undefined || (await this.press(name))) {
-        await this.waitForChange(screen);
-      }
+      if (name !== undefined && !(await this.press(name))) return;
+      if (name === 'PLAY' || name === 'Pass') this.logMove(name, screen);
+      // Pressed again after a while: a dialog that is still opening may miss
+      // the first click.
+      await this.waitForChange(screen, pressTimeout);
     };
 
     if (text.includes('Who receives the dragon?')) {
@@ -252,13 +263,9 @@ class Player {
     if (!('PLAY' in buttons)) return this.waitForChange(screen);
 
     // The suggested play, the last cards, or the cards passed to us.
-    if (canPress('PLAY')) {
-      this.logMove('play', screen);
-      return pressAndWait('PLAY');
-    }
+    if (canPress('PLAY')) return pressAndWait('PLAY');
     if (canPress('Pass')) {
-      if (await this.waitForChange(screen, suggestionTimeout)) return;
-      this.logMove('pass', screen);
+      if (await this.waitForChange(screen, selectionTimeout)) return;
       return pressAndWait('Pass');
     }
     if (text.includes('Your turn') && !text.includes('Played by')) {
@@ -286,9 +293,9 @@ class Player {
   /** Leads the lowest card that may be led (a wish may rule some out). */
   async lead(screen) {
     for (let card = screen.cards - 1; card >= 0; card--) {
-      await this.tapCard(card);
-      if (await this.waitFor((now) => now.buttons.PLAY, 200)) return;
-      await this.tapCard(card);
+      if (!(await this.tapCard(card))) return;
+      if (await this.waitFor((now) => now.buttons.PLAY, selectionTimeout)) return;
+      if (!(await this.tapCard(card))) return;
     }
   }
 }

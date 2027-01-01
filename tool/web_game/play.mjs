@@ -253,18 +253,25 @@ class Player {
 
     // The suggested play, the last cards, or the cards passed to us.
     if (canPress('PLAY')) {
-      this.moves++;
+      this.logMove('play', screen);
       return pressAndWait('PLAY');
     }
     if (canPress('Pass')) {
       if (await this.waitForChange(screen, suggestionTimeout)) return;
-      this.moves++;
+      this.logMove('pass', screen);
       return pressAndWait('Pass');
     }
     if (text.includes('Your turn') && !text.includes('Played by')) {
       return this.lead(screen);
     }
     return this.waitForChange(screen);
+  }
+
+  /** Logs the move with the table it is made on, to compare two games. */
+  logMove(move, { text }) {
+    this.moves++;
+    const table = text.replace(/^[^]*TO \d+/, '').replace(/\s+/g, ' ');
+    console.log(`  ${this.moves}. ${move}:${table}`);
   }
 
   /** Picks the three lowest cards to pass. */
